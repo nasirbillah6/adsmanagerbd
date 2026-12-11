@@ -3615,7 +3615,7 @@ if ($('sideMenuFilter')) {
     if (e.key === 'Escape') { $('sideMenuFilter').value = ''; filterSideMenu(); $('sideMenuFilter').blur(); }
   });
 }
-const NO_AUTOFILL_CRED_IDS = ['loginUser', 'loginPass', 'claimAdminEmail', 'claimAdminPass', 'claimAdminPass2', 'regUsername', 'regPass', 'regPass2', 'recNewPass', 'euNewPass', 'userChangePass', 'newUsername', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2', 'auUsername', 'auPass', 'condMasterPin', 'csSecret'];
+const NO_AUTOFILL_CRED_IDS = ['loginUser', 'loginPass', 'claimAdminEmail', 'claimAdminPass', 'claimAdminPass2', 'regUsername', 'regPass', 'regPass2', 'recNewPass', 'euNewPass', 'userChangePass', 'newUsername', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2', 'auUsername', 'auPass', 'condMasterPin', 'csSecret', 'sec2faStartPass', 'sec2faDisablePass'];
 function rearmNoAutofill(el) {
   if (!el) return;
   if (NO_AUTOFILL_CRED_IDS.includes(el.id) && document.activeElement !== el) el.setAttribute('readonly', 'readonly');
@@ -3672,8 +3672,22 @@ function resetSectionForms(secId) {
   if (secId === 'settings') {
     if ($('usernameMsg')) $('usernameMsg').textContent = '';
     if ($('settingsPasswordMsg')) $('settingsPasswordMsg').textContent = '';
+    if ($('sec2faMsg')) $('sec2faMsg').textContent = '';
+    if ($('sec2faQrArea')) $('sec2faQrArea').style.display = 'none';
+    if ($('sec2faRecoveryArea')) $('sec2faRecoveryArea').style.display = 'none';
+    if ($('sec2faConfirmCode')) $('sec2faConfirmCode').value = '';
+    if ($('sec2faDisableCode')) $('sec2faDisableCode').value = '';
+    if ($('emailVerifyOtpWrap')) $('emailVerifyOtpWrap').style.display = 'none';
+    if ($('phoneVerifyOtpWrap')) $('phoneVerifyOtpWrap').style.display = 'none';
+    if ($('emailVerifyMsg')) $('emailVerifyMsg').textContent = '';
+    if ($('phoneVerifyMsg')) $('phoneVerifyMsg').textContent = '';
+    ['sec2faStartPass', 'sec2faDisablePass'].forEach(id => {
+      if ($(id)) { $(id).value = ''; $(id).type = 'password'; rearmNoAutofill($(id)); }
+    });
     if (activeAccount) {
       if ($('profileForm')) updateHeaderAndProfile();
+      if (typeof refreshMySecurity2faUi === 'function') refreshMySecurity2faUi();
+      if (typeof refreshContactVerifyUi === 'function') refreshContactVerifyUi();
     }
   }
   if (secId === 'adminPanel') {
@@ -3760,7 +3774,6 @@ document.querySelectorAll('.side-menu button[data-tab]').forEach(b => b.onclick 
     f.classList.toggle('open', parentFolder ? f === parentFolder : false);
   });
   syncNavFolderActive();
-  try { sessionStorage.setItem('ads_hisab_last_tab_v82', b.dataset.tab || 'dash'); } catch (_) {}
   toggleMobileMenu(false); render();
   const mainEl = document.querySelector('main');
   if (mainEl && prevSec !== b.dataset.tab) {
@@ -4311,14 +4324,18 @@ function enterLoggedInUI(account, skipLog = false) {
   if ($('wRate')) { delete $('wRate').dataset.manualEdit; $('wRate').value = rateFor(today()) || ''; }
   if ($('qtRate')) { delete $('qtRate').dataset.manualEdit; $('qtRate').value = rateFor(today()) || ''; }
   if ($('wFeePct')) $('wFeePct').value = num(db.agency?.defaultFeePct) || 0;
-  let initialTab = 'dash';
-  try {
-    const savedTab = sessionStorage.getItem('ads_hisab_last_tab_v82');
-    if (savedTab && document.querySelector(`.side-menu button[data-tab="${savedTab}"]`) && !isTabHiddenForCurrentUser(savedTab)) {
-      initialTab = savedTab;
-    }
-  } catch (_) {}
-  goToSection(initialTab); updateWorkPreview(); updateQuotePreview(); if (typeof refreshOnlineChat === 'function') refreshOnlineChat();
+  try { sessionStorage.removeItem('ads_hisab_last_tab_v82'); } catch (_) {}
+  if ($('settings')) {
+    document.querySelectorAll('[data-settings-panel]').forEach(x => x.classList.toggle('active', x.dataset.settingsPanel === 'profilePanel'));
+    document.querySelectorAll('.settings-panel').forEach(p => p.classList.toggle('active', p.id === 'profilePanel'));
+  }
+  const initialTab = !isTabHiddenForCurrentUser('dash')
+    ? 'dash'
+    : (document.querySelector('.side-menu button[data-tab]')?.dataset.tab || 'dash');
+  goToSection(initialTab);
+  const mainEl = document.querySelector('main');
+  if (mainEl) { try { mainEl.scrollTop = 0; } catch (_) {} }
+  updateWorkPreview(); updateQuotePreview(); if (typeof refreshOnlineChat === 'function') refreshOnlineChat();
   if (typeof renderGfxPoster === 'function') renderGfxPoster();
   const cfg = readCloudSync();
   setSyncUi(!cfg.url ? '' : (localStorage.getItem(LOCAL_DIRTY_KEY) === '1' ? 'err' : 'ok'), !cfg.url ? L('লোকাল', 'Local') : (localStorage.getItem(LOCAL_DIRTY_KEY) === '1' ? L('সিঙ্ক বাকি', 'Pending Sync') : L('সিঙ্কড', 'Synced')));
@@ -4329,6 +4346,7 @@ function enterLoggedInUI(account, skipLog = false) {
   if (typeof checkMyWarnings === 'function') checkMyWarnings();
   if (typeof checkPendingAnnouncements === 'function') setTimeout(() => checkPendingAnnouncements(), 900);
   if (typeof refreshMySecurity2faUi === 'function') refreshMySecurity2faUi();
+  if (typeof refreshContactVerifyUi === 'function') refreshContactVerifyUi();
   if (typeof loadMySaasReferrals === 'function') loadMySaasReferrals();
 }
 window.performLocalLogout = reasonMsg => {
@@ -4492,6 +4510,19 @@ if ($('claimAdminBtn')) $('claimAdminBtn').onclick = async () => {
     if ($('authMsg')) $('authMsg').textContent = L('সার্ভার সংযোগ পাওয়া যায়নি।', 'Server connection failed.');
   }
 };
+window.cancelLogin2faPrompt = () => {
+  if ($('login2faBox')) $('login2faBox').style.display = 'none';
+  if ($('login2faCode')) $('login2faCode').value = '';
+  if ($('authMsg')) $('authMsg').textContent = '';
+  setTimeout(() => $('loginPass')?.focus(), 40);
+};
+if ($('loginUser')) $('loginUser').addEventListener('input', () => {
+  if ($('login2faBox') && $('login2faBox').style.display !== 'none') {
+    $('login2faBox').style.display = 'none';
+    if ($('login2faCode')) $('login2faCode').value = '';
+    if ($('authMsg')) $('authMsg').textContent = '';
+  }
+});
 ['loginUser','loginPass','login2faCode'].forEach(id => { if ($(id)) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') window.login(); }); });
 if ($('loginBtn')) $('loginBtn').onclick = window.login;
 if ($('showRegisterBtn')) $('showRegisterBtn').onclick = () => {
@@ -4812,16 +4843,46 @@ function updateHeaderAndProfile() {
   if ($('profilePicInput')) { $('profilePicInput').value = pendingProfilePicData.startsWith('data:image/') ? '' : pendingProfilePicData; $('profilePicInput').placeholder = pendingProfilePicData.startsWith('data:image/') ? L('আপলোড করা ছবি সেভ আছে', 'Uploaded photo saved') : 'https://...'; }
   const fb = defaultAvatarUrl(currentName), picUrl = pendingProfilePicData || fb;
   [$('profilePreview'), $('headerProfilePic')].forEach(img => { if (!img) return; img.onerror = () => { img.onerror = null; img.src = fb; }; img.src = picUrl; });
-  applyAgencyBranding(); applyGlobalNotice(); updateStorageMeter(); if (isAdminOrSuper()) renderAdminPanel();
+  applyAgencyBranding(); applyGlobalNotice(); updateStorageMeter(); if (typeof refreshContactVerifyUi === 'function') refreshContactVerifyUi(); if (isAdminOrSuper()) renderAdminPanel();
 }
 if ($('profilePicInput')) $('profilePicInput').oninput = e => { if ($('profilePreview')) $('profilePreview').src = e.target.value.trim() || pendingProfilePicData || defaultAvatarUrl($('profileName')?.value || 'U'); };
 if ($('profilePicFile')) $('profilePicFile').onchange = async e => { const f = e.target.files?.[0]; if (!f) return; try { pendingProfilePicData = await compressImageFile(f, 240, 0.82); if ($('profilePreview')) $('profilePreview').src = pendingProfilePicData; if ($('profilePicInput')) $('profilePicInput').value = ''; toast(L('ছবি প্রস্তুত! আপডেট করুন।', 'Photo ready! Click Update.')); } catch (err) {} };
 if ($('removeProfilePicBtn')) $('removeProfilePicBtn').onclick = () => { pendingProfilePicData = ''; if ($('profilePicInput')) $('profilePicInput').value = ''; const p = readProfile(); p.pic = ''; localStorage.setItem(PROFILEKEY, JSON.stringify(p)); updateHeaderAndProfile(); triggerAccountCloudSync(); toast(L('ছবি সরানো হয়েছে', 'Photo removed'), 'warn'); };
-function saveProfileData(name, email, phone, pic, bio) {
+async function saveProfileData(name, email, phone, pic, bio) {
   const prev = readProfile();
   const nextBio = typeof bio === 'string' ? bio : (prev.bio || '');
   try { localStorage.setItem(PROFILEKEY, JSON.stringify({ name, email, phone, pic, bio: nextBio })); } catch (e) { return toast(L('ছবি বড় হওয়ায় সেভ হয়নি!', 'Image too large to save!'), 'error'); }
-  if (activeAccount) { activeAccount.name = name; activeAccount.email = email; activeAccount.phone = phone; activeAccount.bio = nextBio; try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (e) {} if (activeAccount.id !== 'legacy-super-admin') { const accs = readLocalAccounts(), idx = accs.findIndex(a => a.id === activeAccount.id); if (idx !== -1) { accs[idx].name = name; accs[idx].email = email; accs[idx].phone = phone; accs[idx].bio = nextBio; accs[idx].updatedAt = Date.now(); localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs)); } } }
+  if (activeAccount) {
+    const emailChanged = email && email.toLowerCase() !== String(activeAccount.email || '').trim().toLowerCase();
+    const phoneChanged = phone && phone !== String(activeAccount.phone || '').trim();
+    activeAccount.name = name; activeAccount.email = email; activeAccount.phone = phone; activeAccount.bio = nextBio;
+    if (emailChanged) { activeAccount.emailVerified = false; activeAccount.emailVerifiedAt = 0; }
+    if (phoneChanged) { activeAccount.phoneVerified = false; activeAccount.phoneVerifiedAt = 0; }
+    try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (e) {}
+    if (activeAccount.id !== 'legacy-super-admin') {
+      const accs = readLocalAccounts(), idx = accs.findIndex(a => a.id === activeAccount.id);
+      if (idx !== -1) {
+        accs[idx].name = name; accs[idx].email = email; accs[idx].phone = phone; accs[idx].bio = nextBio;
+        if (emailChanged) { accs[idx].emailVerified = false; accs[idx].emailVerifiedAt = 0; }
+        if (phoneChanged) { accs[idx].phoneVerified = false; accs[idx].phoneVerifiedAt = 0; }
+        accs[idx].updatedAt = Date.now(); localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs));
+      }
+    }
+    if (serverAuthToken && navigator.onLine) {
+      try {
+        const sr = await serverFetch('/api/auth/update-profile', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, email, phone })
+        });
+        const sd = await sr.json().catch(() => null);
+        if (sr.ok && sd?.ok && sd.account && activeAccount) {
+          activeAccount = { ...activeAccount, ...sd.account, bio: nextBio };
+          try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (_) {}
+        }
+      } catch (_) {}
+    }
+  }
   logActivity(L(`প্রোফাইল আপডেট: ${name}`, `Profile updated: ${name}`)); updateHeaderAndProfile(); triggerAccountCloudSync(); if (typeof syncTeamRoomHello === 'function') syncTeamRoomHello(); toast(L('প্রোফাইল আপডেট ও সিঙ্ক হয়েছে!', 'Profile updated and synced!'));
 }
 if ($('profileForm')) $('profileForm').onsubmit = e => { e.preventDefault(); saveProfileData($('profileName').value.trim(), $('profileEmail').value.trim(), $('profilePhone').value.trim(), $('profilePicInput').value.trim() || pendingProfilePicData || '', $('profileBio')?.value.trim() || ''); };
@@ -10951,7 +11012,9 @@ function renderAdminPanel() {
     if ($('saUserRows')) {
       const ap = readProfile(), uq = ($('saUserSearch')?.value || '').trim().toLowerCase(), rf = $('saRoleFilter')?.value || 'all', sf = $('saStatusFilter')?.value || 'all';
       const showSa = (!uq || (ap.name || 'super admin').toLowerCase().includes(uq) || 'admin'.includes(uq) || (ap.phone || '').toLowerCase().includes(uq)) && (rf === 'all' || rf === 'super_admin') && (sf === 'all' || sf === 'active');
-      const saRowHtml = showSa ? `<tr><td>—</td><td>AS-00001</td><td><strong>${esc(ap.name || 'Super Admin')}</strong>${verifiedTickHtml('admin')} <small class="muted">(@admin)</small></td><td>${esc(ap.email || '')}<br><small>${esc(ap.phone || '')}</small></td><td><span class="badge-success">Super Admin</span></td><td><small>${esc(meta.lastLogin || '')}<br>${L('লগইন', 'Logins')}: ${num(meta.loginCount)}</small></td><td><span class="badge-success">${L('সক্রিয়', 'Active')}</span></td><td>—</td></tr>` : '';
+      const saEmailVer = Boolean(activeAccount?.id === 'legacy-super-admin' && activeAccount?.emailVerified);
+      const saPhoneVer = Boolean(activeAccount?.id === 'legacy-super-admin' && activeAccount?.phoneVerified);
+      const saRowHtml = showSa ? `<tr><td>—</td><td>AS-00001</td><td><strong>${esc(ap.name || 'Super Admin')}</strong>${verifiedTickHtml('admin')} <small class="muted">(@${esc(activeAccount?.username || 'admin')})</small></td><td>${esc(ap.email || activeAccount?.email || '')} ${saEmailVer ? '<span class="badge-success" style="font-size:10px">📧✓</span>' : ''}<br><small>${esc(ap.phone || activeAccount?.phone || '')} ${saPhoneVer ? '<span class="badge-success" style="font-size:10px">📱✓</span>' : ''}</small></td><td><span class="badge-success">Super Admin</span></td><td><small>${esc(meta.lastLogin || '')}<br>${L('লগইন', 'Logins')}: ${num(meta.loginCount)}</small></td><td><span class="badge-success">${L('সক্রিয়', 'Active')}</span></td><td>${isSuperAdmin() ? `<button type="button" class="secondary sm" title="${saEmailVer ? L('ইমেইল ভেরিফাই বাতিল', 'Unverify Email') : L('ইমেইল ভেরিফাইড করুন', 'Mark Email Verified')}" onclick="toggleUserContactVerified('legacy-super-admin','email',${!saEmailVer})">${saEmailVer ? '📧✓' : '📧?'}</button><button type="button" class="secondary sm" title="${saPhoneVer ? L('মোবাইল ভেরিফাই বাতিল', 'Unverify Phone') : L('মোবাইল ভেরিফাইড করুন', 'Mark Phone Verified')}" onclick="toggleUserContactVerified('legacy-super-admin','phone',${!saPhoneVer})">${saPhoneVer ? '📱✓' : '📱?'}</button>` : '—'}</td></tr>` : '';
       const filteredAccs = accs.filter(a => {
         const exp = isAccountExpired(a), expSoon = Boolean(a.expiryDate && !a.subscriptionBypass && !exp && Math.ceil((new Date(a.expiryDate) - new Date(today())) / 86400000) <= 7);
         const stKey = a.status === 'suspended' ? 'suspended' : (a.status === 'pending' ? 'pending' : (exp ? 'expired' : 'active'));
@@ -10977,9 +11040,14 @@ function renderAdminPanel() {
           const verifyBtn = (isSuperAdmin() && a.username && String(a.username).trim().toLowerCase() !== 'admin')
             ? `<button type="button" class="secondary sm" title="${isVer ? L('ভেরিফাইড ব্যাজ সরান', 'Remove Verified Badge') : L('ভেরিফাইড ব্যাজ দিন', 'Grant Verified Badge')}" onclick="verifyCommunityUser(${esc(JSON.stringify(String(a.username || '')))})">${isVer ? '☑️✓' : '☑️'}</button>`
             : '';
+          const emailVerB = a.emailVerified ? ' <span class="badge-success" style="font-size:10px" title="Email Verified">📧✓</span>' : '';
+          const phoneVerB = a.phoneVerified ? ' <span class="badge-success" style="font-size:10px" title="Phone Verified">📱✓</span>' : '';
+          const contactVerBtns = isSuperAdmin()
+            ? `<button type="button" class="secondary sm" title="${a.emailVerified ? L('ইমেইল ভেরিফাই বাতিল', 'Unverify Email') : L('ইমেইল ভেরিফাইড করুন', 'Mark Email Verified')}" onclick="toggleUserContactVerified('${a.id}','email',${!a.emailVerified})">${a.emailVerified ? '📧✓' : '📧?'}</button><button type="button" class="secondary sm" title="${a.phoneVerified ? L('মোবাইল ভেরিফাই বাতিল', 'Unverify Phone') : L('মোবাইল ভেরিফাইড করুন', 'Mark Phone Verified')}" onclick="toggleUserContactVerified('${a.id}','phone',${!a.phoneVerified})">${a.phoneVerified ? '📱✓' : '📱?'}</button>`
+            : '';
           const renWaBtn = needsRen ? `<button type="button" class="wa-btn sm" title="${L('মেয়াদ রিনিউ WhatsApp রিমাইন্ডার', 'Send WhatsApp Renewal Reminder')}" onclick="sendUserRenewalWa('${a.id}')">📲</button>` : '';
           const reset2faBtn = a.twoFactorEnabled ? `<button type="button" class="warn sm" title="${L('ইউজারের 2FA রিসেট করুন', 'Reset User 2FA')}" onclick="resetUser2fa('${a.id}')">🔓 2FA</button>` : '';
-          return `<tr><td><input type="checkbox" class="sa-user-chk row-chk" data-id="${a.id}" ${selectedUserIds.has(a.id) ? 'checked' : ''} onchange="toggleUserSelect('${a.id}',this.checked)"></td><td>AS-${String(a.userNumber || 2).padStart(5, '0')}</td><td><strong>${esc(a.name)}</strong>${verifiedTickHtml(a.username)}${a.twoFactorEnabled ? ' <span class="badge-admin" style="font-size:9.5px" title="2FA Active">🔐</span>' : ''}<br><small>@${esc(a.username)}</small></td><td>${esc(a.email || '—')}<br><small>${esc(a.phone || '—')}</small></td><td>${rB}${bypassB}<br><small class="${exp ? 'bad' : 'muted'}">${esc(planLabelFor(a.plan, a.plan || 'Lifetime'))} ${a.expiryDate ? `(${esc(a.expiryDate)})` : ''}</small></td><td><small>${esc(a.lastLogin || '—')}<br>${L('মোট', 'Total')}: ${num(a.loginCount)}</small></td><td>${stB}</td><td>${roleBtn}${verifyBtn}${renWaBtn}${reset2faBtn}<button type="button" class="secondary sm" title="${a.subscriptionBypass ? L('ফ্রি অনুমতি বন্ধ করুন', 'Revoke Free Pass') : L('ফ্রি অনুমতি দিন (সাবস্ক্রিপশন ছাড়াই চলবে)', 'Grant Free Pass')}" onclick="toggleUserBypass('${a.id}')">${a.subscriptionBypass ? '🔓' : '🆓'}</button><button type="button" class="secondary sm" title="${L('ওয়ার্কস্পেস ইনস্পেক্টর ও ব্যাকআপ', 'Inspect Workspace & Backup')}" onclick="inspectUserWorkspace('${a.id}')">🔍</button><button type="button" class="secondary sm" title="${L('প্রিভিউ', 'Preview')}" onclick="impersonateUser('${a.id}')">👁️</button><button type="button" class="secondary sm" title="${L('+৩০ দিন মেয়াদ', '+30 days')}" onclick="quickExtendUser('${a.id}',30)">${L('+৩০দি', '+30d')}</button><button type="button" class="secondary sm" title="${L('পাসওয়ার্ড রিসেট', 'Reset Password')}" onclick="quickResetUserPass('${a.id}')">🔑</button><button type="button" class="secondary sm" title="${L('রিমোট লগআউট', 'Force Logout')}" onclick="forceLogoutSession('','${esc(a.username)}','${esc(a.name)}')">📤</button><button type="button" class="secondary sm" title="${L('এডিট', 'Edit')}" onclick="openEditUserModal('${a.id}')">✏️</button><button type="button" class="warn sm" onclick="toggleUserStatus('${a.id}')">${a.status === 'active' ? L('ব্লক', 'Block') : (a.status === 'pending' ? `✓ ${L('অ্যাপ্রুভ', 'Approve')}` : L('আনব্লক', 'Unblock'))}</button><button type="button" class="danger sm" onclick="deleteAccount('${a.id}')">✕</button></td></tr>`;
+          return `<tr><td><input type="checkbox" class="sa-user-chk row-chk" data-id="${a.id}" ${selectedUserIds.has(a.id) ? 'checked' : ''} onchange="toggleUserSelect('${a.id}',this.checked)"></td><td>AS-${String(a.userNumber || 2).padStart(5, '0')}</td><td><strong>${esc(a.name)}</strong>${verifiedTickHtml(a.username)}${a.twoFactorEnabled ? ' <span class="badge-admin" style="font-size:9.5px" title="2FA Active">🔐</span>' : ''}<br><small>@${esc(a.username)}</small></td><td>${esc(a.email || '—')}${emailVerB}<br><small>${esc(a.phone || '—')}${phoneVerB}</small></td><td>${rB}${bypassB}<br><small class="${exp ? 'bad' : 'muted'}">${esc(planLabelFor(a.plan, a.plan || 'Lifetime'))} ${a.expiryDate ? `(${esc(a.expiryDate)})` : ''}</small></td><td><small>${esc(a.lastLogin || '—')}<br>${L('মোট', 'Total')}: ${num(a.loginCount)}</small></td><td>${stB}</td><td>${roleBtn}${verifyBtn}${contactVerBtns}${renWaBtn}${reset2faBtn}<button type="button" class="secondary sm" title="${a.subscriptionBypass ? L('ফ্রি অনুমতি বন্ধ করুন', 'Revoke Free Pass') : L('ফ্রি অনুমতি দিন (সাবস্ক্রিপশন ছাড়াই চলবে)', 'Grant Free Pass')}" onclick="toggleUserBypass('${a.id}')">${a.subscriptionBypass ? '🔓' : '🆓'}</button><button type="button" class="secondary sm" title="${L('ওয়ার্কস্পেস ইনস্পেক্টর ও ব্যাকআপ', 'Inspect Workspace & Backup')}" onclick="inspectUserWorkspace('${a.id}')">🔍</button><button type="button" class="secondary sm" title="${L('প্রিভিউ', 'Preview')}" onclick="impersonateUser('${a.id}')">👁️</button><button type="button" class="secondary sm" title="${L('+৩০ দিন মেয়াদ', '+30 days')}" onclick="quickExtendUser('${a.id}',30)">${L('+৩০দি', '+30d')}</button><button type="button" class="secondary sm" title="${L('পাসওয়ার্ড রিসেট', 'Reset Password')}" onclick="quickResetUserPass('${a.id}')">🔑</button><button type="button" class="secondary sm" title="${L('রিমোট লগআউট', 'Force Logout')}" onclick="forceLogoutSession('','${esc(a.username)}','${esc(a.name)}')">📤</button><button type="button" class="secondary sm" title="${L('এডিট', 'Edit')}" onclick="openEditUserModal('${a.id}')">✏️</button><button type="button" class="warn sm" onclick="toggleUserStatus('${a.id}')">${a.status === 'active' ? L('ব্লক', 'Block') : (a.status === 'pending' ? `✓ ${L('অ্যাপ্রুভ', 'Approve')}` : L('আনব্লক', 'Unblock'))}</button><button type="button" class="danger sm" onclick="deleteAccount('${a.id}')">✕</button></td></tr>`;
         }).join('') || (saRowHtml ? '' : `<tr><td colspan="8">${L('কোনো ইউজার মেলেনি', 'No matching users')}</td></tr>`);
       updateUserBulkBar();
     }
@@ -18198,6 +18266,24 @@ function syncActiveAccount2faState(enabled, recoveryRemaining = 0) {
   }
 }
 
+function setSec2faMsg(text, tone = '') {
+  const el = $('sec2faMsg');
+  if (!el) return;
+  el.textContent = text || '';
+  el.style.color = tone === 'err' ? '#dc2626' : (tone === 'ok' ? '#059669' : 'var(--muted)');
+}
+
+window.openTwoFactorSecurityPanel = () => {
+  const passBtn = document.querySelector('[data-settings-panel="passwordPanel"]');
+  if (passBtn) passBtn.click();
+  setTimeout(() => {
+    refreshMySecurity2faUi();
+    $('sec2faBox')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (activeAccount?.twoFactorEnabled) $('sec2faDisablePass')?.focus();
+    else $('sec2faStartPass')?.focus();
+  }, 60);
+};
+
 window.refreshMySecurity2faUi = () => {
   const box = $('sec2faBox');
   if (!box) return;
@@ -18220,55 +18306,118 @@ window.refreshMySecurity2faUi = () => {
   }
 };
 
-window.startTwoFactorSetup = async () => {
-  if (!serverAuthToken || !navigator.onLine) return toast(L('2FA সেটআপের জন্য সার্ভার অনলাইন লগইন প্রয়োজন', 'Online server sign-in required for 2FA setup'), 'warn');
-  const password = $('sec2faStartPass')?.value || '';
-  if (!password) return toast(L('আগে বর্তমান পাসওয়ার্ড দিন!', 'Enter your current password first!'), 'warn');
-  try {
-    const r = await serverFetch('/api/auth/2fa/setup', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password })
-    });
-    const d = await r.json();
-    if (!r.ok || !d.ok) return toast(d.error || L('2FA সেটআপ শুরু ব্যর্থ', 'Failed to start 2FA setup'), 'error');
-    if ($('sec2faStartPass')) $('sec2faStartPass').value = '';
-    if ($('sec2faQrCanvas')) drawQrToCanvas($('sec2faQrCanvas'), d.otpauthUrl || '');
-    if ($('sec2faManualKey')) $('sec2faManualKey').textContent = d.manualSecret || '--';
-    if ($('sec2faQrArea')) $('sec2faQrArea').style.display = 'flex';
-    if ($('sec2faConfirmCode')) { $('sec2faConfirmCode').value = ''; setTimeout(() => $('sec2faConfirmCode')?.focus(), 50); }
-    toast(L('QR কোড স্ক্যান করে ৬ সংখ্যার কোড দিন', 'Scan the QR code and enter the 6-digit code'));
-  } catch (_) {
-    toast(L('সার্ভার সংযোগে সমস্যা হয়েছে', 'Server connection failed'), 'error');
+window.cancelTwoFactorSetup = async btn => {
+  if ($('sec2faQrArea')) $('sec2faQrArea').style.display = 'none';
+  if ($('sec2faConfirmCode')) $('sec2faConfirmCode').value = '';
+  if ($('sec2faManualKey')) $('sec2faManualKey').textContent = '--';
+  if ($('sec2faStartPass')) { $('sec2faStartPass').value = ''; rearmNoAutofill($('sec2faStartPass')); }
+  setSec2faMsg(L('2FA সেটআপ বাতিল করা হয়েছে।', '2FA setup cancelled.'));
+  if (serverAuthToken && navigator.onLine) {
+    try {
+      await serverFetch('/api/auth/2fa/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    } catch (_) {}
   }
+  if (btn && typeof btn.blur === 'function') btn.blur();
 };
 
-window.confirmTwoFactorSetup = async () => {
-  if (!serverAuthToken || !navigator.onLine) return;
-  const code = ($('sec2faConfirmCode')?.value || '').trim();
-  if (!code) return toast(L('৬ সংখ্যার Authenticator কোড দিন!', 'Enter the 6-digit Authenticator code!'), 'warn');
-  try {
-    const r = await serverFetch('/api/auth/2fa/confirm', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code })
-    });
-    const d = await r.json();
-    if (!r.ok || !d.ok) return toast(d.error || L('কোড যাচাই ব্যর্থ হয়েছে', 'Code verification failed'), 'error');
-    const codes = Array.isArray(d.recoveryCodes) ? d.recoveryCodes : [];
-    lastGenerated2faRecovery = codes;
-    syncActiveAccount2faState(true, codes.length);
-    if ($('sec2faConfirmCode')) $('sec2faConfirmCode').value = '';
-    if ($('sec2faQrArea')) $('sec2faQrArea').style.display = 'none';
-    if ($('sec2faRecoveryGrid')) {
-      $('sec2faRecoveryGrid').innerHTML = codes.map(c => `<div class="twofa-code-chip">${esc(c)}</div>`).join('');
-    }
-    refreshMySecurity2faUi();
-    logActivity(L('🔐 Google Authenticator 2FA চালু করা হয়েছে', '🔐 Enabled Google Authenticator 2FA'));
-    toast(L('🔐 2FA সফলভাবে চালু হয়েছে! রিকভারি কোডগুলো সংরক্ষণ করুন।', '🔐 2FA enabled! Save your recovery codes securely.'));
-  } catch (_) {
-    toast(L('সার্ভার সংযোগে সমস্যা হয়েছে', 'Server connection failed'), 'error');
+window.closeTwoFactorRecoveryBox = () => {
+  lastGenerated2faRecovery = [];
+  if ($('sec2faRecoveryArea')) $('sec2faRecoveryArea').style.display = 'none';
+  if ($('sec2faRecoveryGrid')) $('sec2faRecoveryGrid').innerHTML = '';
+};
+
+window.startTwoFactorSetup = async btn => {
+  if (!serverAuthToken || !navigator.onLine) {
+    const msg = L('2FA সেটআপের জন্য সার্ভার অনলাইন লগইন প্রয়োজন', 'Online server sign-in required for 2FA setup');
+    setSec2faMsg(msg, 'err');
+    return toast(msg, 'warn');
   }
+  const password = $('sec2faStartPass')?.value || '';
+  if (!password) {
+    const msg = L('আগে আপনার বর্তমান পাসওয়ার্ড লিখুন!', 'Enter your current password first!');
+    setSec2faMsg(msg, 'err');
+    $('sec2faStartPass')?.focus();
+    return toast(msg, 'warn');
+  }
+  await withBtnLoading(btn, L('⏳ চালু হচ্ছে...', '⏳ Starting...'), async () => {
+    setSec2faMsg('');
+    try {
+      const r = await serverFetch('/api/auth/2fa/setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) {
+        const msg = d.error || L('2FA সেটআপ শুরু ব্যর্থ', 'Failed to start 2FA setup');
+        setSec2faMsg(msg, 'err');
+        return toast(msg, 'error');
+      }
+      if ($('sec2faStartPass')) { $('sec2faStartPass').value = ''; rearmNoAutofill($('sec2faStartPass')); }
+      try {
+        if ($('sec2faQrCanvas')) drawQrToCanvas($('sec2faQrCanvas'), d.otpauthUrl || '');
+      } catch (qrErr) {
+        console.warn('2FA QR render fallback to manual key', qrErr);
+      }
+      if ($('sec2faManualKey')) $('sec2faManualKey').textContent = d.manualSecret || '--';
+      if ($('sec2faQrArea')) $('sec2faQrArea').style.display = 'flex';
+      if ($('sec2faConfirmCode')) { $('sec2faConfirmCode').value = ''; setTimeout(() => $('sec2faConfirmCode')?.focus(), 50); }
+      const okMsg = L('QR কোড স্ক্যান করে বা ম্যানুয়াল কী বসিয়ে ৬ সংখ্যার কোড দিন।', 'Scan QR or copy manual key, then enter the 6-digit code.');
+      setSec2faMsg(okMsg, 'ok');
+      toast(okMsg);
+    } catch (_) {
+      const msg = L('সার্ভার সংযোগে সমস্যা হয়েছে — ইন্টারনেট চেক করে আবার চেষ্টা করুন।', 'Server connection failed — check internet and retry.');
+      setSec2faMsg(msg, 'err');
+      toast(msg, 'error');
+    }
+  });
+};
+
+window.confirmTwoFactorSetup = async btn => {
+  if (!serverAuthToken || !navigator.onLine) {
+    const msg = L('সার্ভার সংযোগ প্রয়োজন', 'Server connection required');
+    setSec2faMsg(msg, 'err');
+    return toast(msg, 'warn');
+  }
+  const code = ($('sec2faConfirmCode')?.value || '').trim().replace(/\s+/g, '');
+  if (!code) {
+    const msg = L('৬ সংখ্যার Authenticator কোড দিন!', 'Enter the 6-digit Authenticator code!');
+    setSec2faMsg(msg, 'err');
+    $('sec2faConfirmCode')?.focus();
+    return toast(msg, 'warn');
+  }
+  await withBtnLoading(btn, L('⏳ যাচাই হচ্ছে...', '⏳ Verifying...'), async () => {
+    try {
+      const r = await serverFetch('/api/auth/2fa/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) {
+        const msg = d.error || L('কোড যাচাই ব্যর্থ হয়েছে', 'Code verification failed');
+        setSec2faMsg(msg, 'err');
+        return toast(msg, 'error');
+      }
+      const codes = Array.isArray(d.recoveryCodes) ? d.recoveryCodes : [];
+      lastGenerated2faRecovery = codes;
+      syncActiveAccount2faState(true, codes.length);
+      if ($('sec2faConfirmCode')) $('sec2faConfirmCode').value = '';
+      if ($('sec2faQrArea')) $('sec2faQrArea').style.display = 'none';
+      if ($('sec2faRecoveryGrid')) {
+        $('sec2faRecoveryGrid').innerHTML = codes.map(c => `<div class="twofa-code-chip">${esc(c)}</div>`).join('');
+      }
+      refreshMySecurity2faUi();
+      logActivity(L('🔐 Google Authenticator 2FA চালু করা হয়েছে', '🔐 Enabled Google Authenticator 2FA'));
+      const okMsg = L('🔐 2FA সফলভাবে চালু হয়েছে! নিচের রিকভারি কোডগুলো নিরাপদে সংরক্ষণ করুন।', '🔐 2FA enabled! Save your recovery codes securely below.');
+      setSec2faMsg(okMsg, 'ok');
+      toast(okMsg);
+    } catch (_) {
+      const msg = L('সার্ভার সংযোগে সমস্যা হয়েছে', 'Server connection failed');
+      setSec2faMsg(msg, 'err');
+      toast(msg, 'error');
+    }
+  });
 };
 
 window.copyTwoFactorRecoveryCodes = () => {
@@ -18276,30 +18425,48 @@ window.copyTwoFactorRecoveryCodes = () => {
   copyText(lastGenerated2faRecovery.join('\n'), L('2FA রিকভারি কোড', '2FA Recovery Codes'));
 };
 
-window.disableTwoFactorSetup = async () => {
-  if (!serverAuthToken || !navigator.onLine) return;
+window.disableTwoFactorSetup = async btn => {
+  if (!serverAuthToken || !navigator.onLine) {
+    const msg = L('সার্ভার সংযোগ প্রয়োজন', 'Server connection required');
+    setSec2faMsg(msg, 'err');
+    return toast(msg, 'warn');
+  }
   const password = $('sec2faDisablePass')?.value || '';
   const code = ($('sec2faDisableCode')?.value || '').trim();
-  if (!password || !code) return toast(L('পাসওয়ার্ড এবং 2FA / রিকভারি কোড দিন!', 'Enter password and 2FA / recovery code!'), 'warn');
-  if (!(await askConfirm(L('অ্যাকাউন্ট থেকে ২-ধাপের 2FA সুরক্ষা বন্ধ করবেন?', 'Disable 2FA protection on your account?')))) return;
-  try {
-    const r = await serverFetch('/api/auth/2fa/disable', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password, code })
-    });
-    const d = await r.json();
-    if (!r.ok || !d.ok) return toast(d.error || L('2FA বন্ধ করতে ব্যর্থ', 'Failed to disable 2FA'), 'error');
-    lastGenerated2faRecovery = [];
-    syncActiveAccount2faState(false, 0);
-    if ($('sec2faDisablePass')) $('sec2faDisablePass').value = '';
-    if ($('sec2faDisableCode')) $('sec2faDisableCode').value = '';
-    refreshMySecurity2faUi();
-    logActivity(L('🔓 2FA নিরাপত্তা বন্ধ করা হয়েছে', '🔓 Disabled 2FA protection'));
-    toast(L('🔓 2FA বন্ধ করা হয়েছে', '🔓 2FA disabled'), 'warn');
-  } catch (_) {
-    toast(L('সার্ভার সংযোগে সমস্যা হয়েছে', 'Server connection failed'), 'error');
+  if (!password || !code) {
+    const msg = L('পাসওয়ার্ড এবং 2FA / রিকভারি কোড দিন!', 'Enter password and 2FA / recovery code!');
+    setSec2faMsg(msg, 'err');
+    return toast(msg, 'warn');
   }
+  if (!(await askConfirm(L('অ্যাকাউন্ট থেকে ২-ধাপের 2FA সুরক্ষা বন্ধ করবেন?', 'Disable 2FA protection on your account?')))) return;
+  await withBtnLoading(btn, L('⏳ বন্ধ হচ্ছে...', '⏳ Disabling...'), async () => {
+    try {
+      const r = await serverFetch('/api/auth/2fa/disable', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password, code })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) {
+        const msg = d.error || L('2FA বন্ধ করতে ব্যর্থ', 'Failed to disable 2FA');
+        setSec2faMsg(msg, 'err');
+        return toast(msg, 'error');
+      }
+      lastGenerated2faRecovery = [];
+      syncActiveAccount2faState(false, 0);
+      if ($('sec2faDisablePass')) { $('sec2faDisablePass').value = ''; rearmNoAutofill($('sec2faDisablePass')); }
+      if ($('sec2faDisableCode')) $('sec2faDisableCode').value = '';
+      refreshMySecurity2faUi();
+      logActivity(L('🔓 2FA নিরাপত্তা বন্ধ করা হয়েছে', '🔓 Disabled 2FA protection'));
+      const okMsg = L('🔓 2FA নিরাপত্তা বন্ধ করা হয়েছে', '🔓 2FA protection disabled');
+      setSec2faMsg(okMsg, 'ok');
+      toast(okMsg, 'warn');
+    } catch (_) {
+      const msg = L('সার্ভার সংযোগে সমস্যা হয়েছে', 'Server connection failed');
+      setSec2faMsg(msg, 'err');
+      toast(msg, 'error');
+    }
+  });
 };
 
 window.resetUser2fa = async userId => {
@@ -18315,6 +18482,289 @@ window.resetUser2fa = async userId => {
     logActivity(L(`🔓 ইউজারের 2FA রিসেট: ${d.account?.username || userId}`, `🔓 Reset user 2FA: ${d.account?.username || userId}`));
     renderAdminPanel();
     toast(L('🔓 ইউজারের 2FA সফলভাবে রিসেট হয়েছে', '🔓 User 2FA reset successfully'));
+  } catch (_) {
+    toast(L('সার্ভার সংযোগে সমস্যা হয়েছে', 'Server connection failed'), 'error');
+  }
+};
+
+// === v82-59: EMAIL (GMAIL OTP) & PHONE NUMBER VERIFICATION ===
+let cachedAdminWaForVerify = '';
+
+function syncActiveAccountContactFlags(accData) {
+  if (!activeAccount || !accData) return;
+  activeAccount.email = accData.email ?? activeAccount.email;
+  activeAccount.phone = accData.phone ?? activeAccount.phone;
+  activeAccount.emailVerified = Boolean(accData.emailVerified);
+  activeAccount.emailVerifiedAt = Number(accData.emailVerifiedAt || 0);
+  activeAccount.phoneVerified = Boolean(accData.phoneVerified);
+  activeAccount.phoneVerifiedAt = Number(accData.phoneVerifiedAt || 0);
+  try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (_) {}
+  const p = readProfile();
+  try {
+    localStorage.setItem(PROFILEKEY, JSON.stringify({
+      ...p,
+      email: activeAccount.email || p.email || '',
+      phone: activeAccount.phone || p.phone || ''
+    }));
+  } catch (_) {}
+  if (activeAccount.id && activeAccount.id !== 'legacy-super-admin') {
+    const accs = readLocalAccounts(), idx = accs.findIndex(a => a.id === activeAccount.id);
+    if (idx !== -1) {
+      accs[idx] = { ...accs[idx], ...accData };
+      localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs));
+    }
+  }
+}
+
+window.refreshContactVerifyUi = () => {
+  if (!$('contactVerifyCard')) return;
+  const p = activeAccount ? readProfile() : {};
+  const emailVal = String($('profileEmail')?.value || p.email || activeAccount?.email || '').trim();
+  const phoneVal = String($('profilePhone')?.value || p.phone || activeAccount?.phone || '').trim();
+  const eVer = Boolean(activeAccount?.emailVerified);
+  const pVer = Boolean(activeAccount?.phoneVerified);
+
+  if ($('emailVerifyTarget')) $('emailVerifyTarget').textContent = emailVal || L('ইমেইল যোগ করা হয়নি — উপরে লিখে সেভ বা কোড পাঠান', 'No email set — enter above');
+  if ($('emailVerifyBadge')) {
+    $('emailVerifyBadge').className = eVer ? 'badge-success' : 'badge-warn';
+    $('emailVerifyBadge').textContent = eVer ? L('ভেরিফাইড ✅', 'Verified ✅') : L('ভেরিফাই করা হয়নি', 'Not Verified');
+  }
+  if ($('sendEmailOtpBtn')) {
+    $('sendEmailOtpBtn').textContent = eVer ? L('🔄 নতুন Gmail ভেরিফাই', '🔄 Re-verify Gmail') : L('📧 Gmail কোড পাঠান', '📧 Send Gmail Code');
+  }
+
+  if ($('phoneVerifyTarget')) $('phoneVerifyTarget').textContent = phoneVal || L('মোবাইল নম্বর যোগ করা হয়নি — উপরে লিখুন', 'No phone set — enter above');
+  if ($('phoneVerifyBadge')) {
+    $('phoneVerifyBadge').className = pVer ? 'badge-success' : 'badge-warn';
+    $('phoneVerifyBadge').textContent = pVer ? L('ভেরিফাইড ✅', 'Verified ✅') : L('ভেরিফাই করা হয়নি', 'Not Verified');
+  }
+  if ($('sendPhoneOtpBtn')) {
+    $('sendPhoneOtpBtn').textContent = pVer ? L('🔄 নতুন নম্বর ভেরিফাই', '🔄 Re-verify Phone') : L('📱 SMS কোড পাঠান', '📱 Send SMS Code');
+  }
+  if ($('waPhoneVerifyBtn') && isSuperAdmin()) {
+    $('waPhoneVerifyBtn').style.display = 'none';
+  }
+};
+
+window.cancelContactOtpBox = channel => {
+  if (channel === 'email') {
+    if ($('emailVerifyOtpWrap')) $('emailVerifyOtpWrap').style.display = 'none';
+    if ($('emailVerifyCodeInput')) $('emailVerifyCodeInput').value = '';
+    if ($('emailVerifyMsg')) $('emailVerifyMsg').textContent = '';
+  } else {
+    if ($('phoneVerifyOtpWrap')) $('phoneVerifyOtpWrap').style.display = 'none';
+    if ($('phoneVerifyCodeInput')) $('phoneVerifyCodeInput').value = '';
+    if ($('phoneVerifyMsg')) $('phoneVerifyMsg').textContent = '';
+  }
+};
+
+window.sendEmailVerifyOtp = async btn => {
+  const msgEl = $('emailVerifyMsg');
+  const setMsg = (txt, err) => { if (msgEl) { msgEl.textContent = txt || ''; msgEl.style.color = err ? '#dc2626' : '#059669'; } };
+  if (!serverAuthToken || !navigator.onLine) {
+    const m = L('Gmail ভেরিফাই করতে সার্ভার অনলাইন সংযোগ প্রয়োজন', 'Online connection required for Gmail verification');
+    setMsg(m, true);
+    return toast(m, 'warn');
+  }
+  const email = String($('profileEmail')?.value || readProfile().email || activeAccount?.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    const m = L('উপরের বক্সে সঠিক Gmail / ইমেইল ঠিকানা লিখুন।', 'Enter a valid Gmail / email address above.');
+    setMsg(m, true);
+    $('profileEmail')?.focus();
+    return toast(m, 'warn');
+  }
+  await withBtnLoading(btn, L('⏳ পাঠানো হচ্ছে...', '⏳ Sending...'), async () => {
+    setMsg('');
+    try {
+      const r = await serverFetch('/api/auth/verify-email/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) {
+        const m = d.error || L('ইমেইল কোড পাঠানো যায়নি', 'Could not send email code');
+        setMsg(m, true);
+        return toast(m, d.emailNotConfigured ? 'warn' : 'error');
+      }
+      if ($('emailVerifyOtpWrap')) $('emailVerifyOtpWrap').style.display = 'flex';
+      if ($('emailVerifyCodeInput')) { $('emailVerifyCodeInput').value = ''; setTimeout(() => $('emailVerifyCodeInput')?.focus(), 50); }
+      const m = L(`✅ ${d.maskedTarget || email}-এ ৬ সংখ্যার OTP পাঠানো হয়েছে (Spam/Inbox দেখুন)।`, `✅ 6-digit OTP sent to ${d.maskedTarget || email} (check Inbox/Spam).`);
+      setMsg(m, false);
+      toast(m);
+    } catch (_) {
+      const m = L('সার্ভার সংযোগে সমস্যা হয়েছে', 'Server connection failed');
+      setMsg(m, true);
+      toast(m, 'error');
+    }
+  });
+};
+
+window.confirmEmailVerifyOtp = async btn => {
+  const msgEl = $('emailVerifyMsg');
+  const setMsg = (txt, err) => { if (msgEl) { msgEl.textContent = txt || ''; msgEl.style.color = err ? '#dc2626' : '#059669'; } };
+  const code = ($('emailVerifyCodeInput')?.value || '').trim().replace(/\s+/g, '');
+  if (!code) {
+    const m = L('Gmail-এ পাওয়া ৬ সংখ্যার কোড লিখুন।', 'Enter the 6-digit code sent to your Gmail.');
+    setMsg(m, true);
+    $('emailVerifyCodeInput')?.focus();
+    return toast(m, 'warn');
+  }
+  await withBtnLoading(btn, L('⏳ যাচাই হচ্ছে...', '⏳ Verifying...'), async () => {
+    try {
+      const r = await serverFetch('/api/auth/verify-email/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) {
+        const m = d.error || L('কোডটি সঠিক নয়', 'Invalid verification code');
+        setMsg(m, true);
+        return toast(m, 'error');
+      }
+      if (d.account) syncActiveAccountContactFlags(d.account);
+      if ($('emailVerifyOtpWrap')) $('emailVerifyOtpWrap').style.display = 'none';
+      if ($('emailVerifyCodeInput')) $('emailVerifyCodeInput').value = '';
+      updateHeaderAndProfile();
+      refreshContactVerifyUi();
+      logActivity(L('✅ Gmail ইমেইল ভেরিফাই সম্পন্ন', '✅ Gmail email verified'));
+      const m = L('✅ আপনার Gmail / ইমেইল সফলভাবে ভেরিফাইড হয়েছে!', '✅ Your Gmail / email is now verified!');
+      setMsg(m, false);
+      toast(m);
+    } catch (_) {
+      const m = L('সার্ভার সংযোগে সমস্যা হয়েছে', 'Server connection failed');
+      setMsg(m, true);
+      toast(m, 'error');
+    }
+  });
+};
+
+window.sendPhoneVerifyOtp = async btn => {
+  const msgEl = $('phoneVerifyMsg');
+  const setMsg = (txt, err) => { if (msgEl) { msgEl.textContent = txt || ''; msgEl.style.color = err ? '#dc2626' : '#059669'; } };
+  if (!serverAuthToken || !navigator.onLine) {
+    const m = L('নম্বর ভেরিফাই করতে অনলাইন সংযোগ প্রয়োজন', 'Online connection required for phone verification');
+    setMsg(m, true);
+    return toast(m, 'warn');
+  }
+  const phone = String($('profilePhone')?.value || readProfile().phone || activeAccount?.phone || '').trim();
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 10 || digits.length > 15) {
+    const m = L('উপরের বক্সে সঠিক মোবাইল নম্বর লিখুন (যেমন: 017XXXXXXXX)।', 'Enter a valid mobile number above (e.g. 017XXXXXXXX).');
+    setMsg(m, true);
+    $('profilePhone')?.focus();
+    return toast(m, 'warn');
+  }
+  await withBtnLoading(btn, L('⏳ পাঠানো হচ্ছে...', '⏳ Sending...'), async () => {
+    setMsg('');
+    try {
+      const r = await serverFetch('/api/auth/verify-phone/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) {
+        if (d.smsNotConfigured) {
+          cachedAdminWaForVerify = String(d.adminWhatsapp || '');
+          if ($('waPhoneVerifyBtn') && !isSuperAdmin()) $('waPhoneVerifyBtn').style.display = 'inline-flex';
+        }
+        const m = d.error || L('SMS কোড পাঠানো যায়নি', 'Could not send SMS code');
+        setMsg(m, true);
+        return toast(m, d.smsNotConfigured ? 'warn' : 'error');
+      }
+      if ($('phoneVerifyOtpWrap')) $('phoneVerifyOtpWrap').style.display = 'flex';
+      if ($('phoneVerifyCodeInput')) { $('phoneVerifyCodeInput').value = ''; setTimeout(() => $('phoneVerifyCodeInput')?.focus(), 50); }
+      const m = L(`✅ ${d.maskedTarget || phone} নম্বরে ৬ সংখ্যার SMS OTP পাঠানো হয়েছে।`, `✅ 6-digit SMS OTP sent to ${d.maskedTarget || phone}.`);
+      setMsg(m, false);
+      toast(m);
+    } catch (_) {
+      const m = L('সার্ভার সংযোগে সমস্যা হয়েছে', 'Server connection failed');
+      setMsg(m, true);
+      toast(m, 'error');
+    }
+  });
+};
+
+window.confirmPhoneVerifyOtp = async btn => {
+  const msgEl = $('phoneVerifyMsg');
+  const setMsg = (txt, err) => { if (msgEl) { msgEl.textContent = txt || ''; msgEl.style.color = err ? '#dc2626' : '#059669'; } };
+  const code = ($('phoneVerifyCodeInput')?.value || '').trim().replace(/\s+/g, '');
+  if (!code) {
+    const m = L('SMS-এ পাওয়া ৬ সংখ্যার কোড লিখুন।', 'Enter the 6-digit SMS verification code.');
+    setMsg(m, true);
+    $('phoneVerifyCodeInput')?.focus();
+    return toast(m, 'warn');
+  }
+  await withBtnLoading(btn, L('⏳ যাচাই হচ্ছে...', '⏳ Verifying...'), async () => {
+    try {
+      const r = await serverFetch('/api/auth/verify-phone/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) {
+        const m = d.error || L('কোডটি সঠিক নয়', 'Invalid SMS code');
+        setMsg(m, true);
+        return toast(m, 'error');
+      }
+      if (d.account) syncActiveAccountContactFlags(d.account);
+      if ($('phoneVerifyOtpWrap')) $('phoneVerifyOtpWrap').style.display = 'none';
+      if ($('phoneVerifyCodeInput')) $('phoneVerifyCodeInput').value = '';
+      updateHeaderAndProfile();
+      refreshContactVerifyUi();
+      logActivity(L('✅ মোবাইল নম্বর ভেরিফাই সম্পন্ন', '✅ Mobile phone verified'));
+      const m = L('✅ আপনার মোবাইল নম্বর সফলভাবে ভেরিফাইড হয়েছে!', '✅ Your mobile number is now verified!');
+      setMsg(m, false);
+      toast(m);
+    } catch (_) {
+      const m = L('সার্ভার সংযোগে সমস্যা হয়েছে', 'Server connection failed');
+      setMsg(m, true);
+      toast(m, 'error');
+    }
+  });
+};
+
+window.requestWhatsappPhoneVerify = () => {
+  const phone = String($('profilePhone')?.value || readProfile().phone || activeAccount?.phone || '').trim();
+  const uname = String(activeAccount?.username || 'user');
+  const name = String(activeAccount?.name || readProfile().name || uname);
+  const waNum = cachedAdminWaForVerify || '';
+  if (!waNum) return toast(L('অ্যাডমিনের WhatsApp নম্বর সেট করা নেই — সরাসরি সাপোর্ট মেসেজ পাঠান', 'Admin WhatsApp not set — contact Admin support'), 'warn');
+  const text = `আসসালামু আলাইকুম অ্যাডমিন, আমার Ads হিসাব অ্যাকাউন্ট (@${uname} / ${name}) এর মোবাইল নম্বর (${phone}) ভেরিফাই করে দিন।`;
+  const a = document.createElement('a');
+  a.href = `https://wa.me/${waNum}?text=${encodeURIComponent(text)}`;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+};
+
+window.toggleUserContactVerified = async (userId, channel, nextVerified) => {
+  if (!isSuperAdmin() || !userId) return;
+  if (!serverAuthToken || !navigator.onLine) return toast(L('সার্ভার সংযোগ প্রয়োজন', 'Server connection required'), 'error');
+  try {
+    const r = await serverFetch(`/api/superadmin/users/${encodeURIComponent(userId)}/verify-contact`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel, verified: Boolean(nextVerified) })
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) return toast(d.error || L('আপডেট ব্যর্থ', 'Update failed'), 'error');
+    if (userId === 'legacy-super-admin' && activeAccount?.id === 'legacy-super-admin' && d.account) {
+      syncActiveAccountContactFlags(d.account);
+    } else if (d.account) {
+      const accs = readLocalAccounts(), idx = accs.findIndex(a => a.id === userId);
+      if (idx !== -1) { accs[idx] = { ...accs[idx], ...d.account }; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs)); }
+    }
+    updateHeaderAndProfile();
+    renderAdminPanel();
+    toast(nextVerified
+      ? (channel === 'email' ? L('📧 ইমেইল ভেরিফাইড করা হয়েছে', '📧 Email marked verified') : L('📱 মোবাইল ভেরিফাইড করা হয়েছে', '📱 Phone marked verified'))
+      : L('ভেরিফিকেশন বাতিল করা হয়েছে', 'Verification removed'), nextVerified ? 'success' : 'warn');
   } catch (_) {
     toast(L('সার্ভার সংযোগে সমস্যা হয়েছে', 'Server connection failed'), 'error');
   }

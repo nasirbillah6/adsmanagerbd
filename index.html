@@ -10,7 +10,7 @@
 <meta property="og:title" content="Ads হিসাব ম্যানেজার Pro">
 <meta property="og:description" content="Manage Meta, Google, YouTube & TikTok Ads clients, USD cards, billing, P&L, and 1-click WhatsApp broadcasts.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="./style.css?v=82-58" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-58';}">
+<link rel="stylesheet" href="./style.css?v=82-59" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-59';}">
 <script>if(location.protocol!=='file:'){var _m=document.createElement('link');_m.rel='manifest';_m.href='./manifest.json';document.head.appendChild(_m);}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%233157e8'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial' font-size='24' font-weight='bold'%3EAds%3C/text%3E%3C/svg%3E">
 <style>
@@ -66,7 +66,10 @@
       <div class="field"><label id="uiUserLabel">ইউজারনেম / ইমেইল / মোবাইল</label><input id="loginUser" type="text" name="ads_login_ident" autocomplete="off" placeholder="ইউজারনেম, ইমেইল বা মোবাইল নম্বর" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"></div>
       <div class="field"><label id="uiPassLabel">পাসওয়ার্ড</label><div class="password-container"><input id="loginPass" type="password" name="ads_login_secret" autocomplete="new-password" placeholder="পাসওয়ার্ড লিখুন" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('loginPass', this)">👁</button></div></div>
       <div id="login2faBox" style="display:none;margin-top:8px;padding:10px;border-radius:10px;background:rgba(49,87,232,.07);border:1px solid rgba(49,87,232,.28)">
-        <label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px">🔐 2FA Authenticator / রিকভারি কোড *</label>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+          <label style="font-size:12px;font-weight:700;margin:0">🔐 2FA Authenticator / রিকভারি কোড *</label>
+          <button type="button" class="secondary sm" style="margin:0;padding:3px 9px;font-size:11px" onclick="cancelLogin2faPrompt()">✕ বাতিল</button>
+        </div>
         <input id="login2faCode" type="text" autocomplete="one-time-code" placeholder="৬ সংখ্যার OTP অথবা রিকভারি কোড" style="margin:0">
         <small class="muted" style="display:block;margin-top:4px;font-size:11px">Google Authenticator থেকে ৬ সংখ্যার কোড অথবা ৮-অক্ষরের রিকভারি কোড দিন</small>
       </div>
@@ -2802,10 +2805,50 @@
               <div class="tablewrap" style="max-height:170px;margin:0"><table><thead><tr><th>রেফার্ড ইউজার</th><th>সময়</th><th>অবস্থা</th><th>বোনাস</th></tr></thead><tbody id="userReferralRows"></tbody></table></div>
             </div>
             <form id="profileForm"><div class="grid"><div class="field"><label>নাম *</label><input id="profileName" required></div><div class="field"><label>ইমেইল</label><input id="profileEmail" type="email"></div><div class="field"><label>মোবাইল</label><input id="profilePhone" type="tel"></div><div class="field"><label>ছবির লিংক (URL)</label><input id="profilePicInput" placeholder="https://..."></div><div class="field"><label>গ্যালারি থেকে আপলোড</label><input id="profilePicFile" type="file" accept="image/*" style="padding:6px"></div><div class="field"><label>পাবলিক বায়ো / স্পেশালিটি</label><input id="profileBio" placeholder="যেমন: Meta Ads Expert & Media Buyer"></div></div><button type="submit">প্রোফাইল আপডেট</button></form>
+            <div id="contactVerifyCard" class="card-add-box" style="margin-top:14px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+                <div><strong style="font-size:14px">✅ ইমেইল (Gmail) ও মোবাইল নম্বর ভেরিফিকেশন</strong><br><small class="muted">আপনার Gmail ও মোবাইল নম্বর ভেরিফাই করে অ্যাকাউন্ট আরও নিরাপদ রাখুন</small></div>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(255px,1fr));gap:12px">
+                <div style="padding:12px;border-radius:10px;background:var(--surface);border:1px solid var(--line)">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px">
+                    <strong style="font-size:13px">📧 Gmail / ইমেইল</strong>
+                    <span id="emailVerifyBadge" class="badge-warn">ভেরিফাই করা হয়নি</span>
+                  </div>
+                  <div id="emailVerifyTarget" style="font-size:12px;color:var(--muted);margin-bottom:8px;word-break:break-all">—</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                    <button type="button" id="sendEmailOtpBtn" class="sm" style="margin:0" onclick="sendEmailVerifyOtp(this)">📧 Gmail কোড পাঠান</button>
+                  </div>
+                  <div id="emailVerifyOtpWrap" style="display:none;margin-top:8px;gap:6px;align-items:center;flex-wrap:wrap">
+                    <input id="emailVerifyCodeInput" type="text" inputmode="numeric" maxlength="8" placeholder="৬ সংখ্যার ইমেইল কোড" style="width:155px;margin:0">
+                    <button type="button" class="sm" style="margin:0;background:#059669" onclick="confirmEmailVerifyOtp(this)">✓ যাচাই</button>
+                    <button type="button" class="secondary sm" style="margin:0" onclick="cancelContactOtpBox('email')">✕</button>
+                  </div>
+                  <div id="emailVerifyMsg" style="font-size:11.5px;margin-top:6px;font-weight:600;line-height:1.4"></div>
+                </div>
+                <div style="padding:12px;border-radius:10px;background:var(--surface);border:1px solid var(--line)">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px">
+                    <strong style="font-size:13px">📱 মোবাইল নম্বর</strong>
+                    <span id="phoneVerifyBadge" class="badge-warn">ভেরিফাই করা হয়নি</span>
+                  </div>
+                  <div id="phoneVerifyTarget" style="font-size:12px;color:var(--muted);margin-bottom:8px;word-break:break-all">—</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                    <button type="button" id="sendPhoneOtpBtn" class="sm" style="margin:0" onclick="sendPhoneVerifyOtp(this)">📱 SMS কোড পাঠান</button>
+                    <button type="button" id="waPhoneVerifyBtn" class="wa-btn sm" style="margin:0;display:none" onclick="requestWhatsappPhoneVerify()">💬 WhatsApp ভেরিফাই</button>
+                  </div>
+                  <div id="phoneVerifyOtpWrap" style="display:none;margin-top:8px;gap:6px;align-items:center;flex-wrap:wrap">
+                    <input id="phoneVerifyCodeInput" type="text" inputmode="numeric" maxlength="8" placeholder="৬ সংখ্যার SMS কোড" style="width:155px;margin:0">
+                    <button type="button" class="sm" style="margin:0;background:#059669" onclick="confirmPhoneVerifyOtp(this)">✓ যাচাই</button>
+                    <button type="button" class="secondary sm" style="margin:0" onclick="cancelContactOtpBox('phone')">✕</button>
+                  </div>
+                  <div id="phoneVerifyMsg" style="font-size:11.5px;margin-top:6px;font-weight:600;line-height:1.4"></div>
+                </div>
+              </div>
+            </div>
             <div style="margin-top:18px;padding:12px;border-radius:10px;background:var(--soft);border:1px solid var(--line)"><div style="display:flex;justify-content:space-between;font-size:12px"><span>💾 ব্রাউজার ডেটা স্টোরেজ</span><strong id="setStorageText">0 KB / 5 MB</strong></div><div class="prog-wrap" style="margin-top:6px"><div id="setStorageBar" class="prog-bar" style="width:0%;background:#3157e8"></div></div></div>
             <div style="margin-top:14px;padding:14px;border-radius:12px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
               <div><strong style="display:block;font-size:13.5px">🔒 সেশন ও সিকিউরিটি</strong><small class="muted">আপনার অ্যাকাউন্ট সুরক্ষিত রাখতে স্ক্রিন লক ও ২-ধাপের 2FA নিরাপত্তা ব্যবহার করুন।</small></div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="secondary sm" onclick="document.querySelector('[data-settings-panel=passwordPanel]')?.click()">🔐 2FA সেটিংস</button><button type="button" class="secondary sm" onclick="$('lockScreenBtn')?.click()">🔒 স্ক্রিন লক করুন</button></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="secondary sm" onclick="openTwoFactorSecurityPanel()">🔐 2FA সেটিংস</button><button type="button" class="secondary sm" onclick="$('lockScreenBtn')?.click()">🔒 স্ক্রিন লক করুন</button></div>
             </div>
           </div>
           <div id="agencyPanel" class="settings-panel">
@@ -2874,8 +2917,8 @@
               </div>
               <div id="sec2faSetupStartWrap" style="margin-top:12px">
                 <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
-                  <div class="field" style="margin:0;flex:1;min-width:190px"><label>বর্তমান পাসওয়ার্ড নিশ্চিত করুন *</label><input id="sec2faStartPass" type="password" autocomplete="new-password" placeholder="আপনার বর্তমান পাসওয়ার্ড"></div>
-                  <button type="button" class="sm" style="margin:0;min-height:40px" onclick="startTwoFactorSetup()">📱 2FA সেটআপ শুরু করুন</button>
+                  <div class="field" style="margin:0;flex:1;min-width:190px"><label>বর্তমান পাসওয়ার্ড নিশ্চিত করুন *</label><div class="password-container"><input id="sec2faStartPass" name="ads_2fa_start_pass" type="password" autocomplete="new-password" placeholder="আপনার বর্তমান পাসওয়ার্ড" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('sec2faStartPass', this)">👁</button></div></div>
+                  <button type="button" class="sm" style="margin:0;min-height:40px" onclick="startTwoFactorSetup(this)">📱 2FA সেটআপ শুরু করুন</button>
                 </div>
               </div>
               <div id="sec2faQrArea" class="twofa-qr-wrap" style="display:none">
@@ -2883,32 +2926,43 @@
                   <canvas id="sec2faQrCanvas" width="160" height="160"></canvas>
                 </div>
                 <div style="flex:1;min-width:210px">
-                  <strong style="font-size:13px;display:block;margin-bottom:4px">১. Google Authenticator / Authy দিয়ে QR স্ক্যান করুন</strong>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+                    <strong style="font-size:13px">১. Google Authenticator / Authy দিয়ে QR স্ক্যান করুন</strong>
+                    <button type="button" class="secondary sm" style="margin:0;padding:3px 9px;font-size:11px" onclick="cancelTwoFactorSetup(this)">✕ বাতিল / বন্ধ</button>
+                  </div>
                   <small class="muted">অথবা ম্যানুয়াল কী কপি করুন:</small>
                   <div style="display:flex;gap:6px;align-items:center;margin:6px 0 10px;flex-wrap:wrap">
-                    <code id="sec2faManualKey" style="padding:4px 8px;border-radius:6px;background:var(--soft);border:1px solid var(--line);font-size:12px">--</code>
+                    <code id="sec2faManualKey" style="padding:4px 8px;border-radius:6px;background:var(--soft);border:1px solid var(--line);font-size:12px;user-select:all">--</code>
                     <button type="button" class="secondary sm" style="margin:0" onclick="copyText($('sec2faManualKey')?.textContent || '', '2FA Secret')">📋 কপি</button>
                   </div>
                   <strong style="font-size:13px;display:block;margin-bottom:4px">২. অ্যাপে দেখানো ৬ সংখ্যার কোড দিয়ে চালু করুন:</strong>
                   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                    <input id="sec2faConfirmCode" type="text" maxlength="10" placeholder="যেমন: 123456" style="width:150px;margin:0">
-                    <button type="button" class="sm" style="margin:0;background:#059669" onclick="confirmTwoFactorSetup()">✓ যাচাই ও চালু</button>
+                    <input id="sec2faConfirmCode" type="text" inputmode="numeric" maxlength="10" placeholder="যেমন: 123456" style="width:150px;margin:0">
+                    <button type="button" class="sm" style="margin:0;background:#059669" onclick="confirmTwoFactorSetup(this)">✓ যাচাই ও চালু</button>
+                    <button type="button" class="secondary sm" style="margin:0" onclick="cancelTwoFactorSetup(this)">✕ বাতিল</button>
                   </div>
                 </div>
               </div>
               <div id="sec2faRecoveryArea" style="display:none;margin-top:12px;padding:12px;border-radius:10px;background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.3)">
-                <strong style="font-size:13px;color:#059669">🗝️ আপনার ওয়ান-টাইম রিকভারি কোডসমূহ (নিরাপদ স্থানে সংরক্ষণ করুন!)</strong>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                  <strong style="font-size:13px;color:#059669">🗝️ আপনার ওয়ান-টাইম রিকভারি কোডসমূহ (নিরাপদ স্থানে সংরক্ষণ করুন!)</strong>
+                  <button type="button" class="secondary sm" style="margin:0;padding:3px 9px;font-size:11px" onclick="closeTwoFactorRecoveryBox()">✕ বন্ধ করুন</button>
+                </div>
                 <div id="sec2faRecoveryGrid" class="twofa-codes-grid"></div>
-                <button type="button" class="secondary sm" style="margin-top:8px" onclick="copyTwoFactorRecoveryCodes()">📋 সব রিকভারি কোড কপি</button>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+                  <button type="button" class="secondary sm" style="margin:0" onclick="copyTwoFactorRecoveryCodes()">📋 সব রিকভারি কোড কপি</button>
+                  <button type="button" class="secondary sm" style="margin:0" onclick="closeTwoFactorRecoveryBox()">✓ সংরক্ষণ করেছি, বন্ধ করুন</button>
+                </div>
               </div>
               <div id="sec2faDisableArea" style="display:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
                 <strong style="font-size:13px;display:block;margin-bottom:6px;color:#dc2626">🔓 2FA বন্ধ করতে চাইলে পাসওয়ার্ড ও কোড দিন:</strong>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
-                  <div class="field" style="margin:0;flex:1;min-width:160px"><label>বর্তমান পাসওয়ার্ড *</label><input id="sec2faDisablePass" type="password" autocomplete="new-password" placeholder="পাসওয়ার্ড"></div>
+                  <div class="field" style="margin:0;flex:1;min-width:160px"><label>বর্তমান পাসওয়ার্ড *</label><div class="password-container"><input id="sec2faDisablePass" name="ads_2fa_dis_pass" type="password" autocomplete="new-password" placeholder="পাসওয়ার্ড" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('sec2faDisablePass', this)">👁</button></div></div>
                   <div class="field" style="margin:0;flex:1;min-width:160px"><label>2FA / রিকভারি কোড *</label><input id="sec2faDisableCode" type="text" placeholder="৬ সংখ্যার OTP / রিকভারি"></div>
-                  <button type="button" class="danger sm" style="margin:0;min-height:40px" onclick="disableTwoFactorSetup()">2FA বন্ধ করুন</button>
+                  <button type="button" class="danger sm" style="margin:0;min-height:40px" onclick="disableTwoFactorSetup(this)">2FA বন্ধ করুন</button>
                 </div>
               </div>
+              <p id="sec2faMsg" class="muted" style="margin:8px 0 0;font-size:12px;font-weight:600;line-height:1.45"></p>
             </div>
           </div>
           <div id="languagePanel" class="settings-panel"><h3>ভাষা সেটিংস</h3><div class="field"><label>ভাষা</label><select id="languageSelect"><option value="bn">বাংলা</option><option value="en">English</option></select></div><button type="button" id="applyLanguageBtn">পরিবর্তন করুন</button></div>
@@ -3565,6 +3619,6 @@ document.addEventListener('click', function(e) {
   if (btn) window.openVideoStudio(e);
 }, true);
 </script>
-<script src="./app.js?v=82-58" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-58';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-59" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-59';document.body.appendChild(_s);}"></script>
 </body>
 </html>

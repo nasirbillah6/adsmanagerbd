@@ -6,6 +6,7 @@ import http from "http";
 import net from "net";
 import path from "path";
 import { fileURLToPath } from "url";
+import nodemailer from "nodemailer";
 import { GoogleGenAI, Modality, ThinkingLevel, Type } from "@google/genai";
 import type { LiveServerMessage } from "@google/genai";
 import { WebSocket, WebSocketServer } from "ws";
@@ -435,6 +436,10 @@ interface ServerAccount {
   referredByAccountId?: string;
   referredByCode?: string;
   referralRewarded?: boolean;
+  emailVerified?: boolean;
+  emailVerifiedAt?: number;
+  phoneVerified?: boolean;
+  phoneVerifiedAt?: number;
   twoFactor?: TwoFactorConfig;
 }
 
@@ -502,12 +507,27 @@ interface WebhookEventLog {
   summary: string;
 }
 
+interface ContactVerificationChallenge {
+  userId: string;
+  channel: "email" | "phone";
+  target: string;
+  codeHash: string;
+  exp: number;
+  attempts: number;
+  lastSentAt: number;
+}
+
 interface WorkspaceStore {
   adminUsername?: string;
   adminPassHash: string;
   adminPassEnvDigest?: string;
   adminTwoFactor?: TwoFactorConfig;
   adminProfile: Record<string, unknown>;
+  adminEmailVerified?: boolean;
+  adminEmailVerifiedAt?: number;
+  adminPhoneVerified?: boolean;
+  adminPhoneVerifiedAt?: number;
+  verificationChallenges?: Record<string, ContactVerificationChallenge>;
   nextUserId: number;
   accounts: ServerAccount[];
   workspaces: Record<string, Record<string, unknown>>;
@@ -718,6 +738,11 @@ function createEmptyWorkspaceStore(): WorkspaceStore {
     adminPassEnvDigest: "",
     adminTwoFactor: undefined,
     adminProfile: { name: "Super Admin", email: "admin@example.com", phone: "01700000000", pic: "" },
+    adminEmailVerified: false,
+    adminEmailVerifiedAt: 0,
+    adminPhoneVerified: false,
+    adminPhoneVerifiedAt: 0,
+    verificationChallenges: {},
     nextUserId: 2,
     accounts: [],
     workspaces: {},
@@ -769,6 +794,11 @@ function normalizeWorkspaceStore(raw?: Partial<WorkspaceStore> | null): { loaded
     adminPassEnvDigest: typeof raw.adminPassEnvDigest === "string" ? raw.adminPassEnvDigest : "",
     adminTwoFactor: raw.adminTwoFactor && typeof raw.adminTwoFactor === "object" ? raw.adminTwoFactor : undefined,
     adminProfile: raw.adminProfile && typeof raw.adminProfile === "object" ? raw.adminProfile : base.adminProfile,
+    adminEmailVerified: Boolean(raw.adminEmailVerified),
+    adminEmailVerifiedAt: Number(raw.adminEmailVerifiedAt) || 0,
+    adminPhoneVerified: Boolean(raw.adminPhoneVerified),
+    adminPhoneVerifiedAt: Number(raw.adminPhoneVerifiedAt) || 0,
+    verificationChallenges: raw.verificationChallenges && typeof raw.verificationChallenges === "object" ? raw.verificationChallenges : {},
     nextUserId: Number(raw.nextUserId) || 2,
     accounts,
     workspaces: raw.workspaces && typeof raw.workspaces === "object" ? raw.workspaces : {},
@@ -1329,7 +1359,7 @@ function verifyTwoFactorForConfig(cfg: TwoFactorConfig | undefined, rawCode: str
   const cleaned = String(rawCode || "").trim();
   if (!cleaned) return { valid: false };
   const secret = decrypt2faSecret(cfg.secretEnc);
-  if (secret && verifyTotpCode(secret, cleaned, 1)) {
+  if (secret && verifyTotpCode(secret, cleaned, 2)) {
     return { valid: true };
   }
   const rcNorm = normalizeRecoveryCode(cleaned);
@@ -1350,6 +1380,10 @@ function sanitizeAccountForClient(acc: ServerAccount): Record<string, unknown> {
     ...safe,
     subscriptionBypass: Boolean(acc.subscriptionBypass),
     referralCode: acc.referralCode || generateReferralCode(acc.userNumber || 2, acc.username),
+    emailVerified: Boolean(acc.emailVerified),
+    emailVerifiedAt: Number(acc.emailVerifiedAt || 0),
+    phoneVerified: Boolean(acc.phoneVerified),
+    phoneVerifiedAt: Number(acc.phoneVerifiedAt || 0),
     twoFactorEnabled: Boolean(twoFactor?.enabled),
     twoFactorRecoveryRemaining: Array.isArray(twoFactor?.recoveryHashes) ? twoFactor.recoveryHashes.length : 0,
   };
@@ -1517,11 +1551,134 @@ function buildSuperAdminAccountPayload() {
     role: "super_admin",
     userNumber: 1,
     status: "active",
+    emailVerified: Boolean(workspaceStore.adminEmailVerified),
+    emailVerifiedAt: Number(workspaceStore.adminEmailVerifiedAt || 0),
+    phoneVerified: Boolean(workspaceStore.adminPhoneVerified),
+    phoneVerifiedAt: Number(workspaceStore.adminPhoneVerifiedAt || 0),
     twoFactorEnabled: Boolean(workspaceStore.adminTwoFactor?.enabled),
     twoFactorRecoveryRemaining: Array.isArray(workspaceStore.adminTwoFactor?.recoveryHashes)
       ? workspaceStore.adminTwoFactor.recoveryHashes.length
       : 0,
   };
+}
+
+function isEmailVerificationConfigured(): boolean {
+  const gUser = String(process.env.GMAIL_USER || "").trim();
+  const gPass = String(process.env.GMAIL_APP_PASSWORD || "").trim();
+  if (gUser && gPass) return true;
+  const sHost = String(process.env.SMTP_HOST || "").trim();
+  const sUser = String(process.env.SMTP_USER || "").trim();
+  const sPass = String(process.env.SMTP_PASS || "").trim();
+  return Boolean(sHost && sUser && sPass);
+}
+
+function isSmsVerificationConfigured(): boolean {
+  return Boolean(isSafeExternalHttpsUrl(process.env.SMS_API_URL || ""));
+}
+
+function hashVerificationOtp(userId: string, channel: "email" | "phone", target: string, code: string): string {
+  return crypto
+    .createHmac("sha256", getSessionSigningSecret())
+    .update(`verify:${userId}:${channel}:${target}:${code}`)
+    .digest("hex");
+}
+
+function maskEmailAddress(email: string): string {
+  const parts = String(email || "").split("@");
+  if (parts.length !== 2) return email;
+  const [name, dom] = parts;
+  const visible = name.length <= 2 ? name[0] || "*" : `${name.slice(0, 2)}***`;
+  return `${visible}@${dom}`;
+}
+
+function maskPhoneNumber(phone: string): string {
+  const clean = String(phone || "").replace(/\s+/g, "");
+  if (clean.length <= 5) return clean;
+  return `${clean.slice(0, 3)}****${clean.slice(-3)}`;
+}
+
+async function dispatchEmailVerificationOtp(toEmail: string, code: string, lang: AppLang): Promise<{ ok: boolean; error?: string }> {
+  const gUser = String(process.env.GMAIL_USER || "").trim();
+  const gPass = String(process.env.GMAIL_APP_PASSWORD || "").trim();
+  const sHost = String(process.env.SMTP_HOST || "").trim();
+  const sPort = Number(process.env.SMTP_PORT || 587);
+  const sUser = String(process.env.SMTP_USER || "").trim();
+  const sPass = String(process.env.SMTP_PASS || "").trim();
+  const fromAddr = String(process.env.SMTP_FROM || gUser || sUser || "").trim();
+
+  let transporter: ReturnType<typeof nodemailer.createTransport> | null = null;
+  if (gUser && gPass) {
+    transporter = nodemailer.createTransport({
+      service: "gmail",
+      auth: { user: gUser, pass: gPass },
+    });
+  } else if (sHost && sUser && sPass) {
+    transporter = nodemailer.createTransport({
+      host: sHost,
+      port: Number.isFinite(sPort) && sPort > 0 ? sPort : 587,
+      secure: sPort === 465,
+      auth: { user: sUser, pass: sPass },
+    });
+  }
+  if (!transporter) {
+    return { ok: false, error: tSrv(lang, "সার্ভারে Gmail / SMTP ইমেইল সেটআপ করা নেই।", "Gmail / SMTP mail is not configured on the server.") };
+  }
+  const appTitle = String(workspaceStore.adminProfile?.name || "Ads Hisab Manager Pro").trim();
+  const safeAppTitle = appTitle.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const subject = lang === "en"
+    ? `${code} is your ${appTitle} Email Verification Code`
+    : `${appTitle} — আপনার ইমেইল ভেরিফিকেশন কোড: ${code}`;
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:14px;background:#ffffff">
+      <h2 style="margin:0 0 8px;color:#1e293b">${safeAppTitle}</h2>
+      <p style="color:#475569;font-size:14px;line-height:1.5">${lang === "en" ? "Use this 6-digit verification code to verify your email address (valid for 10 minutes):" : "আপনার ইমেইল (Gmail) ভেরিফাই করতে নিচের ৬ সংখ্যার কোডটি ব্যবহার করুন (মেয়াদ ১০ মিনিট):"}</p>
+      <div style="margin:18px 0;padding:14px;text-align:center;font-size:28px;font-weight:800;letter-spacing:6px;color:#3157e8;background:#eff6ff;border-radius:10px;border:1px dashed #93c5fd">${code}</div>
+      <p style="color:#94a3b8;font-size:12px;margin:0">${lang === "en" ? "If you did not request this code, ignore this email." : "আপনি এই অনুরোধ না করে থাকলে ইমেইলটি উপেক্ষা করুন।"}</p>
+    </div>
+  `;
+  try {
+    await transporter.sendMail({
+      from: fromAddr ? `"${appTitle.replace(/"/g, "")}" <${fromAddr}>` : undefined,
+      to: toEmail,
+      subject,
+      text: `${subject}\nOTP: ${code}`,
+      html,
+    });
+    return { ok: true };
+  } catch {
+    return { ok: false, error: tSrv(lang, "ইমেইল পাঠাতে সমস্যা হয়েছে — Gmail App Password বা SMTP তথ্য যাচাই করুন।", "Failed to send verification email — verify Gmail App Password or SMTP credentials.") };
+  }
+}
+
+async function dispatchSmsVerificationOtp(toPhone: string, code: string, lang: AppLang): Promise<{ ok: boolean; error?: string }> {
+  const safeUrl = isSafeExternalHttpsUrl(process.env.SMS_API_URL || "");
+  if (!safeUrl) {
+    return { ok: false, error: tSrv(lang, "সার্ভারে SMS গেটওয়ে API সেটআপ করা নেই।", "SMS gateway API is not configured on the server.") };
+  }
+  const apiKey = String(process.env.SMS_API_KEY || "").trim();
+  const senderId = String(process.env.SMS_SENDER_ID || "AdsHisab").trim();
+  const msg = lang === "en"
+    ? `Your Ads Hisab verification code is ${code}. Valid for 10 minutes.`
+    : `আপনার Ads Hisab ভেরিফিকেশন কোড: ${code} (মেয়াদ ১০ মিনিট)।`;
+  try {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (apiKey) {
+      headers["x-api-key"] = apiKey;
+      headers["Authorization"] = `Bearer ${apiKey}`;
+    }
+    const resp = await fetch(safeUrl.toString(), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ to: toPhone, phone: toPhone, number: toPhone, message: msg, code, sender_id: senderId, api_key: apiKey || undefined }),
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!resp.ok) {
+      return { ok: false, error: tSrv(lang, `SMS গেটওয়ে ত্রুটি (HTTP ${resp.status})`, `SMS gateway error (HTTP ${resp.status})`) };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: tSrv(lang, "SMS গেটওয়ের সাথে সংযোগ ব্যর্থ হয়েছে।", "Failed to reach SMS gateway.") };
+  }
 }
 
 function verifyActiveServerAccount(claims: AuthSessionClaims, lang: AppLang = "bn"):
@@ -1660,6 +1817,8 @@ async function startServer() {
       cloudPersistenceEnabled: Boolean(getValidatedFirebaseStoreEndpoint()),
       cloudEncrypted: Boolean(getCloudBackupPassphrase()),
       cloudLastSyncAt: cloudSyncState.lastSyncAt || 0,
+      emailVerifyConfigured: isEmailVerificationConfigured(),
+      smsVerifyConfigured: isSmsVerificationConfigured(),
       version: cachedPkgVersion,
       buildHash: getAppBuildHash(),
       serverBootId: SERVER_BOOT_ID,
@@ -3615,7 +3774,15 @@ async function startServer() {
         res.status(400).json({ error: "Invalid snapshot path" });
         return;
       }
-      const { adminPassHash: _p, adminPassEnvDigest: _d, adminTwoFactor: _t, sessionSigningSecret: _s, webhookSecret: _w, ...safeWorkspace } = workspaceStore;
+      const {
+        adminPassHash: _p,
+        adminPassEnvDigest: _d,
+        adminTwoFactor: _t,
+        sessionSigningSecret: _s,
+        webhookSecret: _w,
+        verificationChallenges: _vc,
+        ...safeWorkspace
+      } = workspaceStore;
       if (Array.isArray(safeWorkspace.accounts)) {
         safeWorkspace.accounts = safeWorkspace.accounts.map(({ twoFactor: _acc2fa, ...rest }) => rest);
       }
@@ -4006,7 +4173,7 @@ async function startServer() {
       return;
     }
     const pendingSecret = decrypt2faSecret(cfg.pendingSecretEnc);
-    if (!pendingSecret || !verifyTotpCode(pendingSecret, code, 1)) {
+    if (!pendingSecret || !verifyTotpCode(pendingSecret, code, 2)) {
       res.status(400).json({ error: tSrv(lang, "৬ সংখ্যার কোডটি সঠিক নয় — অ্যাপের সময় ও কোড যাচাই করুন।", "Invalid 6-digit code — verify Authenticator time and try again.") });
       return;
     }
@@ -4030,6 +4197,31 @@ async function startServer() {
       recoveryCodes,
       account: acc ? sanitizeAccountForClient(acc) : buildSuperAdminAccountPayload(),
     });
+  });
+
+  app.post("/api/auth/2fa/cancel", (req, res) => {
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    if (claims.id === "legacy-super-admin") {
+      if (workspaceStore.adminTwoFactor && !workspaceStore.adminTwoFactor.enabled) {
+        workspaceStore.adminTwoFactor = undefined;
+      } else if (workspaceStore.adminTwoFactor) {
+        delete workspaceStore.adminTwoFactor.pendingSecretEnc;
+      }
+      persistWorkspaceStore();
+      res.json({ ok: true });
+      return;
+    }
+    const acc = workspaceStore.accounts.find((a) => a.id === claims.id);
+    if (acc?.twoFactor) {
+      if (!acc.twoFactor.enabled) acc.twoFactor = undefined;
+      else delete acc.twoFactor.pendingSecretEnc;
+      persistWorkspaceStore();
+    }
+    res.json({ ok: true });
   });
 
   app.post("/api/auth/2fa/disable", (req, res) => {
@@ -4066,6 +4258,353 @@ async function startServer() {
       twoFactorEnabled: false,
       account: authChk.acc ? sanitizeAccountForClient(authChk.acc) : buildSuperAdminAccountPayload(),
     });
+  });
+
+  app.post("/api/auth/update-profile", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "অনুমতি নেই।", "Unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 80) : "";
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase().slice(0, 100) : "";
+    const phone = typeof req.body?.phone === "string" ? req.body.phone.trim().slice(0, 30) : "";
+    if (!name) {
+      res.status(400).json({ error: tSrv(lang, "নাম লিখুন।", "Name is required.") });
+      return;
+    }
+    if (claims.id === "legacy-super-admin") {
+      const prevEmail = String(workspaceStore.adminProfile?.email || "").trim().toLowerCase();
+      const prevPhone = String(workspaceStore.adminProfile?.phone || "").trim();
+      workspaceStore.adminProfile = {
+        ...workspaceStore.adminProfile,
+        name,
+        email: email || prevEmail,
+        phone: phone || prevPhone,
+      };
+      if (email && email !== prevEmail) {
+        workspaceStore.adminEmailVerified = false;
+        workspaceStore.adminEmailVerifiedAt = 0;
+      }
+      if (phone && phone !== prevPhone) {
+        workspaceStore.adminPhoneVerified = false;
+        workspaceStore.adminPhoneVerifiedAt = 0;
+      }
+      persistWorkspaceStore();
+      res.json({ ok: true, account: buildSuperAdminAccountPayload() });
+      return;
+    }
+    const acc = activeCheck.acc!;
+    const prevEmail = String(acc.email || "").trim().toLowerCase();
+    const prevPhone = String(acc.phone || "").trim();
+    if (email && email !== prevEmail && workspaceStore.accounts.some((a) => a.id !== acc.id && a.email === email)) {
+      res.status(409).json({ error: tSrv(lang, "এই ইমেইলটি অন্য অ্যাকাউন্টে ব্যবহৃত হচ্ছে।", "Email already in use by another account.") });
+      return;
+    }
+    acc.name = name;
+    if (email) {
+      acc.email = email;
+      if (email !== prevEmail) {
+        acc.emailVerified = false;
+        acc.emailVerifiedAt = 0;
+      }
+    }
+    if (phone) {
+      acc.phone = phone;
+      if (phone !== prevPhone) {
+        acc.phoneVerified = false;
+        acc.phoneVerifiedAt = 0;
+      }
+    }
+    acc.updatedAt = Date.now();
+    persistWorkspaceStore();
+    res.json({ ok: true, account: sanitizeAccountForClient(acc) });
+  });
+
+  app.post("/api/auth/verify-email/send", async (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "অনুমতি নেই।", "Unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const rawEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const currentEmail = claims.id === "legacy-super-admin"
+      ? String(workspaceStore.adminProfile?.email || "").trim().toLowerCase()
+      : String(activeCheck.acc?.email || "").trim().toLowerCase();
+    const targetEmail = (rawEmail || currentEmail).slice(0, 100);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(targetEmail)) {
+      res.status(400).json({ error: tSrv(lang, "সঠিক Gmail / ইমেইল ঠিকানা লিখুন।", "Enter a valid Gmail / email address.") });
+      return;
+    }
+    if (!isEmailVerificationConfigured()) {
+      res.status(400).json({
+        emailNotConfigured: true,
+        error: tSrv(
+          lang,
+          "Gmail ইমেইল ভেরিফিকেশন চালু করতে সার্ভারের Environment-এ GMAIL_USER ও GMAIL_APP_PASSWORD সেট করুন।",
+          "Set GMAIL_USER and GMAIL_APP_PASSWORD in server Environment to enable Gmail OTP verification."
+        ),
+      });
+      return;
+    }
+    workspaceStore.verificationChallenges = workspaceStore.verificationChallenges || {};
+    const cKey = `${claims.id}:email`;
+    const prev = workspaceStore.verificationChallenges[cKey];
+    const now = Date.now();
+    if (prev && now - prev.lastSentAt < 45000) {
+      const waitSec = Math.ceil((45000 - (now - prev.lastSentAt)) / 1000);
+      res.status(429).json({ error: tSrv(lang, `পুনরায় কোড পাঠাতে ${waitSec} সেকেন্ড অপেক্ষা করুন।`, `Please wait ${waitSec}s before requesting another code.`) });
+      return;
+    }
+    const code = String(crypto.randomInt(100000, 1000000));
+    workspaceStore.verificationChallenges[cKey] = {
+      userId: claims.id,
+      channel: "email",
+      target: targetEmail,
+      codeHash: hashVerificationOtp(claims.id, "email", targetEmail, code),
+      exp: now + 10 * 60 * 1000,
+      attempts: 0,
+      lastSentAt: now,
+    };
+    persistWorkspaceStore();
+    const sent = await dispatchEmailVerificationOtp(targetEmail, code, lang);
+    if (!sent.ok) {
+      delete workspaceStore.verificationChallenges[cKey];
+      persistWorkspaceStore();
+      res.status(502).json({ error: sent.error || tSrv(lang, "ইমেইল পাঠানো যায়নি।", "Failed to send email.") });
+      return;
+    }
+    res.json({ ok: true, maskedTarget: maskEmailAddress(targetEmail) });
+  });
+
+  app.post("/api/auth/verify-email/confirm", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "অনুমতি নেই।", "Unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const code = String(req.body?.code || "").replace(/\s+/g, "");
+    const cKey = `${claims.id}:email`;
+    const chal = workspaceStore.verificationChallenges?.[cKey];
+    if (!chal || Date.now() > chal.exp) {
+      if (workspaceStore.verificationChallenges && chal) {
+        delete workspaceStore.verificationChallenges[cKey];
+        persistWorkspaceStore();
+      }
+      res.status(400).json({ error: tSrv(lang, "কোডটির মেয়াদ শেষ বা পাঠানো হয়নি — আবার কোড পাঠান।", "Verification code expired or missing — request a new code.") });
+      return;
+    }
+    if (chal.attempts >= 5) {
+      delete workspaceStore.verificationChallenges![cKey];
+      persistWorkspaceStore();
+      res.status(429).json({ error: tSrv(lang, "অনেকবার ভুল কোড দিয়েছেন — নতুন কোড পাঠান।", "Too many wrong attempts — request a new code.") });
+      return;
+    }
+    const expectedHash = hashVerificationOtp(claims.id, "email", chal.target, code);
+    if (!/^\d{6}$/.test(code) || !timingSafeStrEqual(expectedHash, chal.codeHash)) {
+      chal.attempts += 1;
+      persistWorkspaceStore();
+      res.status(400).json({ error: tSrv(lang, "৬ সংখ্যার ইমেইল কোডটি সঠিক নয়।", "Invalid 6-digit email verification code.") });
+      return;
+    }
+    delete workspaceStore.verificationChallenges![cKey];
+    const now = Date.now();
+    if (claims.id === "legacy-super-admin") {
+      workspaceStore.adminProfile = { ...workspaceStore.adminProfile, email: chal.target };
+      workspaceStore.adminEmailVerified = true;
+      workspaceStore.adminEmailVerifiedAt = now;
+      persistWorkspaceStore();
+      res.json({ ok: true, account: buildSuperAdminAccountPayload() });
+      return;
+    }
+    const acc = activeCheck.acc!;
+    acc.email = chal.target;
+    acc.emailVerified = true;
+    acc.emailVerifiedAt = now;
+    acc.updatedAt = now;
+    persistWorkspaceStore();
+    res.json({ ok: true, account: sanitizeAccountForClient(acc) });
+  });
+
+  app.post("/api/auth/verify-phone/send", async (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "অনুমতি নেই।", "Unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const rawPhone = typeof req.body?.phone === "string" ? req.body.phone.trim() : "";
+    const curPhone = claims.id === "legacy-super-admin"
+      ? String(workspaceStore.adminProfile?.phone || "").trim()
+      : String(activeCheck.acc?.phone || "").trim();
+    const targetPhone = (rawPhone || curPhone).replace(/[^\d+]/g, "").slice(0, 20);
+    const digits = targetPhone.replace(/\D/g, "");
+    if (digits.length < 10 || digits.length > 15) {
+      res.status(400).json({ error: tSrv(lang, "সঠিক মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।", "Enter a valid mobile number (e.g. 017XXXXXXXX).") });
+      return;
+    }
+    if (!isSmsVerificationConfigured()) {
+      const adminRaw = String(workspaceStore.adminProfile?.phone || "").replace(/\D/g, "");
+      const adminWhatsapp = adminRaw.length === 11 && adminRaw.startsWith("01")
+        ? `88${adminRaw}`
+        : (adminRaw.length >= 11 ? adminRaw : "");
+      res.status(400).json({
+        smsNotConfigured: true,
+        adminWhatsapp,
+        error: tSrv(
+          lang,
+          "সার্ভারে সরাসরি SMS API সেটআপ নেই — ফ্রি পদ্ধতিতে অ্যাডমিনের WhatsApp-এ নম্বর ভেরিফাই রিকোয়েস্ট পাঠাতে পারেন অথবা Render-এ SMS_API_URL যুক্ত করুন।",
+          "No paid SMS gateway is configured — send a free WhatsApp verification request to Admin or add SMS_API_URL in Render."
+        ),
+      });
+      return;
+    }
+    workspaceStore.verificationChallenges = workspaceStore.verificationChallenges || {};
+    const cKey = `${claims.id}:phone`;
+    const prev = workspaceStore.verificationChallenges[cKey];
+    const now = Date.now();
+    if (prev && now - prev.lastSentAt < 45000) {
+      const waitSec = Math.ceil((45000 - (now - prev.lastSentAt)) / 1000);
+      res.status(429).json({ error: tSrv(lang, `পুনরায় SMS পাঠাতে ${waitSec} সেকেন্ড অপেক্ষা করুন।`, `Please wait ${waitSec}s before requesting another SMS.`) });
+      return;
+    }
+    const code = String(crypto.randomInt(100000, 1000000));
+    workspaceStore.verificationChallenges[cKey] = {
+      userId: claims.id,
+      channel: "phone",
+      target: targetPhone,
+      codeHash: hashVerificationOtp(claims.id, "phone", targetPhone, code),
+      exp: now + 10 * 60 * 1000,
+      attempts: 0,
+      lastSentAt: now,
+    };
+    persistWorkspaceStore();
+    const sent = await dispatchSmsVerificationOtp(targetPhone, code, lang);
+    if (!sent.ok) {
+      delete workspaceStore.verificationChallenges[cKey];
+      persistWorkspaceStore();
+      res.status(502).json({ error: sent.error || tSrv(lang, "SMS পাঠানো যায়নি।", "Failed to send SMS.") });
+      return;
+    }
+    res.json({ ok: true, maskedTarget: maskPhoneNumber(targetPhone) });
+  });
+
+  app.post("/api/auth/verify-phone/confirm", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "অনুমতি নেই।", "Unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const code = String(req.body?.code || "").replace(/\s+/g, "");
+    const cKey = `${claims.id}:phone`;
+    const chal = workspaceStore.verificationChallenges?.[cKey];
+    if (!chal || Date.now() > chal.exp) {
+      if (workspaceStore.verificationChallenges && chal) {
+        delete workspaceStore.verificationChallenges[cKey];
+        persistWorkspaceStore();
+      }
+      res.status(400).json({ error: tSrv(lang, "কোডটির মেয়াদ শেষ বা পাঠানো হয়নি — আবার কোড পাঠান।", "Verification code expired or missing — request a new code.") });
+      return;
+    }
+    if (chal.attempts >= 5) {
+      delete workspaceStore.verificationChallenges![cKey];
+      persistWorkspaceStore();
+      res.status(429).json({ error: tSrv(lang, "অনেকবার ভুল কোড দিয়েছেন — নতুন কোড পাঠান।", "Too many wrong attempts — request a new code.") });
+      return;
+    }
+    const expectedHash = hashVerificationOtp(claims.id, "phone", chal.target, code);
+    if (!/^\d{6}$/.test(code) || !timingSafeStrEqual(expectedHash, chal.codeHash)) {
+      chal.attempts += 1;
+      persistWorkspaceStore();
+      res.status(400).json({ error: tSrv(lang, "৬ সংখ্যার মোবাইল কোডটি সঠিক নয়।", "Invalid 6-digit SMS verification code.") });
+      return;
+    }
+    delete workspaceStore.verificationChallenges![cKey];
+    const now = Date.now();
+    if (claims.id === "legacy-super-admin") {
+      workspaceStore.adminProfile = { ...workspaceStore.adminProfile, phone: chal.target };
+      workspaceStore.adminPhoneVerified = true;
+      workspaceStore.adminPhoneVerifiedAt = now;
+      persistWorkspaceStore();
+      res.json({ ok: true, account: buildSuperAdminAccountPayload() });
+      return;
+    }
+    const acc = activeCheck.acc!;
+    acc.phone = chal.target;
+    acc.phoneVerified = true;
+    acc.phoneVerifiedAt = now;
+    acc.updatedAt = now;
+    persistWorkspaceStore();
+    res.json({ ok: true, account: sanitizeAccountForClient(acc) });
+  });
+
+  app.post("/api/superadmin/users/:userId/verify-contact", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims || claims.role !== "super_admin") {
+      res.status(403).json({ error: tSrv(lang, "শুধু সুপার অ্যাডমিন এটি করতে পারবেন।", "Only Super Admin can perform this action.") });
+      return;
+    }
+    const uidTarget = String(req.params.userId || "");
+    const channel = req.body?.channel === "phone" ? "phone" : "email";
+    const verified = req.body?.verified !== false;
+    const now = Date.now();
+    if (uidTarget === "legacy-super-admin") {
+      if (channel === "email") {
+        workspaceStore.adminEmailVerified = verified;
+        workspaceStore.adminEmailVerifiedAt = verified ? now : 0;
+      } else {
+        workspaceStore.adminPhoneVerified = verified;
+        workspaceStore.adminPhoneVerifiedAt = verified ? now : 0;
+      }
+      persistWorkspaceStore();
+      res.json({ ok: true, account: buildSuperAdminAccountPayload() });
+      return;
+    }
+    const acc = workspaceStore.accounts.find((a) => a.id === uidTarget);
+    if (!acc) {
+      res.status(404).json({ error: tSrv(lang, "ইউজার পাওয়া যায়নি।", "User not found.") });
+      return;
+    }
+    if (channel === "email") {
+      acc.emailVerified = verified;
+      acc.emailVerifiedAt = verified ? now : 0;
+    } else {
+      acc.phoneVerified = verified;
+      acc.phoneVerifiedAt = verified ? now : 0;
+    }
+    acc.updatedAt = now;
+    persistWorkspaceStore();
+    res.json({ ok: true, account: sanitizeAccountForClient(acc) });
   });
 
   app.post("/api/superadmin/users/:userId/reset-2fa", (req, res) => {
