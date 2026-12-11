@@ -1563,8 +1563,14 @@ function buildSuperAdminAccountPayload() {
 }
 
 function isEmailVerificationConfigured(): boolean {
+  if (String(process.env.BREVO_API_KEY || "").trim()) {
+    const sender = String(process.env.EMAIL_FROM || process.env.GMAIL_USER || process.env.SMTP_FROM || "").trim();
+    if (sender) return true;
+  }
+  if (String(process.env.RESEND_API_KEY || "").trim()) return true;
+  if (isSafeExternalHttpsUrl(process.env.EMAIL_WEBHOOK_URL || "")) return true;
   const gUser = String(process.env.GMAIL_USER || "").trim();
-  const gPass = String(process.env.GMAIL_APP_PASSWORD || "").trim();
+  const gPass = String(process.env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "");
   if (gUser && gPass) return true;
   const sHost = String(process.env.SMTP_HOST || "").trim();
   const sUser = String(process.env.SMTP_USER || "").trim();
@@ -1599,35 +1605,22 @@ function maskPhoneNumber(phone: string): string {
 
 async function dispatchEmailVerificationOtp(toEmail: string, code: string, lang: AppLang): Promise<{ ok: boolean; error?: string }> {
   const gUser = String(process.env.GMAIL_USER || "").trim();
-  const gPass = String(process.env.GMAIL_APP_PASSWORD || "").trim();
+  const gPass = String(process.env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "");
   const sHost = String(process.env.SMTP_HOST || "").trim();
   const sPort = Number(process.env.SMTP_PORT || 587);
   const sUser = String(process.env.SMTP_USER || "").trim();
   const sPass = String(process.env.SMTP_PASS || "").trim();
-  const fromAddr = String(process.env.SMTP_FROM || gUser || sUser || "").trim();
+  const brevoKey = String(process.env.BREVO_API_KEY || "").trim();
+  const resendKey = String(process.env.RESEND_API_KEY || "").trim();
+  const webhookUrl = isSafeExternalHttpsUrl(process.env.EMAIL_WEBHOOK_URL || "");
+  const fromAddr = String(process.env.EMAIL_FROM || process.env.SMTP_FROM || gUser || sUser || "").trim();
 
-  let transporter: ReturnType<typeof nodemailer.createTransport> | null = null;
-  if (gUser && gPass) {
-    transporter = nodemailer.createTransport({
-      service: "gmail",
-      auth: { user: gUser, pass: gPass },
-    });
-  } else if (sHost && sUser && sPass) {
-    transporter = nodemailer.createTransport({
-      host: sHost,
-      port: Number.isFinite(sPort) && sPort > 0 ? sPort : 587,
-      secure: sPort === 465,
-      auth: { user: sUser, pass: sPass },
-    });
-  }
-  if (!transporter) {
-    return { ok: false, error: tSrv(lang, "সার্ভারে Gmail / SMTP ইমেইল সেটআপ করা নেই।", "Gmail / SMTP mail is not configured on the server.") };
-  }
   const appTitle = String(workspaceStore.adminProfile?.name || "Ads Hisab Manager Pro").trim();
   const safeAppTitle = appTitle.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const subject = lang === "en"
     ? `${code} is your ${appTitle} Email Verification Code`
     : `${appTitle} — আপনার ইমেইল ভেরিফিকেশন কোড: ${code}`;
+  const textBody = `${subject}\nOTP: ${code}`;
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:14px;background:#ffffff">
       <h2 style="margin:0 0 8px;color:#1e293b">${safeAppTitle}</h2>
@@ -1636,16 +1629,158 @@ async function dispatchEmailVerificationOtp(toEmail: string, code: string, lang:
       <p style="color:#94a3b8;font-size:12px;margin:0">${lang === "en" ? "If you did not request this code, ignore this email." : "আপনি এই অনুরোধ না করে থাকলে ইমেইলটি উপেক্ষা করুন।"}</p>
     </div>
   `;
+
+  // 1) Brevo HTTPS API (Port 443 — works on Render Free Tier with verified Gmail sender)
+  if (brevoKey && fromAddr) {
+    try {
+      const resp = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "accept": "application/json",
+          "api-key": brevoKey,
+        },
+        body: JSON.stringify({
+          sender: { name: appTitle.replace(/"/g, ""), email: fromAddr },
+          to: [{ email: toEmail }],
+          subject,
+          textContent: textBody,
+          htmlContent: html,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (resp.ok) return { ok: true };
+      const errBody = await resp.text().catch(() => "");
+      console.warn("[email] Brevo API failed:", resp.status, errBody.slice(0, 200));
+      return {
+        ok: false,
+        error: tSrv(lang, `Brevo ইমেইল API ত্রুটি (HTTP ${resp.status}) — BREVO_API_KEY ও EMAIL_FROM যাচাই করুন।`, `Brevo email API error (HTTP ${resp.status}) — check BREVO_API_KEY and EMAIL_FROM.`),
+      };
+    } catch {
+      return { ok: false, error: tSrv(lang, "Brevo ইমেইল সার্ভারে সংযোগ ব্যর্থ হয়েছে।", "Failed to connect to Brevo email API.") };
+    }
+  }
+
+  // 2) Resend HTTPS API (Port 443 — works on Render Free Tier)
+  if (resendKey) {
+    const resendFrom = String(process.env.RESEND_FROM || process.env.EMAIL_FROM || "onboarding@resend.dev").trim();
+    try {
+      const resp = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${resendKey}`,
+        },
+        body: JSON.stringify({
+          from: resendFrom,
+          to: [toEmail],
+          subject,
+          text: textBody,
+          html,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (resp.ok) return { ok: true };
+      const errBody = await resp.text().catch(() => "");
+      console.warn("[email] Resend API failed:", resp.status, errBody.slice(0, 200));
+      return {
+        ok: false,
+        error: tSrv(lang, `Resend ইমেইল API ত্রুটি (HTTP ${resp.status}) — RESEND_API_KEY / ডোমেইন যাচাই করুন।`, `Resend email API error (HTTP ${resp.status}) — verify RESEND_API_KEY / domain.`),
+      };
+    } catch {
+      return { ok: false, error: tSrv(lang, "Resend ইমেইল সার্ভারে সংযোগ ব্যর্থ হয়েছে।", "Failed to connect to Resend email API.") };
+    }
+  }
+
+  // 3) HTTPS Email Webhook (e.g. Google Apps Script Web App sending from user's own Gmail over HTTPS Port 443)
+  if (webhookUrl) {
+    try {
+      const resp = await fetch(webhookUrl.toString(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to: toEmail,
+          subject,
+          text: textBody,
+          html,
+          code,
+          secret: String(process.env.EMAIL_WEBHOOK_SECRET || "").trim() || undefined,
+        }),
+        signal: AbortSignal.timeout(9000),
+      });
+      if (resp.ok || resp.status === 302) return { ok: true };
+      return { ok: false, error: tSrv(lang, `ইমেইল ওয়েবহুক ত্রুটি (HTTP ${resp.status})।`, `Email webhook error (HTTP ${resp.status}).`) };
+    } catch {
+      return { ok: false, error: tSrv(lang, "ইমেইল ওয়েবহুকের সাথে সংযোগ ব্যর্থ হয়েছে।", "Failed to reach email webhook URL.") };
+    }
+  }
+
+  // 4) Standard Gmail / Custom SMTP (Works locally or on Render Paid plans; Render Free Tier blocks ports 25/465/587)
+  let transporter: ReturnType<typeof nodemailer.createTransport> | null = null;
+  if (gUser && gPass) {
+    transporter = nodemailer.createTransport({
+      host: "smtp.gmail.com",
+      port: 465,
+      secure: true,
+      connectionTimeout: 6000,
+      greetingTimeout: 6000,
+      socketTimeout: 8000,
+      auth: { user: gUser, pass: gPass },
+    });
+  } else if (sHost && sUser && sPass) {
+    transporter = nodemailer.createTransport({
+      host: sHost,
+      port: Number.isFinite(sPort) && sPort > 0 ? sPort : 587,
+      secure: sPort === 465,
+      connectionTimeout: 6000,
+      greetingTimeout: 6000,
+      socketTimeout: 8000,
+      auth: { user: sUser, pass: sPass },
+    });
+  }
+  if (!transporter) {
+    return { ok: false, error: tSrv(lang, "সার্ভারে ইমেইল সেটআপ করা নেই।", "Email service is not configured on the server.") };
+  }
   try {
     await transporter.sendMail({
       from: fromAddr ? `"${appTitle.replace(/"/g, "")}" <${fromAddr}>` : undefined,
       to: toEmail,
       subject,
-      text: `${subject}\nOTP: ${code}`,
+      text: textBody,
       html,
     });
     return { ok: true };
-  } catch {
+  } catch (err) {
+    const eObj = err as { code?: string; responseCode?: number; message?: string };
+    const codeStr = String(eObj?.code || "").toUpperCase();
+    const msgStr = String(eObj?.message || "");
+    console.warn("[email] SMTP sendMail failed:", codeStr || eObj?.responseCode, msgStr.slice(0, 180));
+    if (
+      codeStr === "ETIMEDOUT" ||
+      codeStr === "ESOCKET" ||
+      codeStr === "ECONNREFUSED" ||
+      codeStr === "ENETUNREACH" ||
+      /timeout|timed out|ECONNREFUSED|ETIMEDOUT/i.test(msgStr)
+    ) {
+      return {
+        ok: false,
+        error: tSrv(
+          lang,
+          "Render-এর ফ্রি প্ল্যানে SMTP পোর্ট (465/587) ব্লক থাকে তাই Gmail SMTP কানেক্ট হয়নি। ফ্রি ইমেইল পাঠাতে Google Apps Script (EMAIL_WEBHOOK_URL) অথবা Brevo (BREVO_API_KEY) ব্যবহার করুন।",
+          "Render Free Tier blocks outbound SMTP ports (465/587). To send free emails on Render Free Tier, configure EMAIL_WEBHOOK_URL (Google Apps Script) or BREVO_API_KEY over HTTPS."
+        ),
+      };
+    }
+    if (codeStr === "EAUTH" || eObj?.responseCode === 535 || /Invalid login|Username and Password not accepted|BadCredentials/i.test(msgStr)) {
+      return {
+        ok: false,
+        error: tSrv(
+          lang,
+          "Gmail ঠিকানা বা ১৬-অক্ষরের App Password ভুল (সাধারণ Gmail পাসওয়ার্ড কাজ করে না) — আবার যাচাই করুন।",
+          "Invalid Gmail address or 16-char App Password (normal Gmail password will not work)."
+        ),
+      };
+    }
     return { ok: false, error: tSrv(lang, "ইমেইল পাঠাতে সমস্যা হয়েছে — Gmail App Password বা SMTP তথ্য যাচাই করুন।", "Failed to send verification email — verify Gmail App Password or SMTP credentials.") };
   }
 }
