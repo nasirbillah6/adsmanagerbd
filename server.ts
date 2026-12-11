@@ -503,7 +503,9 @@ interface WebhookEventLog {
 }
 
 interface WorkspaceStore {
+  adminUsername?: string;
   adminPassHash: string;
+  adminPassEnvDigest?: string;
   adminTwoFactor?: TwoFactorConfig;
   adminProfile: Record<string, unknown>;
   nextUserId: number;
@@ -711,7 +713,9 @@ function generateReferralCode(seedNum: number, username = ""): string {
 
 function createEmptyWorkspaceStore(): WorkspaceStore {
   return {
+    adminUsername: "admin",
     adminPassHash: "",
+    adminPassEnvDigest: "",
     adminTwoFactor: undefined,
     adminProfile: { name: "Super Admin", email: "admin@example.com", phone: "01700000000", pic: "" },
     nextUserId: 2,
@@ -758,8 +762,11 @@ function normalizeWorkspaceStore(raw?: Partial<WorkspaceStore> | null): { loaded
           : generateReferralCode(Number(a.userNumber) || 2, a.username || ""),
       }))
     : [];
+  const cleanAdminUname = typeof raw.adminUsername === "string" ? raw.adminUsername.trim().toLowerCase() : "admin";
   const loaded: WorkspaceStore = {
+    adminUsername: /^[a-z0-9._-]{3,40}$/.test(cleanAdminUname) ? cleanAdminUname : "admin",
     adminPassHash: typeof raw.adminPassHash === "string" ? raw.adminPassHash : "",
+    adminPassEnvDigest: typeof raw.adminPassEnvDigest === "string" ? raw.adminPassEnvDigest : "",
     adminTwoFactor: raw.adminTwoFactor && typeof raw.adminTwoFactor === "object" ? raw.adminTwoFactor : undefined,
     adminProfile: raw.adminProfile && typeof raw.adminProfile === "object" ? raw.adminProfile : base.adminProfile,
     nextUserId: Number(raw.nextUserId) || 2,
@@ -1460,10 +1467,50 @@ function revokeUserRememberSessions(opts: { userId?: string; username?: string; 
   }
 }
 
+function getEnvAdminDigest(): string {
+  const envPass = String(process.env.ADMIN_PASSCODE || "");
+  return envPass ? crypto.createHash("sha256").update(envPass).digest("hex") : "";
+}
+
+function getSuperAdminUsername(): string {
+  const raw = String(workspaceStore.adminUsername || "admin").trim().toLowerCase();
+  return /^[a-z0-9._-]{3,40}$/.test(raw) ? raw : "admin";
+}
+
+function isSuperAdminReservedUsername(u: string): boolean {
+  const clean = String(u || "").trim().toLowerCase();
+  return clean === "admin" || clean === getSuperAdminUsername();
+}
+
+function isSuperAdminPasswordConfigured(): boolean {
+  return Boolean(workspaceStore.adminPassHash || process.env.ADMIN_PASSCODE);
+}
+
+function verifySuperAdminPassword(plain: string): { valid: boolean; envOverrideSync?: boolean } {
+  const envPass = String(process.env.ADMIN_PASSCODE || "");
+  const envDigest = getEnvAdminDigest();
+  const envChangedOverride = Boolean(
+    envPass &&
+    workspaceStore.adminPassHash &&
+    workspaceStore.adminPassEnvDigest &&
+    workspaceStore.adminPassEnvDigest !== envDigest
+  );
+  if (envChangedOverride) {
+    return { valid: timingSafeStrEqual(plain, envPass), envOverrideSync: true };
+  }
+  if (workspaceStore.adminPassHash) {
+    return { valid: verifyServerPass(plain, workspaceStore.adminPassHash) };
+  }
+  if (envPass) {
+    return { valid: timingSafeStrEqual(plain, envPass) };
+  }
+  return { valid: false };
+}
+
 function buildSuperAdminAccountPayload() {
   return {
     id: "legacy-super-admin",
-    username: "admin",
+    username: getSuperAdminUsername(),
     name: String(workspaceStore.adminProfile?.name || "Super Admin"),
     email: String(workspaceStore.adminProfile?.email || "admin@example.com"),
     phone: String(workspaceStore.adminProfile?.phone || "01700000000"),
@@ -1871,33 +1918,31 @@ async function startServer() {
       return;
     }
 
-    // 1) Super Admin authentication (process.env.ADMIN_PASSCODE always takes precedence)
-    if (identity === "admin") {
+    // 1) Super Admin authentication
+    const currentSuperAdminUsername = getSuperAdminUsername();
+    if (identity === currentSuperAdminUsername) {
       const trustedList = Array.isArray(workspaceStore.trustedAdminIps) ? workspaceStore.trustedAdminIps.filter(Boolean) : [];
       if (trustedList.length > 0 && process.env.ADMIN_BYPASS_IP_GUARD !== "true") {
         const callerIp = extractClientIp(req);
         if (!trustedList.includes(callerIp)) {
-          recordFailedLoginAttempt(req, "admin", "Blocked by Trusted IP Guard");
+          recordFailedLoginAttempt(req, currentSuperAdminUsername, "Blocked by Trusted IP Guard");
           res.status(403).json({ error: tSrv(lang, `Trusted IP গার্ড চালু আছে — আপনার IP (${callerIp}) অনুমোদিত তালিকায় নেই 🔒`, `Trusted IP Guard enabled — your IP (${callerIp}) is not allowlisted 🔒`) });
           return;
         }
       }
-      const envPass = process.env.ADMIN_PASSCODE || "";
-      if (envPass) {
-        if (!timingSafeStrEqual(password, envPass)) {
-          recordFailedLoginAttempt(req, identity, "Wrong Super Admin password");
-          res.status(401).json({ error: tSrv(lang, "সুপার অ্যাডমিন পাসওয়ার্ড সঠিক নয়।", "Incorrect Super Admin password.") });
-          return;
-        }
-      } else if (workspaceStore.adminPassHash) {
-        if (!verifyServerPass(password, workspaceStore.adminPassHash)) {
-          recordFailedLoginAttempt(req, identity, "Wrong Super Admin password");
-          res.status(401).json({ error: tSrv(lang, "সুপার অ্যাডমিন পাসওয়ার্ড সঠিক নয়।", "Incorrect Super Admin password.") });
-          return;
-        }
-      } else {
+      if (!isSuperAdminPasswordConfigured()) {
         res.status(409).json({ error: tSrv(lang, "প্রথমবার সুপার অ্যাডমিন পাসওয়ার্ড সেট করুন।", "Set up the Super Admin password first."), needsAdminClaim: true });
         return;
+      }
+      const passCheck = verifySuperAdminPassword(password);
+      if (!passCheck.valid) {
+        recordFailedLoginAttempt(req, identity, "Wrong Super Admin password");
+        res.status(401).json({ error: tSrv(lang, "সুপার অ্যাডমিন পাসওয়ার্ড সঠিক নয়।", "Incorrect Super Admin password.") });
+        return;
+      }
+      if (passCheck.envOverrideSync) {
+        workspaceStore.adminPassHash = "";
+        workspaceStore.adminPassEnvDigest = "";
       }
 
       const totpCode = typeof req.body?.totpCode === "string" ? req.body.totpCode.trim() : "";
@@ -2013,8 +2058,8 @@ async function startServer() {
       res.status(400).json({ error: tSrv(lang, "সবগুলো ঘর পূরণ করুন।", "Please fill in all fields.") });
       return;
     }
-    if (username === "admin") {
-      res.status(400).json({ error: tSrv(lang, "admin ইউজারনেম সংরক্ষিত।", "The username 'admin' is reserved.") });
+    if (isSuperAdminReservedUsername(username)) {
+      res.status(400).json({ error: tSrv(lang, "এই ইউজারনেম সংরক্ষিত।", "This username is reserved.") });
       return;
     }
     if (password.length < 6) {
@@ -2112,15 +2157,13 @@ async function startServer() {
       return;
     }
     if (claims.id === "legacy-super-admin") {
-      if (process.env.ADMIN_PASSCODE) {
-        res.status(400).json({ error: tSrv(lang, "সুপার অ্যাডমিন পাসওয়ার্ড সিস্টেম কনফিগারেশন দ্বারা নির্ধারিত — সেখান থেকেই পরিবর্তন করতে হবে।", "Super Admin password is managed by server environment configuration.") });
-        return;
-      }
-      if (!verifyServerPass(oldPass, workspaceStore.adminPassHash)) {
+      const passCheck = verifySuperAdminPassword(oldPass);
+      if (!passCheck.valid) {
         res.status(401).json({ error: tSrv(lang, "বর্তমান পাসওয়ার্ড সঠিক নয়।", "Current password is incorrect.") });
         return;
       }
       workspaceStore.adminPassHash = hashServerPass(newPass);
+      workspaceStore.adminPassEnvDigest = getEnvAdminDigest();
       const curRaw = parseCookieHeader(req, REMEMBER_COOKIE_NAME);
       const curRec = curRaw ? (workspaceStore.rememberSessions || []).find((s) => s.tokenHash === hashRememberToken(curRaw)) : undefined;
       revokeUserRememberSessions({ userId: "legacy-super-admin" });
@@ -2158,18 +2201,57 @@ async function startServer() {
       res.status(activeCheck.status).json(activeCheck);
       return;
     }
-    if (claims.id === "legacy-super-admin") {
-      res.status(400).json({ error: tSrv(lang, "admin ইউজারনেম পরিবর্তনযোগ্য নয়।", "The 'admin' username cannot be changed.") });
-      return;
-    }
     const currentPassword = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
     const newUsername = typeof req.body?.newUsername === "string" ? req.body.newUsername.trim().toLowerCase() : "";
     if (!currentPassword) {
       res.status(400).json({ error: tSrv(lang, "বর্তমান পাসওয়ার্ড দিন।", "Enter your current password.") });
       return;
     }
-    if (!/^[a-z0-9._-]{3,40}$/.test(newUsername) || newUsername === "admin") {
-      res.status(400).json({ error: tSrv(lang, "সঠিক নতুন ইউজারনেম দিন (কমপক্ষে ৩ অক্ষর, শুধু ইংরেজি অক্ষর/সংখ্যা/._-, এবং admin সংরক্ষিত)।", "Enter a valid username (min 3 chars: a-z, 0-9, ._-; 'admin' is reserved).") });
+    if (claims.id === "legacy-super-admin") {
+      if (!/^[a-z0-9._-]{3,40}$/.test(newUsername)) {
+        res.status(400).json({ error: tSrv(lang, "সঠিক নতুন ইউজারনেম দিন (কমপক্ষে ৩ অক্ষর, শুধু ইংরেজি অক্ষর/সংখ্যা/._-)।", "Enter a valid username (min 3 chars: a-z, 0-9, ._-).") });
+        return;
+      }
+      const passCheck = verifySuperAdminPassword(currentPassword);
+      if (!passCheck.valid) {
+        res.status(401).json({ error: tSrv(lang, "বর্তমান পাসওয়ার্ড সঠিক নয়!", "Current password is incorrect!") });
+        return;
+      }
+      if (workspaceStore.accounts.some((a) => a.username === newUsername)) {
+        res.status(409).json({ error: tSrv(lang, "এই ইউজারনেম আগেই নেওয়া হয়েছে!", "This username is already taken!") });
+        return;
+      }
+      const oldSuperAdminUsername = getSuperAdminUsername();
+      workspaceStore.adminUsername = newUsername;
+      const verifiedSet = new Set(
+        (communityStore.moderation.verifiedUsers || ["admin"])
+          .map((u) => String(u || "").trim().toLowerCase())
+          .filter((u) => Boolean(u) && (u !== oldSuperAdminUsername || u === "admin"))
+      );
+      verifiedSet.add("admin");
+      verifiedSet.add(newUsername);
+      communityStore.moderation.verifiedUsers = Array.from(verifiedSet);
+      (workspaceStore.rememberSessions || []).forEach((s) => {
+        if (s.userId === "legacy-super-admin") s.username = newUsername;
+      });
+      const updatedAccount = buildSuperAdminAccountPayload();
+      const curRaw = parseCookieHeader(req, REMEMBER_COOKIE_NAME);
+      const curRec = curRaw ? (workspaceStore.rememberSessions || []).find((s) => s.tokenHash === hashRememberToken(curRaw)) : undefined;
+      if (curRec) issueRememberCookie(req, res, updatedAccount, curRec.rememberMe);
+      persistWorkspaceStore();
+      persistCommunityStore();
+      broadcastCommunity();
+      const token = signAuthToken({
+        id: updatedAccount.id,
+        username: updatedAccount.username,
+        role: updatedAccount.role,
+        name: updatedAccount.name,
+      });
+      res.json({ ok: true, token, account: updatedAccount });
+      return;
+    }
+    if (!/^[a-z0-9._-]{3,40}$/.test(newUsername) || isSuperAdminReservedUsername(newUsername)) {
+      res.status(400).json({ error: tSrv(lang, "সঠিক নতুন ইউজারনেম দিন (কমপক্ষে ৩ অক্ষর, শুধু ইংরেজি অক্ষর/সংখ্যা/._-, এবং সংরক্ষিত নাম নয়)।", "Enter a valid username (min 3 chars: a-z, 0-9, ._-; reserved names not allowed).") });
       return;
     }
     const acc = workspaceStore.accounts.find((a) => a.id === claims.id);
@@ -3157,7 +3239,7 @@ async function startServer() {
     }
     const id = String(item.id || `u_${Date.now().toString(36)}`);
     const username = String(item.username || "").trim().toLowerCase();
-    if (!username || username === "admin") {
+    if (!username || isSuperAdminReservedUsername(username)) {
       res.status(400).json({ error: tSrv(lang, "সঠিক ইউজারনেম দিন।", "Please enter a valid username.") });
       return;
     }
@@ -3533,7 +3615,7 @@ async function startServer() {
         res.status(400).json({ error: "Invalid snapshot path" });
         return;
       }
-      const { adminPassHash: _p, adminTwoFactor: _t, sessionSigningSecret: _s, webhookSecret: _w, ...safeWorkspace } = workspaceStore;
+      const { adminPassHash: _p, adminPassEnvDigest: _d, adminTwoFactor: _t, sessionSigningSecret: _s, webhookSecret: _w, ...safeWorkspace } = workspaceStore;
       if (Array.isArray(safeWorkspace.accounts)) {
         safeWorkspace.accounts = safeWorkspace.accounts.map(({ twoFactor: _acc2fa, ...rest }) => rest);
       }
@@ -3859,11 +3941,7 @@ async function startServer() {
 
   function verifyCallerPasswordForAuthAction(claims: AuthSessionClaims, rawPass: string): { ok: boolean; isAdmin: boolean; acc?: ServerAccount } {
     if (claims.id === "legacy-super-admin") {
-      const envPass = process.env.ADMIN_PASSCODE || "";
-      const valid = envPass
-        ? timingSafeStrEqual(rawPass, envPass)
-        : (workspaceStore.adminPassHash ? verifyServerPass(rawPass, workspaceStore.adminPassHash) : false);
-      return { ok: valid, isAdmin: true };
+      return { ok: verifySuperAdminPassword(rawPass).valid, isAdmin: true };
     }
     const acc = workspaceStore.accounts.find((a) => a.id === claims.id);
     if (!acc) return { ok: false, isAdmin: false };
@@ -5526,7 +5604,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
     if (action === "warn_user") {
       if (!isActorSuper) { res.status(403).json({ error: tSrv(lang, "শুধু সুপার অ্যাডমিন সতর্ক করতে পারবেন।", "Only Super Admin can issue warnings.") }); return; }
       const targetUsername = String(body.targetUsername || "").trim().toLowerCase();
-      if (!targetUsername || targetUsername === "admin") { res.status(400).json({ error: tSrv(lang, "সঠিক ইউজার নির্বাচন করুন।", "Select a valid user.") }); return; }
+      if (!targetUsername || isSuperAdminReservedUsername(targetUsername)) { res.status(400).json({ error: tSrv(lang, "সঠিক ইউজার নির্বাচন করুন।", "Select a valid user.") }); return; }
       const reason = String(body.reason || tSrv(lang, "বাজে শব্দ বা নিয়ম ভঙ্গের জন্য সতর্কবার্তা", "Warning for inappropriate language or rule violation")).trim().slice(0, 250);
       communityStore.moderation.warnings.unshift({
         id: mkId(),
@@ -5578,7 +5656,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
     if (action === "mute_user") {
       if (!isActorSuper) { res.status(403).json({ error: tSrv(lang, "শুধু সুপার অ্যাডমিন পারবেন।", "Only Super Admin can perform this action.") }); return; }
       const t = String(body.targetUsername || "").trim().toLowerCase();
-      if (!t || t === "admin") { res.status(400).json({ error: tSrv(lang, "সঠিক ইউজার দিন।", "Enter a valid username.") }); return; }
+      if (!t || isSuperAdminReservedUsername(t)) { res.status(400).json({ error: tSrv(lang, "সঠিক ইউজার দিন।", "Enter a valid username.") }); return; }
       if (body.unmute) {
         delete communityStore.moderation.mutedUsers[t];
       } else {
@@ -5714,17 +5792,19 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
       if (!isActorSuper) { res.status(403).json({ error: tSrv(lang, "শুধু সুপার অ্যাডমিন ভেরিফাইড ব্যাজ দিতে পারবেন।", "Only Super Admin can grant verified badges.") }); return; }
       const t = String(body.targetUsername || "").trim().toLowerCase();
       if (!t) { res.status(400).json({ error: tSrv(lang, "সঠিক ইউজারনেম দিন।", "Enter a valid username.") }); return; }
+      const saUname = getSuperAdminUsername();
       const list = new Set(
         (communityStore.moderation.verifiedUsers || ["admin"])
           .map((u) => String(u || "").trim().toLowerCase())
           .filter(Boolean)
       );
       list.add("admin");
+      list.add(saUname);
       if (typeof body.verified === "boolean") {
         if (body.verified) list.add(t);
-        else if (t !== "admin") list.delete(t);
+        else if (!isSuperAdminReservedUsername(t)) list.delete(t);
       } else {
-        if (list.has(t) && t !== "admin") list.delete(t);
+        if (list.has(t) && !isSuperAdminReservedUsername(t)) list.delete(t);
         else list.add(t);
       }
       communityStore.moderation.verifiedUsers = Array.from(list);
@@ -5999,7 +6079,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
     teamPeers.forEach((p, ws) => {
       const matchId = Boolean(clientId && p.clientId === clientId);
       const matchUser = Boolean(targetUsername && p.username === targetUsername);
-      const matchBulk = Boolean(excludeAdmin && p.username !== "admin" && p.role !== "super_admin");
+      const matchBulk = Boolean(excludeAdmin && !isSuperAdminReservedUsername(p.username) && p.role !== "super_admin");
       if ((matchId || matchUser || matchBulk) && !(excludeAdmin && p.role === "super_admin")) {
         kicked += 1;
         if (ws.readyState === WebSocket.OPEN) {

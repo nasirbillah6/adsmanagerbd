@@ -4847,14 +4847,9 @@ if ($('settingsPasswordForm')) $('settingsPasswordForm').onsubmit = async e => {
 if ($('usernameForm')) $('usernameForm').onsubmit = async e => {
   e.preventDefault(); const pass = $('userChangePass').value, newU = $('newUsername').value.trim().toLowerCase(), m = $('usernameMsg');
   if (!pass) return (m.textContent = L('বর্তমান পাসওয়ার্ড দিন!', 'Enter current password!'));
-  if (newU === 'admin') return (m.textContent = L('admin সংরক্ষিত।', 'Username admin is reserved.'));
+  if (!activeAccount) return (m.textContent = L('অনুগ্রহ করে আগে লগইন করুন।', 'Please log in first.'));
+  if (newU === 'admin' && activeAccount.id !== 'legacy-super-admin') return (m.textContent = L('admin সংরক্ষিত।', 'Username admin is reserved.'));
   if (!/^[a-z0-9._-]{3,40}$/.test(newU)) return (m.textContent = L('ইউজারনেম কমপক্ষে ৩ অক্ষরের (ইংরেজি ছোট হাতের অক্ষর/সংখ্যা/./_/-) হতে হবে।', 'Username must be at least 3 chars (lowercase letters, digits, ., _, -).'));
-  if (!activeAccount || activeAccount.id === 'legacy-super-admin') {
-    m.textContent = L('admin পরিবর্তনযোগ্য নয়।', 'admin cannot be changed.');
-    e.target.reset();
-    ['userChangePass', 'newUsername'].forEach(id => { if ($(id)) { $(id).value = ''; rearmNoAutofill($(id)); } });
-    return;
-  }
   if (serverAuthToken) {
     try {
       const res = await serverFetch('/api/auth/change-username', {
@@ -4868,19 +4863,25 @@ if ($('usernameForm')) $('usernameForm').onsubmit = async e => {
       if (data.account) {
         activeAccount = { ...activeAccount, ...data.account };
         try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (err) {}
-        const accs = readLocalAccounts(), idx = accs.findIndex(a => a.id === activeAccount.id);
-        if (idx !== -1) { accs[idx] = { ...accs[idx], ...data.account }; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs)); }
+        if (activeAccount.id !== 'legacy-super-admin') {
+          const accs = readLocalAccounts(), idx = accs.findIndex(a => a.id === activeAccount.id);
+          if (idx !== -1) { accs[idx] = { ...accs[idx], ...data.account }; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs)); }
+        }
       }
       localStorage.removeItem(REMEMBER_LOGIN_KEY);
       m.textContent = L(`ইউজারনেম আপডেট হয়েছে (@${newU})!`, `Username updated (@${newU})!`);
       e.target.reset();
       ['userChangePass', 'newUsername'].forEach(id => { if ($(id)) { $(id).value = ''; rearmNoAutofill($(id)); } });
       updateHeaderAndProfile();
-      toast(L('ইউজারনেম আপডেট হয়েছে!', 'Username updated!'));
+      if (typeof syncTeamRoomHello === 'function') syncTeamRoomHello();
+      toast(L(`ইউজারনেম আপডেট হয়েছে (@${newU})!`, `Username updated (@${newU})!`));
       return;
     } catch (_) {
       return (m.textContent = L('সার্ভার সংযোগ পাওয়া যায়নি—ইউজারনেম আপডেট হয়নি!', 'Server unreachable — username not updated!'));
     }
+  }
+  if (activeAccount.id === 'legacy-super-admin') {
+    return (m.textContent = L('সুপার অ্যাডমিন ইউজারনেম পরিবর্তন করতে অনলাইন সার্ভার সংযোগ প্রয়োজন।', 'Online server connection required to change Super Admin username.'));
   }
   if (!checkPass(pass, activeAccount.password)) return (m.textContent = L('বর্তমান পাসওয়ার্ড ভুল!', 'Incorrect current password!'));
   const accs = readLocalAccounts(); if (accs.some(a => a.id !== activeAccount.id && a.username === newU)) return (m.textContent = L('ইউজারনেম আগেই নেওয়া!', 'Username already taken!'));
@@ -11306,7 +11307,9 @@ let refreshOnlineChat = () => {};
     const peers = typeof getTeamPeersSnapshot === 'function' ? getTeamPeersSnapshot() : [];
     const onlineSet = new Set(peers.map(p => String(p.username || '').toLowerCase()).filter(Boolean));
     const voiceSet = new Set(peers.filter(p => p.inVoice).map(p => String(p.username || '').toLowerCase()).filter(Boolean));
-    const items = [{ name: 'Super Admin', username: 'admin', role: 'super_admin' }, ...accs.map(a => ({ name: a.name, username: a.username, role: a.role }))];
+    const saUname = (activeAccount?.id === 'legacy-super-admin' && activeAccount.username) ? String(activeAccount.username).toLowerCase() : 'admin';
+    const saName = (activeAccount?.id === 'legacy-super-admin' && (readProfile().name || activeAccount.name)) || 'Super Admin';
+    const items = [{ name: saName, username: saUname, role: 'super_admin' }, ...accs.map(a => ({ name: a.name, username: a.username, role: a.role }))];
     if ($('chatOnlineStatusText')) {
       $('chatOnlineStatusText').textContent = peers.length ? L(`🟢 ${peers.length} জন অনলাইন · ${voiceSet.size} জন ভয়েস রুমে`, `🟢 ${peers.length} online · ${voiceSet.size} in voice room`) : L('অটো সিঙ্ক চালু', 'Auto sync active');
     }
@@ -13186,7 +13189,8 @@ function formatFbTimeAgo(ts, fallback) {
 function resolveUserAvatar(username, displayName, savedPic = '') {
   if (savedPic) return savedPic;
   const u = String(username || '').trim().toLowerCase();
-  if (u === 'admin') {
+  const isSaU = u === 'admin' || (activeAccount?.id === 'legacy-super-admin' && u === String(activeAccount.username || '').trim().toLowerCase());
+  if (isSaU) {
     try {
       const p = JSON.parse(localStorage.getItem('ads_hisab_user_profile_v72_legacy-super-admin') || '{}');
       if (p.pic) return p.pic;
@@ -13227,7 +13231,8 @@ function getSavedPostIds() {
 
 function getActiveMuteInfo(username) {
   const u = String(username || '').trim().toLowerCase();
-  if (!u || u === 'admin') return null;
+  const isSaMute = u === 'admin' || (activeAccount?.id === 'legacy-super-admin' && u === String(activeAccount.username || '').trim().toLowerCase());
+  if (!u || isSaMute) return null;
   const m = communityState.moderation?.mutedUsers?.[u];
   if (!m) return null;
   if (m.until > 0 && Date.now() > m.until) return null;
@@ -14063,8 +14068,9 @@ function renderPublicProfileBody(uname, fallbackName = '', fallbackRole = 'user'
   const accs = readLocalAccounts();
   let acc = null;
   let prof = {};
-  if (uname === 'admin') {
-    acc = { id: 'legacy-super-admin', username: 'admin', name: 'Super Admin', role: 'super_admin', status: 'active', plan: 'Owner · Lifetime', userNumber: 1 };
+  const isSaTarget = uname === 'admin' || (activeAccount?.id === 'legacy-super-admin' && uname === String(activeAccount.username || '').trim().toLowerCase());
+  if (isSaTarget) {
+    acc = { id: 'legacy-super-admin', username: uname, name: 'Super Admin', role: 'super_admin', status: 'active', plan: 'Owner · Lifetime', userNumber: 1 };
     try { prof = JSON.parse(localStorage.getItem('ads_hisab_user_profile_v72_legacy-super-admin') || '{}'); } catch (_) {}
   } else {
     acc = accs.find(a => String(a.username || '').trim().toLowerCase() === uname) || null;
