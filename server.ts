@@ -1604,16 +1604,17 @@ function maskPhoneNumber(phone: string): string {
 }
 
 async function dispatchEmailVerificationOtp(toEmail: string, code: string, lang: AppLang): Promise<{ ok: boolean; error?: string }> {
-  const gUser = String(process.env.GMAIL_USER || "").trim();
-  const gPass = String(process.env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "");
-  const sHost = String(process.env.SMTP_HOST || "").trim();
+  const stripEnv = (v: unknown) => String(v || "").trim().replace(/^["']+|["']+$/g, "").trim();
+  const gUser = stripEnv(process.env.GMAIL_USER);
+  const gPass = stripEnv(process.env.GMAIL_APP_PASSWORD).replace(/\s+/g, "");
+  const sHost = stripEnv(process.env.SMTP_HOST);
   const sPort = Number(process.env.SMTP_PORT || 587);
-  const sUser = String(process.env.SMTP_USER || "").trim();
-  const sPass = String(process.env.SMTP_PASS || "").trim();
-  const brevoKey = String(process.env.BREVO_API_KEY || "").trim();
-  const resendKey = String(process.env.RESEND_API_KEY || "").trim();
-  const webhookUrl = isSafeExternalHttpsUrl(process.env.EMAIL_WEBHOOK_URL || "");
-  const fromAddr = String(process.env.EMAIL_FROM || process.env.SMTP_FROM || gUser || sUser || "").trim();
+  const sUser = stripEnv(process.env.SMTP_USER);
+  const sPass = stripEnv(process.env.SMTP_PASS);
+  const brevoKey = stripEnv(process.env.BREVO_API_KEY);
+  const resendKey = stripEnv(process.env.RESEND_API_KEY);
+  const webhookUrl = isSafeExternalHttpsUrl(stripEnv(process.env.EMAIL_WEBHOOK_URL));
+  const fromAddr = stripEnv(process.env.EMAIL_FROM || process.env.SMTP_FROM || gUser || sUser);
 
   const appTitle = String(workspaceStore.adminProfile?.name || "Ads Hisab Manager Pro").trim();
   const safeAppTitle = appTitle.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -1651,10 +1652,41 @@ async function dispatchEmailVerificationOtp(toEmail: string, code: string, lang:
       });
       if (resp.ok) return { ok: true };
       const errBody = await resp.text().catch(() => "");
-      console.warn("[email] Brevo API failed:", resp.status, errBody.slice(0, 200));
+      console.warn("[email] Brevo API failed:", resp.status, errBody.slice(0, 240));
+      let brevoDetail = "";
+      try {
+        const parsed = JSON.parse(errBody) as { message?: string };
+        brevoDetail = String(parsed?.message || "").slice(0, 140);
+      } catch {
+        brevoDetail = errBody.replace(/<[^>]*>/g, " ").trim().slice(0, 140);
+      }
+      if (/unrecognized IP|authorized IP|IP address/i.test(brevoDetail)) {
+        return {
+          ok: false,
+          error: tSrv(
+            lang,
+            "Brevo নতুন সার্ভারের IP ব্লক করেছে — আপনার Gmail-এ Brevo-র পাঠানো 'Authorize IP' মেইল থেকে অনুমোদন দিন অথবা Brevo → Security → Authorized IPs অফ করুন।",
+            `Brevo blocked server IP (${brevoDetail}). Check your Gmail for Brevo's IP alert or disable Authorized IPs in Brevo Security.`
+          ),
+        };
+      }
+      if (/not activated|yet activated|verify your account/i.test(brevoDetail)) {
+        return {
+          ok: false,
+          error: tSrv(
+            lang,
+            "আপনার Brevo Transactional অ্যাকাউন্ট এখনও অ্যাক্টিভেট হয়নি — Brevo ড্যাশবোর্ডে গিয়ে অ্যাকাউন্ট অ্যাক্টিভেট করুন অথবা ফ্রি Google Apps Script (EMAIL_WEBHOOK_URL) ব্যবহার করুন।",
+            `Your Brevo Transactional account is not activated yet (${brevoDetail}). Activate it in Brevo or use EMAIL_WEBHOOK_URL.`
+          ),
+        };
+      }
       return {
         ok: false,
-        error: tSrv(lang, `Brevo ইমেইল API ত্রুটি (HTTP ${resp.status}) — BREVO_API_KEY ও EMAIL_FROM যাচাই করুন।`, `Brevo email API error (HTTP ${resp.status}) — check BREVO_API_KEY and EMAIL_FROM.`),
+        error: tSrv(
+          lang,
+          `Brevo ত্রুটি (HTTP ${resp.status})${brevoDetail ? `: ${brevoDetail}` : ""} — BREVO_API_KEY ও EMAIL_FROM যাচাই করুন।`,
+          `Brevo error (HTTP ${resp.status})${brevoDetail ? `: ${brevoDetail}` : ""} — check BREVO_API_KEY and EMAIL_FROM.`
+        ),
       };
     } catch {
       return { ok: false, error: tSrv(lang, "Brevo ইমেইল সার্ভারে সংযোগ ব্যর্থ হয়েছে।", "Failed to connect to Brevo email API.") };
