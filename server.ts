@@ -440,6 +440,7 @@ interface ServerAccount {
   emailVerifiedAt?: number;
   phoneVerified?: boolean;
   phoneVerifiedAt?: number;
+  phoneVerifyRequestedAt?: number;
   twoFactor?: TwoFactorConfig;
 }
 
@@ -1384,6 +1385,7 @@ function sanitizeAccountForClient(acc: ServerAccount): Record<string, unknown> {
     emailVerifiedAt: Number(acc.emailVerifiedAt || 0),
     phoneVerified: Boolean(acc.phoneVerified),
     phoneVerifiedAt: Number(acc.phoneVerifiedAt || 0),
+    phoneVerifyRequestedAt: Number(acc.phoneVerifyRequestedAt || 0),
     twoFactorEnabled: Boolean(twoFactor?.enabled),
     twoFactorRecoveryRemaining: Array.isArray(twoFactor?.recoveryHashes) ? twoFactor.recoveryHashes.length : 0,
   };
@@ -1578,8 +1580,61 @@ function isEmailVerificationConfigured(): boolean {
   return Boolean(sHost && sUser && sPass);
 }
 
+function formatWaIntlDigits(rawPhone: unknown): string {
+  const digits = String(rawPhone || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.length === 11 && digits.startsWith("01")) return `88${digits}`;
+  if (digits.length === 10 && digits.startsWith("1")) return `880${digits}`;
+  return digits.length >= 11 ? digits : "";
+}
+
+function getAdminWhatsappNumber(): string {
+  const stripPlaceholder = (p: string) => (p === "8801700000000" || p === "01700000000" ? "" : p);
+  const candidates = [
+    process.env.ADMIN_WHATSAPP,
+    workspaceStore.adminProfile?.phone,
+    (workspaceStore.workspaces?.master?.agency as Record<string, unknown> | undefined)?.phone,
+  ];
+  for (const c of candidates) {
+    const clean = stripPlaceholder(formatWaIntlDigits(c));
+    if (clean) return clean;
+  }
+  return "";
+}
+
+function getPhoneOtpGatewayConfig(): {
+  kind: "wa_cloud" | "wa_webhook" | "sms";
+  url?: URL;
+  token?: string;
+  phoneId?: string;
+  senderId?: string;
+} | null {
+  const stripEnv = (v: unknown) => String(v || "").trim().replace(/^["']+|["']+$/g, "").trim();
+  const waCloudToken = stripEnv(process.env.WA_CLOUD_TOKEN);
+  const waCloudPhoneId = stripEnv(process.env.WA_CLOUD_PHONE_ID);
+  if (waCloudToken && /^[0-9]{6,25}$/.test(waCloudPhoneId)) {
+    return { kind: "wa_cloud", token: waCloudToken, phoneId: waCloudPhoneId };
+  }
+  const masterAgency = (workspaceStore.workspaces?.master?.agency as Record<string, unknown> | undefined) || {};
+  const waUrl = isSafeExternalHttpsUrl(stripEnv(process.env.WA_API_URL) || stripEnv(masterAgency.waApiUrl));
+  if (waUrl) {
+    const waToken = stripEnv(process.env.WA_API_TOKEN) || stripEnv(masterAgency.waApiToken);
+    return { kind: "wa_webhook", url: waUrl, token: waToken };
+  }
+  const smsUrl = isSafeExternalHttpsUrl(stripEnv(process.env.SMS_API_URL));
+  if (smsUrl) {
+    return {
+      kind: "sms",
+      url: smsUrl,
+      token: stripEnv(process.env.SMS_API_KEY),
+      senderId: stripEnv(process.env.SMS_SENDER_ID) || "AdsHisab",
+    };
+  }
+  return null;
+}
+
 function isSmsVerificationConfigured(): boolean {
-  return Boolean(isSafeExternalHttpsUrl(process.env.SMS_API_URL || ""));
+  return Boolean(getPhoneOtpGatewayConfig());
 }
 
 function hashVerificationOtp(userId: string, channel: "email" | "phone", target: string, code: string): string {
@@ -1817,32 +1872,85 @@ async function dispatchEmailVerificationOtp(toEmail: string, code: string, lang:
   }
 }
 
-async function dispatchSmsVerificationOtp(toPhone: string, code: string, lang: AppLang): Promise<{ ok: boolean; error?: string }> {
-  const safeUrl = isSafeExternalHttpsUrl(process.env.SMS_API_URL || "");
-  if (!safeUrl) {
-    return { ok: false, error: tSrv(lang, "সার্ভারে SMS গেটওয়ে API সেটআপ করা নেই।", "SMS gateway API is not configured on the server.") };
+async function dispatchSmsVerificationOtp(toPhone: string, code: string, lang: AppLang): Promise<{ ok: boolean; channel?: "whatsapp" | "sms"; error?: string }> {
+  const cfg = getPhoneOtpGatewayConfig();
+  if (!cfg) {
+    return { ok: false, error: tSrv(lang, "সার্ভারে সরাসরি WhatsApp/SMS গেটওয়ে API সেটআপ করা নেই।", "WhatsApp/SMS gateway API is not configured on the server.") };
   }
-  const apiKey = String(process.env.SMS_API_KEY || "").trim();
-  const senderId = String(process.env.SMS_SENDER_ID || "AdsHisab").trim();
   const msg = lang === "en"
     ? `Your Ads Hisab verification code is ${code}. Valid for 10 minutes.`
     : `আপনার Ads Hisab ভেরিফিকেশন কোড: ${code} (মেয়াদ ১০ মিনিট)।`;
+  const waPhone = formatWaIntlDigits(toPhone) || toPhone.replace(/\D/g, "");
+
+  if (cfg.kind === "wa_cloud" && cfg.token && cfg.phoneId) {
+    try {
+      const resp = await fetch(`https://graph.facebook.com/v20.0/${cfg.phoneId}/messages`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${cfg.token}`,
+        },
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          to: waPhone,
+          type: "text",
+          text: { body: msg },
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (resp.ok) return { ok: true, channel: "whatsapp" };
+      const errBody = await resp.text().catch(() => "");
+      console.warn("[whatsapp-otp] Meta Cloud API failed:", resp.status, errBody.slice(0, 200));
+      return { ok: false, error: tSrv(lang, `WhatsApp Cloud API ত্রুটি (HTTP ${resp.status})`, `WhatsApp Cloud API error (HTTP ${resp.status})`) };
+    } catch {
+      return { ok: false, error: tSrv(lang, "WhatsApp Cloud API-তে সংযোগ ব্যর্থ হয়েছে।", "Failed to reach WhatsApp Cloud API.") };
+    }
+  }
+
+  if (cfg.kind === "wa_webhook" && cfg.url) {
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (cfg.token) {
+        headers["Authorization"] = `Bearer ${cfg.token}`;
+        headers["x-api-key"] = cfg.token;
+      }
+      const resp = await fetch(cfg.url.toString(), {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          to: waPhone,
+          phone: waPhone,
+          chatId: `${waPhone}@c.us`,
+          message: msg,
+          body: msg,
+          code,
+          token: cfg.token || undefined,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (resp.ok) return { ok: true, channel: "whatsapp" };
+      return { ok: false, error: tSrv(lang, `WhatsApp গেটওয়ে ত্রুটি (HTTP ${resp.status})`, `WhatsApp gateway error (HTTP ${resp.status})`) };
+    } catch {
+      return { ok: false, error: tSrv(lang, "WhatsApp গেটওয়ের সাথে সংযোগ ব্যর্থ হয়েছে।", "Failed to reach WhatsApp gateway.") };
+    }
+  }
+
   try {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (apiKey) {
-      headers["x-api-key"] = apiKey;
-      headers["Authorization"] = `Bearer ${apiKey}`;
+    if (cfg.token) {
+      headers["x-api-key"] = cfg.token;
+      headers["Authorization"] = `Bearer ${cfg.token}`;
     }
-    const resp = await fetch(safeUrl.toString(), {
+    const resp = await fetch(cfg.url!.toString(), {
       method: "POST",
       headers,
-      body: JSON.stringify({ to: toPhone, phone: toPhone, number: toPhone, message: msg, code, sender_id: senderId, api_key: apiKey || undefined }),
+      body: JSON.stringify({ to: toPhone, phone: toPhone, number: toPhone, message: msg, code, sender_id: cfg.senderId, api_key: cfg.token || undefined }),
       signal: AbortSignal.timeout(7000),
     });
     if (!resp.ok) {
       return { ok: false, error: tSrv(lang, `SMS গেটওয়ে ত্রুটি (HTTP ${resp.status})`, `SMS gateway error (HTTP ${resp.status})`) };
     }
-    return { ok: true };
+    return { ok: true, channel: "sms" };
   } catch {
     return { ok: false, error: tSrv(lang, "SMS গেটওয়ের সাথে সংযোগ ব্যর্থ হয়েছে।", "Failed to reach SMS gateway.") };
   }
@@ -2072,6 +2180,8 @@ async function startServer() {
       signupPolicy: String(workspaceStore.globalRules?.signupPolicy || "trial7"),
       maintenanceMode: Boolean(workspaceStore.globalRules?.maintenanceMode),
       subscriptionConfig: workspaceStore.subscriptionConfig,
+      adminWhatsapp: getAdminWhatsappNumber(),
+      phoneAutoOtpConfigured: isSmsVerificationConfigured(),
       version: cachedPkgVersion,
       buildHash: getAppBuildHash(),
       updateStatus: workspaceStore.liveUpdateStatus,
@@ -4634,17 +4744,14 @@ async function startServer() {
       return;
     }
     if (!isSmsVerificationConfigured()) {
-      const adminRaw = String(workspaceStore.adminProfile?.phone || "").replace(/\D/g, "");
-      const adminWhatsapp = adminRaw.length === 11 && adminRaw.startsWith("01")
-        ? `88${adminRaw}`
-        : (adminRaw.length >= 11 ? adminRaw : "");
+      const adminWhatsapp = getAdminWhatsappNumber();
       res.status(400).json({
         smsNotConfigured: true,
         adminWhatsapp,
         error: tSrv(
           lang,
-          "সার্ভারে সরাসরি SMS API সেটআপ নেই — ফ্রি পদ্ধতিতে অ্যাডমিনের WhatsApp-এ নম্বর ভেরিফাই রিকোয়েস্ট পাঠাতে পারেন অথবা Render-এ SMS_API_URL যুক্ত করুন।",
-          "No paid SMS gateway is configured — send a free WhatsApp verification request to Admin or add SMS_API_URL in Render."
+          "সার্ভারে অটো SMS/WhatsApp API সেটআপ নেই — নিচের '💬 WhatsApp-এ ভেরিফাই করুন' বাটনে চাপ দিয়ে ফ্রি পদ্ধতিতে ভেরিফাই করুন।",
+          "No automated SMS/WhatsApp API is configured — use the free '💬 Verify via WhatsApp' button instead."
         ),
       });
       return;
@@ -4655,7 +4762,7 @@ async function startServer() {
     const now = Date.now();
     if (prev && now - prev.lastSentAt < 45000) {
       const waitSec = Math.ceil((45000 - (now - prev.lastSentAt)) / 1000);
-      res.status(429).json({ error: tSrv(lang, `পুনরায় SMS পাঠাতে ${waitSec} সেকেন্ড অপেক্ষা করুন।`, `Please wait ${waitSec}s before requesting another SMS.`) });
+      res.status(429).json({ error: tSrv(lang, `পুনরায় কোড পাঠাতে ${waitSec} সেকেন্ড অপেক্ষা করুন।`, `Please wait ${waitSec}s before requesting another code.`) });
       return;
     }
     const code = String(crypto.randomInt(100000, 1000000));
@@ -4673,10 +4780,53 @@ async function startServer() {
     if (!sent.ok) {
       delete workspaceStore.verificationChallenges[cKey];
       persistWorkspaceStore();
-      res.status(502).json({ error: sent.error || tSrv(lang, "SMS পাঠানো যায়নি।", "Failed to send SMS.") });
+      res.status(502).json({ error: sent.error || tSrv(lang, "কোড পাঠানো যায়নি।", "Failed to send verification code.") });
       return;
     }
-    res.json({ ok: true, maskedTarget: maskPhoneNumber(targetPhone) });
+    res.json({ ok: true, channel: sent.channel || "sms", maskedTarget: maskPhoneNumber(targetPhone) });
+  });
+
+  app.post("/api/auth/verify-phone/request-whatsapp", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "অনুমতি নেই।", "Unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const rawPhone = typeof req.body?.phone === "string" ? req.body.phone.trim() : "";
+    const curPhone = claims.id === "legacy-super-admin"
+      ? String(workspaceStore.adminProfile?.phone || "").trim()
+      : String(activeCheck.acc?.phone || "").trim();
+    const targetPhone = (rawPhone || curPhone).replace(/[^\d+]/g, "").slice(0, 20);
+    const digits = targetPhone.replace(/\D/g, "");
+    if (digits.length < 10 || digits.length > 15) {
+      res.status(400).json({ error: tSrv(lang, "সঠিক মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।", "Enter a valid mobile number (e.g. 017XXXXXXXX).") });
+      return;
+    }
+    const now = Date.now();
+    if (claims.id === "legacy-super-admin") {
+      workspaceStore.adminProfile = { ...workspaceStore.adminProfile, phone: targetPhone };
+      workspaceStore.adminPhoneVerified = true;
+      workspaceStore.adminPhoneVerifiedAt = now;
+      persistWorkspaceStore();
+      res.json({ ok: true, adminWhatsapp: getAdminWhatsappNumber(), account: buildSuperAdminAccountPayload() });
+      return;
+    }
+    const acc = activeCheck.acc!;
+    if (targetPhone !== String(acc.phone || "").trim()) {
+      acc.phone = targetPhone;
+      acc.phoneVerified = false;
+      acc.phoneVerifiedAt = 0;
+    }
+    acc.phoneVerifyRequestedAt = now;
+    acc.updatedAt = now;
+    persistWorkspaceStore();
+    res.json({ ok: true, adminWhatsapp: getAdminWhatsappNumber(), account: sanitizeAccountForClient(acc) });
   });
 
   app.post("/api/auth/verify-phone/confirm", (req, res) => {
@@ -4768,6 +4918,7 @@ async function startServer() {
     } else {
       acc.phoneVerified = verified;
       acc.phoneVerifiedAt = verified ? now : 0;
+      if (verified) acc.phoneVerifyRequestedAt = 0;
     }
     acc.updatedAt = now;
     persistWorkspaceStore();

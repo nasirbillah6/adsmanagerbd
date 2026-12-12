@@ -45,6 +45,16 @@ services:
         sync: false
       - key: EMAIL_WEBHOOK_SECRET
         sync: false
+      - key: WA_API_URL
+        sync: false
+      - key: WA_API_TOKEN
+        sync: false
+      - key: WA_CLOUD_TOKEN
+        sync: false
+      - key: WA_CLOUD_PHONE_ID
+        sync: false
+      - key: ADMIN_WHATSAPP
+        sync: false
       - key: SMS_API_URL
         sync: false
       - key: SMS_API_KEY

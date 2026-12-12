@@ -11041,9 +11041,10 @@ function renderAdminPanel() {
             ? `<button type="button" class="secondary sm" title="${isVer ? L('ভেরিফাইড ব্যাজ সরান', 'Remove Verified Badge') : L('ভেরিফাইড ব্যাজ দিন', 'Grant Verified Badge')}" onclick="verifyCommunityUser(${esc(JSON.stringify(String(a.username || '')))})">${isVer ? '☑️✓' : '☑️'}</button>`
             : '';
           const emailVerB = a.emailVerified ? ' <span class="badge-success" style="font-size:10px" title="Email Verified">📧✓</span>' : '';
-          const phoneVerB = a.phoneVerified ? ' <span class="badge-success" style="font-size:10px" title="Phone Verified">📱✓</span>' : '';
+          const phoneVerB = a.phoneVerified ? ' <span class="badge-success" style="font-size:10px" title="Phone Verified">📱✓</span>' : (a.phoneVerifyRequestedAt ? ' <span class="badge-warn" style="font-size:10px" title="WhatsApp Verify Requested">⏳ WA</span>' : '');
+          const phoneBtnCls = (!a.phoneVerified && a.phoneVerifyRequestedAt) ? 'warn sm' : 'secondary sm';
           const contactVerBtns = isSuperAdmin()
-            ? `<button type="button" class="secondary sm" title="${a.emailVerified ? L('ইমেইল ভেরিফাই বাতিল', 'Unverify Email') : L('ইমেইল ভেরিফাইড করুন', 'Mark Email Verified')}" onclick="toggleUserContactVerified('${a.id}','email',${!a.emailVerified})">${a.emailVerified ? '📧✓' : '📧?'}</button><button type="button" class="secondary sm" title="${a.phoneVerified ? L('মোবাইল ভেরিফাই বাতিল', 'Unverify Phone') : L('মোবাইল ভেরিফাইড করুন', 'Mark Phone Verified')}" onclick="toggleUserContactVerified('${a.id}','phone',${!a.phoneVerified})">${a.phoneVerified ? '📱✓' : '📱?'}</button>`
+            ? `<button type="button" class="secondary sm" title="${a.emailVerified ? L('ইমেইল ভেরিফাই বাতিল', 'Unverify Email') : L('ইমেইল ভেরিফাইড করুন', 'Mark Email Verified')}" onclick="toggleUserContactVerified('${a.id}','email',${!a.emailVerified})">${a.emailVerified ? '📧✓' : '📧?'}</button><button type="button" class="${phoneBtnCls}" title="${a.phoneVerified ? L('মোবাইল ভেরিফাই বাতিল', 'Unverify Phone') : (a.phoneVerifyRequestedAt ? L('WhatsApp রিকোয়েস্ট এসেছে — ক্লিক করে ভেরিফাইড করুন', 'WhatsApp request pending — click to verify') : L('মোবাইল ভেরিফাইড করুন', 'Mark Phone Verified'))}" onclick="toggleUserContactVerified('${a.id}','phone',${!a.phoneVerified})">${a.phoneVerified ? '📱✓' : (a.phoneVerifyRequestedAt ? '💬✓?' : '📱?')}</button>`
             : '';
           const renWaBtn = needsRen ? `<button type="button" class="wa-btn sm" title="${L('মেয়াদ রিনিউ WhatsApp রিমাইন্ডার', 'Send WhatsApp Renewal Reminder')}" onclick="sendUserRenewalWa('${a.id}')">📲</button>` : '';
           const reset2faBtn = a.twoFactorEnabled ? `<button type="button" class="warn sm" title="${L('ইউজারের 2FA রিসেট করুন', 'Reset User 2FA')}" onclick="resetUser2fa('${a.id}')">🔓 2FA</button>` : '';
@@ -15925,6 +15926,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
       serverReachable = true;
       const st = await stRes.json();
       handleServerVersionSnapshot(st, false);
+      if (st.adminWhatsapp) window.__adminWaForVerify = String(st.adminWhatsapp);
+      window.__phoneAutoOtpConfigured = Boolean(st.phoneAutoOtpConfigured);
       if (st.subscriptionConfig) writeSubscriptionConfig(st.subscriptionConfig);
       if (st.signupPolicy) {
         const meta = readSuperAdminMeta();
@@ -18498,6 +18501,7 @@ function syncActiveAccountContactFlags(accData) {
   activeAccount.emailVerifiedAt = Number(accData.emailVerifiedAt || 0);
   activeAccount.phoneVerified = Boolean(accData.phoneVerified);
   activeAccount.phoneVerifiedAt = Number(accData.phoneVerifiedAt || 0);
+  activeAccount.phoneVerifyRequestedAt = Number(accData.phoneVerifyRequestedAt || 0);
   try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (_) {}
   const p = readProfile();
   try {
@@ -18523,6 +18527,7 @@ window.refreshContactVerifyUi = () => {
   const phoneVal = String($('profilePhone')?.value || p.phone || activeAccount?.phone || '').trim();
   const eVer = Boolean(activeAccount?.emailVerified);
   const pVer = Boolean(activeAccount?.phoneVerified);
+  const isSa = isSuperAdmin();
 
   if ($('emailVerifyTarget')) $('emailVerifyTarget').textContent = emailVal || L('ইমেইল যোগ করা হয়নি — উপরে লিখে সেভ বা কোড পাঠান', 'No email set — enter above');
   if ($('emailVerifyBadge')) {
@@ -18535,14 +18540,26 @@ window.refreshContactVerifyUi = () => {
 
   if ($('phoneVerifyTarget')) $('phoneVerifyTarget').textContent = phoneVal || L('মোবাইল নম্বর যোগ করা হয়নি — উপরে লিখুন', 'No phone set — enter above');
   if ($('phoneVerifyBadge')) {
-    $('phoneVerifyBadge').className = pVer ? 'badge-success' : 'badge-warn';
-    $('phoneVerifyBadge').textContent = pVer ? L('ভেরিফাইড ✅', 'Verified ✅') : L('ভেরিফাই করা হয়নি', 'Not Verified');
+    $('phoneVerifyBadge').className = pVer ? 'badge-success' : (activeAccount?.phoneVerifyRequestedAt ? 'badge-warn' : 'badge-warn');
+    $('phoneVerifyBadge').textContent = pVer
+      ? L('ভেরিফাইড ✅', 'Verified ✅')
+      : (activeAccount?.phoneVerifyRequestedAt ? L('⏳ WhatsApp অপেক্ষমাণ', '⏳ Pending WhatsApp') : L('ভেরিফাই করা হয়নি', 'Not Verified'));
   }
   if ($('sendPhoneOtpBtn')) {
-    $('sendPhoneOtpBtn').textContent = pVer ? L('🔄 নতুন নম্বর ভেরিফাই', '🔄 Re-verify Phone') : L('📱 SMS কোড পাঠান', '📱 Send SMS Code');
+    const autoOn = Boolean(window.__phoneAutoOtpConfigured || db.agency?.waApiUrl);
+    $('sendPhoneOtpBtn').style.display = autoOn ? 'inline-flex' : 'none';
+    $('sendPhoneOtpBtn').textContent = pVer ? L('🔄 নতুন নম্বর ভেরিফাই', '🔄 Re-verify OTP') : L('📱 অটো WhatsApp/SMS কোড', '📱 Send Auto OTP');
   }
-  if ($('waPhoneVerifyBtn') && isSuperAdmin()) {
-    $('waPhoneVerifyBtn').style.display = 'none';
+  if ($('waPhoneVerifyBtn')) {
+    $('waPhoneVerifyBtn').style.display = !isSa ? 'inline-flex' : 'none';
+    $('waPhoneVerifyBtn').textContent = pVer ? L('🔄 WhatsApp-এ পুনরায় ভেরিফাই', '🔄 Re-verify via WhatsApp') : L('💬 WhatsApp-এ ভেরিফাই', '💬 Verify via WhatsApp');
+  }
+  if ($('saSelfPhoneVerifyBtn')) {
+    $('saSelfPhoneVerifyBtn').style.display = (isSa && !pVer) ? 'inline-flex' : 'none';
+  }
+  if ($('phoneVerifyMsg') && !$('phoneVerifyMsg').textContent && !pVer && activeAccount?.phoneVerifyRequestedAt && !isSa) {
+    $('phoneVerifyMsg').style.color = '#d97706';
+    $('phoneVerifyMsg').textContent = L('⏳ আপনার WhatsApp ভেরিফাই রিকোয়েস্ট অ্যাডমিনের কাছে পাঠানো হয়েছে — অ্যাডমিন অনুমোদন করলেই ভেরিফাইড হয়ে যাবে।', '⏳ Your WhatsApp verification request is pending Admin approval.');
   }
 };
 
@@ -18667,16 +18684,17 @@ window.sendPhoneVerifyOtp = async btn => {
       const d = await r.json();
       if (!r.ok || !d.ok) {
         if (d.smsNotConfigured) {
-          cachedAdminWaForVerify = String(d.adminWhatsapp || '');
+          cachedAdminWaForVerify = String(d.adminWhatsapp || window.__adminWaForVerify || '');
           if ($('waPhoneVerifyBtn') && !isSuperAdmin()) $('waPhoneVerifyBtn').style.display = 'inline-flex';
         }
-        const m = d.error || L('SMS কোড পাঠানো যায়নি', 'Could not send SMS code');
+        const m = d.error || L('কোড পাঠানো যায়নি', 'Could not send OTP code');
         setMsg(m, true);
         return toast(m, d.smsNotConfigured ? 'warn' : 'error');
       }
       if ($('phoneVerifyOtpWrap')) $('phoneVerifyOtpWrap').style.display = 'flex';
       if ($('phoneVerifyCodeInput')) { $('phoneVerifyCodeInput').value = ''; setTimeout(() => $('phoneVerifyCodeInput')?.focus(), 50); }
-      const m = L(`✅ ${d.maskedTarget || phone} নম্বরে ৬ সংখ্যার SMS OTP পাঠানো হয়েছে।`, `✅ 6-digit SMS OTP sent to ${d.maskedTarget || phone}.`);
+      const chLabel = d.channel === 'whatsapp' ? 'WhatsApp' : 'SMS';
+      const m = L(`✅ ${d.maskedTarget || phone} নম্বরের ${chLabel}-এ ৬ সংখ্যার OTP পাঠানো হয়েছে।`, `✅ 6-digit ${chLabel} OTP sent to ${d.maskedTarget || phone}.`);
       setMsg(m, false);
       toast(m);
     } catch (_) {
@@ -18692,7 +18710,7 @@ window.confirmPhoneVerifyOtp = async btn => {
   const setMsg = (txt, err) => { if (msgEl) { msgEl.textContent = txt || ''; msgEl.style.color = err ? '#dc2626' : '#059669'; } };
   const code = ($('phoneVerifyCodeInput')?.value || '').trim().replace(/\s+/g, '');
   if (!code) {
-    const m = L('SMS-এ পাওয়া ৬ সংখ্যার কোড লিখুন।', 'Enter the 6-digit SMS verification code.');
+    const m = L('পাওয়া ৬ সংখ্যার কোড লিখুন।', 'Enter the 6-digit verification code.');
     setMsg(m, true);
     $('phoneVerifyCodeInput')?.focus();
     return toast(m, 'warn');
@@ -18706,7 +18724,7 @@ window.confirmPhoneVerifyOtp = async btn => {
       });
       const d = await r.json();
       if (!r.ok || !d.ok) {
-        const m = d.error || L('কোডটি সঠিক নয়', 'Invalid SMS code');
+        const m = d.error || L('কোডটি সঠিক নয়', 'Invalid verification code');
         setMsg(m, true);
         return toast(m, 'error');
       }
@@ -18727,13 +18745,43 @@ window.confirmPhoneVerifyOtp = async btn => {
   });
 };
 
-window.requestWhatsappPhoneVerify = () => {
+window.requestWhatsappPhoneVerify = async btn => {
+  const msgEl = $('phoneVerifyMsg');
+  const setMsg = (txt, err) => { if (msgEl) { msgEl.textContent = txt || ''; msgEl.style.color = err ? '#dc2626' : '#059669'; } };
   const phone = String($('profilePhone')?.value || readProfile().phone || activeAccount?.phone || '').trim();
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 10 || digits.length > 15) {
+    const m = L('উপরের বক্সে সঠিক মোবাইল নম্বর লিখুন (যেমন: 017XXXXXXXX)।', 'Enter a valid mobile number above (e.g. 017XXXXXXXX).');
+    setMsg(m, true);
+    $('profilePhone')?.focus();
+    return toast(m, 'warn');
+  }
+  let waNum = cachedAdminWaForVerify || window.__adminWaForVerify || '';
+  if (serverAuthToken && navigator.onLine) {
+    await withBtnLoading(btn, L('⏳ পাঠানো হচ্ছে...', '⏳ Sending...'), async () => {
+      try {
+        const r = await serverFetch('/api/auth/verify-phone/request-whatsapp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone })
+        });
+        const d = await r.json();
+        if (r.ok && d.ok) {
+          if (d.adminWhatsapp) { waNum = d.adminWhatsapp; cachedAdminWaForVerify = waNum; window.__adminWaForVerify = waNum; }
+          if (d.account) syncActiveAccountContactFlags(d.account);
+          refreshContactVerifyUi();
+        }
+      } catch (_) {}
+    });
+  }
   const uname = String(activeAccount?.username || 'user');
   const name = String(activeAccount?.name || readProfile().name || uname);
-  const waNum = cachedAdminWaForVerify || '';
-  if (!waNum) return toast(L('অ্যাডমিনের WhatsApp নম্বর সেট করা নেই — সরাসরি সাপোর্ট মেসেজ পাঠান', 'Admin WhatsApp not set — contact Admin support'), 'warn');
-  const text = `আসসালামু আলাইকুম অ্যাডমিন, আমার Ads হিসাব অ্যাকাউন্ট (@${uname} / ${name}) এর মোবাইল নম্বর (${phone}) ভেরিফাই করে দিন।`;
+  if (!waNum) {
+    const m = L('✅ রিকোয়েস্ট সার্ভারে জমা হয়েছে! অ্যাডমিন এখনো WhatsApp নম্বর যোগ করেননি — অ্যাডমিন প্যানেলে তিনি আপনার রিকোয়েস্ট দেখতে পাবেন।', '✅ Request logged on server! Admin can now see and approve your request.');
+    setMsg(m, false);
+    return toast(m);
+  }
+  const text = `আসসালামু আলাইকুম অ্যাডমিন, আমার Ads হিসাব অ্যাকাউন্ট (@${uname} / ${name}) এর মোবাইল নম্বর (${phone}) WhatsApp-এ ভেরিফাই করে দিন।`;
   const a = document.createElement('a');
   a.href = `https://wa.me/${waNum}?text=${encodeURIComponent(text)}`;
   a.target = '_blank';
@@ -18741,6 +18789,51 @@ window.requestWhatsappPhoneVerify = () => {
   document.body.appendChild(a);
   a.click();
   a.remove();
+  const m = L('💬 WhatsApp খোলা হয়েছে — মেসেজটি পাঠিয়ে দিলে অ্যাডমিন ১-ক্লিকে ভেরিফাই করে দেবেন।', '💬 WhatsApp opened — send the message so Admin can verify your number.');
+  setMsg(m, false);
+  toast(m);
+};
+
+window.selfVerifyAdminPhone = async btn => {
+  if (!isSuperAdmin()) return;
+  const msgEl = $('phoneVerifyMsg');
+  const setMsg = (txt, err) => { if (msgEl) { msgEl.textContent = txt || ''; msgEl.style.color = err ? '#dc2626' : '#059669'; } };
+  const phone = String($('profilePhone')?.value || readProfile().phone || activeAccount?.phone || '').trim();
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 10 || digits.length > 15) {
+    const m = L('উপরের বক্সে আপনার আসল WhatsApp / মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।', 'Enter your WhatsApp / mobile number above (e.g. 017XXXXXXXX).');
+    setMsg(m, true);
+    $('profilePhone')?.focus();
+    return toast(m, 'warn');
+  }
+  if (!serverAuthToken || !navigator.onLine) return toast(L('সার্ভার সংযোগ প্রয়োজন', 'Server connection required'), 'error');
+  await withBtnLoading(btn, L('⏳ সেভ হচ্ছে...', '⏳ Saving...'), async () => {
+    try {
+      const r = await serverFetch('/api/auth/verify-phone/request-whatsapp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) {
+        const m = d.error || L('ভেরিফাই করা যায়নি', 'Verification failed');
+        setMsg(m, true);
+        return toast(m, 'error');
+      }
+      if (d.adminWhatsapp) window.__adminWaForVerify = d.adminWhatsapp;
+      if (d.account) syncActiveAccountContactFlags(d.account);
+      updateHeaderAndProfile();
+      refreshContactVerifyUi();
+      logActivity(L('✅ সুপার অ্যাডমিন মোবাইল নম্বর ভেরিফাইড', '✅ Super Admin phone verified'));
+      const m = L('✅ আপনার WhatsApp / মোবাইল নম্বর ভেরিফাইড হয়েছে! এখন ইউজাররা আপনার এই নম্বরে WhatsApp ভেরিফাই রিকোয়েস্ট পাঠাতে পারবে।', '✅ Your WhatsApp number is verified! Users can now verify via WhatsApp to this number.');
+      setMsg(m, false);
+      toast(m);
+    } catch (_) {
+      const m = L('সার্ভার সংযোগে সমস্যা হয়েছে', 'Server connection failed');
+      setMsg(m, true);
+      toast(m, 'error');
+    }
+  });
 };
 
 window.toggleUserContactVerified = async (userId, channel, nextVerified) => {
