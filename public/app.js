@@ -11016,7 +11016,7 @@ function renderAdminPanel() {
       const showSa = (!uq || (ap.name || 'super admin').toLowerCase().includes(uq) || 'admin'.includes(uq) || (ap.phone || '').toLowerCase().includes(uq)) && (rf === 'all' || rf === 'super_admin') && (sf === 'all' || sf === 'active');
       const saEmailVer = Boolean(activeAccount?.id === 'legacy-super-admin' && activeAccount?.emailVerified);
       const saPhoneVer = Boolean(activeAccount?.id === 'legacy-super-admin' && activeAccount?.phoneVerified);
-      const saRowHtml = showSa ? `<tr><td>—</td><td>AS-00001</td><td><strong>${esc(ap.name || 'Super Admin')}</strong>${verifiedTickHtml('admin')} <small class="muted">(@${esc(activeAccount?.username || 'admin')})</small></td><td>${esc(ap.email || activeAccount?.email || '')} ${saEmailVer ? '<span class="badge-success" style="font-size:10px">📧✓</span>' : ''}<br><small>${esc(ap.phone || activeAccount?.phone || '')} ${saPhoneVer ? '<span class="badge-success" style="font-size:10px">📱✓</span>' : ''}</small></td><td><span class="badge-success">Super Admin</span></td><td><small>${esc(meta.lastLogin || '')}<br>${L('লগইন', 'Logins')}: ${num(meta.loginCount)}</small></td><td><span class="badge-success">${L('সক্রিয়', 'Active')}</span></td><td>${isSuperAdmin() ? `<button type="button" class="secondary sm" title="${saEmailVer ? L('ইমেইল ভেরিফাই বাতিল', 'Unverify Email') : L('ইমেইল ভেরিফাইড করুন', 'Mark Email Verified')}" onclick="toggleUserContactVerified('legacy-super-admin','email',${!saEmailVer})">${saEmailVer ? '📧✓' : '📧?'}</button><button type="button" class="secondary sm" title="${saPhoneVer ? L('মোবাইল ভেরিফাই বাতিল', 'Unverify Phone') : L('মোবাইল ভেরিফাইড করুন', 'Mark Phone Verified')}" onclick="toggleUserContactVerified('legacy-super-admin','phone',${!saPhoneVer})">${saPhoneVer ? '📱✓' : '📱?'}</button>` : '—'}</td></tr>` : '';
+      const saRowHtml = showSa ? `<tr><td>—</td><td>AS-00001</td><td><strong>${esc(ap.name || 'Super Admin')}</strong>${verifiedTickHtml('admin')} <small class="muted">(@${esc(activeAccount?.username || 'admin')})</small></td><td>${esc(ap.email || activeAccount?.email || '')} ${saEmailVer ? '<span class="badge-success" style="font-size:10px">✓ Verified</span>' : ''}<br><small>${esc(ap.phone || activeAccount?.phone || '')} ${saPhoneVer ? '<span class="badge-success" style="font-size:10px">✓ Verified</span>' : ''}</small></td><td><span class="badge-success">Super Admin</span></td><td><small>${esc(meta.lastLogin || '')}<br>${L('লগইন', 'Logins')}: ${num(meta.loginCount)}</small></td><td><span class="badge-success">${L('সক্রিয়', 'Active')}</span></td><td>${isSuperAdmin() ? `<button type="button" class="secondary sm" title="${saEmailVer ? L('ইমেইল ভেরিফাই বাতিল', 'Unverify Email') : L('ইমেইল ভেরিফাইড করুন', 'Mark Email Verified')}" onclick="toggleUserContactVerified('legacy-super-admin','email',${!saEmailVer})">${saEmailVer ? '📧✓' : '📧?'}</button><button type="button" class="secondary sm" title="${saPhoneVer ? L('মোবাইল ভেরিফাই বাতিল', 'Unverify Phone') : L('মোবাইল ভেরিফাইড করুন', 'Mark Phone Verified')}" onclick="toggleUserContactVerified('legacy-super-admin','phone',${!saPhoneVer})">${saPhoneVer ? '📱✓' : '📱?'}</button>` : '—'}</td></tr>` : '';
       const filteredAccs = accs.filter(a => {
         const exp = isAccountExpired(a), expSoon = Boolean(a.expiryDate && !a.subscriptionBypass && !exp && Math.ceil((new Date(a.expiryDate) - new Date(today())) / 86400000) <= 7);
         const stKey = a.status === 'suspended' ? 'suspended' : (a.status === 'pending' ? 'pending' : (exp ? 'expired' : 'active'));
@@ -11042,8 +11042,8 @@ function renderAdminPanel() {
           const verifyBtn = (isSuperAdmin() && a.username && String(a.username).trim().toLowerCase() !== 'admin')
             ? `<button type="button" class="secondary sm" title="${isVer ? L('ভেরিফাইড ব্যাজ সরান', 'Remove Verified Badge') : L('ভেরিফাইড ব্যাজ দিন', 'Grant Verified Badge')}" onclick="verifyCommunityUser(${esc(JSON.stringify(String(a.username || '')))})">${isVer ? '☑️✓' : '☑️'}</button>`
             : '';
-          const emailVerB = a.emailVerified ? ' <span class="badge-success" style="font-size:10px" title="Email Verified">📧✓</span>' : '';
-          const phoneVerB = a.phoneVerified ? ' <span class="badge-success" style="font-size:10px" title="Phone Verified">📱✓</span>' : (a.phoneVerifyRequestedAt ? ' <span class="badge-warn" style="font-size:10px" title="WhatsApp Verify Requested">⏳ WA</span>' : '');
+          const emailVerB = a.emailVerified ? ' <span class="badge-success" style="font-size:10px" title="Email Verified">✓ Verified</span>' : '';
+          const phoneVerB = a.phoneVerified ? ' <span class="badge-success" style="font-size:10px" title="Phone Verified">✓ Verified</span>' : (a.phoneVerifyRequestedAt ? ' <span class="badge-warn" style="font-size:10px" title="WhatsApp Verify Requested">⏳ WA</span>' : '');
           const phoneBtnCls = (!a.phoneVerified && a.phoneVerifyRequestedAt) ? 'warn sm' : 'secondary sm';
           const contactVerBtns = isSuperAdmin()
             ? `<button type="button" class="secondary sm" title="${a.emailVerified ? L('ইমেইল ভেরিফাই বাতিল', 'Unverify Email') : L('ইমেইল ভেরিফাইড করুন', 'Mark Email Verified')}" onclick="toggleUserContactVerified('${a.id}','email',${!a.emailVerified})">${a.emailVerified ? '📧✓' : '📧?'}</button><button type="button" class="${phoneBtnCls}" title="${a.phoneVerified ? L('মোবাইল ভেরিফাই বাতিল', 'Unverify Phone') : (a.phoneVerifyRequestedAt ? L('WhatsApp রিকোয়েস্ট এসেছে — ক্লিক করে ভেরিফাইড করুন', 'WhatsApp request pending — click to verify') : L('মোবাইল ভেরিফাইড করুন', 'Mark Phone Verified'))}" onclick="toggleUserContactVerified('${a.id}','phone',${!a.phoneVerified})">${a.phoneVerified ? '📱✓' : (a.phoneVerifyRequestedAt ? '💬✓?' : '📱?')}</button>`
@@ -18555,7 +18555,25 @@ window.refreshContactVerifyUi = () => {
   const phoneMatchesVerified = pVer && Boolean(phoneDigits) && (!savedPhoneDigits || phoneDigits === savedPhoneDigits);
   const isSa = isSuperAdmin();
 
-  if ($('emailVerifyTarget')) $('emailVerifyTarget').textContent = emailVal || L('ইমেইল যোগ করা হয়নি — উপরে লিখে সেভ বা কোড পাঠান', 'No email set — enter above');
+  const setContactTargetWithBadge = (el, val, verified, fallbackText) => {
+    if (!el) return;
+    el.textContent = '';
+    el.appendChild(document.createTextNode(val || fallbackText));
+    if (verified && val) {
+      const sp = document.createElement('span');
+      sp.className = 'badge-success';
+      sp.style.fontSize = '10px';
+      sp.style.marginLeft = '6px';
+      sp.textContent = '✓ Verified';
+      el.appendChild(sp);
+    }
+  };
+  if ($('profileEmailVerifiedPill')) $('profileEmailVerifiedPill').style.display = emailMatchesVerified ? 'inline-flex' : 'none';
+  if ($('profileEmail')) $('profileEmail').style.paddingRight = emailMatchesVerified ? '88px' : '';
+  if ($('profilePhoneVerifiedPill')) $('profilePhoneVerifiedPill').style.display = phoneMatchesVerified ? 'inline-flex' : 'none';
+  if ($('profilePhone')) $('profilePhone').style.paddingRight = phoneMatchesVerified ? '88px' : '';
+
+  setContactTargetWithBadge($('emailVerifyTarget'), emailVal, emailMatchesVerified, L('ইমেইল যোগ করা হয়নি — উপরে লিখে সেভ বা কোড পাঠান', 'No email set — enter above'));
   if ($('emailVerifyBadge')) {
     $('emailVerifyBadge').className = emailMatchesVerified ? 'badge-success' : 'badge-warn';
     $('emailVerifyBadge').textContent = emailMatchesVerified
@@ -18578,7 +18596,7 @@ window.refreshContactVerifyUi = () => {
     delete $('emailVerifyMsg').dataset.autoDone;
   }
 
-  if ($('phoneVerifyTarget')) $('phoneVerifyTarget').textContent = phoneVal || L('মোবাইল নম্বর যোগ করা হয়নি — উপরে লিখুন', 'No phone set — enter above');
+  setContactTargetWithBadge($('phoneVerifyTarget'), phoneVal, phoneMatchesVerified, L('মোবাইল নম্বর যোগ করা হয়নি — উপরে লিখুন', 'No phone set — enter above'));
   if ($('phoneVerifyBadge')) {
     $('phoneVerifyBadge').className = phoneMatchesVerified ? 'badge-success' : 'badge-warn';
     $('phoneVerifyBadge').textContent = phoneMatchesVerified
