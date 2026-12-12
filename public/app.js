@@ -4837,7 +4837,7 @@ function updateHeaderAndProfile() {
     const reqBtn = isRealSuperAdmin() && activeAccount.id === 'legacy-super-admin' ? '' : `<button type="button" class="secondary sm" style="margin:0" onclick="openSubscriptionModal()">💎 ${L('সাবস্ক্রিপশন / প্ল্যান রিনিউ', 'Subscription / Renew')}</button>`;
     $('profilePlanCard').innerHTML = `<div><strong style="font-size:13.5px;display:block">🎖️ ${L('রোল', 'Role')}: ${esc(currentRole)} · ${L('প্ল্যান', 'Plan')}: ${esc(plan)}${activeAccount.subscriptionBypass ? ` · <span style="color:#059669">🆓 ${L('ফ্রি পারমিটেড', 'Free Permitted')}</span>` : ''}</strong><small class="muted">${statusLine}</small></div><div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">${permPills}${reqBtn}</div>`;
   }
-  if ($('profileName')) $('profileName').value = activeAccount ? currentName : ''; if ($('profileEmail')) $('profileEmail').value = activeAccount ? (p.email || activeAccount?.email || '') : ''; if ($('profilePhone')) $('profilePhone').value = activeAccount ? (p.phone || activeAccount?.phone || '') : '';
+  if ($('profileName')) $('profileName').value = activeAccount ? currentName : ''; if ($('profileEmail')) { $('profileEmail').value = activeAccount ? (p.email || activeAccount?.email || '') : ''; delete $('profileEmail').dataset.userEdited; } if ($('profilePhone')) { $('profilePhone').value = activeAccount ? (p.phone || activeAccount?.phone || '') : ''; delete $('profilePhone').dataset.userEdited; }
   if ($('profileBio')) $('profileBio').value = activeAccount ? (p.bio || '') : '';
   pendingProfilePicData = activeAccount ? (p.pic || '') : '';
   if ($('profilePicInput')) { $('profilePicInput').value = pendingProfilePicData.startsWith('data:image/') ? '' : pendingProfilePicData; $('profilePicInput').placeholder = pendingProfilePicData.startsWith('data:image/') ? L('আপলোড করা ছবি সেভ আছে', 'Uploaded photo saved') : 'https://...'; }
@@ -4883,6 +4883,8 @@ async function saveProfileData(name, email, phone, pic, bio) {
       } catch (_) {}
     }
   }
+  if ($('profileEmail')) delete $('profileEmail').dataset.userEdited;
+  if ($('profilePhone')) delete $('profilePhone').dataset.userEdited;
   logActivity(L(`প্রোফাইল আপডেট: ${name}`, `Profile updated: ${name}`)); updateHeaderAndProfile(); triggerAccountCloudSync(); if (typeof syncTeamRoomHello === 'function') syncTeamRoomHello(); toast(L('প্রোফাইল আপডেট ও সিঙ্ক হয়েছে!', 'Profile updated and synced!'));
 }
 if ($('profileForm')) $('profileForm').onsubmit = e => { e.preventDefault(); saveProfileData($('profileName').value.trim(), $('profileEmail').value.trim(), $('profilePhone').value.trim(), $('profilePicInput').value.trim() || pendingProfilePicData || '', $('profileBio')?.value.trim() || ''); };
@@ -18522,44 +18524,97 @@ function syncActiveAccountContactFlags(accData) {
 
 window.refreshContactVerifyUi = () => {
   if (!$('contactVerifyCard')) return;
+  if ($('profileEmail') && !$('profileEmail').dataset.verBound) {
+    $('profileEmail').dataset.verBound = '1';
+    $('profileEmail').addEventListener('input', () => {
+      $('profileEmail').dataset.userEdited = '1';
+      if ($('emailVerifyOtpWrap')) $('emailVerifyOtpWrap').style.display = 'none';
+      if ($('emailVerifyMsg')) { $('emailVerifyMsg').textContent = ''; delete $('emailVerifyMsg').dataset.autoDone; }
+      if (typeof refreshContactVerifyUi === 'function') refreshContactVerifyUi();
+    });
+  }
+  if ($('profilePhone') && !$('profilePhone').dataset.verBound) {
+    $('profilePhone').dataset.verBound = '1';
+    $('profilePhone').addEventListener('input', () => {
+      $('profilePhone').dataset.userEdited = '1';
+      if ($('phoneVerifyOtpWrap')) $('phoneVerifyOtpWrap').style.display = 'none';
+      if ($('phoneVerifyMsg')) { $('phoneVerifyMsg').textContent = ''; delete $('phoneVerifyMsg').dataset.autoDone; }
+      if (typeof refreshContactVerifyUi === 'function') refreshContactVerifyUi();
+    });
+  }
   const p = activeAccount ? readProfile() : {};
-  const emailVal = String($('profileEmail')?.value || p.email || activeAccount?.email || '').trim();
-  const phoneVal = String($('profilePhone')?.value || p.phone || activeAccount?.phone || '').trim();
+  const emailVal = String($('profileEmail')?.dataset.userEdited ? $('profileEmail').value : ($('profileEmail')?.value || p.email || activeAccount?.email || '')).trim();
+  const phoneVal = String($('profilePhone')?.dataset.userEdited ? $('profilePhone').value : ($('profilePhone')?.value || p.phone || activeAccount?.phone || '')).trim();
+  const savedEmail = String(activeAccount?.email || '').trim().toLowerCase();
+  const savedPhoneDigits = String(activeAccount?.phone || '').replace(/\D/g, '');
+  const emailLower = emailVal.toLowerCase();
+  const phoneDigits = phoneVal.replace(/\D/g, '');
   const eVer = Boolean(activeAccount?.emailVerified);
   const pVer = Boolean(activeAccount?.phoneVerified);
+  const emailMatchesVerified = eVer && Boolean(emailVal) && (!savedEmail || emailLower === savedEmail);
+  const phoneMatchesVerified = pVer && Boolean(phoneDigits) && (!savedPhoneDigits || phoneDigits === savedPhoneDigits);
   const isSa = isSuperAdmin();
 
   if ($('emailVerifyTarget')) $('emailVerifyTarget').textContent = emailVal || L('ইমেইল যোগ করা হয়নি — উপরে লিখে সেভ বা কোড পাঠান', 'No email set — enter above');
   if ($('emailVerifyBadge')) {
-    $('emailVerifyBadge').className = eVer ? 'badge-success' : 'badge-warn';
-    $('emailVerifyBadge').textContent = eVer ? L('ভেরিফাইড ✅', 'Verified ✅') : L('ভেরিফাই করা হয়নি', 'Not Verified');
+    $('emailVerifyBadge').className = emailMatchesVerified ? 'badge-success' : 'badge-warn';
+    $('emailVerifyBadge').textContent = emailMatchesVerified
+      ? L('ভেরিফাইড ✅', 'Verified ✅')
+      : (eVer && emailVal && savedEmail && emailLower !== savedEmail ? L('নতুন Gmail — ভেরিফাই বাকি', 'New Gmail — not verified') : L('ভেরিফাই করা হয়নি', 'Not Verified'));
   }
   if ($('sendEmailOtpBtn')) {
-    $('sendEmailOtpBtn').textContent = eVer ? L('🔄 নতুন Gmail ভেরিফাই', '🔄 Re-verify Gmail') : L('📧 Gmail কোড পাঠান', '📧 Send Gmail Code');
+    $('sendEmailOtpBtn').style.display = emailMatchesVerified ? 'none' : 'inline-flex';
+    $('sendEmailOtpBtn').textContent = L('📧 Gmail কোড পাঠান', '📧 Send Gmail Code');
+  }
+  if (emailMatchesVerified) {
+    if ($('emailVerifyOtpWrap')) $('emailVerifyOtpWrap').style.display = 'none';
+    if ($('emailVerifyMsg') && (!$('emailVerifyMsg').textContent || $('emailVerifyMsg').dataset.autoDone === '1')) {
+      $('emailVerifyMsg').style.color = '#059669';
+      $('emailVerifyMsg').dataset.autoDone = '1';
+      $('emailVerifyMsg').textContent = L('✅ আপনার এই Gmail ভেরিফাইড করা আছে — পুনরায় ভেরিফাই করার প্রয়োজন নেই।', '✅ This Gmail is already verified — no re-verification needed.');
+    }
+  } else if ($('emailVerifyMsg')?.dataset.autoDone === '1') {
+    $('emailVerifyMsg').textContent = '';
+    delete $('emailVerifyMsg').dataset.autoDone;
   }
 
   if ($('phoneVerifyTarget')) $('phoneVerifyTarget').textContent = phoneVal || L('মোবাইল নম্বর যোগ করা হয়নি — উপরে লিখুন', 'No phone set — enter above');
   if ($('phoneVerifyBadge')) {
-    $('phoneVerifyBadge').className = pVer ? 'badge-success' : (activeAccount?.phoneVerifyRequestedAt ? 'badge-warn' : 'badge-warn');
-    $('phoneVerifyBadge').textContent = pVer
+    $('phoneVerifyBadge').className = phoneMatchesVerified ? 'badge-success' : 'badge-warn';
+    $('phoneVerifyBadge').textContent = phoneMatchesVerified
       ? L('ভেরিফাইড ✅', 'Verified ✅')
-      : (activeAccount?.phoneVerifyRequestedAt ? L('⏳ WhatsApp অপেক্ষমাণ', '⏳ Pending WhatsApp') : L('ভেরিফাই করা হয়নি', 'Not Verified'));
+      : (pVer && phoneDigits && savedPhoneDigits && phoneDigits !== savedPhoneDigits
+          ? L('নতুন নম্বর — ভেরিফাই বাকি', 'New phone — not verified')
+          : (activeAccount?.phoneVerifyRequestedAt ? L('⏳ WhatsApp অপেক্ষমাণ', '⏳ Pending WhatsApp') : L('ভেরিফাই করা হয়নি', 'Not Verified')));
   }
   if ($('sendPhoneOtpBtn')) {
     const autoOn = Boolean(window.__phoneAutoOtpConfigured || db.agency?.waApiUrl);
-    $('sendPhoneOtpBtn').style.display = autoOn ? 'inline-flex' : 'none';
-    $('sendPhoneOtpBtn').textContent = pVer ? L('🔄 নতুন নম্বর ভেরিফাই', '🔄 Re-verify OTP') : L('📱 অটো WhatsApp/SMS কোড', '📱 Send Auto OTP');
+    $('sendPhoneOtpBtn').style.display = (!phoneMatchesVerified && autoOn) ? 'inline-flex' : 'none';
+    $('sendPhoneOtpBtn').textContent = L('📱 অটো WhatsApp/SMS কোড', '📱 Send Auto OTP');
   }
   if ($('waPhoneVerifyBtn')) {
-    $('waPhoneVerifyBtn').style.display = !isSa ? 'inline-flex' : 'none';
-    $('waPhoneVerifyBtn').textContent = pVer ? L('🔄 WhatsApp-এ পুনরায় ভেরিফাই', '🔄 Re-verify via WhatsApp') : L('💬 WhatsApp-এ ভেরিফাই', '💬 Verify via WhatsApp');
+    $('waPhoneVerifyBtn').style.display = (!phoneMatchesVerified && !isSa) ? 'inline-flex' : 'none';
+    $('waPhoneVerifyBtn').textContent = L('💬 WhatsApp-এ ভেরিফাই', '💬 Verify via WhatsApp');
   }
   if ($('saSelfPhoneVerifyBtn')) {
-    $('saSelfPhoneVerifyBtn').style.display = (isSa && !pVer) ? 'inline-flex' : 'none';
+    $('saSelfPhoneVerifyBtn').style.display = (isSa && !phoneMatchesVerified) ? 'inline-flex' : 'none';
   }
-  if ($('phoneVerifyMsg') && !$('phoneVerifyMsg').textContent && !pVer && activeAccount?.phoneVerifyRequestedAt && !isSa) {
-    $('phoneVerifyMsg').style.color = '#d97706';
-    $('phoneVerifyMsg').textContent = L('⏳ আপনার WhatsApp ভেরিফাই রিকোয়েস্ট অ্যাডমিনের কাছে পাঠানো হয়েছে — অ্যাডমিন অনুমোদন করলেই ভেরিফাইড হয়ে যাবে।', '⏳ Your WhatsApp verification request is pending Admin approval.');
+  if (phoneMatchesVerified) {
+    if ($('phoneVerifyOtpWrap')) $('phoneVerifyOtpWrap').style.display = 'none';
+    if ($('phoneVerifyMsg') && (!$('phoneVerifyMsg').textContent || $('phoneVerifyMsg').dataset.autoDone === '1')) {
+      $('phoneVerifyMsg').style.color = '#059669';
+      $('phoneVerifyMsg').dataset.autoDone = '1';
+      $('phoneVerifyMsg').textContent = L('✅ আপনার এই মোবাইল নম্বর ভেরিফাইড করা আছে — পুনরায় ভেরিফাই করার প্রয়োজন নেই।', '✅ This mobile number is already verified — no re-verification needed.');
+    }
+  } else {
+    if ($('phoneVerifyMsg')?.dataset.autoDone === '1') {
+      $('phoneVerifyMsg').textContent = '';
+      delete $('phoneVerifyMsg').dataset.autoDone;
+    }
+    if ($('phoneVerifyMsg') && !$('phoneVerifyMsg').textContent && activeAccount?.phoneVerifyRequestedAt && !isSa) {
+      $('phoneVerifyMsg').style.color = '#d97706';
+      $('phoneVerifyMsg').textContent = L('⏳ আপনার WhatsApp ভেরিফাই রিকোয়েস্ট অ্যাডমিনের কাছে পাঠানো হয়েছে — অ্যাডমিন অনুমোদন করলেই ভেরিফাইড হয়ে যাবে।', '⏳ Your WhatsApp verification request is pending Admin approval.');
+    }
   }
 };
 
@@ -18600,6 +18655,14 @@ window.sendEmailVerifyOtp = async btn => {
       });
       const d = await r.json();
       if (!r.ok || !d.ok) {
+        if (d.alreadyVerified && activeAccount) {
+          activeAccount.emailVerified = true;
+          syncActiveAccountContactFlags(activeAccount);
+          refreshContactVerifyUi();
+          const okMsg = d.error || L('✅ আপনার এই Gmail আগেই ভেরিফাইড করা আছে।', '✅ This Gmail is already verified.');
+          setMsg(okMsg, false);
+          return toast(okMsg);
+        }
         const m = d.error || L('ইমেইল কোড পাঠানো যায়নি', 'Could not send email code');
         setMsg(m, true);
         return toast(m, d.emailNotConfigured ? 'warn' : 'error');
@@ -18641,8 +18704,10 @@ window.confirmEmailVerifyOtp = async btn => {
         return toast(m, 'error');
       }
       if (d.account) syncActiveAccountContactFlags(d.account);
+      if ($('profileEmail')) delete $('profileEmail').dataset.userEdited;
       if ($('emailVerifyOtpWrap')) $('emailVerifyOtpWrap').style.display = 'none';
       if ($('emailVerifyCodeInput')) $('emailVerifyCodeInput').value = '';
+      if ($('emailVerifyMsg')) delete $('emailVerifyMsg').dataset.autoDone;
       updateHeaderAndProfile();
       refreshContactVerifyUi();
       logActivity(L('✅ Gmail ইমেইল ভেরিফাই সম্পন্ন', '✅ Gmail email verified'));
@@ -18683,6 +18748,14 @@ window.sendPhoneVerifyOtp = async btn => {
       });
       const d = await r.json();
       if (!r.ok || !d.ok) {
+        if (d.alreadyVerified && activeAccount) {
+          activeAccount.phoneVerified = true;
+          syncActiveAccountContactFlags(activeAccount);
+          refreshContactVerifyUi();
+          const okMsg = d.error || L('✅ আপনার এই মোবাইল নম্বর আগেই ভেরিফাইড করা আছে।', '✅ This mobile number is already verified.');
+          setMsg(okMsg, false);
+          return toast(okMsg);
+        }
         if (d.smsNotConfigured) {
           cachedAdminWaForVerify = String(d.adminWhatsapp || window.__adminWaForVerify || '');
           if ($('waPhoneVerifyBtn') && !isSuperAdmin()) $('waPhoneVerifyBtn').style.display = 'inline-flex';
@@ -18729,8 +18802,10 @@ window.confirmPhoneVerifyOtp = async btn => {
         return toast(m, 'error');
       }
       if (d.account) syncActiveAccountContactFlags(d.account);
+      if ($('profilePhone')) delete $('profilePhone').dataset.userEdited;
       if ($('phoneVerifyOtpWrap')) $('phoneVerifyOtpWrap').style.display = 'none';
       if ($('phoneVerifyCodeInput')) $('phoneVerifyCodeInput').value = '';
+      if ($('phoneVerifyMsg')) delete $('phoneVerifyMsg').dataset.autoDone;
       updateHeaderAndProfile();
       refreshContactVerifyUi();
       logActivity(L('✅ মোবাইল নম্বর ভেরিফাই সম্পন্ন', '✅ Mobile phone verified'));
@@ -18757,6 +18832,7 @@ window.requestWhatsappPhoneVerify = async btn => {
     return toast(m, 'warn');
   }
   let waNum = cachedAdminWaForVerify || window.__adminWaForVerify || '';
+  let alreadyVerifiedStop = false;
   if (serverAuthToken && navigator.onLine) {
     await withBtnLoading(btn, L('⏳ পাঠানো হচ্ছে...', '⏳ Sending...'), async () => {
       try {
@@ -18766,6 +18842,16 @@ window.requestWhatsappPhoneVerify = async btn => {
           body: JSON.stringify({ phone })
         });
         const d = await r.json();
+        if (d.alreadyVerified && activeAccount) {
+          alreadyVerifiedStop = true;
+          activeAccount.phoneVerified = true;
+          syncActiveAccountContactFlags(activeAccount);
+          refreshContactVerifyUi();
+          const okMsg = d.error || L('✅ আপনার এই মোবাইল নম্বর আগেই ভেরিফাইড করা আছে।', '✅ This mobile number is already verified.');
+          setMsg(okMsg, false);
+          toast(okMsg);
+          return;
+        }
         if (r.ok && d.ok) {
           if (d.adminWhatsapp) { waNum = d.adminWhatsapp; cachedAdminWaForVerify = waNum; window.__adminWaForVerify = waNum; }
           if (d.account) syncActiveAccountContactFlags(d.account);
@@ -18774,6 +18860,7 @@ window.requestWhatsappPhoneVerify = async btn => {
       } catch (_) {}
     });
   }
+  if (alreadyVerifiedStop) return;
   const uname = String(activeAccount?.username || 'user');
   const name = String(activeAccount?.name || readProfile().name || uname);
   if (!waNum) {
@@ -18816,12 +18903,21 @@ window.selfVerifyAdminPhone = async btn => {
       });
       const d = await r.json();
       if (!r.ok || !d.ok) {
+        if (d.alreadyVerified && activeAccount) {
+          activeAccount.phoneVerified = true;
+          syncActiveAccountContactFlags(activeAccount);
+          refreshContactVerifyUi();
+          const okMsg = d.error || L('✅ আপনার এই মোবাইল নম্বর আগেই ভেরিফাইড করা আছে।', '✅ This mobile number is already verified.');
+          setMsg(okMsg, false);
+          return toast(okMsg);
+        }
         const m = d.error || L('ভেরিফাই করা যায়নি', 'Verification failed');
         setMsg(m, true);
         return toast(m, 'error');
       }
       if (d.adminWhatsapp) window.__adminWaForVerify = d.adminWhatsapp;
       if (d.account) syncActiveAccountContactFlags(d.account);
+      if ($('profilePhone')) delete $('profilePhone').dataset.userEdited;
       updateHeaderAndProfile();
       refreshContactVerifyUi();
       logActivity(L('✅ সুপার অ্যাডমিন মোবাইল নম্বর ভেরিফাইড', '✅ Super Admin phone verified'));

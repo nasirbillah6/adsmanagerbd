@@ -4620,9 +4620,23 @@ async function startServer() {
     const currentEmail = claims.id === "legacy-super-admin"
       ? String(workspaceStore.adminProfile?.email || "").trim().toLowerCase()
       : String(activeCheck.acc?.email || "").trim().toLowerCase();
+    const isAlreadyEmailVerified = claims.id === "legacy-super-admin"
+      ? Boolean(workspaceStore.adminEmailVerified)
+      : Boolean(activeCheck.acc?.emailVerified);
     const targetEmail = (rawEmail || currentEmail).slice(0, 100);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(targetEmail)) {
       res.status(400).json({ error: tSrv(lang, "সঠিক Gmail / ইমেইল ঠিকানা লিখুন।", "Enter a valid Gmail / email address.") });
+      return;
+    }
+    if (isAlreadyEmailVerified && currentEmail && targetEmail === currentEmail) {
+      res.status(400).json({
+        alreadyVerified: true,
+        error: tSrv(lang, "✅ আপনার এই Gmail আগেই ভেরিফাইড করা আছে — পুনরায় ভেরিফাই করার প্রয়োজন নেই।", "✅ This Gmail address is already verified."),
+      });
+      return;
+    }
+    if (claims.id !== "legacy-super-admin" && targetEmail !== currentEmail && workspaceStore.accounts.some((a) => a.id !== claims.id && a.email === targetEmail)) {
+      res.status(409).json({ error: tSrv(lang, "এই ইমেইলটি অন্য অ্যাকাউন্টে ব্যবহৃত হচ্ছে।", "Email already in use by another account.") });
       return;
     }
     if (!isEmailVerificationConfigured()) {
@@ -4737,10 +4751,21 @@ async function startServer() {
     const curPhone = claims.id === "legacy-super-admin"
       ? String(workspaceStore.adminProfile?.phone || "").trim()
       : String(activeCheck.acc?.phone || "").trim();
+    const isAlreadyPhoneVerified = claims.id === "legacy-super-admin"
+      ? Boolean(workspaceStore.adminPhoneVerified)
+      : Boolean(activeCheck.acc?.phoneVerified);
     const targetPhone = (rawPhone || curPhone).replace(/[^\d+]/g, "").slice(0, 20);
     const digits = targetPhone.replace(/\D/g, "");
+    const curDigits = curPhone.replace(/\D/g, "");
     if (digits.length < 10 || digits.length > 15) {
       res.status(400).json({ error: tSrv(lang, "সঠিক মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।", "Enter a valid mobile number (e.g. 017XXXXXXXX).") });
+      return;
+    }
+    if (isAlreadyPhoneVerified && curDigits && digits === curDigits) {
+      res.status(400).json({
+        alreadyVerified: true,
+        error: tSrv(lang, "✅ আপনার এই মোবাইল নম্বর আগেই ভেরিফাইড করা আছে — পুনরায় ভেরিফাই করার প্রয়োজন নেই।", "✅ This mobile number is already verified."),
+      });
       return;
     }
     if (!isSmsVerificationConfigured()) {
@@ -4802,10 +4827,21 @@ async function startServer() {
     const curPhone = claims.id === "legacy-super-admin"
       ? String(workspaceStore.adminProfile?.phone || "").trim()
       : String(activeCheck.acc?.phone || "").trim();
+    const isAlreadyPhoneVerified = claims.id === "legacy-super-admin"
+      ? Boolean(workspaceStore.adminPhoneVerified)
+      : Boolean(activeCheck.acc?.phoneVerified);
     const targetPhone = (rawPhone || curPhone).replace(/[^\d+]/g, "").slice(0, 20);
     const digits = targetPhone.replace(/\D/g, "");
+    const curDigits = curPhone.replace(/\D/g, "");
     if (digits.length < 10 || digits.length > 15) {
       res.status(400).json({ error: tSrv(lang, "সঠিক মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।", "Enter a valid mobile number (e.g. 017XXXXXXXX).") });
+      return;
+    }
+    if (isAlreadyPhoneVerified && curDigits && digits === curDigits) {
+      res.status(400).json({
+        alreadyVerified: true,
+        error: tSrv(lang, "✅ আপনার এই মোবাইল নম্বর আগেই ভেরিফাইড করা আছে — পুনরায় ভেরিফাই করার প্রয়োজন নেই।", "✅ This mobile number is already verified."),
+      });
       return;
     }
     const now = Date.now();
