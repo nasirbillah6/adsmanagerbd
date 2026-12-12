@@ -10,7 +10,7 @@
 <meta property="og:title" content="Ads হিসাব ম্যানেজার Pro">
 <meta property="og:description" content="Manage Meta, Google, YouTube & TikTok Ads clients, USD cards, billing, P&L, and 1-click WhatsApp broadcasts.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="./style.css?v=82-62" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-62';}">
+<link rel="stylesheet" href="./style.css?v=82-65" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-65';}">
 <script>if(location.protocol!=='file:'){var _m=document.createElement('link');_m.rel='manifest';_m.href='./manifest.json';document.head.appendChild(_m);}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%233157e8'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial' font-size='24' font-weight='bold'%3EAds%3C/text%3E%3C/svg%3E">
 <style>
@@ -31,6 +31,17 @@
 </style>
 </head>
 <body>
+
+<div id="globalUpdateScreenLock" class="global-screen-lock noprint" role="dialog" aria-modal="true" aria-labelledby="gslTitle">
+  <div class="gsl-card">
+    <div class="gsl-spinner" aria-hidden="true"></div>
+    <span id="gslPill" class="gsl-pill">🔄 LIVE SYSTEM UPDATE</span>
+    <h2 id="gslTitle">সিস্টেম আপডেট ও লোডিং চলছে...</h2>
+    <p id="gslMessage">সার্ভারে নতুন ফিচার ও মেইনটেন্যান্স আপডেট চলছে। অনুগ্রহ করে কিছুক্ষণ অপেক্ষা করুন — আপডেট শেষ হলেই অটোমেটিক স্ক্রিন খুলে যাবে।</p>
+    <div class="gsl-progress" aria-hidden="true"><div class="gsl-progress-bar"></div></div>
+    <button type="button" id="gslAdminBypassBtn" class="gsl-admin-bypass" style="display:none" onclick="bypassScreenLockForAdminLogin()">🛡️ Admin Login</button>
+  </div>
+</div>
 
 <div id="toastContainer"></div>
 <div id="sidebarBackdrop"></div>
@@ -75,6 +86,7 @@
       </div>
       <label for="rememberMeChk" style="display:flex;align-items:center;gap:8px;margin:8px 0 4px;font-size:12.5px;cursor:pointer;user-select:none;color:var(--muted)"><input id="rememberMeChk" type="checkbox" style="width:auto;margin:0;accent-color:var(--brand)"> <span id="uiRememberText">Remember me</span></label>
       <button id="loginBtn" type="button" style="width:100%;padding:12px;margin-top:8px">লগইন করুন</button>
+      <button id="enterDemoModeBtn" type="button" style="width:100%;margin-top:8px;padding:11px 12px;background:linear-gradient(135deg,#059669,#0d9488);color:#fff;font-weight:700" onclick="enterDemoMode()">👀 অ্যাকাউন্ট ছাড়াই লাইভ ডেমো দেখুন (Try Demo)</button>
       <div style="display:flex;justify-content:space-between;margin:12px 0;gap:8px"><button type="button" id="forgotBtn" class="secondary" style="font-size:11.5px;padding:7px 8px;flex:1" data-i18n="btnResetPass">পাসওয়ার্ড রিসেট</button><button type="button" id="forgotUserBtn" class="secondary" style="font-size:11.5px;padding:7px 8px;flex:1" data-i18n="btnFindUser">ইউজারনেম খুঁজুন</button></div>
       <button id="showRegisterBtn" type="button" class="secondary" style="width:100%;margin-top:4px" data-i18n="btnNewAcc">নতুন অ্যাকাউন্ট তৈরি করুন</button>
       <button id="loginHelpBtn" type="button" class="warn" style="width:100%;margin-top:8px;font-size:12px;padding:9px" data-i18n="btnHelpSupport">🆘 অ্যাডমিন / সুপার অ্যাডমিন হেল্প</button>
@@ -1794,6 +1806,20 @@
   </div>
 </div>
 
+<!-- MODAL: DEMO SAVE PROMPT -> CREATE ACCOUNT -->
+<div class="modal-overlay" id="demoSignupPromptModal" style="z-index:100008">
+  <div class="modal-box" style="width:min(460px,94vw);text-align:center">
+    <div style="width:54px;height:54px;border-radius:16px;background:linear-gradient(135deg,#059669,#0d9488);color:#fff;display:flex;align-items:center;justify-content:center;font-size:26px;margin:0 auto 12px;box-shadow:0 8px 20px rgba(5,150,105,.25)">🔐</div>
+    <h3 style="margin:0 0 8px;font-size:18px" id="demoSignupPromptTitle">কাজ সেভ করতে অ্যাকাউন্ট প্রয়োজন</h3>
+    <p id="demoSignupPromptMsg" style="margin:0 0 16px;font-size:13.5px;color:var(--muted);line-height:1.55">আপনি এখন লাইভ ডেমো মোডে আছেন। নতুন কাজ, কাস্টমার, পেমেন্ট বা সেটিংস সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন অথবা লগইন করুন।</p>
+    <div style="display:flex;flex-direction:column;gap:9px">
+      <button type="button" id="demoPromptRegBtn" style="width:100%;padding:12px;background:linear-gradient(135deg,#3157e8,#4f46e5);font-weight:700" onclick="closeModal('demoSignupPromptModal');exitDemoToAuth('register')">🚀 ফ্রি অ্যাকাউন্ট তৈরি করুন</button>
+      <button type="button" id="demoPromptLoginBtn" class="secondary" style="width:100%;padding:10px" onclick="closeModal('demoSignupPromptModal');exitDemoToAuth('login')">🔑 আমার অ্যাকাউন্ট আছে — লগইন করুন</button>
+      <button type="button" id="demoPromptStayBtn" class="secondary sm" style="width:100%;margin-top:2px" onclick="closeModal('demoSignupPromptModal')">👀 শুধু ডেমো দেখা চালিয়ে যান</button>
+    </div>
+  </div>
+</div>
+
 <!-- SIDEBAR -->
 <aside id="appSidebar">
   <div style="display:flex;flex-direction:column;flex:1;min-height:0">
@@ -1905,7 +1931,7 @@
     <div class="user-info">
       <button type="button" id="headerBroadcastBtn" class="wa-btn sm" style="margin:0;white-space:nowrap" onclick="openBroadcastModal('rate')" title="সব কাস্টমারকে ১ ক্লিকে WhatsApp মেসেজ পাঠান">📢 WhatsApp ব্রডকাস্ট</button>
       <button type="button" id="headerLangBtn" class="lang-pill" onclick="toggleLanguage()" title="ভাষা পরিবর্তন (বাংলা / English)">🌐 BN | EN</button>
-      <button type="button" id="headerPlanBtn" class="secondary sm" style="display:none;margin:0;white-space:nowrap" onclick="openSubscriptionModal()">💎 প্ল্যান</button>
+      <button type="button" id="headerPlanBtn" class="secondary sm" style="display:none;margin:0;white-space:nowrap" onclick="isDemoMode() ? exitDemoToAuth('register') : openSubscriptionModal()">💎 প্ল্যান</button>
       <button type="button" id="pwaInstallBtn" class="secondary sm" style="display:none;margin:0">📲 Install</button>
       <button type="button" id="syncStatusBtn" class="sync-pill">⚪ <span class="sync-txt">Local</span></button>
       <button type="button" class="icon-btn" id="usdCalcBtn" title="দ্রুত USD ↔ BDT ও VAT ক্যালকুলেটর" onclick="openUsdCalcModal()">💱</button>
@@ -1941,6 +1967,7 @@
     </div>
     <div id="globalNoticeBanner" class="notice-banner noprint"><span class="notice-pill" id="globalNoticeBadge">📢 নোটিশ</span><div class="notice-track" id="globalNoticeTrack"><span id="globalNoticeText" class="notice-text"></span></div><button type="button" class="sm" style="background:rgba(255,255,255,.22);color:#fff;margin:0;padding:2px 7px;font-size:11px;flex-shrink:0" onclick="$('globalNoticeBanner').style.display='none'">✕</button></div>
     <div id="impersonateBanner" class="impersonate-bar noprint"><span>👁️ প্রিভিউ মোড: <strong id="impersonateName">User</strong></span><button type="button" class="sm" id="exitImpersonateBtn" style="background:#fff;color:#92400e">🔙 সুপার অ্যাডমিনে ফিরুন</button></div>
+    <div id="demoModeBanner" class="demo-mode-bar noprint"><span>👀 <strong id="demoBannerTitle">লাইভ ডেমো মোড</strong> — <span id="demoBannerText">আপনি অ্যাকাউন্ট ছাড়াই সব ফিচার দেখছেন। নিজের কাজ সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন।</span></span><div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center"><button type="button" class="sm" id="demoBannerRegBtn" style="background:#fff;color:#065f46;font-weight:700;margin:0" onclick="exitDemoToAuth('register')">🚀 ফ্রি অ্যাকাউন্ট তৈরি করুন</button><button type="button" class="sm" id="demoBannerLoginBtn" style="background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35);margin:0" onclick="exitDemoToAuth('login')">🔐 লগইন</button></div></div>
     <div id="maintenanceBanner" class="notice-banner notice-warn noprint" style="display:none"><span class="notice-pill">🛠️ মেইনটেন্যান্স</span><div class="notice-track"><span class="notice-text">সিস্টেম রিড-অনলি মোডে আছে — শুধুমাত্র Super Admin তথ্য পরিবর্তন করতে পারবেন।</span></div></div>
     <div id="gracePeriodBanner" class="notice-banner notice-warn noprint" style="display:none;justify-content:space-between;align-items:center;gap:10px;padding:8px 14px"><span id="gracePeriodBannerText">⏳ আপনার সাবস্ক্রিপশন মেয়াদ শেষ হয়েছে — গ্রেস পিরিয়ড চলছে।</span><button type="button" class="sm" style="background:#fff;color:#b45309;margin:0;flex-shrink:0" onclick="openSubscriptionModal()">💎 এখনই রিনিউ করুন</button></div>
     <div id="userWarningBanner" class="user-warn-banner noprint"><span id="userWarningBannerText">⚠️ সতর্কবার্তা</span><button type="button" class="sm" style="background:rgba(255,255,255,.22);color:#fff;margin:0" onclick="acknowledgeMyWarnings()">✓ বুঝেছি</button></div>
@@ -2790,7 +2817,24 @@
         <div>
           <div id="profilePanel" class="settings-panel active">
             <h3>প্রোফাইল সেটিংস</h3>
-            <div style="display:flex;gap:16px;align-items:center;margin-bottom:14px;flex-wrap:wrap;padding:14px;background:var(--soft);border-radius:14px;border:1px solid var(--line)"><img id="profilePreview" style="width:74px;height:74px;border-radius:50%;object-fit:cover;background:#2563eb;border:3px solid var(--brand)" alt="Profile"><div style="flex:1;min-width:180px"><strong id="profileDisplayName" style="font-size:17px;display:block">Admin User</strong><div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap"><span id="profileUserId" class="badge-admin">ID: AS-00001</span><span id="profileRoleBadge" class="badge-success">Super Admin</span><span id="profileVerifiedBadge" class="badge-admin" style="display:none;background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd">✓ ভেরিফাইড</span></div></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="secondary sm" id="viewMyPublicProfileBtn" onclick="openPublicProfile(getCurrentActor().username, getCurrentActor().name, getCurrentActor().role)">👁️ পাবলিক প্রোফাইল</button><button type="button" class="danger sm" id="removeProfilePicBtn">🗑️ ছবি সরান</button></div></div>
+            <div class="profile-hero-card">
+              <div id="profileCoverBox" class="profile-cover-box">
+                <img id="profileCoverPreview" class="profile-cover-img" alt="Cover Photo" style="display:none" onclick="if(this.src) openLightbox(this.src)">
+                <div id="profileCoverPlaceholder" class="profile-cover-placeholder">🖼️ কভার ফটো যোগ করুন</div>
+                <div class="profile-cover-actions">
+                  <button type="button" class="secondary sm" onclick="$('profileCoverFile')?.click()">📷 কভার পরিবর্তন</button>
+                  <button type="button" class="danger sm" id="removeCoverPicBtn" style="display:none">🗑️ কভার সরান</button>
+                </div>
+              </div>
+              <div class="profile-hero-body">
+                <img id="profilePreview" class="profile-hero-avatar" alt="Profile" onclick="if(this.src) openLightbox(this.src)">
+                <div style="flex:1;min-width:180px;padding-top:38px">
+                  <strong id="profileDisplayName" style="font-size:17px;display:block">Admin User</strong>
+                  <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap"><span id="profileUserId" class="badge-admin">ID: AS-00001</span><span id="profileRoleBadge" class="badge-success">Super Admin</span><span id="profileVerifiedBadge" class="badge-admin" style="display:none;background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd">✓ ভেরিফাইড</span><span id="profileHeroRefPill" class="badge-admin" style="display:none;cursor:pointer;background:rgba(49,87,232,.1);color:var(--brand);border:1px solid rgba(49,87,232,.28)" onclick="copyMyReferralCode()" title="ক্লিক করে রেফারেল কোড কপি করুন">🤝 কোড: —</span></div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:38px"><button type="button" class="secondary sm" id="viewMyPublicProfileBtn" onclick="openPublicProfile(getCurrentActor().username, getCurrentActor().name, getCurrentActor().role)">👁️ পাবলিক প্রোফাইল</button><button type="button" class="danger sm" id="removeProfilePicBtn">🗑️ ছবি সরান</button></div>
+              </div>
+            </div>
             <div id="profilePlanCard" class="plan-status-card"></div>
             <div id="userReferralCard" class="card-add-box" style="display:none;margin:12px 0">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
@@ -2804,7 +2848,7 @@
               <div id="userReferralStats" style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;margin-bottom:8px"></div>
               <div class="tablewrap" style="max-height:170px;margin:0"><table><thead><tr><th>রেফার্ড ইউজার</th><th>সময়</th><th>অবস্থা</th><th>বোনাস</th></tr></thead><tbody id="userReferralRows"></tbody></table></div>
             </div>
-            <form id="profileForm"><div class="grid"><div class="field"><label>নাম *</label><input id="profileName" required></div><div class="field"><label>ইমেইল</label><div style="position:relative;display:flex;align-items:center"><input id="profileEmail" type="email"><span id="profileEmailVerifiedPill" class="badge-success" style="display:none;position:absolute;right:8px;font-size:10.5px;pointer-events:none">✓ Verified</span></div></div><div class="field"><label>মোবাইল</label><div style="position:relative;display:flex;align-items:center"><input id="profilePhone" type="tel"><span id="profilePhoneVerifiedPill" class="badge-success" style="display:none;position:absolute;right:8px;font-size:10.5px;pointer-events:none">✓ Verified</span></div></div><div class="field"><label>ছবির লিংক (URL)</label><input id="profilePicInput" placeholder="https://..."></div><div class="field"><label>গ্যালারি থেকে আপলোড</label><input id="profilePicFile" type="file" accept="image/*" style="padding:6px"></div><div class="field"><label>পাবলিক বায়ো / স্পেশালিটি</label><input id="profileBio" placeholder="যেমন: Meta Ads Expert & Media Buyer"></div></div><button type="submit">প্রোফাইল আপডেট</button></form>
+            <form id="profileForm"><div class="grid"><div class="field"><label>নাম *</label><input id="profileName" required></div><div class="field"><label>ইমেইল</label><div style="position:relative;display:flex;align-items:center"><input id="profileEmail" type="email"><span id="profileEmailVerifiedPill" class="badge-success" style="display:none;position:absolute;right:8px;font-size:10.5px;pointer-events:none">✓ Verified</span></div></div><div class="field"><label>মোবাইল</label><div style="position:relative;display:flex;align-items:center"><input id="profilePhone" type="tel"><span id="profilePhoneVerifiedPill" class="badge-success" style="display:none;position:absolute;right:8px;font-size:10.5px;pointer-events:none">✓ Verified</span></div></div><div class="field"><label>প্রোফাইল ছবির লিংক (URL)</label><input id="profilePicInput" placeholder="https://..."></div><div class="field"><label>প্রোফাইল ছবি আপলোড</label><input id="profilePicFile" type="file" accept="image/*" style="padding:6px"></div><div class="field"><label>কভার ছবির লিংক (URL)</label><input id="profileCoverInput" placeholder="https://..."></div><div class="field"><label>কভার ছবি আপলোড</label><input id="profileCoverFile" type="file" accept="image/*" style="padding:6px"></div><div class="field" style="grid-column:1 / -1"><label>পাবলিক বায়ো / স্পেশালিটি</label><input id="profileBio" placeholder="যেমন: Meta Ads Expert & Media Buyer"></div></div><button type="submit">প্রোফাইল আপডেট</button></form>
             <div id="contactVerifyCard" class="card-add-box" style="margin-top:14px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
                 <div><strong style="font-size:14px">✅ ইমেইল (Gmail) ও মোবাইল নম্বর ভেরিফিকেশন</strong><br><small class="muted">আপনার Gmail ও মোবাইল নম্বর ভেরিফাই করে অ্যাকাউন্ট আরও নিরাপদ রাখুন</small></div>
@@ -3210,8 +3254,9 @@
             </div>
             <span id="saLiveUpdateBadge" class="badge-admin">🟢 স্বাভাবিক</span>
           </div>
-          <div class="grid" style="grid-template-columns:2fr auto auto auto;align-items:end;gap:8px">
+          <div class="grid" style="grid-template-columns:2fr auto auto auto auto;align-items:end;gap:8px">
             <div class="field" style="margin:0"><label>আপডেট বার্তা (ঐচ্ছিক)</label><input id="saUpdateCustomMsg" placeholder="যেমন: নতুন ফিচার আপডেট চলছে, ১-২ মিনিট অপেক্ষা করুন..."></div>
+            <button type="button" id="saScreenLockToggleBtn" class="sm" style="background:#0f172a;color:#fff;margin:0;padding:9px 12px" onclick="toggleSystemScreenLock()">🌑 কালো আপডেট লক চালু করুন</button>
             <button type="button" class="sm" style="background:#4f46e5;margin:0;padding:9px 12px" onclick="triggerSystemUpdateStatus('start_updating')">🔄 আপডেট চলছে দেখান</button>
             <button type="button" class="sm" style="background:#059669;margin:0;padding:9px 12px" onclick="triggerSystemUpdateStatus('finish_ready')">✅ আপডেট শেষ · রিলোড পাঠান</button>
             <button type="button" class="secondary sm" style="margin:0;padding:9px 11px" onclick="triggerSystemUpdateStatus('clear')">✕ বন্ধ করুন</button>
@@ -3620,6 +3665,6 @@ document.addEventListener('click', function(e) {
   if (btn) window.openVideoStudio(e);
 }, true);
 </script>
-<script src="./app.js?v=82-62" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-62';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-65" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-65';document.body.appendChild(_s);}"></script>
 </body>
 </html>

@@ -22,7 +22,7 @@ const AD_PLATFORMS = ['Meta', 'Google', 'YouTube', 'TikTok'];
 
 let KEY = MASTER_DB_KEY, PROFILEKEY = 'ads_hisab_user_profile_v72_legacy-super-admin';
 let activeAccount = null, realSuperAdmin = null, deferredInstallPrompt = null;
-let pendingProfilePicData = '', pendingAgLogoData = '', pendingAgQrData = '';
+let pendingProfilePicData = '', pendingCoverPicData = '', pendingAgLogoData = '', pendingAgQrData = '';
 let pendingWorkProof = '', pendingEditWorkProof = '', pendingChatAttach = null, pendingCreativeThumb = '';
 let portalOrders = [], portalPayments = [], pendingCsvRows = [], trackingPlatform = 'Meta';
 let custPage = 1, workPage = 1, payPage = 1;
@@ -40,11 +40,14 @@ const usd = x => '$' + num(x).toFixed(2);
 const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const byDateDesc = (a, b) => String(b?.date || '').localeCompare(String(a?.date || ''));
 const isStaff = () => activeAccount?.role === 'staff';
+const isDemoMode = () => Boolean(activeAccount?.isDemo);
+let lastDemoBlockTs = 0;
+let lastDemoModalTs = 0;
 const isRealSuperAdmin = () => Boolean(realSuperAdmin) || activeAccount?.id === 'legacy-super-admin' || activeAccount?.role === 'super_admin';
 const isSuperAdmin = () => !realSuperAdmin && (activeAccount?.id === 'legacy-super-admin' || activeAccount?.role === 'super_admin');
 const isAdminOrSuper = () => Boolean(activeAccount && (activeAccount.id === 'legacy-super-admin' || activeAccount.role === 'super_admin' || activeAccount.role === 'admin'));
 const getAccountGraceInfo = acc => {
-  if (!acc || acc.id === 'legacy-super-admin' || acc.role === 'super_admin' || acc.subscriptionBypass) return { expired: false, inGrace: false, graceEndsOn: '' };
+  if (!acc || acc.isDemo || acc.id === 'legacy-super-admin' || acc.role === 'super_admin' || acc.subscriptionBypass) return { expired: false, inGrace: false, graceEndsOn: '' };
   if (String(acc.plan || '').trim().toLowerCase() === 'lifetime' && !acc.expiryDate) return { expired: false, inGrace: false, graceEndsOn: '' };
   if (!acc.expiryDate) return { expired: false, inGrace: false, graceEndsOn: '' };
   const tStr = today();
@@ -815,11 +818,97 @@ function normalizeDb(raw) {
     agency: { ...b.agency, ...rawAg, payBankAccounts: Array.isArray(rawAg.payBankAccounts) ? rawAg.payBankAccounts : [], bcTemplates: { ...DEFAULT_BC_TEMPLATES(), ...(rawAg.bcTemplates && typeof rawAg.bcTemplates === 'object' ? rawAg.bcTemplates : {}) } }
   };
 }
-function loadDb() { try { db = normalizeDb(JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { db = blank(); } }
+function buildDemoDb() {
+  const t = today();
+  const dAgo = n => addDaysToDateStr(t, -Math.max(0, n));
+  const dAhead = n => addDaysToDateStr(t, Math.max(0, n));
+  const now = Date.now();
+  return normalizeDb({
+    updatedAt: now,
+    wallets: ['bKash', 'Nagad', 'Rocket', 'Bank', 'Cash', 'Card'],
+    rates: [
+      { id: 'demo_rate_1', date: dAgo(12), value: 124, note: 'Standard Agency Rate', updatedAt: now - 86400000 * 12 },
+      { id: 'demo_rate_2', date: dAgo(3), value: 126, note: 'Updated USD Rate', updatedAt: now - 86400000 * 3 },
+      { id: 'demo_rate_3', date: t, value: 127, note: 'Live Market Rate', updatedAt: now }
+    ],
+    cards: [
+      { id: 'demo_card_1', updatedAt: now, name: 'EBL Dual Currency Visa', bank: 'Eastern Bank PLC', last4: '4821', limitUsd: 3500, dueDay: 25, lowAlertUsd: 150, vat15: true, passportHolder: 'Demo Agency Owner', passportQuota: 12000 },
+      { id: 'demo_card_2', updatedAt: now, name: 'City Bank AMEX USD', bank: 'City Bank PLC', last4: '9034', limitUsd: 2500, dueDay: 18, lowAlertUsd: 120, vat15: false, passportHolder: 'Demo Agency Partner', passportQuota: 8000 }
+    ],
+    cardDeposits: [
+      { id: 'demo_dep_1', updatedAt: now, date: dAgo(14), cardId: 'demo_card_1', amount: 1500, rate: 120.5, taka: 180750, bankFeeTk: 1200, method: 'Bank', note: 'Bank USD Endorsement' },
+      { id: 'demo_dep_2', updatedAt: now, date: dAgo(5), cardId: 'demo_card_2', amount: 900, rate: 121.0, taka: 108900, bankFeeTk: 800, method: 'Bank', note: 'Top-up for Google & YouTube' }
+    ],
+    adAccounts: [
+      { id: 'demo_aa_1', updatedAt: now, platform: 'Meta', name: 'Dhaka Fashion BM-01', adId: 'act_884120934', bm: 'Prime Media BM', cardId: 'demo_card_1', threshold: 250, unpaid: 42, dailyLimit: 500, billingDay: 20, status: 'Active' },
+      { id: 'demo_aa_2', updatedAt: now, platform: 'Google', name: 'TechGadget Search MCC', adId: '774-209-8812', bm: 'Agency MCC', cardId: 'demo_card_2', threshold: 300, unpaid: 0, dailyLimit: 400, billingDay: 1, status: 'Active' },
+      { id: 'demo_aa_3', updatedAt: now, platform: 'TikTok', name: 'Lifestyle Shop BC', adId: 'tt_9920144', bm: 'TikTok Agency Center', cardId: 'demo_card_1', threshold: 150, unpaid: 18, dailyLimit: 250, billingDay: 15, status: 'Active' }
+    ],
+    customers: [
+      { id: 'demo_cust_1', createdAt: now, updatedAt: now, portalToken: 'demo01', name: 'অ্যারোমা লাইফস্টাইল বিডি', phone: '01711000101', stage: 'Active Client', followUpDate: dAhead(2), retainer: 0, dueLimit: 15000, customRate: 127, lowAdvLimit: 2000, pkgName: 'Monthly Meta Scaling', pkgEnd: dAhead(18), note: 'নিয়মিত ফ্যাশন ব্র্যান্ড ক্লায়েন্ট' },
+      { id: 'demo_cust_2', createdAt: now, updatedAt: now, portalToken: 'demo02', name: 'গ্রিনটেক গ্যাজেটস', phone: '01812000202', stage: 'Active Client', followUpDate: dAhead(4), retainer: 0, dueLimit: 25000, customRate: 128, lowAdvLimit: 3000, pkgName: 'Google + YouTube Combo', pkgEnd: dAhead(24), note: 'ই-কমার্স ও ইউটিউব অডিয়েন্স' },
+      { id: 'demo_cust_3', createdAt: now, updatedAt: now, portalToken: 'demo03', name: 'সাদেক ফুডস অ্যান্ড অর্গানিক', phone: '01913000303', stage: 'Active Client', followUpDate: dAhead(1), retainer: 0, dueLimit: 10000, customRate: 126, lowAdvLimit: 1500, note: 'বকেয়া ফলো-আপ চলছে' }
+    ],
+    pages: [
+      { id: 'demo_pg_1', updatedAt: now, customerId: 'demo_cust_1', platform: 'Meta', name: 'Aroma Lifestyle Official', adId: 'act_884120934', pixelId: '928374651029', link: 'https://facebook.com' },
+      { id: 'demo_pg_2', updatedAt: now, customerId: 'demo_cust_2', platform: 'Google', name: 'GreenTech BD Store', adId: '774-209-8812', pixelId: 'G-98X44DEMO1', link: 'https://google.com' },
+      { id: 'demo_pg_3', updatedAt: now, customerId: 'demo_cust_3', platform: 'TikTok', name: 'Sadek Organic Mart', adId: 'tt_9920144', pixelId: 'CT98DEMO12', link: 'https://tiktok.com' }
+    ],
+    works: [
+      { id: 'demo_w_1', createdAt: now, updatedAt: now, date: t, platform: 'Meta', customerId: 'demo_cust_1', pageId: 'demo_pg_1', adAccountId: 'demo_aa_1', cardId: 'demo_card_1', name: 'Eid Mega Flash Sale (Meta)', days: 7, dollar: 120, actualDollar: 120, rate: 127, actualRate: 120.5, feePct: 2, serviceFee: 500, serviceFeeType: 'fixed', discount: 0, taxPct: 0, reach: 68500, clicks: 2410, conversions: 148, status: 'running', note: 'High ROAS Catalog Campaign' },
+      { id: 'demo_w_2', createdAt: now, updatedAt: now, date: dAgo(1), platform: 'Google', customerId: 'demo_cust_2', pageId: 'demo_pg_2', adAccountId: 'demo_aa_2', cardId: 'demo_card_2', name: 'Smart Watch Search Campaign', days: 10, dollar: 180, actualDollar: 175, rate: 128, actualRate: 121.0, feePct: 1.5, serviceFee: 800, serviceFeeType: 'fixed', discount: 0, taxPct: 0, reach: 42000, clicks: 3120, conversions: 94, status: 'running', note: 'Exact + Phrase Match Keywords' },
+      { id: 'demo_w_3', createdAt: now, updatedAt: now, date: dAgo(3), platform: 'YouTube', customerId: 'demo_cust_2', pageId: 'demo_pg_2', adAccountId: 'demo_aa_2', cardId: 'demo_card_2', name: 'Product Review In-Stream Ads', days: 5, dollar: 95, actualDollar: 95, rate: 128, actualRate: 121.0, feePct: 0, serviceFee: 400, serviceFeeType: 'fixed', discount: 0, taxPct: 0, reach: 91200, clicks: 1580, conversions: 52, status: 'completed', note: 'Skippable Video Campaign' },
+      { id: 'demo_w_4', createdAt: now, updatedAt: now, date: dAgo(4), platform: 'TikTok', customerId: 'demo_cust_3', pageId: 'demo_pg_3', adAccountId: 'demo_aa_3', cardId: 'demo_card_1', name: 'Honey & Ghee Spark Ads', days: 7, dollar: 85, actualDollar: 85, rate: 126, actualRate: 120.5, feePct: 2, serviceFee: 300, serviceFeeType: 'fixed', discount: 0, taxPct: 0, reach: 112000, clicks: 2890, conversions: 115, status: 'completed', note: 'Top Performing Creative' }
+    ],
+    payments: [
+      { id: 'demo_pay_1', createdAt: now, updatedAt: now, approvalStatus: 'approved', date: t, customerId: 'demo_cust_1', amount: 16000, method: 'bKash', fee: 0, ref: 'DEMO9X4K12', note: 'Campaign Advance' },
+      { id: 'demo_pay_2', createdAt: now, updatedAt: now, approvalStatus: 'approved', date: dAgo(1), customerId: 'demo_cust_2', amount: 30000, method: 'Bank', fee: 0, ref: 'NPSB-77412', note: 'Google + YouTube Retainer' },
+      { id: 'demo_pay_3', createdAt: now, updatedAt: now, approvalStatus: 'approved', date: dAgo(4), customerId: 'demo_cust_3', amount: 7500, method: 'Nagad', fee: 0, ref: 'NGD-55102', note: 'Partial Payment' }
+    ],
+    expenses: [
+      { id: 'demo_exp_1', updatedAt: now, approvalStatus: 'approved', date: dAgo(2), title: 'অফিস ইন্টারনেট ও টিম স্ন্যাকস', category: 'Office', amount: 1850, method: 'Cash', note: 'Monthly Utility' },
+      { id: 'demo_exp_2', updatedAt: now, approvalStatus: 'approved', date: dAgo(5), title: 'গ্রাফিক্স ও ভিডিও সাবস্ক্রিপশন', category: 'Tools', amount: 1200, method: 'bKash', note: 'Canva & Stock Assets' }
+    ],
+    quotations: [
+      { id: 'demo_qt_1', createdAt: now, updatedAt: now, date: t, platform: 'Meta', customerId: 'demo_cust_1', custName: 'অ্যারোমা লাইফস্টাইল বিডি', phone: '01711000101', title: 'Winter Collection Boost (15 Days)', days: 15, dollar: 250, rate: 127, serviceFee: 1500, serviceFeeType: 'fixed', validUntil: dAhead(7), status: 'sent', note: 'Includes 3 Poster Designs' }
+    ],
+    packages: [
+      { id: 'demo_pkg_1', updatedAt: now, name: 'Starter Meta Boost Package', platform: 'Meta', dollar: 100, rate: 127, fee: 800, days: 7, desc: 'Page Boost + Audience Setup + Weekly Report' },
+      { id: 'demo_pkg_2', updatedAt: now, name: 'Pro Multi-Platform Growth', platform: 'Google', dollar: 300, rate: 128, fee: 2000, days: 30, desc: 'Meta + Google Search + Conversion Tracking' }
+    ],
+    tasks: [
+      { id: 'demo_t_1', updatedAt: now, title: 'Aroma Lifestyle এর নতুন রোয়াস (ROAS) রিপোর্ট পাঠানো', customerId: 'demo_cust_1', dueDate: t, priority: 'High', done: false },
+      { id: 'demo_t_2', updatedAt: now, title: 'Sadek Organic Mart বকেয়া পেমেন্ট ফলো-আপ', customerId: 'demo_cust_3', dueDate: dAhead(1), priority: 'Medium', done: false }
+    ],
+    leads: [
+      { id: 'demo_l_1', updatedAt: now, name: 'রয়েল ফুটওয়্যার বিডি', phone: '01610009911', platform: 'Meta', budgetTk: 25000, stage: 'Proposal', note: 'অফলাইন ও অনলাইন সেল ক্যাম্পেইন' },
+      { id: 'demo_l_2', updatedAt: now, name: 'মেডিকেয়ার ডায়াগনস্টিক', phone: '01755008822', platform: 'Google', budgetTk: 40000, stage: 'Qualified', note: 'Search & Maps Ads আগ্রহী' }
+    ],
+    agency: {
+      name: 'Spark Digital Agency (Demo)',
+      tagline: 'Multi-Platform Ads Agency · Live Demo',
+      phone: '01700000000',
+      email: 'demo@adsmanager.demo',
+      address: 'Banani, Dhaka',
+      defaultRate: 127,
+      defaultFeePct: 2,
+      monthlyGoal: 120000,
+      monthlyBillGoal: 600000,
+      monthlyUsdGoal: 5000,
+      bkash: '01700000000',
+      nagad: '01700000000',
+      payInfo: 'bKash / Nagad Personal: 01700-000000'
+    }
+  });
+}
+function loadDb() {
+  if (isDemoMode()) { db = buildDemoDb(); return; }
+  try { db = normalizeDb(JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { db = blank(); }
+}
 loadDb();
 
 function markDeleted(id) { if (!id) return; db.deletedIds[id] = Date.now(); const c = Date.now() - 45 * 86400000; Object.keys(db.deletedIds).forEach(k => { if (db.deletedIds[k] < c) delete db.deletedIds[k]; }); }
-function toast(msg, type = 'success') { const h = $('toastContainer'); if (!h) return; const el = document.createElement('div'); el.className = `toast ${type}`; el.textContent = autoLocalizeText(msg); h.appendChild(el); setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; setTimeout(() => el.remove(), 260); }, 3200); }
+function toast(msg, type = 'success') { if (isDemoMode() && type === 'success' && (Date.now() - lastDemoBlockTs) < 500) return; const h = $('toastContainer'); if (!h) return; const el = document.createElement('div'); el.className = `toast ${type}`; el.textContent = autoLocalizeText(msg); h.appendChild(el); setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; setTimeout(() => el.remove(), 260); }, 3200); }
 function closeModal(id) { if ($(id)) $(id).style.display = 'none'; }
 function getTopVisibleModal() {
   const open = [...document.querySelectorAll('.modal-overlay')].filter(m => {
@@ -874,7 +963,7 @@ document.addEventListener('keydown', e => {
     else if (k === 'p') { e.preventDefault(); goToSection('payments'); }
   }
 });
-function logActivity(text) { db.activityLogs.unshift({ ts: Date.now(), time: new Date().toLocaleString('en-US'), text: (activeAccount?.name ? `[${activeAccount.name}] ` : '') + text }); if (db.activityLogs.length > 150) db.activityLogs.pop(); try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} }
+function logActivity(text) { if (isDemoMode()) return; db.activityLogs.unshift({ ts: Date.now(), time: new Date().toLocaleString('en-US'), text: (activeAccount?.name ? `[${activeAccount.name}] ` : '') + text }); if (db.activityLogs.length > 150) db.activityLogs.pop(); try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} }
 
 // Calculations
 const cname = id => db.customers.find(x => x.id === id)?.name || L('কাস্টমার নেই', 'Unknown Customer');
@@ -1048,7 +1137,7 @@ async function serverFetch(url, opts = {}) {
   return res;
 }
 async function pushServerWorkspace() {
-  if (!serverAuthToken || !activeAccount || !navigator.onLine) return false;
+  if (isDemoMode() || !serverAuthToken || !activeAccount || !navigator.onLine) return false;
   try {
     const res = await serverFetch('/api/workspace', {
       method: 'POST',
@@ -1068,12 +1157,12 @@ async function pushServerWorkspace() {
   return false;
 }
 function scheduleServerWorkspacePush() {
-  if (!serverAuthToken || !activeAccount) return;
+  if (isDemoMode() || !serverAuthToken || !activeAccount) return;
   clearTimeout(serverWorkspaceSyncTimer);
   serverWorkspaceSyncTimer = setTimeout(() => { pushServerWorkspace(); }, 750);
 }
 async function pullServerWorkspace() {
-  if (!serverAuthToken || !activeAccount || !navigator.onLine) return false;
+  if (isDemoMode() || !serverAuthToken || !activeAccount || !navigator.onLine) return false;
   try {
     const res = await serverFetch('/api/workspace');
     if (!res.ok) {
@@ -1142,6 +1231,10 @@ function setSyncUi(state, label) {
 }
 let autoSyncTimer = null;
 function triggerAccountCloudSync() {
+  if (isDemoMode()) {
+    setSyncUi('warn', L('ডেমো মোড', 'Demo Mode'));
+    return;
+  }
   scheduleServerWorkspacePush();
   const syncCfg = readCloudSync();
   if (syncCfg.autoSync && syncCfg.url) {
@@ -1152,6 +1245,13 @@ function triggerAccountCloudSync() {
   updateStorageMeter();
 }
 function save() {
+  if (isDemoMode()) {
+    lastDemoBlockTs = Date.now();
+    db = buildDemoDb();
+    render();
+    promptDemoAccountSignup(L('ডেমো মোডে কোনো হিসাব, কাজ বা পরিবর্তন সেভ হয় না — নিজের কাজ সেভ করতে একটি ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Nothing is saved in Demo Mode — create a free account to save your work!'));
+    return false;
+  }
   if (activeAccount && !isSuperAdmin() && getRules().maintenanceMode) {
     loadDb(); render();
     return toast(L('🛠️ সিস্টেম মেইনটেন্যান্স (Read-Only) মোডে আছে — পরিবর্তন অনুমোদিত নয়!', '🛠️ Maintenance mode active — edits blocked!'), 'warn');
@@ -1161,7 +1261,7 @@ function save() {
   if (typeof maybeCaptureDailySnapshot === 'function') maybeCaptureDailySnapshot();
   triggerAccountCloudSync(); render();
 }
-if ($('syncStatusBtn')) $('syncStatusBtn').onclick = () => { const cfg = readCloudSync(); if (!cfg.url) { goToSection('adminPanel'); switchAdminSubTab('cloud'); return toast(L('Firebase URL দিন', 'Enter Firebase URL'), 'warn'); } if (!navigator.onLine) return toast(L('ইন্টারনেট নেই!', 'No internet connection!'), 'error'); pushToCloud(false); };
+if ($('syncStatusBtn')) $('syncStatusBtn').onclick = () => { if (isDemoMode()) { promptDemoAccountSignup(L('ক্লাউড সিঙ্ক ব্যবহার করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create a free account to enable cloud sync!')); return; } const cfg = readCloudSync(); if (!cfg.url) { goToSection('adminPanel'); switchAdminSubTab('cloud'); return toast(L('Firebase URL দিন', 'Enter Firebase URL'), 'warn'); } if (!navigator.onLine) return toast(L('ইন্টারনেট নেই!', 'No internet connection!'), 'error'); pushToCloud(false); };
 window.addEventListener('online', () => { const cfg = readCloudSync(); if (cfg.url && (localStorage.getItem(LOCAL_DIRTY_KEY) === '1' || cfg.autoSync)) { setSyncUi('busy', L('পুনরায় সংযোগ...', 'Reconnecting...')); pushToCloud(true); } });
 window.addEventListener('offline', () => { if (readCloudSync().url) setSyncUi('err', L('অফলাইন', 'Offline')); });
 
@@ -1260,12 +1360,14 @@ if ($('quickSearchInput')) {
 }
 if ($('lockScreenBtn')) $('lockScreenBtn').onclick = () => {
   if (!activeAccount) return;
+  if (isDemoMode()) { exitDemoToAuth('login'); return; }
   serverAuthToken = '';
   fetch('/api/auth/logout', { method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' }).catch(() => {});
   sessionStorage.removeItem(SESSION_ACC_KEY);
   localStorage.removeItem(REMEMBER_LOGIN_KEY);
   activeAccount = null; realSuperAdmin = null;
   if ($('impersonateBanner')) $('impersonateBanner').style.display = 'none';
+  if ($('demoModeBanner')) $('demoModeBanner').style.display = 'none';
   if ($('adminTab')) $('adminTab').style.display = 'none';
   document.body.classList.remove('role-staff', 'role-superadmin', 'no-perm-del', 'no-perm-edit', 'no-perm-pay', 'no-perm-exp');
   KEY = MASTER_DB_KEY; loadDb(); applyGlobalNotice();
@@ -1278,8 +1380,8 @@ if ($('lockScreenBtn')) $('lockScreenBtn').onclick = () => {
 
 let currentNotifKeys = [];
 const getNotifStateKey = () => 'ads_hisab_notif_state_v72_' + (activeAccount?.id || 'legacy-super-admin');
-function readNotifState() { try { const r = JSON.parse(localStorage.getItem(getNotifStateKey()) || '{}'); if (r.date === today()) return { date: today(), seen: Array.isArray(r.seen) ? r.seen : [], dismissed: Array.isArray(r.dismissed) ? r.dismissed : [] }; } catch (e) {} return { date: today(), seen: [], dismissed: [] }; }
-function writeNotifState(s) { try { localStorage.setItem(getNotifStateKey(), JSON.stringify(s)); } catch (e) {} }
+function readNotifState() { if (isDemoMode()) return { date: today(), seen: [], dismissed: [] }; try { const r = JSON.parse(localStorage.getItem(getNotifStateKey()) || '{}'); if (r.date === today()) return { date: today(), seen: Array.isArray(r.seen) ? r.seen : [], dismissed: Array.isArray(r.dismissed) ? r.dismissed : [] }; } catch (e) {} return { date: today(), seen: [], dismissed: [] }; }
+function writeNotifState(s) { if (isDemoMode()) return; try { localStorage.setItem(getNotifStateKey(), JSON.stringify(s)); } catch (e) {} }
 function markNotifsSeen(keys) { if (!keys?.length) return; const st = readNotifState(); keys.forEach(k => { if (!st.seen.includes(k)) st.seen.push(k); }); writeNotifState(st); if ($('notifCount')) $('notifCount').style.display = 'none'; }
 window.dismissNotif = (e, key) => { e.stopPropagation(); const st = readNotifState(); if (!st.seen.includes(key)) st.seen.push(key); if (!st.dismissed.includes(key)) st.dismissed.push(key); writeNotifState(st); updateNotifications(); };
 if ($('notifIcon') && $('notifBox')) {
@@ -1291,7 +1393,7 @@ if ($('notifIcon') && $('notifBox')) {
       if (isSuperAdmin()) loadSubscriptionRequests(false);
       markNotifsSeen(currentNotifKeys);
       const me = typeof getCurrentActor === 'function' ? getCurrentActor().username : '';
-      const hasUnreadFeed = (communityState.notifications || []).some(n => !n.read && n.toUsername === me);
+      const hasUnreadFeed = !isDemoMode() && (communityState.notifications || []).some(n => !n.read && n.toUsername === me);
       if (hasUnreadFeed) {
         (communityState.notifications || []).forEach(n => { if (n.toUsername === me) n.read = true; });
         if (typeof persistCommunityCache === 'function') persistCommunityCache();
@@ -4310,17 +4412,101 @@ window.deletePortalOrder = async key => {
 
 // Auth System
 const readLocalAccounts = () => { try { return JSON.parse(localStorage.getItem(ACCOUNTSKEY) || '[]'); } catch (e) { return []; } };
-function activateAccountData(account) { if (!account.id) account.id = 'legacy-super-admin'; KEY = (account.id === 'legacy-super-admin' || account.role === 'staff') ? MASTER_DB_KEY : ('ads_hisab_user_data_v72_' + account.id); PROFILEKEY = 'ads_hisab_user_profile_v72_' + account.id; loadDb(); }
+function activateAccountData(account) {
+  if (account?.isDemo) {
+    KEY = '__demo_memory__';
+    PROFILEKEY = '__demo_profile__';
+    loadDb();
+    return;
+  }
+  if (!account.id) account.id = 'legacy-super-admin';
+  KEY = (account.id === 'legacy-super-admin' || account.role === 'staff') ? MASTER_DB_KEY : ('ads_hisab_user_data_v72_' + account.id);
+  PROFILEKEY = 'ads_hisab_user_profile_v72_' + account.id;
+  loadDb();
+}
 let sessionLoginTs = Date.now();
+window.promptDemoAccountSignup = reasonMsg => {
+  lastDemoBlockTs = Date.now();
+  const modal = $('demoSignupPromptModal');
+  if (!modal) {
+    toast(reasonMsg || L('সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create a free account to save!'), 'warn');
+    return;
+  }
+  if (modal.style.display === 'flex' && (Date.now() - lastDemoModalTs) < 250) return;
+  lastDemoModalTs = Date.now();
+  if ($('demoSignupPromptTitle')) $('demoSignupPromptTitle').textContent = L('কাজ সেভ করতে অ্যাকাউন্ট প্রয়োজন', 'Create an Account to Save');
+  if ($('demoSignupPromptMsg')) $('demoSignupPromptMsg').textContent = reasonMsg || L('আপনি এখন লাইভ ডেমো মোডে আছেন। নতুন কাজ, কাস্টমার, পেমেন্ট বা সেটিংস সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন অথবা লগইন করুন।', 'You are browsing in Live Demo Mode. Create a free account or sign in to save your work and settings.');
+  const policyClosed = (getRules().signupPolicy || 'trial7') === 'closed';
+  if ($('demoPromptRegBtn')) $('demoPromptRegBtn').style.display = policyClosed ? 'none' : 'block';
+  if ($('demoPromptLoginBtn')) $('demoPromptLoginBtn').textContent = L('🔑 আমার অ্যাকাউন্ট আছে — লগইন করুন', '🔑 Sign In to Account');
+  if ($('demoPromptStayBtn')) $('demoPromptStayBtn').textContent = L('👀 শুধু ডেমো দেখা চালিয়ে যান', '👀 Keep Exploring Demo');
+  modal.style.display = 'flex';
+};
+window.enterDemoMode = () => {
+  serverAuthToken = '';
+  pendingExpiredSubCreds = null;
+  const demoAcc = {
+    id: 'demo-guest',
+    username: 'demo',
+    name: L('ডেমো ইউজার', 'Demo User'),
+    email: 'demo@adsmanager.demo',
+    phone: '01700000000',
+    role: 'user',
+    plan: 'Demo',
+    userNumber: 0,
+    status: 'active',
+    isDemo: true
+  };
+  enterLoggedInUI(demoAcc, true);
+  toast(L('👀 লাইভ ডেমো মোড চালু হয়েছে — যেকোনো কাজ সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন।', '👀 Live Demo Mode active — create a free account to save your work.'), 'warn');
+};
+window.exitDemoToAuth = (mode = 'register') => {
+  closeModal('demoSignupPromptModal');
+  serverAuthToken = '';
+  pendingExpiredSubCreds = null;
+  activeAccount = null;
+  realSuperAdmin = null;
+  mySaasReferralCache = { ownerId: '', referralCode: '', referralBonusDays: 7 };
+  if ($('demoModeBanner')) $('demoModeBanner').style.display = 'none';
+  if ($('impersonateBanner')) $('impersonateBanner').style.display = 'none';
+  if ($('userWarningBanner')) $('userWarningBanner').style.display = 'none';
+  if ($('gracePeriodBanner')) $('gracePeriodBanner').style.display = 'none';
+  if ($('headerPlanBtn')) $('headerPlanBtn').style.display = 'none';
+  if ($('adminTab')) $('adminTab').style.display = 'none';
+  if ($('settingsMenuLogoutBtn')) $('settingsMenuLogoutBtn').textContent = L('↪ লগ আউট', '↪ Sign Out');
+  document.body.classList.remove('role-staff', 'role-superadmin', 'no-perm-del', 'no-perm-edit', 'no-perm-pay', 'no-perm-exp');
+  KEY = MASTER_DB_KEY;
+  PROFILEKEY = 'ads_hisab_user_profile_v72_legacy-super-admin';
+  loadDb();
+  resetAllTransientForms();
+  clearAuthForms();
+  if ($('authOverlay')) $('authOverlay').style.display = 'flex';
+  const policyClosed = (getRules().signupPolicy || 'trial7') === 'closed';
+  if (mode === 'register' && !policyClosed && $('registerPanel') && $('loginFormContainer')) {
+    $('loginFormContainer').style.display = 'none';
+    $('registerPanel').style.display = 'block';
+  } else {
+    if ($('registerPanel')) $('registerPanel').style.display = 'none';
+    if ($('loginFormContainer')) $('loginFormContainer').style.display = 'block';
+    if (mode === 'register' && policyClosed && $('authMsg')) {
+      $('authMsg').textContent = L('নতুন সাইন-আপ বর্তমানে বন্ধ আছে — অ্যাডমিনের সাথে যোগাযোগ করুন অথবা লগইন করুন।', 'Self-signup is currently closed — sign in or contact Admin.');
+    }
+  }
+};
 function enterLoggedInUI(account, skipLog = false) {
   sessionLoginTs = Date.now();
+  gslAdminBypassed = false;
+  const demo = Boolean(account?.isDemo);
   realSuperAdmin = null; if ($('impersonateBanner')) $('impersonateBanner').style.display = 'none';
-  activeAccount = account; try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(account)); } catch (e) {}
-  applyPermissionClasses(); activateAccountData(account); if (!skipLog) logActivity(L('লগইন করেছেন', 'Logged in'));
+  if ($('demoModeBanner')) $('demoModeBanner').style.display = demo ? 'flex' : 'none';
+  if ($('settingsMenuLogoutBtn')) $('settingsMenuLogoutBtn').textContent = demo ? L('🚀 ফ্রি অ্যাকাউন্ট / লগইন', '🚀 Create Account / Sign In') : L('↪ লগ আউট', '↪ Sign Out');
+  activeAccount = account;
+  if (!demo) { try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(account)); } catch (e) {} }
+  applyPermissionClasses(); activateAccountData(account); if (!skipLog && !demo) logActivity(L('লগইন করেছেন', 'Logged in'));
   clearAuthForms(); resetAllTransientForms();
   if ($('authOverlay')) $('authOverlay').style.display = 'none';
-  if ($('adminTab')) $('adminTab').style.display = (account.role === 'super_admin' || account.role === 'admin' || account.id === 'legacy-super-admin') ? 'flex' : 'none';
-  updateHeaderAndProfile(); applyGlobalNotice();
+  if ($('adminTab')) $('adminTab').style.display = (!demo && (account.role === 'super_admin' || account.role === 'admin' || account.id === 'legacy-super-admin')) ? 'flex' : 'none';
+  updateHeaderAndProfile(); applyGlobalNotice(); if (typeof renderAppLiveUpdateBanner === 'function') renderAppLiveUpdateBanner();
   if ($('wRate')) { delete $('wRate').dataset.manualEdit; $('wRate').value = rateFor(today()) || ''; }
   if ($('qtRate')) { delete $('qtRate').dataset.manualEdit; $('qtRate').value = rateFor(today()) || ''; }
   if ($('wFeePct')) $('wFeePct').value = num(db.agency?.defaultFeePct) || 0;
@@ -4335,8 +4521,14 @@ function enterLoggedInUI(account, skipLog = false) {
   goToSection(initialTab);
   const mainEl = document.querySelector('main');
   if (mainEl) { try { mainEl.scrollTop = 0; } catch (_) {} }
-  updateWorkPreview(); updateQuotePreview(); if (typeof refreshOnlineChat === 'function') refreshOnlineChat();
+  updateWorkPreview(); updateQuotePreview(); if (!demo && typeof refreshOnlineChat === 'function') refreshOnlineChat();
   if (typeof renderGfxPoster === 'function') renderGfxPoster();
+  if (demo) {
+    setSyncUi('warn', L('ডেমো মোড', 'Demo Mode'));
+    updateStorageMeter();
+    if (typeof refreshContactVerifyUi === 'function') refreshContactVerifyUi();
+    return;
+  }
   const cfg = readCloudSync();
   setSyncUi(!cfg.url ? '' : (localStorage.getItem(LOCAL_DIRTY_KEY) === '1' ? 'err' : 'ok'), !cfg.url ? L('লোকাল', 'Local') : (localStorage.getItem(LOCAL_DIRTY_KEY) === '1' ? L('সিঙ্ক বাকি', 'Pending Sync') : L('সিঙ্কড', 'Synced')));
   updateStorageMeter(); loadPortalOrders(false);
@@ -4350,14 +4542,18 @@ function enterLoggedInUI(account, skipLog = false) {
   if (typeof loadMySaasReferrals === 'function') loadMySaasReferrals();
 }
 window.performLocalLogout = reasonMsg => {
+  if (isDemoMode() && !reasonMsg) { exitDemoToAuth('register'); return; }
   serverAuthToken = '';
   pendingExpiredSubCreds = null;
   fetch('/api/auth/logout', { method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-App-Lang': isEn() ? 'en' : 'bn' }, credentials: 'same-origin' }).catch(() => {});
   if (typeof disconnectTeamRoomSocket === 'function') disconnectTeamRoomSocket();
   if ($('userWarningBanner')) $('userWarningBanner').style.display = 'none';
   if ($('gracePeriodBanner')) $('gracePeriodBanner').style.display = 'none';
+  if ($('demoModeBanner')) $('demoModeBanner').style.display = 'none';
+  if ($('settingsMenuLogoutBtn')) $('settingsMenuLogoutBtn').textContent = L('↪ লগ আউট', '↪ Sign Out');
   if ($('headerPlanBtn')) $('headerPlanBtn').style.display = 'none';
   localStorage.removeItem(REMEMBER_LOGIN_KEY); sessionStorage.removeItem(SESSION_ACC_KEY); sessionStorage.removeItem('ads_hisab_last_tab_v82'); activeAccount = null; realSuperAdmin = null;
+  mySaasReferralCache = { ownerId: '', referralCode: '', referralBonusDays: 7 };
   if ($('impersonateBanner')) $('impersonateBanner').style.display = 'none';
   document.body.classList.remove('role-staff', 'role-superadmin', 'no-perm-del', 'no-perm-edit', 'no-perm-pay', 'no-perm-exp');
   KEY = MASTER_DB_KEY; loadDb();
@@ -4366,13 +4562,14 @@ window.performLocalLogout = reasonMsg => {
   resetAllTransientForms(); clearAuthForms();
   if ($('authOverlay')) $('authOverlay').style.display = 'flex'; if ($('loginFormContainer')) $('loginFormContainer').style.display = 'block'; if ($('registerPanel')) $('registerPanel').style.display = 'none';
   if ($('authMsg')) $('authMsg').textContent = reasonMsg || ''; if ($('adminTab')) $('adminTab').style.display = 'none';
+  if (typeof renderAppLiveUpdateBanner === 'function') renderAppLiveUpdateBanner();
   toast(reasonMsg || L('সফলভাবে লগ আউট হয়েছে', 'Signed out successfully'), reasonMsg ? 'error' : 'success');
 };
 let lastActivityTs = Date.now();
 const bumpIdleTs = () => { lastActivityTs = Date.now(); };
 ['mousemove', 'keydown', 'click', 'touchstart'].forEach(ev => document.addEventListener(ev, bumpIdleTs, { passive: true }));
 setInterval(() => {
-  if (!activeAccount) return;
+  if (!activeAccount || isDemoMode()) return;
   if (!isRealSuperAdmin() && isAccountExpired(activeAccount)) {
     const expiredAcc = { ...activeAccount };
     const msg = L(`আপনার ফ্রি ট্রায়াল / সাবস্ক্রিপশন মেয়াদ (${expiredAcc.expiryDate}) শেষ হওয়ায় অ্যাকাউন্ট অটো-লক হয়েছে 🔒`, `Account auto-locked as trial/subscription expired (${expiredAcc.expiryDate}) 🔒`);
@@ -4609,7 +4806,19 @@ if ($('recoveryForm')) $('recoveryForm').onsubmit = e => {
 };
 
 // Profile & Agency Branding
-const readProfile = () => { try { return JSON.parse(localStorage.getItem(PROFILEKEY) || '{}'); } catch (e) { return {}; } };
+const readProfile = () => {
+  if (isDemoMode()) {
+    return {
+      name: L('ডেমো ইউজার', 'Demo User'),
+      email: 'demo@adsmanager.demo',
+      phone: '01700000000',
+      pic: '',
+      coverPic: '',
+      bio: L('লাইভ ডেমো অ্যাকাউন্ট — প্রিভিউ মোড', 'Live Demo Account — Preview Mode')
+    };
+  }
+  try { return JSON.parse(localStorage.getItem(PROFILEKEY) || '{}'); } catch (e) { return {}; }
+};
 function updateAgencyThumbs(l, q) { if ($('agLogoPreview')) { $('agLogoPreview').style.display = l ? 'block' : 'none'; if (l) $('agLogoPreview').src = l; } if ($('agQrPreview')) { $('agQrPreview').style.display = q ? 'block' : 'none'; if (q) $('agQrPreview').src = q; } }
 function applyAgencyBranding() {
   const ag = activeAccount ? (db.agency || {}) : {}, title = getAgencyDisplayName(ag), tagline = ag.tagline || 'Agency OS · Pro v81';
@@ -4707,10 +4916,10 @@ window.removeAgencyPayBank = idx => {
   renderAgencyPayBanks();
   toast(L('ব্যাংক অ্যাকাউন্ট সরানো হয়েছে', 'Bank account removed'), 'warn');
 };
-if ($('agLogoFile')) $('agLogoFile').onchange = async e => { const f = e.target.files?.[0]; if (!f) return; try { pendingAgLogoData = await compressImageFile(f, 320, 0.85); if ($('agLogoUrl')) $('agLogoUrl').value = ''; updateAgencyThumbs(pendingAgLogoData, pendingAgQrData); toast(L('লোগো প্রস্তুত! সেভ করুন।', 'Logo ready! Save changes.')); } catch (err) {} };
-if ($('agQrFile')) $('agQrFile').onchange = async e => { const f = e.target.files?.[0]; if (!f) return; try { pendingAgQrData = await compressImageFile(f, 320, 0.85); if ($('agQrUrl')) $('agQrUrl').value = ''; updateAgencyThumbs(pendingAgLogoData, pendingAgQrData); toast(L('QR প্রস্তুত! সেভ করুন।', 'QR ready! Save changes.')); } catch (err) {} };
-if ($('removeAgLogoBtn')) $('removeAgLogoBtn').onclick = () => { pendingAgLogoData = ''; if ($('agLogoUrl')) $('agLogoUrl').value = ''; db.agency.logoUrl = ''; save(); applyAgencyBranding(); toast(L('লোগো সরানো হয়েছে', 'Logo removed'), 'warn'); };
-if ($('removeAgQrBtn')) $('removeAgQrBtn').onclick = () => { pendingAgQrData = ''; if ($('agQrUrl')) $('agQrUrl').value = ''; db.agency.qrUrl = ''; save(); applyAgencyBranding(); toast(L('QR সরানো হয়েছে', 'QR removed'), 'warn'); };
+if ($('agLogoFile')) $('agLogoFile').onchange = async e => { if (isDemoMode()) { e.target.value = ''; promptDemoAccountSignup(L('এজেন্সি লোগো সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to save agency branding!')); return; } const f = e.target.files?.[0]; if (!f) return; try { pendingAgLogoData = await compressImageFile(f, 320, 0.85); if ($('agLogoUrl')) $('agLogoUrl').value = ''; updateAgencyThumbs(pendingAgLogoData, pendingAgQrData); toast(L('লোগো প্রস্তুত! সেভ করুন।', 'Logo ready! Save changes.')); } catch (err) {} };
+if ($('agQrFile')) $('agQrFile').onchange = async e => { if (isDemoMode()) { e.target.value = ''; promptDemoAccountSignup(L('এজেন্সি QR সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to save agency QR!')); return; } const f = e.target.files?.[0]; if (!f) return; try { pendingAgQrData = await compressImageFile(f, 320, 0.85); if ($('agQrUrl')) $('agQrUrl').value = ''; updateAgencyThumbs(pendingAgLogoData, pendingAgQrData); toast(L('QR প্রস্তুত! সেভ করুন।', 'QR ready! Save changes.')); } catch (err) {} };
+if ($('removeAgLogoBtn')) $('removeAgLogoBtn').onclick = () => { if (isDemoMode()) { promptDemoAccountSignup(); return; } pendingAgLogoData = ''; if ($('agLogoUrl')) $('agLogoUrl').value = ''; db.agency.logoUrl = ''; save(); applyAgencyBranding(); toast(L('লোগো সরানো হয়েছে', 'Logo removed'), 'warn'); };
+if ($('removeAgQrBtn')) $('removeAgQrBtn').onclick = () => { if (isDemoMode()) { promptDemoAccountSignup(); return; } pendingAgQrData = ''; if ($('agQrUrl')) $('agQrUrl').value = ''; db.agency.qrUrl = ''; save(); applyAgencyBranding(); toast(L('QR সরানো হয়েছে', 'QR removed'), 'warn'); };
 if ($('agLogoUrl')) $('agLogoUrl').oninput = e => updateAgencyThumbs(e.target.value.trim() || pendingAgLogoData, $('agQrUrl')?.value.trim() || pendingAgQrData);
 if ($('agQrUrl')) $('agQrUrl').oninput = e => updateAgencyThumbs($('agLogoUrl')?.value.trim() || pendingAgLogoData, e.target.value.trim() || pendingAgQrData);
 if ($('agencyForm')) $('agencyForm').onsubmit = e => {
@@ -4793,17 +5002,30 @@ function refreshHeaderProfileIdentity() {
 
 function updateHeaderAndProfile() {
   const p = activeAccount ? readProfile() : {}, currentName = activeAccount ? (p.name || activeAccount?.name || L('ইউজার', 'User')) : L('ইউজার', 'User');
-  const currentRole = (activeAccount?.id === 'legacy-super-admin') ? L('সুপার অ্যাডমিন', 'Super Admin') : translateStatus(activeAccount?.role || 'user');
+  const currentRole = isDemoMode() ? L('ডেমো মোড', 'Live Demo') : ((activeAccount?.id === 'legacy-super-admin') ? L('সুপার অ্যাডমিন', 'Super Admin') : translateStatus(activeAccount?.role || 'user'));
   if ($('welcomeTitle')) $('welcomeTitle').textContent = `${L('স্বাগতম', 'Welcome')}, ${currentName}!`;
   refreshHeaderProfileIdentity();
   if ($('headerProfileRole')) $('headerProfileRole').textContent = currentRole;
-  if ($('sideRoleName')) $('sideRoleName').textContent = currentRole; if ($('sideRoleDesc')) $('sideRoleDesc').textContent = isStaff() ? L('স্টাফ ওয়ার্কস্পেস', 'Staff Workspace') : (isSuperAdmin() ? L('সুপার অ্যাডমিন পূর্ণ কন্ট্রোল', 'Super Admin Full Control') : (activeAccount?.role === 'admin' ? L('অ্যাডমিন ওয়ার্কস্পেস', 'Admin Workspace') : L('ব্যক্তিগত ইউজার ওয়ার্কস্পেস', 'User Workspace')));
-  if ($('profileUserId')) $('profileUserId').textContent = 'ID: AS-' + String(activeAccount?.userNumber || 1).padStart(5, '0');
-  if ($('profileRoleBadge')) { $('profileRoleBadge').textContent = currentRole; $('profileRoleBadge').className = isStaff() ? 'badge-admin' : (isSuperAdmin() ? 'badge-success' : 'badge-status status-running'); }
+  if ($('sideRoleName')) $('sideRoleName').textContent = currentRole; if ($('sideRoleDesc')) $('sideRoleDesc').textContent = isDemoMode() ? L('স্যাম্পল ডেটা প্রিভিউ', 'Sample Data Preview') : (isStaff() ? L('স্টাফ ওয়ার্কস্পেস', 'Staff Workspace') : (isSuperAdmin() ? L('সুপার অ্যাডমিন পূর্ণ কন্ট্রোল', 'Super Admin Full Control') : (activeAccount?.role === 'admin' ? L('অ্যাডমিন ওয়ার্কস্পেস', 'Admin Workspace') : L('ব্যক্তিগত ইউজার ওয়ার্কস্পেস', 'User Workspace'))));
+  if ($('profileUserId')) $('profileUserId').textContent = isDemoMode() ? 'DEMO-PREVIEW' : ('ID: AS-' + String(activeAccount?.userNumber || 1).padStart(5, '0'));
+  if ($('profileRoleBadge')) { $('profileRoleBadge').textContent = currentRole; $('profileRoleBadge').className = isDemoMode() ? 'badge-warn' : (isStaff() ? 'badge-admin' : (isSuperAdmin() ? 'badge-success' : 'badge-status status-running')); }
+  if ($('profileHeroRefPill')) {
+    const refC = typeof getEffectiveReferralCode === 'function' ? getEffectiveReferralCode() : '';
+    if (activeAccount && !isStaff() && refC) {
+      $('profileHeroRefPill').style.display = 'inline-flex';
+      $('profileHeroRefPill').textContent = `🤝 ${L('রেফার কোড', 'Ref Code')}: ${refC} 📋`;
+    } else {
+      $('profileHeroRefPill').style.display = 'none';
+    }
+  }
   if ($('headerPlanBtn')) {
     const hBtn = $('headerPlanBtn');
     if (!activeAccount || activeAccount.id === 'legacy-super-admin' || activeAccount.role === 'super_admin') {
       hBtn.style.display = 'none';
+    } else if (isDemoMode()) {
+      hBtn.style.display = 'inline-flex';
+      hBtn.className = 'warn sm';
+      hBtn.textContent = L('🚀 ফ্রি অ্যাকাউন্ট খুলুন', '🚀 Create Free Account');
     } else {
       hBtn.style.display = 'inline-flex';
       const exp = activeAccount.expiryDate || '';
@@ -4821,48 +5043,138 @@ function updateHeaderAndProfile() {
     }
   }
   if ($('profilePlanCard') && activeAccount) {
-    const isOwner = activeAccount.id === 'legacy-super-admin' || activeAccount.role === 'super_admin';
-    const plan = isOwner ? L('ওনার · আজীবন', 'Owner · Lifetime') : planLabelFor(activeAccount.plan || 'Trial', activeAccount.plan || 'Trial');
-    const exp = activeAccount.expiryDate || '';
-    const daysLeft = exp ? Math.ceil((new Date(exp + 'T00:00:00Z') - new Date(today() + 'T00:00:00Z')) / 86400000) : null;
-    const permPills = [
-      hasPerm('canEdit') ? `<span class="badge-success">✓ ${L('এডিট', 'Edit')}</span>` : `<span class="badge-danger">✕ ${L('ভিউ-অনলি', 'View-Only')}</span>`,
-      hasPerm('canDelete') ? `<span class="badge-success">✓ ${L('ডিলিট', 'Delete')}</span>` : `<span class="badge-warn">✕ ${L('ডিলিট বন্ধ', 'No Delete')}</span>`,
-      hasPerm('canPayments') ? `<span class="badge-success">✓ ${L('পেমেন্ট', 'Payments')}</span>` : `<span class="badge-warn">✕ ${L('পেমেন্ট বন্ধ', 'No Pay')}</span>`,
-      hasPerm('canExpenses') ? `<span class="badge-success">✓ ${L('খরচ', 'Expenses')}</span>` : `<span class="badge-warn">✕ ${L('খরচ বন্ধ', 'No Exp')}</span>`
-    ].join(' ');
-    const statusLine = activeAccount.subscriptionBypass
-      ? L('🆓 সুপার অ্যাডমিন ফ্রি অনুমতি — কোনো সাবস্ক্রিপশন ছাড়াই আনলিমিটেড চলবে ✅', '🆓 Super Admin Free Access — Unlimited access without subscription ✅')
-      : (exp ? L(`মেয়াদ: ${esc(exp)} (${daysLeft >= 0 ? `${daysLeft} দিন বাকি` : 'মেয়াদোত্তীর্ণ'})`, `Expires: ${esc(exp)} (${daysLeft >= 0 ? `${daysLeft} days left` : 'Expired'})`) : L('আনলিমিটেড লাইফটাইম অ্যাক্সেস · ক্যাম্পেইন ও গ্রাফিক্স আনলিমিটেড', 'Unlimited Lifetime Access · Unlimited Campaigns & Studio'));
-    const reqBtn = isRealSuperAdmin() && activeAccount.id === 'legacy-super-admin' ? '' : `<button type="button" class="secondary sm" style="margin:0" onclick="openSubscriptionModal()">💎 ${L('সাবস্ক্রিপশন / প্ল্যান রিনিউ', 'Subscription / Renew')}</button>`;
-    $('profilePlanCard').innerHTML = `<div><strong style="font-size:13.5px;display:block">🎖️ ${L('রোল', 'Role')}: ${esc(currentRole)} · ${L('প্ল্যান', 'Plan')}: ${esc(plan)}${activeAccount.subscriptionBypass ? ` · <span style="color:#059669">🆓 ${L('ফ্রি পারমিটেড', 'Free Permitted')}</span>` : ''}</strong><small class="muted">${statusLine}</small></div><div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">${permPills}${reqBtn}</div>`;
+    if (isDemoMode()) {
+      $('profilePlanCard').innerHTML = `<div><strong style="font-size:13.5px;display:block">👀 ${L('লাইভ ডেমো মোড', 'Live Demo Mode')}</strong><small class="muted">${L('আপনি স্যাম্পল ডেটা দিয়ে সব ফিচার দেখছেন। নিজের কাজ সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন।', 'Previewing with sample data. Create a free account to save your own work.')}</small></div><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button type="button" class="sm" style="margin:0" onclick="exitDemoToAuth('register')">🚀 ${L('ফ্রি অ্যাকাউন্ট তৈরি করুন', 'Create Free Account')}</button><button type="button" class="secondary sm" style="margin:0" onclick="openSubscriptionModal({ previewOnly: true })">💎 ${L('প্ল্যান দেখুন', 'View Plans')}</button></div>`;
+    } else {
+      const isOwner = activeAccount.id === 'legacy-super-admin' || activeAccount.role === 'super_admin';
+      const plan = isOwner ? L('ওনার · আজীবন', 'Owner · Lifetime') : planLabelFor(activeAccount.plan || 'Trial', activeAccount.plan || 'Trial');
+      const exp = activeAccount.expiryDate || '';
+      const daysLeft = exp ? Math.ceil((new Date(exp + 'T00:00:00Z') - new Date(today() + 'T00:00:00Z')) / 86400000) : null;
+      const permPills = [
+        hasPerm('canEdit') ? `<span class="badge-success">✓ ${L('এডিট', 'Edit')}</span>` : `<span class="badge-danger">✕ ${L('ভিউ-অনলি', 'View-Only')}</span>`,
+        hasPerm('canDelete') ? `<span class="badge-success">✓ ${L('ডিলিট', 'Delete')}</span>` : `<span class="badge-warn">✕ ${L('ডিলিট বন্ধ', 'No Delete')}</span>`,
+        hasPerm('canPayments') ? `<span class="badge-success">✓ ${L('পেমেন্ট', 'Payments')}</span>` : `<span class="badge-warn">✕ ${L('পেমেন্ট বন্ধ', 'No Pay')}</span>`,
+        hasPerm('canExpenses') ? `<span class="badge-success">✓ ${L('খরচ', 'Expenses')}</span>` : `<span class="badge-warn">✕ ${L('খরচ বন্ধ', 'No Exp')}</span>`
+      ].join(' ');
+      const statusLine = activeAccount.subscriptionBypass
+        ? L('🆓 সুপার অ্যাডমিন ফ্রি অনুমতি — কোনো সাবস্ক্রিপশন ছাড়াই আনলিমিটেড চলবে ✅', '🆓 Super Admin Free Access — Unlimited access without subscription ✅')
+        : (exp ? L(`মেয়াদ: ${esc(exp)} (${daysLeft >= 0 ? `${daysLeft} দিন বাকি` : 'মেয়াদোত্তীর্ণ'})`, `Expires: ${esc(exp)} (${daysLeft >= 0 ? `${daysLeft} days left` : 'Expired'})`) : L('আনলিমিটেড লাইফটাইম অ্যাক্সেস · ক্যাম্পেইন ও গ্রাফিক্স আনলিমিটেড', 'Unlimited Lifetime Access · Unlimited Campaigns & Studio'));
+      const reqBtn = isRealSuperAdmin() && activeAccount.id === 'legacy-super-admin' ? '' : `<button type="button" class="secondary sm" style="margin:0" onclick="openSubscriptionModal()">💎 ${L('সাবস্ক্রিপশন / প্ল্যান রিনিউ', 'Subscription / Renew')}</button>`;
+      $('profilePlanCard').innerHTML = `<div><strong style="font-size:13.5px;display:block">🎖️ ${L('রোল', 'Role')}: ${esc(currentRole)} · ${L('প্ল্যান', 'Plan')}: ${esc(plan)}${activeAccount.subscriptionBypass ? ` · <span style="color:#059669">🆓 ${L('ফ্রি পারমিটেড', 'Free Permitted')}</span>` : ''}</strong><small class="muted">${statusLine}</small></div><div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">${permPills}${reqBtn}</div>`;
+    }
   }
   if ($('profileName')) $('profileName').value = activeAccount ? currentName : ''; if ($('profileEmail')) { $('profileEmail').value = activeAccount ? (p.email || activeAccount?.email || '') : ''; delete $('profileEmail').dataset.userEdited; } if ($('profilePhone')) { $('profilePhone').value = activeAccount ? (p.phone || activeAccount?.phone || '') : ''; delete $('profilePhone').dataset.userEdited; }
-  if ($('profileBio')) $('profileBio').value = activeAccount ? (p.bio || '') : '';
-  pendingProfilePicData = activeAccount ? (p.pic || '') : '';
+  if ($('profileBio')) $('profileBio').value = activeAccount ? (p.bio || activeAccount?.bio || '') : '';
+  pendingProfilePicData = activeAccount ? (p.pic || activeAccount?.pic || '') : '';
+  pendingCoverPicData = activeAccount ? (p.coverPic || activeAccount?.coverPic || '') : '';
   if ($('profilePicInput')) { $('profilePicInput').value = pendingProfilePicData.startsWith('data:image/') ? '' : pendingProfilePicData; $('profilePicInput').placeholder = pendingProfilePicData.startsWith('data:image/') ? L('আপলোড করা ছবি সেভ আছে', 'Uploaded photo saved') : 'https://...'; }
+  if ($('profileCoverInput')) { $('profileCoverInput').value = pendingCoverPicData.startsWith('data:image/') ? '' : pendingCoverPicData; $('profileCoverInput').placeholder = pendingCoverPicData.startsWith('data:image/') ? L('কভার ছবি সেভ আছে', 'Uploaded cover saved') : 'https://...'; }
   const fb = defaultAvatarUrl(currentName), picUrl = pendingProfilePicData || fb;
   [$('profilePreview'), $('headerProfilePic')].forEach(img => { if (!img) return; img.onerror = () => { img.onerror = null; img.src = fb; }; img.src = picUrl; });
-  applyAgencyBranding(); applyGlobalNotice(); updateStorageMeter(); if (typeof refreshContactVerifyUi === 'function') refreshContactVerifyUi(); if (isAdminOrSuper()) renderAdminPanel();
+  setProfileCoverPreview(pendingCoverPicData);
+  applyAgencyBranding(); applyGlobalNotice(); updateStorageMeter(); if (typeof refreshContactVerifyUi === 'function') refreshContactVerifyUi(); if (typeof renderLocalReferralCard === 'function') renderLocalReferralCard(); if (isAdminOrSuper()) renderAdminPanel();
 }
-if ($('profilePicInput')) $('profilePicInput').oninput = e => { if ($('profilePreview')) $('profilePreview').src = e.target.value.trim() || pendingProfilePicData || defaultAvatarUrl($('profileName')?.value || 'U'); };
-if ($('profilePicFile')) $('profilePicFile').onchange = async e => { const f = e.target.files?.[0]; if (!f) return; try { pendingProfilePicData = await compressImageFile(f, 240, 0.82); if ($('profilePreview')) $('profilePreview').src = pendingProfilePicData; if ($('profilePicInput')) $('profilePicInput').value = ''; toast(L('ছবি প্রস্তুত! আপডেট করুন।', 'Photo ready! Click Update.')); } catch (err) {} };
-if ($('removeProfilePicBtn')) $('removeProfilePicBtn').onclick = () => { pendingProfilePicData = ''; if ($('profilePicInput')) $('profilePicInput').value = ''; const p = readProfile(); p.pic = ''; localStorage.setItem(PROFILEKEY, JSON.stringify(p)); updateHeaderAndProfile(); triggerAccountCloudSync(); toast(L('ছবি সরানো হয়েছে', 'Photo removed'), 'warn'); };
-async function saveProfileData(name, email, phone, pic, bio) {
+function safeClientMediaUrl(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(val) && val.length <= 360000) return val;
+  if (/^https?:\/\/\S+$/i.test(val) && val.length <= 1024) return val;
+  return '';
+}
+function setProfileCoverPreview(coverUrl) {
+  const img = $('profileCoverPreview'), ph = $('profileCoverPlaceholder'), rmBtn = $('removeCoverPicBtn');
+  const clean = safeClientMediaUrl(coverUrl);
+  if (img) {
+    if (clean) {
+      img.onerror = () => { img.style.display = 'none'; if (ph) ph.style.display = 'block'; if (rmBtn) rmBtn.style.display = 'none'; };
+      img.src = clean;
+      img.style.display = 'block';
+    } else {
+      img.removeAttribute('src');
+      img.style.display = 'none';
+    }
+  }
+  if (ph) ph.style.display = clean ? 'none' : 'block';
+  if (rmBtn) rmBtn.style.display = clean ? 'inline-flex' : 'none';
+}
+if ($('profilePicInput')) $('profilePicInput').oninput = e => { if ($('profilePreview')) $('profilePreview').src = safeClientMediaUrl(e.target.value) || pendingProfilePicData || defaultAvatarUrl($('profileName')?.value || 'U'); };
+if ($('profilePicFile')) $('profilePicFile').onchange = async e => { if (isDemoMode()) { e.target.value = ''; promptDemoAccountSignup(L('প্রোফাইল ছবি সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to save profile photo!')); return; } const f = e.target.files?.[0]; if (!f) return; try { pendingProfilePicData = await compressImageFile(f, 240, 0.82); if ($('profilePreview')) $('profilePreview').src = pendingProfilePicData; if ($('profilePicInput')) $('profilePicInput').value = ''; toast(L('ছবি প্রস্তুত! আপডেট করুন।', 'Photo ready! Click Update.')); } catch (err) {} };
+if ($('profileCoverInput')) $('profileCoverInput').oninput = e => { setProfileCoverPreview(e.target.value.trim() || pendingCoverPicData || ''); };
+if ($('profileCoverFile')) $('profileCoverFile').onchange = async e => {
+  if (isDemoMode()) { e.target.value = ''; promptDemoAccountSignup(L('কভার ছবি সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to save cover photo!')); return; }
+  const f = e.target.files?.[0];
+  if (!f) return;
+  try {
+    pendingCoverPicData = await compressImageFile(f, 960, 0.80);
+    if ($('profileCoverInput')) $('profileCoverInput').value = '';
+    setProfileCoverPreview(pendingCoverPicData);
+    const curName = ($('profileName')?.value || readProfile().name || activeAccount?.name || '').trim();
+    if (curName) {
+      await saveProfileData(
+        curName,
+        ($('profileEmail')?.value || '').trim(),
+        ($('profilePhone')?.value || '').trim(),
+        $('profilePicInput')?.value.trim() || pendingProfilePicData || '',
+        $('profileBio')?.value.trim() || '',
+        pendingCoverPicData
+      );
+    } else {
+      toast(L('কভার ছবি প্রস্তুত! প্রোফাইল আপডেট চাপুন।', 'Cover photo ready! Click Update.'));
+    }
+  } catch (err) {}
+};
+if ($('removeProfilePicBtn')) $('removeProfilePicBtn').onclick = async () => {
+  if (isDemoMode()) { promptDemoAccountSignup(); return; }
+  pendingProfilePicData = '';
+  if ($('profilePicInput')) $('profilePicInput').value = '';
+  if ($('profilePicFile')) $('profilePicFile').value = '';
+  const p = readProfile(); p.pic = '';
+  localStorage.setItem(PROFILEKEY, JSON.stringify(p));
+  if (activeAccount) activeAccount.pic = '';
+  updateHeaderAndProfile();
+  if (serverAuthToken && navigator.onLine && activeAccount) {
+    try { await serverFetch('/api/auth/update-profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: p.name || activeAccount.name || 'User', pic: '' }) }); } catch (_) {}
+  }
+  triggerAccountCloudSync();
+  toast(L('প্রোফাইল ছবি সরানো হয়েছে', 'Profile photo removed'), 'warn');
+};
+if ($('removeCoverPicBtn')) $('removeCoverPicBtn').onclick = async () => {
+  if (isDemoMode()) { promptDemoAccountSignup(); return; }
+  pendingCoverPicData = '';
+  if ($('profileCoverInput')) $('profileCoverInput').value = '';
+  if ($('profileCoverFile')) $('profileCoverFile').value = '';
+  const p = readProfile(); p.coverPic = '';
+  localStorage.setItem(PROFILEKEY, JSON.stringify(p));
+  if (activeAccount) activeAccount.coverPic = '';
+  setProfileCoverPreview('');
+  if (serverAuthToken && navigator.onLine && activeAccount) {
+    try { await serverFetch('/api/auth/update-profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: p.name || activeAccount.name || 'User', coverPic: '' }) }); } catch (_) {}
+  }
+  triggerAccountCloudSync();
+  toast(L('কভার ছবি সরানো হয়েছে', 'Cover photo removed'), 'warn');
+};
+async function saveProfileData(name, email, phone, pic, bio, coverPic) {
+  if (isDemoMode()) {
+    updateHeaderAndProfile();
+    promptDemoAccountSignup(L('প্রোফাইল তথ্য সেভ করতে একটি ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create a free account to save profile changes!'));
+    return;
+  }
   const prev = readProfile();
   const nextBio = typeof bio === 'string' ? bio : (prev.bio || '');
-  try { localStorage.setItem(PROFILEKEY, JSON.stringify({ name, email, phone, pic, bio: nextBio })); } catch (e) { return toast(L('ছবি বড় হওয়ায় সেভ হয়নি!', 'Image too large to save!'), 'error'); }
+  const nextPic = safeClientMediaUrl(pic);
+  const nextCoverPic = safeClientMediaUrl(typeof coverPic === 'string' ? coverPic : (prev.coverPic || pendingCoverPicData || ''));
+  try { localStorage.setItem(PROFILEKEY, JSON.stringify({ name, email, phone, pic: nextPic, coverPic: nextCoverPic, bio: nextBio })); } catch (e) { return toast(L('ছবি বড় হওয়ায় সেভ হয়নি!', 'Image too large to save!'), 'error'); }
   if (activeAccount) {
     const emailChanged = email && email.toLowerCase() !== String(activeAccount.email || '').trim().toLowerCase();
     const phoneChanged = phone && phone !== String(activeAccount.phone || '').trim();
-    activeAccount.name = name; activeAccount.email = email; activeAccount.phone = phone; activeAccount.bio = nextBio;
+    activeAccount.name = name; activeAccount.email = email; activeAccount.phone = phone; activeAccount.pic = nextPic; activeAccount.coverPic = nextCoverPic; activeAccount.bio = nextBio;
     if (emailChanged) { activeAccount.emailVerified = false; activeAccount.emailVerifiedAt = 0; }
     if (phoneChanged) { activeAccount.phoneVerified = false; activeAccount.phoneVerifiedAt = 0; }
     try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (e) {}
     if (activeAccount.id !== 'legacy-super-admin') {
       const accs = readLocalAccounts(), idx = accs.findIndex(a => a.id === activeAccount.id);
       if (idx !== -1) {
-        accs[idx].name = name; accs[idx].email = email; accs[idx].phone = phone; accs[idx].bio = nextBio;
+        accs[idx].name = name; accs[idx].email = email; accs[idx].phone = phone; accs[idx].pic = nextPic; accs[idx].coverPic = nextCoverPic; accs[idx].bio = nextBio;
         if (emailChanged) { accs[idx].emailVerified = false; accs[idx].emailVerifiedAt = 0; }
         if (phoneChanged) { accs[idx].phoneVerified = false; accs[idx].phoneVerifiedAt = 0; }
         accs[idx].updatedAt = Date.now(); localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs));
@@ -4873,11 +5185,11 @@ async function saveProfileData(name, email, phone, pic, bio) {
         const sr = await serverFetch('/api/auth/update-profile', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, email, phone })
+          body: JSON.stringify({ name, email, phone, pic: nextPic, coverPic: nextCoverPic, bio: nextBio })
         });
         const sd = await sr.json().catch(() => null);
         if (sr.ok && sd?.ok && sd.account && activeAccount) {
-          activeAccount = { ...activeAccount, ...sd.account, bio: nextBio };
+          activeAccount = { ...activeAccount, ...sd.account, pic: sd.account.pic ?? nextPic, coverPic: sd.account.coverPic ?? nextCoverPic, bio: sd.account.bio ?? nextBio };
           try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (_) {}
         }
       } catch (_) {}
@@ -4887,9 +5199,11 @@ async function saveProfileData(name, email, phone, pic, bio) {
   if ($('profilePhone')) delete $('profilePhone').dataset.userEdited;
   logActivity(L(`প্রোফাইল আপডেট: ${name}`, `Profile updated: ${name}`)); updateHeaderAndProfile(); triggerAccountCloudSync(); if (typeof syncTeamRoomHello === 'function') syncTeamRoomHello(); toast(L('প্রোফাইল আপডেট ও সিঙ্ক হয়েছে!', 'Profile updated and synced!'));
 }
-if ($('profileForm')) $('profileForm').onsubmit = e => { e.preventDefault(); saveProfileData($('profileName').value.trim(), $('profileEmail').value.trim(), $('profilePhone').value.trim(), $('profilePicInput').value.trim() || pendingProfilePicData || '', $('profileBio')?.value.trim() || ''); };
+if ($('profileForm')) $('profileForm').onsubmit = e => { e.preventDefault(); saveProfileData($('profileName').value.trim(), $('profileEmail').value.trim(), $('profilePhone').value.trim(), $('profilePicInput').value.trim() || pendingProfilePicData || '', $('profileBio')?.value.trim() || '', $('profileCoverInput')?.value.trim() || pendingCoverPicData || ''); };
 if ($('settingsPasswordForm')) $('settingsPasswordForm').onsubmit = async e => {
-  e.preventDefault(); const oldP = $('settingsOldPass').value, newP = $('settingsNewPass').value, m = $('settingsPasswordMsg');
+  e.preventDefault();
+  if (isDemoMode()) { promptDemoAccountSignup(L('নিজের পাসওয়ার্ড ও নিরাপত্তা সেট করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to manage your password!')); return; }
+  const oldP = $('settingsOldPass').value, newP = $('settingsNewPass').value, m = $('settingsPasswordMsg');
   if (newP !== $('settingsNewPass2').value) return (m.textContent = L('পাসওয়ার্ড দুটি মিলছে না!', 'Passwords do not match!')); if (newP.length < 6) return (m.textContent = L('কমপক্ষে ৬ অক্ষর দিন!', 'Enter at least 6 characters!'));
   if (serverAuthToken) {
     try {
@@ -4908,7 +5222,9 @@ if ($('settingsPasswordForm')) $('settingsPasswordForm').onsubmit = async e => {
   toast(L('পাসওয়ার্ড আপডেট হয়েছে!', 'Password updated!'));
 };
 if ($('usernameForm')) $('usernameForm').onsubmit = async e => {
-  e.preventDefault(); const pass = $('userChangePass').value, newU = $('newUsername').value.trim().toLowerCase(), m = $('usernameMsg');
+  e.preventDefault();
+  if (isDemoMode()) { promptDemoAccountSignup(L('নিজের ইউজারনেম সেট করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to choose a username!')); return; }
+  const pass = $('userChangePass').value, newU = $('newUsername').value.trim().toLowerCase(), m = $('usernameMsg');
   if (!pass) return (m.textContent = L('বর্তমান পাসওয়ার্ড দিন!', 'Enter current password!'));
   if (!activeAccount) return (m.textContent = L('অনুগ্রহ করে আগে লগইন করুন।', 'Please log in first.'));
   if (newU === 'admin' && activeAccount.id !== 'legacy-super-admin') return (m.textContent = L('admin সংরক্ষিত।', 'Username admin is reserved.'));
@@ -9549,6 +9865,10 @@ const AUTO_SNAP_KEY = 'ads_hisab_auto_snaps_v81';
 function readAutoSnapshots() { try { const r = JSON.parse(localStorage.getItem(AUTO_SNAP_KEY) || '[]'); return Array.isArray(r) ? r : []; } catch (e) { return []; } }
 function writeAutoSnapshots(list) { try { localStorage.setItem(AUTO_SNAP_KEY, JSON.stringify(list)); } catch (e) { if (list.length > 1) { try { localStorage.setItem(AUTO_SNAP_KEY, JSON.stringify(list.slice(0, 1))); } catch (e2) {} } } }
 window.captureAutoLocalSnapshot = (manual = false) => {
+  if (isDemoMode()) {
+    if (manual) promptDemoAccountSignup(L('ডেটা ব্যাকআপ বা স্ন্যাপশট সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to save snapshots!'));
+    return;
+  }
   if (!db.customers.length && !db.works.length && !db.cards.length) {
     if (manual) toast(L('সেভ করার মতো কোনো ডেটা নেই!', 'No data to snapshot yet!'), 'warn');
     return;
@@ -9566,13 +9886,14 @@ window.captureAutoLocalSnapshot = (manual = false) => {
   writeAutoSnapshots(next);
   if (manual) { renderBackupHub(); toast(L('লোকাল রিকভারি স্ন্যাপশট সেভ হয়েছে!', 'Recovery snapshot saved!')); }
 };
-function maybeCaptureDailySnapshot() { try { captureAutoLocalSnapshot(false); } catch (e) {} }
+function maybeCaptureDailySnapshot() { if (isDemoMode()) return; try { captureAutoLocalSnapshot(false); } catch (e) {} }
 window.downloadAutoSnapshot = idx => {
   const s = readAutoSnapshots()[idx]; if (!s?.data) return;
   downloadBlob(JSON.stringify(s.data, null, 2), `ads_hisab_snapshot_${s.date}.json`, 'application/json');
   localStorage.setItem(LAST_BACKUP_KEY, today()); checkBackupReminder(); toast(L('স্ন্যাপশট ডাউনলোড হয়েছে!', 'Snapshot downloaded!'));
 };
 window.restoreAutoSnapshot = async idx => {
+  if (isDemoMode()) { promptDemoAccountSignup(); return; }
   const s = readAutoSnapshots()[idx]; if (!s?.data) return;
   if (!(await askConfirm(L(`${fmtTs(s.ts, s.time)}-এর স্ন্যাপশট থেকে ডেটা রিস্টোর করবেন?`, `Restore data from snapshot (${fmtTs(s.ts, s.time)})?`)))) return;
   db = normalizeDb(s.data); save(); applyAgencyBranding(); toast(L('স্ন্যাপশট থেকে রিস্টোর হয়েছে!', 'Restored from snapshot!'));
@@ -9596,7 +9917,7 @@ function renderBackupHub() {
 }
 function checkBackupReminder() {
   const bar = $('backupReminderBar'); if (!bar) return;
-  if (isStaff() || (!db.customers.length && !db.works.length)) { bar.style.display = 'none'; return; }
+  if (isDemoMode() || isStaff() || (!db.customers.length && !db.works.length)) { bar.style.display = 'none'; return; }
   const freq = Math.max(1, num(db.agency?.backupFreqDays) || 1);
   const last = localStorage.getItem(LAST_BACKUP_KEY), diff = last ? Math.floor((new Date(today()) - new Date(last)) / 86400000) : 99;
   if ($('backupReminderText')) {
@@ -11128,6 +11449,7 @@ function writeCloudSync(c) { try { localStorage.setItem(CLOUD_SYNC_KEY, JSON.str
 function buildCloudEndpoint(u, s) { const cl = String(u || '').trim().replace(/\/+$/, ''); return cl ? `${cl}/ads_hisab_master_v72.json` + (s ? `?auth=${encodeURIComponent(s)}` : '') : ''; }
 
 async function pushToCloud(silent = false) {
+  if (isDemoMode()) return false;
   const cfg = readCloudSync(), ep = buildCloudEndpoint(cfg.url, cfg.secret); if (!ep) return !silent && toast(L('Firebase URL দিন!', 'Enter Firebase URL!'), 'error');
   setSyncUi('busy', 'Syncing...');
   try {
@@ -11141,6 +11463,7 @@ async function pushToCloud(silent = false) {
   } catch (err) { setSyncUi('err', 'Sync Failed'); if (!silent) toast(L('সিঙ্ক সমস্যা!', 'Sync failed!'), 'error'); }
 }
 async function pullFromCloud(silent = false, cu = '', cs = '') {
+  if (isDemoMode()) return false;
   const cfg = readCloudSync(), url = cu || cfg.url, sec = cs !== '' ? cs : cfg.secret, ep = buildCloudEndpoint(url, sec);
   if (!ep) return false; if (!silent) setSyncUi('busy', 'Pulling...');
   try {
@@ -11153,7 +11476,7 @@ async function pullFromCloud(silent = false, cu = '', cs = '') {
     setSyncUi('ok', 'Synced'); if (!silent) toast(L('ক্লাউড থেকে সিঙ্ক হয়েছে!', 'Synced from cloud!')); return true;
   } catch (err) { setSyncUi('err', 'Offline'); if (!silent) toast(L('ক্লাউড এরর!', 'Cloud error!'), 'error'); return false; }
 }
-setInterval(() => { if (!activeAccount || !navigator.onLine) return; const cfg = readCloudSync(); if (cfg.autoSync && cfg.url && localStorage.getItem(LOCAL_DIRTY_KEY) !== '1') pullFromCloud(true, cfg.url, cfg.secret || ''); loadPortalOrders(false); }, 30000);
+setInterval(() => { if (!activeAccount || isDemoMode() || !navigator.onLine) return; const cfg = readCloudSync(); if (cfg.autoSync && cfg.url && localStorage.getItem(LOCAL_DIRTY_KEY) !== '1') pullFromCloud(true, cfg.url, cfg.secret || ''); loadPortalOrders(false); }, 30000);
 if ($('cloudSyncForm')) $('cloudSyncForm').onsubmit = e => { e.preventDefault(); if (!isSuperAdmin()) return; const cfg = readCloudSync(); const nextSec = $('csSecret')?.value.trim() || cfg.secret || ''; writeCloudSync({ ...cfg, url: $('csUrl').value.trim(), secret: nextSec, autoSync: $('csAutoSync').checked }); if ($('csSecret')) { $('csSecret').value = ''; $('csSecret').placeholder = nextSec ? L('🔒 গোপন সিক্রেট সেট আছে (বদলাতে নতুন লিখুন)', '🔒 Secret is set (enter new to change)') : L('Firebase Auth Secret (ঐচ্ছিক)', 'Firebase Auth Secret (Optional)'); rearmNoAutofill($('csSecret')); } toast(L('সেভ হয়েছে!', 'Saved!')); };
 if ($('csPushBtn')) $('csPushBtn').onclick = () => { if (isSuperAdmin()) withBtnLoading($('csPushBtn'), '⏳...', () => pushToCloud(false)); };
 if ($('csPullBtn')) $('csPullBtn').onclick = async () => { if (isSuperAdmin() && (await askConfirm(L('ক্লাউড থেকে আনবেন?', 'Pull latest snapshot from cloud?')))) withBtnLoading($('csPullBtn'), '⏳...', () => pullFromCloud(false)); };
@@ -11177,8 +11500,8 @@ const csvCell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
 if ($('exportCsvBtn')) $('exportCsvBtn').onclick = () => { if (!checkTrialFeatureLimit('export')) return; if (isStaff() && getRules().blockStaffExport) return toast(L('স্টাফ এক্সপোর্ট বন্ধ আছে!', 'Staff export is disabled!'), 'error'); const rows = [['Customer', 'Phone', 'USD', 'Bill', 'Paid', 'Due', 'Advance', 'Profit']]; db.customers.forEach(c => { const b = billed(c.id), p = paid(c.id), bal = p - b, cw = db.works.filter(w => w.customerId === c.id); rows.push([c.name, c.phone || '', cw.reduce((s, w) => s + num(w.actualDollar), 0).toFixed(2), b.toFixed(2), p.toFixed(2), Math.max(0, -bal).toFixed(2), Math.max(0, bal).toFixed(2), cw.reduce((s, w) => s + profit(w), 0).toFixed(2)]); }); downloadBlob('\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\n'), `customers_${today()}.csv`, 'text/csv;charset=utf-8;'); };
 if ($('exportWorksCsvBtn')) $('exportWorksCsvBtn').onclick = () => { if (!checkTrialFeatureLimit('export')) return; if (isStaff() && getRules().blockStaffExport) return toast(L('স্টাফ এক্সপোর্ট বন্ধ আছে!', 'Staff export is disabled!'), 'error'); const rows = [['Date', 'Platform', 'Customer', 'Page/Asset', 'Ad Account', 'Campaign', 'Staff', 'Budget', 'Spent', 'Rate', 'ServiceFee', 'Discount', 'VAT/Tax', 'Bill', 'Cost', 'Profit', 'Results', 'Status']]; db.works.forEach(w => rows.push([w.date, w.platform || 'Meta', cname(w.customerId), pname(w.pageId), aaname(w.adAccountId), w.name, w.staffName || '', num(w.dollar), num(w.actualDollar), num(w.rate), workServiceCharge(w).toFixed(2), num(w.discount).toFixed(2), workTaxAmount(w).toFixed(2), bill(w).toFixed(2), actual(w).toFixed(2), profit(w).toFixed(2), num(w.conversions), w.status])); downloadBlob('\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\n'), `works_${today()}.csv`, 'text/csv;charset=utf-8;'); };
 if ($('backupBtn')) $('backupBtn').onclick = () => { if (isStaff() && getRules().blockStaffExport) return toast(L('স্টাফ ব্যাকআপ এক্সপোর্ট বন্ধ আছে!', 'Staff backup export is disabled!'), 'error'); downloadBlob(JSON.stringify(db, null, 2), `ads_hisab_backup_${today()}.json`, 'application/json'); localStorage.setItem(LAST_BACKUP_KEY, today()); checkBackupReminder(); toast(L('ব্যাকআপ ডাউনলোড হয়েছে!', 'Backup downloaded!')); };
-if ($('restoreFile')) $('restoreFile').onchange = e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = ev => { try { const p = JSON.parse(ev.target.result); if (p?.type === 'ads_hisab_master_backup_v72') { if (!isSuperAdmin()) return toast(L('শুধু Super Admin!', 'Super Admin only!'), 'error'); applyMasterSnapshot(p); } else { db = normalizeDb(p); save(); applyAgencyBranding(); } toast(L('রিস্টোর হয়েছে!', 'Restored!')); } catch (err) { toast(L('ভুল ফাইল!', 'Invalid file!'), 'error'); } e.target.value = ''; }; r.readAsText(f); };
-if ($('wipeBtn')) $('wipeBtn').onclick = async () => { if (!(await requireMasterPin(L('সব ডেটা মুছুন', 'Wipe All Data')))) return; if (await askConfirm(L('সব ডেটা মুছে ফেলবেন?', 'Erase all workspace data?'))) { db = blank(); save(); applyAgencyBranding(); toast(L('মুছে ফেলা হয়েছে', 'Wiped'), 'warn'); } };
+if ($('restoreFile')) $('restoreFile').onchange = e => { if (isDemoMode()) { e.target.value = ''; promptDemoAccountSignup(L('ব্যাকআপ রিস্টোর ও সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to restore and save data!')); return; } const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = ev => { try { const p = JSON.parse(ev.target.result); if (p?.type === 'ads_hisab_master_backup_v72') { if (!isSuperAdmin()) return toast(L('শুধু Super Admin!', 'Super Admin only!'), 'error'); applyMasterSnapshot(p); } else { db = normalizeDb(p); save(); applyAgencyBranding(); } toast(L('রিস্টোর হয়েছে!', 'Restored!')); } catch (err) { toast(L('ভুল ফাইল!', 'Invalid file!'), 'error'); } e.target.value = ''; }; r.readAsText(f); };
+if ($('wipeBtn')) $('wipeBtn').onclick = async () => { if (isDemoMode()) { promptDemoAccountSignup(); return; } if (!(await requireMasterPin(L('সব ডেটা মুছুন', 'Wipe All Data')))) return; if (await askConfirm(L('সব ডেটা মুছে ফেলবেন?', 'Erase all workspace data?'))) { db = blank(); save(); applyAgencyBranding(); toast(L('মুছে ফেলা হয়েছে', 'Wiped'), 'warn'); } };
 if ($('printBtn')) $('printBtn').onclick = () => window.print();
 
 // Upgraded Online + Local Team Chat (Live Voice Room, Voice Notes, Moderation, Profile Links, Replies, Pins, Reactions & Media)
@@ -11343,7 +11666,7 @@ let refreshOnlineChat = () => {};
         audioMime,
         audioDuration
       });
-      if (!res.ok && res.serverError) return false;
+      if (!res.ok && (res.serverError || res.demoBlocked)) return false;
       if (res.ok && res.data?.community?.chat) {
         messages = res.data.community.chat;
         persistLocal();
@@ -12608,7 +12931,7 @@ window.openSubscriptionModal = async (opts = {}) => {
   const cfg = readSubscriptionConfig();
   const targetAcc = opts.lockedAccount || activeAccount;
   const isExpiredLock = Boolean(opts.expiredLock);
-  const canRequest = Boolean(isExpiredLock && pendingExpiredSubCreds) || Boolean(activeAccount && activeAccount.id !== 'legacy-super-admin' && activeAccount.role !== 'super_admin');
+  const canRequest = !isDemoMode() && (Boolean(isExpiredLock && pendingExpiredSubCreds) || Boolean(activeAccount && activeAccount.id !== 'legacy-super-admin' && activeAccount.role !== 'super_admin'));
   if ($('subLockBanner')) {
     if (isExpiredLock) {
       $('subLockBanner').style.display = 'block';
@@ -12698,6 +13021,7 @@ window.closeSubscriptionModal = () => {
   closeModal('subscriptionModal');
 };
 window.startOnlineSubscriptionCheckout = async () => {
+  if (isDemoMode()) { closeSubscriptionModal(); promptDemoAccountSignup(L('সাবস্ক্রিপশন নিতে আগে একটি ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create a free account before subscribing!')); return; }
   const planKey = $('subSelectedPlanKey')?.value || $('subPlanSelect')?.value || 'monthly';
   const couponCode = appliedSubCoupon?.code || ($('subCouponCode')?.value.trim().toUpperCase() || '');
   const msgEl = $('subReqMsg');
@@ -12720,6 +13044,7 @@ window.startOnlineSubscriptionCheckout = async () => {
 };
 if ($('subRequestForm')) $('subRequestForm').onsubmit = async e => {
   e.preventDefault();
+  if (isDemoMode()) { closeSubscriptionModal(); promptDemoAccountSignup(L('সাবস্ক্রিপশন আবেদন করতে আগে একটি ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create a free account before subscribing!')); return; }
   const planKey = $('subSelectedPlanKey')?.value || $('subPlanSelect')?.value || 'monthly';
   const method = $('subPayMethod')?.value || 'bKash';
   const trxId = $('subTrxId')?.value.trim() || '';
@@ -13376,6 +13701,10 @@ window.loadCommunityState = async (showToast = false) => {
 };
 
 window.postCommunityAction = async (payload, opts = {}) => {
+  if (isDemoMode()) {
+    promptDemoAccountSignup(L('টিম চ্যাট, পোস্ট বা মেসেজ সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create a free account to post or send messages!'));
+    return { ok: false, demoBlocked: true };
+  }
   try {
     const res = await serverFetch('/api/community/action', {
       method: 'POST',
@@ -13693,11 +14022,15 @@ window.deleteFeedPost = async postId => {
   if (res.offline) {
     communityState.posts = communityState.posts.filter(x => x.id !== postId);
     persistCommunityCache(); renderNewsFeed();
-  }
+  } else if (!res.ok) return;
   toast(L('পোস্ট ডিলিট হয়েছে', 'Post deleted'), 'warn');
 };
 
 window.toggleSaveFeedPost = postId => {
+  if (isDemoMode()) {
+    promptDemoAccountSignup(L('পোস্ট সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create a free account to bookmark posts!'));
+    return;
+  }
   const s = getSavedPostIds();
   if (s.has(postId)) s.delete(postId); else s.add(postId);
   try { localStorage.setItem(SAVED_POSTS_KEY, JSON.stringify(Array.from(s))); } catch (_) {}
@@ -14156,7 +14489,8 @@ function renderPublicProfileBody(uname, fallbackName = '', fallbackRole = 'user'
   const displayName = prof.name || acc?.name || fallbackName || uname;
   const role = acc?.id === 'legacy-super-admin' ? 'super_admin' : (acc?.role || fallbackRole || 'user');
   const roleLabel = translateStatus(role);
-  const pic = prof.pic || defaultAvatarUrl(displayName);
+  const pic = safeClientMediaUrl(prof.pic || acc?.pic || '') || defaultAvatarUrl(displayName);
+  const coverPic = safeClientMediaUrl(prof.coverPic || acc?.coverPic || '');
   const bio = prof.bio || acc?.bio || (role === 'super_admin' ? L('এজেন্সি ওনার ও সিস্টেম অ্যাডমিন', 'Agency Owner & System Admin') : L('ডিজিটাল মার্কেটিং ও অ্যাডস টিম মেম্বার', 'Digital Marketing & Ads Team Member'));
 
   const peers = getTeamPeersSnapshot();
@@ -14221,6 +14555,7 @@ function renderPublicProfileBody(uname, fallbackName = '', fallbackRole = 'user'
   }
 
   body.innerHTML = `
+    <div class="up-cover-banner">${coverPic ? `<img src="${esc(coverPic)}" alt="Cover" class="up-cover-img" onerror="this.style.display='none'" onclick="openLightbox(this.src)">` : ''}</div>
     <div class="up-header">
       <img src="${esc(pic)}" onerror="this.src='${esc(defaultAvatarUrl(displayName))}'" alt="Avatar" class="up-avatar-lg">
       <div style="flex:1">
@@ -15717,8 +16052,9 @@ let newServerBuildDetected = false;
 let swRegistrationRef = null;
 let swWaitingWorker = null;
 let swUpdateDetected = false;
-let liveUpdateState = { stage: 'idle', message: '', versionLabel: '', reloadEpoch: 1, updatedAt: 0 };
+let liveUpdateState = { stage: 'idle', screenLock: false, message: '', versionLabel: '', reloadEpoch: 1, updatedAt: 0 };
 let dismissedLiveBuildTag = '';
+let gslAdminBypassed = false;
 
 function getAckedReloadEpoch() {
   try { return Number(localStorage.getItem(ACK_RELOAD_EPOCH_KEY) || '0') || 0; } catch (_) { return 0; }
@@ -15727,11 +16063,33 @@ function setAckedReloadEpoch(epoch) {
   try { localStorage.setItem(ACK_RELOAD_EPOCH_KEY, String(Math.max(0, Number(epoch) || 0))); } catch (_) {}
 }
 
+window.bypassScreenLockForAdminLogin = () => {
+  if (activeAccount) return;
+  gslAdminBypassed = true;
+  renderAppLiveUpdateBanner();
+};
+
 function renderSaLiveUpdateAdminStatus() {
   const badge = $('saLiveUpdateBadge');
-  if (!badge) return;
+  const lockBtn = $('saScreenLockToggleBtn');
   const st = liveUpdateState || {};
-  if (st.stage === 'updating') {
+  const isLocked = st.stage === 'updating' && Boolean(st.screenLock);
+  if (lockBtn) {
+    if (isLocked) {
+      lockBtn.textContent = L('🌞 কালো লক বন্ধ করুন', '🌞 Turn Off Dark Lock');
+      lockBtn.style.background = '#dc2626';
+      lockBtn.style.color = '#fff';
+    } else {
+      lockBtn.textContent = L('🌑 কালো আপডেট লক চালু করুন', '🌑 Turn On Dark Update Lock');
+      lockBtn.style.background = '#0f172a';
+      lockBtn.style.color = '#fff';
+    }
+  }
+  if (!badge) return;
+  if (isLocked) {
+    badge.className = 'badge-danger';
+    badge.textContent = L('🌑 কালো লোডিং লক চালু (সবাই লকড)', '🌑 Dark Lock ON (Users Locked)');
+  } else if (st.stage === 'updating') {
     badge.className = 'badge-warn';
     badge.textContent = L('🔄 আপডেট চলছে (সবাই দেখছে)', '🔄 Updating (Visible to All)');
   } else if (st.stage === 'ready' || newServerBuildDetected || swUpdateDetected) {
@@ -15744,13 +16102,29 @@ function renderSaLiveUpdateAdminStatus() {
 }
 
 function renderAppLiveUpdateBanner() {
-  const st = liveUpdateState || { stage: 'idle', message: '', reloadEpoch: 1 };
+  const st = liveUpdateState || { stage: 'idle', screenLock: false, message: '', reloadEpoch: 1 };
   const acked = getAckedReloadEpoch();
   const epochReady = st.stage === 'ready' && Number(st.reloadEpoch || 1) > acked;
   const isUpdating = st.stage === 'updating';
+  const lockActive = Boolean(isUpdating && st.screenLock);
+  const isSaViewer = Boolean(isSuperAdmin() || isRealSuperAdmin());
   const hasReadyUpdate = Boolean(newServerBuildDetected || swUpdateDetected || epochReady);
-  const currentTag = `${clientInitialBuildHash}|${st.stage}|${st.reloadEpoch}|${swUpdateDetected ? 1 : 0}|${newServerBuildDetected ? 1 : 0}`;
+  const currentTag = `${clientInitialBuildHash}|${st.stage}|${st.screenLock ? 1 : 0}|${st.reloadEpoch}|${swUpdateDetected ? 1 : 0}|${newServerBuildDetected ? 1 : 0}`;
   const isDismissed = !isUpdating && dismissedLiveBuildTag === currentTag;
+
+  const lockOverlay = $('globalUpdateScreenLock');
+  const shouldShowScreenLock = lockActive && !isSaViewer && !(gslAdminBypassed && !activeAccount);
+  if (lockOverlay) {
+    lockOverlay.style.display = shouldShowScreenLock ? 'flex' : 'none';
+    if ($('gslPill')) $('gslPill').textContent = L('🔄 লাইভ সিস্টেম আপডেট', '🔄 LIVE SYSTEM UPDATE');
+    if ($('gslTitle')) $('gslTitle').textContent = L('সিস্টেম আপডেট ও লোডিং চলছে...', 'System Update & Loading...');
+    if ($('gslMessage')) {
+      $('gslMessage').textContent = st.message
+        ? autoLocalizeText(st.message)
+        : L('সার্ভারে নতুন ফিচার ও মেইনটেন্যান্স আপডেট চলছে। অনুগ্রহ করে কিছুক্ষণ অপেক্ষা করুন — আপডেট শেষ হলেই অটোমেটিক স্ক্রিন খুলে যাবে।', 'Live system update & maintenance in progress. Please wait a moment — your screen will unlock automatically once complete.');
+    }
+    if ($('gslAdminBypassBtn')) $('gslAdminBypassBtn').style.display = (!activeAccount && shouldShowScreenLock) ? 'inline-flex' : 'none';
+  }
 
   const mainBanner = $('appLiveUpdateBanner');
   const mainBadge = $('appLiveUpdateBadge');
@@ -15771,13 +16145,15 @@ function renderAppLiveUpdateBanner() {
 
   const modeClass = isUpdating ? 'is-updating' : 'is-ready';
   const msgText = isUpdating
-    ? (st.message ? autoLocalizeText(st.message) : L('সিস্টেমে নতুন আপডেট চলছে — কিছুক্ষণের মধ্যেই নতুন ফিচার যুক্ত হবে।', 'System update in progress — new features will be live shortly.'))
+    ? (lockActive && isSaViewer
+        ? L('🌑 কালো আপডেট লক চালু আছে (সব ইউজারের স্ক্রিন এখন লকড — সুপার অ্যাডমিন হিসেবে আপনার স্ক্রিন আনলক আছে)', '🌑 Dark Update Lock is ON for all users (unlocked for Super Admin)')
+        : (st.message ? autoLocalizeText(st.message) : L('সিস্টেমে নতুন আপডেট চলছে — কিছুক্ষণের মধ্যেই নতুন ফিচার যুক্ত হবে।', 'System update in progress — new features will be live shortly.')))
     : (st.message ? autoLocalizeText(st.message) : L('নতুন আপডেট চলে এসেছে! সর্বশেষ পরিবর্তন পেতে রিলোড দিন।', 'New update is ready! Reload to get the latest version.'));
 
   if (mainBanner) {
     mainBanner.className = `live-update-banner noprint ${modeClass}`;
     mainBanner.style.display = 'flex';
-    if (mainBadge) mainBadge.textContent = isUpdating ? L('🔄 আপডেট চলছে', '🔄 Updating') : L('✨ নতুন আপডেট', '✨ New Update');
+    if (mainBadge) mainBadge.textContent = lockActive ? L('🌑 কালো লক চালু', '🌑 Dark Lock ON') : (isUpdating ? L('🔄 আপডেট চলছে', '🔄 Updating') : L('✨ নতুন আপডেট', '✨ New Update'));
     if (mainText) mainText.textContent = msgText;
     if (mainApplyBtn) mainApplyBtn.style.display = hasReadyUpdate ? 'inline-flex' : 'none';
     if (mainDismissBtn) mainDismissBtn.style.display = (!isUpdating && hasReadyUpdate) ? 'inline-flex' : 'none';
@@ -15795,6 +16171,7 @@ function handleServerVersionSnapshot(data, fromBroadcast) {
   if (!data || typeof data !== 'object') return;
   const incomingHash = String(data.buildHash || '').trim();
   const prevStage = liveUpdateState?.stage || 'idle';
+  const prevLock = Boolean(liveUpdateState?.screenLock);
   const prevEpoch = Number(liveUpdateState?.reloadEpoch || 1);
 
   if (incomingHash) {
@@ -15805,18 +16182,24 @@ function handleServerVersionSnapshot(data, fromBroadcast) {
     }
   }
   if (data.updateStatus && typeof data.updateStatus === 'object') {
+    const nextStage = data.updateStatus.stage || 'idle';
+    const nextLock = nextStage === 'updating' && Boolean(data.updateStatus.screenLock);
     liveUpdateState = {
-      stage: data.updateStatus.stage || 'idle',
+      stage: nextStage,
+      screenLock: nextLock,
       message: String(data.updateStatus.message || ''),
       versionLabel: String(data.updateStatus.versionLabel || data.version || ''),
       reloadEpoch: Math.max(1, Number(data.updateStatus.reloadEpoch) || 1),
       updatedAt: Number(data.updateStatus.updatedAt) || Date.now(),
     };
-    if (prevStage !== liveUpdateState.stage || prevEpoch !== liveUpdateState.reloadEpoch) {
+    if (!nextLock) gslAdminBypassed = false;
+    if (prevStage !== liveUpdateState.stage || prevLock !== nextLock || prevEpoch !== liveUpdateState.reloadEpoch) {
       dismissedLiveBuildTag = '';
     }
-    if (fromBroadcast) {
-      if (liveUpdateState.stage === 'updating') {
+    if (fromBroadcast && (prevStage !== liveUpdateState.stage || prevLock !== nextLock)) {
+      if (liveUpdateState.stage === 'updating' && liveUpdateState.screenLock) {
+        if (isSuperAdmin() || isRealSuperAdmin()) toast(L('🌑 সব ইউজারের স্ক্রিনে কালো লোডিং লক চালু হয়েছে!', '🌑 Dark screen lock enabled for all users!'), 'warn');
+      } else if (liveUpdateState.stage === 'updating') {
         toast(`🔄 ${liveUpdateState.message ? autoLocalizeText(liveUpdateState.message) : L('সিস্টেমে নতুন আপডেট চলছে...', 'System update in progress...')}`, 'warn');
       } else if (liveUpdateState.stage === 'ready') {
         toast(`✨ ${liveUpdateState.message ? autoLocalizeText(liveUpdateState.message) : L('নতুন আপডেট চলে এসেছে — রিলোড দিন!', 'New update is ready — reload!')}`, 'ok');
@@ -15827,8 +16210,8 @@ function handleServerVersionSnapshot(data, fromBroadcast) {
 }
 
 window.dismissLiveAppUpdate = () => {
-  const st = liveUpdateState || { stage: 'idle', reloadEpoch: 1 };
-  dismissedLiveBuildTag = `${clientInitialBuildHash}|${st.stage}|${st.reloadEpoch}|${swUpdateDetected ? 1 : 0}|${newServerBuildDetected ? 1 : 0}`;
+  const st = liveUpdateState || { stage: 'idle', screenLock: false, reloadEpoch: 1 };
+  dismissedLiveBuildTag = `${clientInitialBuildHash}|${st.stage}|${st.screenLock ? 1 : 0}|${st.reloadEpoch}|${swUpdateDetected ? 1 : 0}|${newServerBuildDetected ? 1 : 0}`;
   renderAppLiveUpdateBanner();
 };
 
@@ -15844,6 +16227,11 @@ window.applyLiveAppUpdate = async () => {
     if (swRegistrationRef) await swRegistrationRef.update().catch(() => {});
   } catch (_) {}
   location.reload();
+};
+
+window.toggleSystemScreenLock = () => {
+  const isLocked = liveUpdateState?.stage === 'updating' && Boolean(liveUpdateState?.screenLock);
+  triggerSystemUpdateStatus(isLocked ? 'stop_screen_lock' : 'start_screen_lock');
 };
 
 window.triggerSystemUpdateStatus = async action => {
@@ -15862,7 +16250,9 @@ window.triggerSystemUpdateStatus = async action => {
       setAckedReloadEpoch(data.updateStatus.reloadEpoch);
     }
     handleServerVersionSnapshot(data, false);
-    if (action === 'start_updating') toast(L('🔄 সব ইউজারের স্ক্রিনে "আপডেট চলছে" বার্তা পাঠানো হয়েছে!', '🔄 "Updating" notice sent to all users!'));
+    if (action === 'start_screen_lock') toast(L('🌑 সব ইউজারের স্ক্রিনে কালো আপডেট/লোডিং লক চালু হয়েছে! (আপনার স্ক্রিন খোলা থাকবে)', '🌑 Dark loading/update lock enabled for all users! (Your screen stays open)'));
+    else if (action === 'stop_screen_lock') toast(L('🌞 কালো আপডেট লক বন্ধ হয়েছে — সব ইউজারের স্ক্রিন খুলে গেছে!', '🌞 Dark update lock turned off — all users unlocked!'));
+    else if (action === 'start_updating') toast(L('🔄 সব ইউজারের স্ক্রিনে "আপডেট চলছে" বার্তা পাঠানো হয়েছে!', '🔄 "Updating" notice sent to all users!'));
     else if (action === 'finish_ready') toast(L('✅ সবার স্ক্রিনে নতুন আপডেট ও রিলোড নোটিশ পাঠানো হয়েছে!', '✅ Reload notice sent to all users!'));
     else toast(L('🟢 লাইভ আপডেট ব্যানার বন্ধ করা হয়েছে।', '🟢 Live update banner dismissed.'));
   } catch (err) {
@@ -15916,6 +16306,7 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferr
 if ($('pwaInstallBtn')) $('pwaInstallBtn').onclick = async () => { if (!deferredInstallPrompt) return; deferredInstallPrompt.prompt(); await deferredInstallPrompt.userChoice; deferredInstallPrompt = null; $('pwaInstallBtn').style.display = 'none'; };
 
 setInterval(() => { if (!document.hidden) pollAppVersionStatus(true); }, 25000);
+setInterval(() => { if (!document.hidden && liveUpdateState?.stage === 'updating') pollAppVersionStatus(false); }, 8000);
 window.addEventListener('focus', () => pollAppVersionStatus(true));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pollAppVersionStatus(true); });
 
@@ -15988,6 +16379,12 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
   const cfg = readCloudSync();
   if (cfg.url && navigator.onLine) await pullFromCloud(true, cfg.url, cfg.secret || '');
   if (!activeAccount) {
+    let wantDemo = false;
+    try { wantDemo = ['1', 'true', 'yes'].includes((new URLSearchParams(location.search).get('demo') || '').toLowerCase()); } catch (_) {}
+    if (wantDemo) {
+      enterDemoMode();
+      return;
+    }
     updateHeaderAndProfile(); render(); updateWorkPreview(); updateQuotePreview(); generatePixelCode(); renderMonthlyReport();
     resetAllTransientForms(); clearAuthForms();
     const refUrl = getPendingUrlReferralCode();
@@ -18254,7 +18651,7 @@ window.removeTrustedIp = async ip => {
 
 // === v82-56: TWO-FACTOR AUTHENTICATION (TOTP + RECOVERY) & SAAS REFERRAL PROGRAM ===
 let lastGenerated2faRecovery = [];
-let mySaasReferralCache = { referralCode: '', referralBonusDays: 7 };
+let mySaasReferralCache = { ownerId: '', referralCode: '', referralBonusDays: 7 };
 
 function syncActiveAccount2faState(enabled, recoveryRemaining = 0) {
   if (!activeAccount) return;
@@ -18332,6 +18729,10 @@ window.closeTwoFactorRecoveryBox = () => {
 };
 
 window.startTwoFactorSetup = async btn => {
+  if (isDemoMode()) {
+    promptDemoAccountSignup(L('2FA নিরাপত্তা সেটআপ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to configure 2FA security!'));
+    return;
+  }
   if (!serverAuthToken || !navigator.onLine) {
     const msg = L('2FA সেটআপের জন্য সার্ভার অনলাইন লগইন প্রয়োজন', 'Online server sign-in required for 2FA setup');
     setSec2faMsg(msg, 'err');
@@ -18649,6 +19050,10 @@ window.cancelContactOtpBox = channel => {
 };
 
 window.sendEmailVerifyOtp = async btn => {
+  if (isDemoMode()) {
+    promptDemoAccountSignup(L('Gmail ভেরিফাই করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to verify Gmail!'));
+    return;
+  }
   const msgEl = $('emailVerifyMsg');
   const setMsg = (txt, err) => { if (msgEl) { msgEl.textContent = txt || ''; msgEl.style.color = err ? '#dc2626' : '#059669'; } };
   if (!serverAuthToken || !navigator.onLine) {
@@ -18741,6 +19146,10 @@ window.confirmEmailVerifyOtp = async btn => {
 };
 
 window.sendPhoneVerifyOtp = async btn => {
+  if (isDemoMode()) {
+    promptDemoAccountSignup(L('মোবাইল ভেরিফাই করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to verify mobile!'));
+    return;
+  }
   const msgEl = $('phoneVerifyMsg');
   const setMsg = (txt, err) => { if (msgEl) { msgEl.textContent = txt || ''; msgEl.style.color = err ? '#dc2626' : '#059669'; } };
   if (!serverAuthToken || !navigator.onLine) {
@@ -18839,6 +19248,10 @@ window.confirmPhoneVerifyOtp = async btn => {
 };
 
 window.requestWhatsappPhoneVerify = async btn => {
+  if (isDemoMode()) {
+    promptDemoAccountSignup(L('WhatsApp ভেরিফাই করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to verify via WhatsApp!'));
+    return;
+  }
   const msgEl = $('phoneVerifyMsg');
   const setMsg = (txt, err) => { if (msgEl) { msgEl.textContent = txt || ''; msgEl.style.color = err ? '#dc2626' : '#059669'; } };
   const phone = String($('profilePhone')?.value || readProfile().phone || activeAccount?.phone || '').trim();
@@ -18977,20 +19390,86 @@ window.toggleUserContactVerified = async (userId, channel, nextVerified) => {
   }
 };
 
-window.loadMySaasReferrals = async () => {
+window.getEffectiveReferralCode = () => {
+  if (!activeAccount || isStaff()) return '';
+  if (isDemoMode()) return 'DEMO2026';
+  const curId = String(activeAccount.id || '');
+  if (mySaasReferralCache.referralCode && (!mySaasReferralCache.ownerId || mySaasReferralCache.ownerId === curId)) {
+    return String(mySaasReferralCache.referralCode).toUpperCase();
+  }
+  if (activeAccount.referralCode) return String(activeAccount.referralCode).trim().toUpperCase();
+  if (activeAccount.id === 'legacy-super-admin' || activeAccount.role === 'super_admin') return 'ADMIN';
+  const numPart = String(Math.max(1, num(activeAccount.userNumber) || 2)).padStart(3, '0');
+  const slug = String(activeAccount.username || 'USR').replace(/[^A-Z0-9]/gi, '').slice(0, 3).toUpperCase() || 'USR';
+  return `ADS${numPart}${slug}`;
+};
+
+window.renderLocalReferralCard = () => {
   const card = $('userReferralCard');
   if (!card) return;
-  if (!activeAccount || !serverAuthToken || isStaff() || !navigator.onLine) {
+  if (!activeAccount || isStaff()) {
     card.style.display = 'none';
+    delete card.dataset.ownerId;
+    if ($('userReferralStats')) $('userReferralStats').innerHTML = '';
+    if ($('userReferralRows')) $('userReferralRows').innerHTML = '';
+    if ($('profileHeroRefPill')) $('profileHeroRefPill').style.display = 'none';
+    return;
+  }
+  const curId = String(activeAccount.id || '');
+  if (card.dataset.ownerId !== curId) {
+    card.dataset.ownerId = curId;
+    if ($('userReferralStats')) $('userReferralStats').innerHTML = '';
+    if ($('userReferralRows')) $('userReferralRows').innerHTML = '';
+  }
+  const code = getEffectiveReferralCode();
+  const bonusDays = Math.max(1, num(mySaasReferralCache.referralBonusDays || readSubscriptionConfig().referralBonusDays || 7));
+  card.style.display = 'block';
+  if ($('uRefCodePill')) $('uRefCodePill').textContent = code || '—';
+  if ($('uRefBonusDaysLabel')) $('uRefBonusDaysLabel').textContent = String(bonusDays);
+  if ($('profileHeroRefPill')) {
+    $('profileHeroRefPill').style.display = code ? 'inline-flex' : 'none';
+    $('profileHeroRefPill').textContent = `🤝 ${L('রেফার কোড', 'Ref Code')}: ${code} 📋`;
+  }
+  if (isDemoMode()) {
+    if ($('userReferralStats')) {
+      $('userReferralStats').innerHTML = `<span>👀 ${L('ডেমো প্রিভিউ — নিজের আসল রেফারেল কোড ও বোনাস পেতে ফ্রি অ্যাকাউন্ট তৈরি করুন', 'Demo preview — create a free account to unlock your real referral code & bonus')}</span>`;
+    }
+    if ($('userReferralRows')) {
+      $('userReferralRows').innerHTML = `<tr><td colspan="4" class="muted">${L('অ্যাকাউন্ট খুললেই আপনার ব্যক্তিগত রেফারেল কোড ও লিংক তৈরি হয়ে যাবে।', 'Your personal referral code and invite link will be ready as soon as you create an account.')}</td></tr>`;
+    }
+    return;
+  }
+  if ($('userReferralStats') && !$('userReferralStats').innerHTML.trim()) {
+    $('userReferralStats').innerHTML = `
+      <span>👥 ${L('মোট সাইনআপ', 'Signups')}: <strong>0</strong></span>
+      <span>🎁 ${L('সফল বোনাস', 'Rewarded')}: <strong class="good">0</strong></span>
+      <span>⏳ ${L('মোট ফ্রি মেয়াদ', 'Total Bonus')}: <strong style="color:var(--brand)">+0 ${L('দিন', 'days')}</strong></span>
+    `;
+  }
+  if ($('userReferralRows') && !$('userReferralRows').innerHTML.trim()) {
+    $('userReferralRows').innerHTML = `<tr><td colspan="4" class="muted">${L('এখনো কেউ আপনার কোডে সাইনআপ করেনি — উপরের ইনভাইট লিংক শেয়ার করুন!', 'No signups via your code yet — share your invite link above!')}</td></tr>`;
+  }
+};
+
+window.loadMySaasReferrals = async () => {
+  renderLocalReferralCard();
+  const card = $('userReferralCard');
+  if (!card || !activeAccount || isStaff() || isDemoMode() || !serverAuthToken || !navigator.onLine) {
     return;
   }
   try {
     const r = await serverFetch('/api/referrals/me');
     const d = await r.json();
-    if (!r.ok || !d.ok) { card.style.display = 'none'; return; }
-    mySaasReferralCache = { referralCode: d.referralCode || '', referralBonusDays: num(d.referralBonusDays ?? 7) };
+    if (!r.ok || !d.ok) return;
+    const refCode = d.referralCode || getEffectiveReferralCode();
+    mySaasReferralCache = { ownerId: String(activeAccount.id || ''), referralCode: refCode, referralBonusDays: num(d.referralBonusDays ?? 7) };
+    if (activeAccount && refCode && !activeAccount.referralCode) activeAccount.referralCode = refCode;
     card.style.display = 'block';
-    if ($('uRefCodePill')) $('uRefCodePill').textContent = mySaasReferralCache.referralCode || '—';
+    if ($('uRefCodePill')) $('uRefCodePill').textContent = refCode || '—';
+    if ($('profileHeroRefPill')) {
+      $('profileHeroRefPill').style.display = refCode ? 'inline-flex' : 'none';
+      $('profileHeroRefPill').textContent = `🤝 ${L('রেফার কোড', 'Ref Code')}: ${refCode} 📋`;
+    }
     if ($('uRefBonusDaysLabel')) $('uRefBonusDaysLabel').textContent = String(mySaasReferralCache.referralBonusDays);
     if ($('userReferralStats')) {
       $('userReferralStats').innerHTML = `
@@ -19007,13 +19486,15 @@ window.loadMySaasReferrals = async () => {
 };
 
 window.copyMyReferralCode = () => {
-  const c = mySaasReferralCache.referralCode || $('uRefCodePill')?.textContent || '';
+  if (isDemoMode()) return promptDemoAccountSignup(L('আপনার নিজের রেফারেল কোড ও ইনভাইট লিংক পেতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create a free account to get your personal referral code and invite link!'));
+  const c = getEffectiveReferralCode() || $('uRefCodePill')?.textContent || '';
   if (!c || c === '—' || c === 'ADS---') return toast(L('রেফারেল কোড পাওয়া যায়নি', 'Referral code unavailable'), 'warn');
   copyText(c, L('রেফারেল কোড', 'Referral Code'));
 };
 
 window.copyMyReferralLink = () => {
-  const c = mySaasReferralCache.referralCode || $('uRefCodePill')?.textContent || '';
+  if (isDemoMode()) return promptDemoAccountSignup(L('আপনার নিজের রেফারেল কোড ও ইনভাইট লিংক পেতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create a free account to get your personal referral code and invite link!'));
+  const c = getEffectiveReferralCode() || $('uRefCodePill')?.textContent || '';
   if (!c || c === '—' || c === 'ADS---') return toast(L('রেফারেল কোড পাওয়া যায়নি', 'Referral code unavailable'), 'warn');
   const url = `${location.origin}${location.pathname}?ref=${encodeURIComponent(c)}`;
   copyText(url, L('রেফারেল ইনভাইট লিংক', 'Referral Invite Link'));

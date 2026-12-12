@@ -441,6 +441,9 @@ interface ServerAccount {
   phoneVerified?: boolean;
   phoneVerifiedAt?: number;
   phoneVerifyRequestedAt?: number;
+  pic?: string;
+  coverPic?: string;
+  bio?: string;
   twoFactor?: TwoFactorConfig;
 }
 
@@ -476,6 +479,7 @@ interface LiveUpdateStatus {
   message: string;
   versionLabel: string;
   reloadEpoch: number;
+  screenLock?: boolean;
   updatedAt: number;
   updatedBy?: string;
 }
@@ -708,6 +712,7 @@ function createDefaultLiveUpdateStatus(): LiveUpdateStatus {
     message: "",
     versionLabel: cachedPkgVersion,
     reloadEpoch: 1,
+    screenLock: false,
     updatedAt: Date.now(),
   };
 }
@@ -720,6 +725,7 @@ function normalizeLiveUpdateStatus(raw?: Partial<LiveUpdateStatus> | null): Live
     message: typeof raw?.message === "string" ? raw.message.trim().slice(0, 240) : "",
     versionLabel: typeof raw?.versionLabel === "string" && raw.versionLabel.trim() ? raw.versionLabel.trim().slice(0, 40) : def.versionLabel,
     reloadEpoch: Math.max(1, Number(raw?.reloadEpoch) || 1),
+    screenLock: stage === "updating" && Boolean(raw?.screenLock),
     updatedAt: Number(raw?.updatedAt) || def.updatedAt,
     updatedBy: typeof raw?.updatedBy === "string" ? raw.updatedBy.slice(0, 40) : undefined,
   };
@@ -1092,6 +1098,7 @@ function syncBuildHashUpdateStatus(persistOnChange = true) {
         message: "New update deployed successfully! Reload to apply latest features.",
         versionLabel: cachedPkgVersion,
         reloadEpoch: Math.max(1, Number(workspaceStore.liveUpdateStatus.reloadEpoch) || 1) + 1,
+        screenLock: false,
         updatedAt: Date.now(),
         updatedBy: "system",
       };
@@ -1375,10 +1382,26 @@ function verifyTwoFactorForConfig(cfg: TwoFactorConfig | undefined, rawCode: str
   return { valid: false };
 }
 
+function sanitizeProfileMediaUrl(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const val = raw.trim();
+  if (!val) return "";
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(val) && val.length <= 360000) {
+    return val;
+  }
+  if (/^https?:\/\/\S+$/i.test(val) && val.length <= 1024) {
+    return val;
+  }
+  return "";
+}
+
 function sanitizeAccountForClient(acc: ServerAccount): Record<string, unknown> {
   const { passwordHash: _omit, twoFactor, ...safe } = acc;
   return {
     ...safe,
+    pic: String(acc.pic || ""),
+    coverPic: String(acc.coverPic || ""),
+    bio: String(acc.bio || ""),
     subscriptionBypass: Boolean(acc.subscriptionBypass),
     referralCode: acc.referralCode || generateReferralCode(acc.userNumber || 2, acc.username),
     emailVerified: Boolean(acc.emailVerified),
@@ -1550,9 +1573,13 @@ function buildSuperAdminAccountPayload() {
     name: String(workspaceStore.adminProfile?.name || "Super Admin"),
     email: String(workspaceStore.adminProfile?.email || "admin@example.com"),
     phone: String(workspaceStore.adminProfile?.phone || "01700000000"),
+    pic: String(workspaceStore.adminProfile?.pic || ""),
+    coverPic: String(workspaceStore.adminProfile?.coverPic || ""),
+    bio: String(workspaceStore.adminProfile?.bio || ""),
     role: "super_admin",
     userNumber: 1,
     status: "active",
+    referralCode: "ADMIN",
     emailVerified: Boolean(workspaceStore.adminEmailVerified),
     emailVerifiedAt: Number(workspaceStore.adminEmailVerifiedAt || 0),
     phoneVerified: Boolean(workspaceStore.adminPhoneVerified),
@@ -2128,6 +2155,17 @@ async function startServer() {
         message: customMsg || tSrv(lang, "সিস্টেমে নতুন আপডেট চলছে — কিছুক্ষণের মধ্যেই নতুন ফিচার যুক্ত হবে।", "System update in progress — new features will be live shortly."),
         versionLabel: cachedPkgVersion,
         reloadEpoch: curEpoch,
+        screenLock: Boolean(req.body?.screenLock),
+        updatedAt: Date.now(),
+        updatedBy: claims.username,
+      };
+    } else if (action === "start_screen_lock") {
+      workspaceStore.liveUpdateStatus = {
+        stage: "updating",
+        message: customMsg || tSrv(lang, "সিস্টেমে গুরুত্বপূর্ণ আপডেট ও লোডিং চলছে — অনুগ্রহ করে কিছুক্ষণ অপেক্ষা করুন...", "System update & loading in progress — please wait a moment..."),
+        versionLabel: cachedPkgVersion,
+        reloadEpoch: curEpoch,
+        screenLock: true,
         updatedAt: Date.now(),
         updatedBy: claims.username,
       };
@@ -2137,20 +2175,22 @@ async function startServer() {
         message: customMsg || tSrv(lang, "নতুন আপডেট যুক্ত হয়েছে! সর্বশেষ ফিচার পেতে রিলোড নিন।", "New update ready! Reload to get the latest features."),
         versionLabel: cachedPkgVersion,
         reloadEpoch: curEpoch + 1,
+        screenLock: false,
         updatedAt: Date.now(),
         updatedBy: claims.username,
       };
-    } else if (action === "clear") {
+    } else if (action === "clear" || action === "stop_screen_lock") {
       workspaceStore.liveUpdateStatus = {
         stage: "idle",
         message: "",
         versionLabel: cachedPkgVersion,
         reloadEpoch: curEpoch,
+        screenLock: false,
         updatedAt: Date.now(),
         updatedBy: claims.username,
       };
     } else {
-      res.status(400).json({ error: tSrv(lang, "সঠিক অ্যাকশন দিন (start_updating, finish_ready, clear)।", "Provide a valid action (start_updating, finish_ready, clear).") });
+      res.status(400).json({ error: tSrv(lang, "সঠিক অ্যাকশন দিন (start_updating, start_screen_lock, finish_ready, clear)।", "Provide a valid action (start_updating, start_screen_lock, finish_ready, clear).") });
       return;
     }
 
@@ -2518,9 +2558,17 @@ async function startServer() {
       status = "pending";
     }
 
-    const referrer = refInput
+    const matchedAccReferrer = refInput
       ? workspaceStore.accounts.find((a) => String(a.referralCode || "").toUpperCase() === refInput && a.status !== "suspended")
       : undefined;
+    const referrer = matchedAccReferrer || (refInput === "ADMIN"
+      ? {
+          id: "legacy-super-admin",
+          username: getSuperAdminUsername(),
+          name: String(workspaceStore.adminProfile?.name || "Super Admin"),
+          referralCode: "ADMIN",
+        }
+      : undefined);
 
     const userNumber = workspaceStore.nextUserId++;
     const newAcc: ServerAccount = {
@@ -2839,13 +2887,15 @@ async function startServer() {
       // Award SaaS referral bonus days once when referred user completes a paid plan
       const bonusDays = Math.max(0, Math.min(90, Number(workspaceStore.subscriptionConfig?.referralBonusDays ?? 7)));
       if (acc.referredByAccountId && !acc.referralRewarded && bonusDays > 0 && Number(reqItem.price) > 0) {
-        const refAcc = workspaceStore.accounts.find((a) => a.id === acc.referredByAccountId);
-        if (refAcc && refAcc.status !== "suspended" && refAcc.role !== "super_admin") {
-          const refBase = refAcc.expiryDate && refAcc.expiryDate >= todayUtcStr() ? refAcc.expiryDate : todayUtcStr();
-          if (String(refAcc.plan || "").toLowerCase() !== "lifetime" || refAcc.expiryDate) {
-            refAcc.expiryDate = addDaysUtc(refBase, bonusDays);
+        const refAcc = acc.referredByAccountId === "legacy-super-admin"
+          ? { id: "legacy-super-admin", username: getSuperAdminUsername(), name: String(workspaceStore.adminProfile?.name || "Super Admin"), role: "super_admin", status: "active", plan: "Lifetime", expiryDate: "", referralCode: "ADMIN" }
+          : workspaceStore.accounts.find((a) => a.id === acc.referredByAccountId);
+        if (refAcc && refAcc.status !== "suspended") {
+          if (refAcc.role !== "super_admin" && (String(refAcc.plan || "").toLowerCase() !== "lifetime" || refAcc.expiryDate)) {
+            const refBase = refAcc.expiryDate && refAcc.expiryDate >= todayUtcStr() ? refAcc.expiryDate : todayUtcStr();
+            (refAcc as ServerAccount).expiryDate = addDaysUtc(refBase, bonusDays);
+            (refAcc as ServerAccount).updatedAt = Date.now();
           }
-          refAcc.updatedAt = Date.now();
           acc.referralRewarded = true;
           const refLog = (workspaceStore.saasReferrals || []).find((l) => l.referredId === acc.id && l.status === "pending");
           if (refLog) {
@@ -4552,6 +4602,12 @@ async function startServer() {
     const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 80) : "";
     const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase().slice(0, 100) : "";
     const phone = typeof req.body?.phone === "string" ? req.body.phone.trim().slice(0, 30) : "";
+    const hasPic = typeof req.body?.pic === "string";
+    const hasCoverPic = typeof req.body?.coverPic === "string";
+    const hasBio = typeof req.body?.bio === "string";
+    const nextPic = hasPic ? sanitizeProfileMediaUrl(req.body.pic) : undefined;
+    const nextCoverPic = hasCoverPic ? sanitizeProfileMediaUrl(req.body.coverPic) : undefined;
+    const nextBio = hasBio ? String(req.body.bio).trim().slice(0, 240) : undefined;
     if (!name) {
       res.status(400).json({ error: tSrv(lang, "নাম লিখুন।", "Name is required.") });
       return;
@@ -4564,6 +4620,9 @@ async function startServer() {
         name,
         email: email || prevEmail,
         phone: phone || prevPhone,
+        ...(hasPic ? { pic: nextPic } : {}),
+        ...(hasCoverPic ? { coverPic: nextCoverPic } : {}),
+        ...(hasBio ? { bio: nextBio } : {}),
       };
       if (email && email !== prevEmail) {
         workspaceStore.adminEmailVerified = false;
@@ -4599,6 +4658,9 @@ async function startServer() {
         acc.phoneVerifiedAt = 0;
       }
     }
+    if (hasPic) acc.pic = nextPic;
+    if (hasCoverPic) acc.coverPic = nextCoverPic;
+    if (hasBio) acc.bio = nextBio;
     acc.updatedAt = Date.now();
     persistWorkspaceStore();
     res.json({ ok: true, account: sanitizeAccountForClient(acc) });
