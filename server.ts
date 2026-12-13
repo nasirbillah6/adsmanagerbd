@@ -424,6 +424,8 @@ interface ServerAccount {
   passwordHash: string;
   role: string;
   explicitAdminRole?: boolean;
+  ownerAccountId?: string;
+  createdByAccountId?: string;
   plan?: string;
   expiryDate?: string;
   subscriptionBypass?: boolean;
@@ -636,19 +638,28 @@ function addDaysUtc(baseDateStr: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+function getEffectiveBillingAccount(acc?: ServerAccount | null): ServerAccount | null | undefined {
+  if (!acc) return acc;
+  if (acc.ownerAccountId && typeof workspaceStore !== "undefined") {
+    return workspaceStore.accounts.find((a) => a.id === acc.ownerAccountId) || acc;
+  }
+  return acc;
+}
+
 function getAccountGraceState(acc?: ServerAccount | null): { expired: boolean; inGrace: boolean; graceEndsOn: string } {
-  if (!acc || acc.role === "super_admin" || acc.id === "legacy-super-admin" || acc.subscriptionBypass) {
+  const eff = getEffectiveBillingAccount(acc);
+  if (!eff || eff.role === "super_admin" || eff.id === "legacy-super-admin" || eff.subscriptionBypass) {
     return { expired: false, inGrace: false, graceEndsOn: "" };
   }
-  const planLower = String(acc.plan || "").trim().toLowerCase();
-  if (planLower === "lifetime" && !acc.expiryDate) {
+  const planLower = String(eff.plan || "").trim().toLowerCase();
+  if (planLower === "lifetime" && !eff.expiryDate) {
     return { expired: false, inGrace: false, graceEndsOn: "" };
   }
-  if (!acc.expiryDate) return { expired: false, inGrace: false, graceEndsOn: "" };
+  if (!eff.expiryDate) return { expired: false, inGrace: false, graceEndsOn: "" };
   const todayStr = todayUtcStr();
-  if (acc.expiryDate >= todayStr) return { expired: false, inGrace: false, graceEndsOn: "" };
+  if (eff.expiryDate >= todayStr) return { expired: false, inGrace: false, graceEndsOn: "" };
   const gDays = Math.max(0, Math.min(15, Number(workspaceStore?.subscriptionConfig?.graceDays) || 0));
-  const graceEndsOn = gDays > 0 ? addDaysUtc(acc.expiryDate, gDays) : acc.expiryDate;
+  const graceEndsOn = gDays > 0 ? addDaysUtc(eff.expiryDate, gDays) : eff.expiryDate;
   if (gDays > 0 && todayStr <= graceEndsOn) {
     return { expired: false, inGrace: true, graceEndsOn };
   }
@@ -1397,12 +1408,25 @@ function sanitizeProfileMediaUrl(raw: unknown): string {
 
 function sanitizeAccountForClient(acc: ServerAccount): Record<string, unknown> {
   const { passwordHash: _omit, twoFactor, ...safe } = acc;
+  const owner = acc.ownerAccountId ? workspaceStore.accounts.find((a) => a.id === acc.ownerAccountId) : undefined;
+  const subCount = !acc.ownerAccountId && acc.role === "user"
+    ? workspaceStore.accounts.filter((a) => a.ownerAccountId === acc.id).length
+    : 0;
   return {
     ...safe,
+    ownerAccountId: acc.ownerAccountId || "",
+    ownerUsername: owner?.username || "",
+    ownerName: owner?.name || "",
+    isSubAccount: Boolean(acc.ownerAccountId),
+    isMasterTeam: !acc.ownerAccountId && (acc.role === "admin" || acc.role === "staff" || acc.role === "super_admin"),
+    subAccountCount: subCount,
+    perms: acc.permissions || null,
+    plan: owner ? (owner.plan || acc.plan || "Trial") : acc.plan,
+    expiryDate: owner ? (owner.expiryDate ?? acc.expiryDate ?? "") : acc.expiryDate,
+    subscriptionBypass: Boolean(owner ? owner.subscriptionBypass : acc.subscriptionBypass),
     pic: String(acc.pic || ""),
     coverPic: String(acc.coverPic || ""),
     bio: String(acc.bio || ""),
-    subscriptionBypass: Boolean(acc.subscriptionBypass),
     referralCode: acc.referralCode || generateReferralCode(acc.userNumber || 2, acc.username),
     emailVerified: Boolean(acc.emailVerified),
     emailVerifiedAt: Number(acc.emailVerifiedAt || 0),
@@ -1685,7 +1709,19 @@ function maskPhoneNumber(phone: string): string {
   return `${clean.slice(0, 3)}****${clean.slice(-3)}`;
 }
 
-async function dispatchEmailVerificationOtp(toEmail: string, code: string, lang: AppLang): Promise<{ ok: boolean; error?: string }> {
+async function sendServerEmail(opts: {
+  toEmail: string;
+  subject: string;
+  textBody: string;
+  html: string;
+  lang?: AppLang;
+  metaCode?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const lang = opts.lang || "en";
+  const toEmail = String(opts.toEmail || "").trim();
+  const subject = String(opts.subject || "").trim();
+  const textBody = String(opts.textBody || "");
+  const html = String(opts.html || "");
   const stripEnv = (v: unknown) => String(v || "").trim().replace(/^["']+|["']+$/g, "").trim();
   const gUser = stripEnv(process.env.GMAIL_USER);
   const gPass = stripEnv(process.env.GMAIL_APP_PASSWORD).replace(/\s+/g, "");
@@ -1697,21 +1733,7 @@ async function dispatchEmailVerificationOtp(toEmail: string, code: string, lang:
   const resendKey = stripEnv(process.env.RESEND_API_KEY);
   const webhookUrl = isSafeExternalHttpsUrl(stripEnv(process.env.EMAIL_WEBHOOK_URL));
   const fromAddr = stripEnv(process.env.EMAIL_FROM || process.env.SMTP_FROM || gUser || sUser);
-
   const appTitle = String(workspaceStore.adminProfile?.name || "Ads Hisab Manager Pro").trim();
-  const safeAppTitle = appTitle.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  const subject = lang === "en"
-    ? `${code} is your ${appTitle} Email Verification Code`
-    : `${appTitle} — আপনার ইমেইল ভেরিফিকেশন কোড: ${code}`;
-  const textBody = `${subject}\nOTP: ${code}`;
-  const html = `
-    <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:14px;background:#ffffff">
-      <h2 style="margin:0 0 8px;color:#1e293b">${safeAppTitle}</h2>
-      <p style="color:#475569;font-size:14px;line-height:1.5">${lang === "en" ? "Use this 6-digit verification code to verify your email address (valid for 10 minutes):" : "আপনার ইমেইল (Gmail) ভেরিফাই করতে নিচের ৬ সংখ্যার কোডটি ব্যবহার করুন (মেয়াদ ১০ মিনিট):"}</p>
-      <div style="margin:18px 0;padding:14px;text-align:center;font-size:28px;font-weight:800;letter-spacing:6px;color:#3157e8;background:#eff6ff;border-radius:10px;border:1px dashed #93c5fd">${code}</div>
-      <p style="color:#94a3b8;font-size:12px;margin:0">${lang === "en" ? "If you did not request this code, ignore this email." : "আপনি এই অনুরোধ না করে থাকলে ইমেইলটি উপেক্ষা করুন।"}</p>
-    </div>
-  `;
 
   // 1) Brevo HTTPS API (Port 443 — works on Render Free Tier with verified Gmail sender)
   if (brevoKey && fromAddr) {
@@ -1817,7 +1839,7 @@ async function dispatchEmailVerificationOtp(toEmail: string, code: string, lang:
           subject,
           text: textBody,
           html,
-          code,
+          ...(opts.metaCode ? { code: opts.metaCode } : {}),
           secret: String(process.env.EMAIL_WEBHOOK_SECRET || "").trim() || undefined,
         }),
         signal: AbortSignal.timeout(9000),
@@ -1897,6 +1919,24 @@ async function dispatchEmailVerificationOtp(toEmail: string, code: string, lang:
     }
     return { ok: false, error: tSrv(lang, "ইমেইল পাঠাতে সমস্যা হয়েছে — Gmail App Password বা SMTP তথ্য যাচাই করুন।", "Failed to send verification email — verify Gmail App Password or SMTP credentials.") };
   }
+}
+
+async function dispatchEmailVerificationOtp(toEmail: string, code: string, lang: AppLang): Promise<{ ok: boolean; error?: string }> {
+  const appTitle = String(workspaceStore.adminProfile?.name || "Ads Hisab Manager Pro").trim();
+  const safeAppTitle = appTitle.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const subject = lang === "en"
+    ? `${code} is your ${appTitle} Email Verification Code`
+    : `${appTitle} — আপনার ইমেইল ভেরিফিকেশন কোড: ${code}`;
+  const textBody = `${subject}\nOTP: ${code}`;
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:14px;background:#ffffff">
+      <h2 style="margin:0 0 8px;color:#1e293b">${safeAppTitle}</h2>
+      <p style="color:#475569;font-size:14px;line-height:1.5">${lang === "en" ? "Use this 6-digit verification code to verify your email address (valid for 10 minutes):" : "আপনার ইমেইল (Gmail) ভেরিফাই করতে নিচের ৬ সংখ্যার কোডটি ব্যবহার করুন (মেয়াদ ১০ মিনিট):"}</p>
+      <div style="margin:18px 0;padding:14px;text-align:center;font-size:28px;font-weight:800;letter-spacing:6px;color:#3157e8;background:#eff6ff;border-radius:10px;border:1px dashed #93c5fd">${code}</div>
+      <p style="color:#94a3b8;font-size:12px;margin:0">${lang === "en" ? "If you did not request this code, ignore this email." : "আপনি এই অনুরোধ না করে থাকলে ইমেইলটি উপেক্ষা করুন।"}</p>
+    </div>
+  `;
+  return sendServerEmail({ toEmail, subject, textBody, html, lang, metaCode: code });
 }
 
 async function dispatchSmsVerificationOtp(toPhone: string, code: string, lang: AppLang): Promise<{ ok: boolean; channel?: "whatsapp" | "sms"; error?: string }> {
@@ -1997,7 +2037,28 @@ function verifyActiveServerAccount(claims: AuthSessionClaims, lang: AppLang = "b
   if (acc.status === "pending") {
     return { ok: false, status: 403, error: tSrv(lang, "আপনার অ্যাকাউন্টটি অ্যাডমিন অনুমোদনের অপেক্ষায় আছে ⏳", "Your account is pending admin approval ⏳"), forceLogout: true };
   }
-  if (isServerAccountExpired(acc)) {
+  if (acc.ownerAccountId) {
+    const owner = workspaceStore.accounts.find((a) => a.id === acc.ownerAccountId);
+    if (!owner) {
+      return { ok: false, status: 401, error: tSrv(lang, "মূল এজেন্সি অ্যাকাউন্ট পাওয়া যায়নি।", "Parent agency account no longer exists."), forceLogout: true };
+    }
+    if (owner.status === "suspended") {
+      return { ok: false, status: 403, error: tSrv(lang, "মূল এজেন্সি অ্যাকাউন্ট ব্লক থাকায় এই সাব-অ্যাকাউন্ট বন্ধ রয়েছে।", "Parent agency account is suspended."), forceLogout: true };
+    }
+    if (owner.status === "pending") {
+      return { ok: false, status: 403, error: tSrv(lang, "মূল এজেন্সি অ্যাকাউন্ট অনুমোদনের অপেক্ষায় আছে।", "Parent agency account is pending approval."), forceLogout: true };
+    }
+    if (isServerAccountExpired(owner)) {
+      return {
+        ok: false,
+        status: 403,
+        error: tSrv(lang, `এজেন্সি মালিকের সাবস্ক্রিপশন মেয়াদ (${owner.expiryDate}) শেষ হওয়ায় আপনার সাব-অ্যাকাউন্ট অটো-লক হয়েছে 🔒`, `Agency subscription expired on (${owner.expiryDate}) — sub-account locked 🔒`),
+        forceLogout: true,
+        subscriptionExpired: true,
+        account: sanitizeAccountForClient(acc),
+      };
+    }
+  } else if (isServerAccountExpired(acc)) {
     return {
       ok: false,
       status: 403,
@@ -2011,7 +2072,14 @@ function verifyActiveServerAccount(claims: AuthSessionClaims, lang: AppLang = "b
 }
 
 function workspaceKeyForClaims(claims: AuthSessionClaims): string {
-  if (claims.id === "legacy-super-admin" || claims.role === "staff" || claims.role === "admin" || claims.role === "super_admin") {
+  if (claims.id === "legacy-super-admin" || claims.role === "super_admin") {
+    return "master";
+  }
+  const acc = workspaceStore.accounts.find((a) => a.id === claims.id);
+  if (acc?.ownerAccountId) {
+    return `acc_${acc.ownerAccountId}`;
+  }
+  if (!acc?.ownerAccountId && (claims.role === "staff" || claims.role === "admin")) {
     return "master";
   }
   return `acc_${claims.id}`;
@@ -2474,7 +2542,23 @@ async function startServer() {
       res.status(403).json({ error: tSrv(lang, "আপনার অ্যাকাউন্টটি অ্যাডমিন অনুমোদনের অপেক্ষায় আছে ⏳", "Your account is pending admin approval ⏳") });
       return;
     }
-    if (isServerAccountExpired(acc)) {
+    if (acc.ownerAccountId) {
+      const owner = workspaceStore.accounts.find((a) => a.id === acc.ownerAccountId);
+      if (!owner || owner.status === "suspended") {
+        res.status(403).json({ error: tSrv(lang, "মূল এজেন্সি অ্যাকাউন্ট ব্লক থাকায় সাব-অ্যাকাউন্ট দিয়ে লগইন করা যাচ্ছে না।", "Parent agency account is unavailable or suspended.") });
+        return;
+      }
+      if (owner.status === "pending") {
+        res.status(403).json({ error: tSrv(lang, "মূল এজেন্সি অ্যাকাউন্ট এখনো অনুমোদিত হয়নি।", "Parent agency account is pending approval.") });
+        return;
+      }
+      if (isServerAccountExpired(owner)) {
+        res.status(403).json({
+          error: tSrv(lang, `এজেন্সি মালিকের সাবস্ক্রিপশন মেয়াদ (${owner.expiryDate}) শেষ হওয়ায় সাব-অ্যাকাউন্ট অটো-লক হয়েছে 🔒`, `Parent agency subscription expired on (${owner.expiryDate}) — sub-account locked 🔒`),
+        });
+        return;
+      }
+    } else if (isServerAccountExpired(acc)) {
       res.status(403).json({
         error: tSrv(lang, `আপনার ফ্রি ট্রায়াল / সাবস্ক্রিপশন মেয়াদ (${acc.expiryDate}) শেষ হওয়ায় অ্যাকাউন্ট অটো-লক হয়েছে 🔒`, `Your free trial / subscription expired on (${acc.expiryDate}) — account auto-locked 🔒`),
         subscriptionExpired: true,
@@ -2776,19 +2860,30 @@ async function startServer() {
       return;
     }
     const wKey = workspaceKeyForClaims(claims);
-    const isAdmin = claims.role === "super_admin" || claims.role === "admin";
+    const selfAcc = activeCheck.acc;
+    const isSuper = claims.role === "super_admin" || claims.id === "legacy-super-admin";
+    const isMasterAdmin = Boolean(selfAcc && !selfAcc.ownerAccountId && selfAcc.role === "admin");
+    const rootTenantId = selfAcc ? (selfAcc.ownerAccountId || selfAcc.id) : "";
+    const isTenantManager = Boolean(selfAcc && !isMasterAdmin && (selfAcc.role === "user" || (selfAcc.ownerAccountId && selfAcc.role === "admin")));
+    const visibleAccounts = isSuper
+      ? workspaceStore.accounts.map(sanitizeAccountForClient)
+      : (isMasterAdmin
+        ? workspaceStore.accounts.filter((a) => !a.ownerAccountId && (a.role === "admin" || a.role === "staff")).map(sanitizeAccountForClient)
+        : (isTenantManager && rootTenantId
+          ? workspaceStore.accounts.filter((a) => a.id === rootTenantId || a.ownerAccountId === rootTenantId).map(sanitizeAccountForClient)
+          : []));
     res.json({
       ok: true,
       workspaceKey: wKey,
       db: workspaceStore.workspaces[wKey] || null,
-      superAdminMeta: isAdmin ? workspaceStore.superAdminMeta : {},
+      superAdminMeta: isSuper ? workspaceStore.superAdminMeta : (isMasterAdmin ? { globalNotice: workspaceStore.superAdminMeta?.globalNotice, globalNoticeType: workspaceStore.superAdminMeta?.globalNoticeType, globalNoticeSpeed: workspaceStore.superAdminMeta?.globalNoticeSpeed } : {}),
       globalRules: workspaceStore.globalRules,
       subscriptionConfig: workspaceStore.subscriptionConfig,
-      subscriptionRequests: isAdmin
+      subscriptionRequests: isSuper
         ? workspaceStore.subscriptionRequests
-        : workspaceStore.subscriptionRequests.filter((r) => r.userId === claims.id),
-      selfAccount: activeCheck.acc ? sanitizeAccountForClient(activeCheck.acc) : undefined,
-      accounts: isAdmin ? workspaceStore.accounts.map(sanitizeAccountForClient) : [],
+        : workspaceStore.subscriptionRequests.filter((r) => r.userId === (selfAcc?.ownerAccountId || claims.id)),
+      selfAccount: selfAcc ? sanitizeAccountForClient(selfAcc) : undefined,
+      accounts: visibleAccounts,
     });
   });
 
@@ -3267,6 +3362,10 @@ async function startServer() {
       res.status(403).json({ error: tSrv(lang, "অ্যাকাউন্ট ব্লক (Suspended) করা আছে।", "Account is suspended.") });
       return;
     }
+    if (acc.ownerAccountId) {
+      res.status(403).json({ error: tSrv(lang, "সাবস্ক্রিপশন নবায়ন শুধুমাত্র মূল এজেন্সি মালিকের অ্যাকাউন্ট থেকে করা যাবে।", "Subscriptions can only be renewed from the main Agency Owner account.") });
+      return;
+    }
 
     const planKeyRaw = String(req.body?.planKey || "").trim().toLowerCase() as SubscriptionPlanKey;
     if (!SUB_PLAN_KEYS.includes(planKeyRaw)) {
@@ -3457,6 +3556,10 @@ async function startServer() {
     }
     if (!acc || acc.status === "suspended") {
       res.status(403).json({ error: tSrv(lang, "অ্যাকাউন্ট সক্রিয় নয় বা ব্লক করা আছে।", "Account is inactive or suspended.") });
+      return;
+    }
+    if (acc.ownerAccountId) {
+      res.status(403).json({ error: tSrv(lang, "সাবস্ক্রিপশন পেমেন্ট শুধুমাত্র মূল এজেন্সি মালিকের অ্যাকাউন্ট থেকে করা যাবে।", "Subscription checkout is only allowed from the main Agency Owner account.") });
       return;
     }
 
@@ -3651,12 +3754,14 @@ async function startServer() {
       res.status(401).json({ error: tSrv(lang, "অনুমতি নেই।", "Unauthorized.") });
       return;
     }
-    const isAdmin = claims.role === "super_admin" || claims.role === "admin";
+    const isSuper = claims.role === "super_admin" || claims.id === "legacy-super-admin";
+    const selfAcc = workspaceStore.accounts.find((a) => a.id === claims.id);
+    const ownerId = selfAcc?.ownerAccountId || claims.id;
     res.json({
       ok: true,
-      subscriptionRequests: isAdmin
+      subscriptionRequests: isSuper
         ? workspaceStore.subscriptionRequests
-        : workspaceStore.subscriptionRequests.filter((r) => r.userId === claims.id),
+        : workspaceStore.subscriptionRequests.filter((r) => r.userId === ownerId),
     });
   });
 
@@ -3718,6 +3823,11 @@ async function startServer() {
       res.status(403).json({ error: tSrv(lang, "শুধু অ্যাডমিন/সুপার অ্যাডমিন অ্যাকাউন্ট পরিচালনা করতে পারবেন।", "Only Admin or Super Admin can manage accounts.") });
       return;
     }
+    const callerAcc = claims.id === "legacy-super-admin" ? null : workspaceStore.accounts.find((a) => a.id === claims.id);
+    if (claims.role !== "super_admin" && callerAcc?.ownerAccountId) {
+      res.status(403).json({ error: tSrv(lang, "সাব-অ্যাডমিনরা টিম ম্যানেজার ট্যাব থেকে কেবল নিজের অফিসের স্টাফ পরিচালনা করতে পারবেন।", "Sub-admins must use the Agency Team endpoint.") });
+      return;
+    }
     const item = req.body?.account as Record<string, unknown> | undefined;
     if (!item || typeof item !== "object") {
       res.status(400).json({ error: tSrv(lang, "অবৈধ অ্যাকাউন্ট ডেটা।", "Invalid account data.") });
@@ -3734,12 +3844,25 @@ async function startServer() {
       return;
     }
     const existing = workspaceStore.accounts.find((a) => a.id === id);
+    if (claims.role !== "super_admin" && existing && (existing.ownerAccountId || existing.role === "user" || existing.role === "super_admin")) {
+      res.status(403).json({ error: tSrv(lang, "ক্রেতা বা অন্যান্য এজেন্সি অ্যাকাউন্ট পরিবর্তন করার অনুমতি নেই।", "Not allowed to edit tenant or super-admin accounts.") });
+      return;
+    }
     const rawPass = typeof item.plainPassword === "string" && item.plainPassword.length >= 6 ? item.plainPassword : "";
     const reqRole = typeof item.role === "string" ? item.role.trim() : "";
     const allowedRoles = new Set(["user", "staff", "admin"]);
-    const nextRole = claims.role === "super_admin"
+    const rawOwnerId = typeof item.ownerAccountId === "string" ? item.ownerAccountId.trim() : undefined;
+    const nextOwnerAccountId = claims.role === "super_admin"
+      ? (rawOwnerId !== undefined
+        ? (rawOwnerId && workspaceStore.accounts.some((a) => a.id === rawOwnerId && !a.ownerAccountId && a.role === "user") ? rawOwnerId : "")
+        : (existing?.ownerAccountId || ""))
+      : "";
+    let nextRole = claims.role === "super_admin"
       ? (reqRole === "super_admin" && existing?.role === "super_admin" ? "super_admin" : (allowedRoles.has(reqRole) ? reqRole : (existing?.role || "user")))
-      : (existing?.role || "user");
+      : "staff";
+    if (nextOwnerAccountId && nextRole !== "admin" && nextRole !== "staff") {
+      nextRole = "staff";
+    }
     const nextExplicitAdmin = claims.role === "super_admin"
       ? (nextRole === "admin" ? (item.explicitAdminRole !== undefined ? Boolean(item.explicitAdminRole) : true) : false)
       : Boolean(existing?.explicitAdminRole);
@@ -3756,6 +3879,8 @@ async function startServer() {
       passwordHash: rawPass ? hashServerPass(rawPass) : (existing?.passwordHash || hashServerPass(crypto.randomBytes(12).toString("hex"))),
       role: nextRole,
       explicitAdminRole: nextExplicitAdmin,
+      ownerAccountId: nextOwnerAccountId || undefined,
+      createdByAccountId: existing?.createdByAccountId || claims.id,
       plan: String(item.plan || existing?.plan || "Trial"),
       expiryDate: String(item.expiryDate ?? existing?.expiryDate ?? ""),
       subscriptionBypass: nextBypass,
@@ -3763,7 +3888,9 @@ async function startServer() {
       lastLogin: String(item.lastLogin || existing?.lastLogin || ""),
       loginCount: Number(item.loginCount ?? existing?.loginCount ?? 0),
       updatedAt: Date.now(),
-      permissions: (item.permissions && typeof item.permissions === "object" ? item.permissions : existing?.permissions) as Record<string, unknown> | undefined,
+      permissions: ((item.permissions || item.perms) && typeof (item.permissions || item.perms) === "object"
+        ? (item.permissions || item.perms)
+        : existing?.permissions) as Record<string, unknown> | undefined,
       referralCode: existing?.referralCode || generateReferralCode(Number(item.userNumber) || existing?.userNumber || workspaceStore.nextUserId, username),
       referredByAccountId: existing?.referredByAccountId,
       referredByCode: existing?.referredByCode,
@@ -3796,10 +3923,282 @@ async function startServer() {
       return;
     }
     const id = String(req.body?.id || "");
-    workspaceStore.accounts = workspaceStore.accounts.filter((a) => a.id !== id);
+    const childIds = workspaceStore.accounts.filter((a) => a.ownerAccountId === id).map((a) => a.id);
+    workspaceStore.accounts = workspaceStore.accounts.filter((a) => a.id !== id && a.ownerAccountId !== id);
     workspaceStore.subscriptionRequests = workspaceStore.subscriptionRequests.filter((r) => r.userId !== id);
     revokeUserRememberSessions({ userId: id });
+    childIds.forEach((cid) => revokeUserRememberSessions({ userId: cid }));
     persistWorkspaceStore();
+    res.json({ ok: true, removedSubAccounts: childIds.length });
+  });
+
+  // 2-Part Agency Sub-Account Management (Tenant Owners & Agency Sub-Admins + Master Office Admins)
+  function resolveSubAccountScope(claims: AuthSessionClaims) {
+    const isSuper = claims.role === "super_admin" || claims.id === "legacy-super-admin";
+    const caller = isSuper ? null : workspaceStore.accounts.find((a) => a.id === claims.id);
+    if (isSuper) {
+      return { mode: "master" as const, canManageAdmins: true, canManageStaff: true, ownerId: "", ownerAcc: null };
+    }
+    if (!caller) return null;
+    if (!caller.ownerAccountId && caller.role === "admin") {
+      return { mode: "master" as const, canManageAdmins: false, canManageStaff: true, ownerId: "", ownerAcc: null, caller };
+    }
+    if (!caller.ownerAccountId && caller.role === "user") {
+      return { mode: "tenant" as const, canManageAdmins: true, canManageStaff: true, ownerId: caller.id, ownerAcc: caller, caller };
+    }
+    if (caller.ownerAccountId && caller.role === "admin") {
+      const ownerAcc = workspaceStore.accounts.find((a) => a.id === caller.ownerAccountId);
+      if (!ownerAcc) return null;
+      return { mode: "tenant" as const, canManageAdmins: false, canManageStaff: true, ownerId: caller.ownerAccountId, ownerAcc, caller };
+    }
+    return null;
+  }
+
+  app.get("/api/agency/subaccounts", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "অনুমতি নেই।", "Unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const scope = resolveSubAccountScope(claims);
+    if (!scope) {
+      res.status(403).json({ error: tSrv(lang, "শুধুমাত্র এজেন্সি মালিক বা অ্যাডমিন সাব-অ্যাকাউন্ট দেখতে পারবেন।", "Only agency owners or admins can view sub-accounts.") });
+      return;
+    }
+    const subAccounts = scope.mode === "master"
+      ? workspaceStore.accounts.filter((a) => !a.ownerAccountId && (a.role === "admin" || a.role === "staff")).map(sanitizeAccountForClient)
+      : workspaceStore.accounts.filter((a) => a.ownerAccountId === scope.ownerId).map(sanitizeAccountForClient);
+    const wKey = scope.mode === "master" ? "master" : `acc_${scope.ownerId}`;
+    const ws = (workspaceStore.workspaces[wKey] || {}) as Record<string, unknown>;
+    const logs = Array.isArray(ws.activityLogs) ? ws.activityLogs : [];
+    res.json({
+      ok: true,
+      scope: {
+        mode: scope.mode,
+        ownerId: scope.ownerId,
+        canManageAdmins: scope.canManageAdmins,
+        canManageStaff: scope.canManageStaff,
+      },
+      subAccounts,
+      recentLogs: logs.slice(0, 120),
+    });
+  });
+
+  app.post("/api/agency/subaccounts/upsert", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "অনুমতি নেই।", "Unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const scope = resolveSubAccountScope(claims);
+    if (!scope) {
+      res.status(403).json({ error: tSrv(lang, "সাব-অ্যাকাউন্ট পরিচালনার অনুমতি নেই।", "You do not have permission to manage sub-accounts.") });
+      return;
+    }
+    const body = (req.body?.subAccount || req.body?.account || req.body || {}) as Record<string, unknown>;
+    const id = String(body.id || "").trim() || `sub_${Date.now().toString(36)}_${crypto.randomBytes(2).toString("hex")}`;
+    const existing = workspaceStore.accounts.find((a) => a.id === id);
+    if (existing) {
+      if (scope.mode === "tenant") {
+        if (existing.ownerAccountId !== scope.ownerId) {
+          res.status(403).json({ error: tSrv(lang, "অন্য এজেন্সির সাব-অ্যাকাউন্ট এডিট করার অনুমতি নেই।", "Cannot modify another agency's sub-account.") });
+          return;
+        }
+        if (existing.role === "admin" && !scope.canManageAdmins) {
+          res.status(403).json({ error: tSrv(lang, "সাব-অ্যাডমিন কেবল এজেন্সি মালিক পরিবর্তন করতে পারবেন।", "Only the agency owner can modify a sub-admin.") });
+          return;
+        }
+      } else {
+        if (existing.ownerAccountId || existing.role === "user" || existing.role === "super_admin") {
+          res.status(403).json({ error: tSrv(lang, "এই অ্যাকাউন্টটি এই অংশে এডিটযোগ্য নয়।", "Target account is outside office team scope.") });
+          return;
+        }
+        if (existing.role === "admin" && !scope.canManageAdmins) {
+          res.status(403).json({ error: tSrv(lang, "মাস্টার অ্যাডমিন কেবল সুপার অ্যাডমিন পরিবর্তন করতে পারবেন।", "Only Super Admin can edit Master Admins.") });
+          return;
+        }
+      }
+    }
+
+    const reqRole = String(body.role || existing?.role || "staff").trim();
+    const targetRole = reqRole === "admin" && scope.canManageAdmins ? "admin" : "staff";
+    if (reqRole === "admin" && !scope.canManageAdmins) {
+      res.status(403).json({ error: tSrv(lang, "নতুন Admin শুধু মূল মালিক নিয়োগ দিতে পারবেন (আপনি Staff যোগ করতে পারেন)।", "Only the owner can appoint an Admin; you can create Staff accounts.") });
+      return;
+    }
+
+    const username = String(body.username || existing?.username || "").trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,40}$/.test(username) || isSuperAdminReservedUsername(username)) {
+      res.status(400).json({ error: tSrv(lang, "সঠিক ইউজারনেম দিন (কমপক্ষে ৩ অক্ষর: a-z, 0-9, ._-)", "Enter a valid username (3+ chars: a-z, 0-9, ._-)") });
+      return;
+    }
+    if (workspaceStore.accounts.some((a) => a.id !== id && a.username.toLowerCase() === username)) {
+      res.status(409).json({ error: tSrv(lang, "এই ইউজারনেম ইতিমধ্যেই ব্যবহৃত হচ্ছে — অন্য একটি দিন।", "This username is already taken.") });
+      return;
+    }
+    const name = String(body.name || existing?.name || "").trim().slice(0, 80);
+    if (!name) {
+      res.status(400).json({ error: tSrv(lang, "পূর্ণ নাম লিখুন।", "Full name is required.") });
+      return;
+    }
+    const rawPass = typeof body.plainPassword === "string" ? body.plainPassword.trim() : "";
+    if (!existing && rawPass.length < 6) {
+      res.status(400).json({ error: tSrv(lang, "নতুন সাব-অ্যাকাউন্টের জন্য কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন।", "Password must be at least 6 characters for a new sub-account.") });
+      return;
+    }
+    if (rawPass && rawPass.length < 6) {
+      res.status(400).json({ error: tSrv(lang, "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।", "Password must be at least 6 characters.") });
+      return;
+    }
+
+    const rawPerms = (body.perms || body.permissions || existing?.permissions || {}) as Record<string, unknown>;
+    const hiddenTabs = Array.isArray(rawPerms.hiddenTabs)
+      ? rawPerms.hiddenTabs.map((t) => String(t || "").trim()).filter(Boolean).slice(0, 25)
+      : [];
+    const safePerms = {
+      canDelete: targetRole === "admin" ? (rawPerms.canDelete !== undefined ? Boolean(rawPerms.canDelete) : true) : Boolean(rawPerms.canDelete),
+      canEdit: targetRole === "admin" ? true : rawPerms.canEdit !== false,
+      canPayments: targetRole === "admin" ? true : rawPerms.canPayments !== false,
+      canExpenses: targetRole === "admin" ? true : rawPerms.canExpenses !== false,
+      hiddenTabs,
+    };
+    const nextStatus = String(body.status || existing?.status || "active") === "suspended" ? "suspended" : "active";
+    const numId = existing?.userNumber || workspaceStore.nextUserId++;
+
+    const record: ServerAccount = {
+      id,
+      userNumber: numId,
+      name,
+      username,
+      email: String(body.email ?? existing?.email ?? "").trim().toLowerCase(),
+      phone: String(body.phone ?? existing?.phone ?? "").trim(),
+      passwordHash: rawPass ? hashServerPass(rawPass) : existing!.passwordHash,
+      role: targetRole,
+      explicitAdminRole: targetRole === "admin",
+      ownerAccountId: scope.mode === "tenant" ? scope.ownerId : undefined,
+      createdByAccountId: existing?.createdByAccountId || claims.id,
+      plan: scope.mode === "tenant" ? (scope.ownerAcc?.plan || "Trial") : "Lifetime",
+      expiryDate: scope.mode === "tenant" ? (scope.ownerAcc?.expiryDate || "") : "",
+      subscriptionBypass: scope.mode === "tenant" ? Boolean(scope.ownerAcc?.subscriptionBypass) : true,
+      status: nextStatus,
+      lastLogin: existing?.lastLogin || "Never",
+      loginCount: existing?.loginCount || 0,
+      updatedAt: Date.now(),
+      permissions: safePerms,
+      referralCode: existing?.referralCode || generateReferralCode(numId, username),
+      twoFactor: existing?.twoFactor,
+    };
+
+    if (existing) {
+      Object.assign(existing, record);
+    } else {
+      workspaceStore.accounts.push(record);
+    }
+    (workspaceStore.rememberSessions || []).forEach((s) => {
+      if (s.userId === record.id) {
+        s.role = record.role;
+        s.username = record.username;
+      }
+    });
+    if (record.status !== "active") {
+      revokeUserRememberSessions({ userId: record.id });
+    }
+    persistWorkspaceStore();
+    res.json({ ok: true, subAccount: sanitizeAccountForClient(record) });
+  });
+
+  app.post("/api/agency/subaccounts/delete", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "অনুমতি নেই।", "Unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const scope = resolveSubAccountScope(claims);
+    if (!scope) {
+      res.status(403).json({ error: tSrv(lang, "অনুমতি নেই।", "Forbidden.") });
+      return;
+    }
+    const id = String(req.body?.id || "").trim();
+    if (!id || id === claims.id) {
+      res.status(400).json({ error: tSrv(lang, "সঠিক সাব-অ্যাকাউন্ট নির্বাচন করুন।", "Select a valid sub-account.") });
+      return;
+    }
+    const target = workspaceStore.accounts.find((a) => a.id === id);
+    if (!target) {
+      res.status(404).json({ error: tSrv(lang, "সাব-অ্যাকাউন্ট পাওয়া যায়নি।", "Sub-account not found.") });
+      return;
+    }
+    if (scope.mode === "tenant") {
+      if (target.ownerAccountId !== scope.ownerId || (target.role === "admin" && !scope.canManageAdmins)) {
+        res.status(403).json({ error: tSrv(lang, "এই সাব-অ্যাকাউন্ট ডিলিট করার অনুমতি নেই।", "Permission denied to delete this sub-account.") });
+        return;
+      }
+    } else {
+      if (target.ownerAccountId || target.role === "user" || target.role === "super_admin" || (target.role === "admin" && !scope.canManageAdmins)) {
+        res.status(403).json({ error: tSrv(lang, "এই অ্যাকাউন্ট ডিলিট করার অনুমতি নেই।", "Permission denied.") });
+        return;
+      }
+    }
+    workspaceStore.accounts = workspaceStore.accounts.filter((a) => a.id !== id);
+    revokeUserRememberSessions({ userId: id });
+    communityStore.moderation.revokedUsers[target.username.toLowerCase()] = Date.now();
+    persistCommunityStore();
+    persistWorkspaceStore();
+    res.json({ ok: true });
+  });
+
+  app.post("/api/agency/subaccounts/revoke-session", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "অনুমতি নেই।", "Unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const scope = resolveSubAccountScope(claims);
+    if (!scope) {
+      res.status(403).json({ error: tSrv(lang, "অনুমতি নেই।", "Forbidden.") });
+      return;
+    }
+    const id = String(req.body?.id || "").trim();
+    const target = workspaceStore.accounts.find((a) => a.id === id);
+    if (!target) {
+      res.status(404).json({ error: tSrv(lang, "অ্যাকাউন্ট পাওয়া যায়নি।", "Account not found.") });
+      return;
+    }
+    const inScope = scope.mode === "tenant"
+      ? target.ownerAccountId === scope.ownerId
+      : (!target.ownerAccountId && (target.role === "staff" || (target.role === "admin" && scope.canManageAdmins)));
+    if (!inScope) {
+      res.status(403).json({ error: tSrv(lang, "অনুমতি নেই।", "Forbidden.") });
+      return;
+    }
+    revokeUserRememberSessions({ userId: target.id });
+    communityStore.moderation.revokedUsers[target.username.toLowerCase()] = Date.now();
+    persistCommunityStore();
+    broadcastTeamEvent({ type: "force_logout", username: target.username.toLowerCase(), reason: tSrv(lang, "মালিক বা অ্যাডমিন আপনার সেশন লগআউট করেছেন।", "Your session was signed out by your agency owner/admin.") });
     res.json({ ok: true });
   });
 
@@ -3871,20 +4270,24 @@ async function startServer() {
     const masterDb = (workspaceStore.workspaces["master"] || {}) as Record<string, unknown>;
     const masterBytes = Buffer.byteLength(JSON.stringify(masterDb || {}), "utf8");
     const rows = workspaceStore.accounts.map((a) => {
-      const isSharedMaster = a.role === "staff" || a.role === "admin" || a.role === "super_admin";
-      const ws = (isSharedMaster ? masterDb : (workspaceStore.workspaces[`acc_${a.id}`] || {})) as Record<string, unknown>;
-      const bytes = isSharedMaster ? 0 : Buffer.byteLength(JSON.stringify(ws || {}), "utf8");
+      const isSharedMaster = !a.ownerAccountId && (a.role === "staff" || a.role === "admin" || a.role === "super_admin");
+      const wKey = isSharedMaster ? "master" : `acc_${a.ownerAccountId || a.id}`;
+      const ws = (isSharedMaster ? masterDb : (workspaceStore.workspaces[wKey] || {})) as Record<string, unknown>;
+      const bytes = isSharedMaster || a.ownerAccountId ? 0 : Buffer.byteLength(JSON.stringify(ws || {}), "utf8");
       const arrLen = (k: string) => (Array.isArray(ws[k]) ? (ws[k] as unknown[]).length : 0);
+      const owner = a.ownerAccountId ? workspaceStore.accounts.find((x) => x.id === a.ownerAccountId) : null;
       return {
         id: a.id,
         userNumber: a.userNumber,
         name: a.name,
         username: a.username,
         role: a.role,
-        plan: a.plan || "Trial",
-        expiryDate: a.expiryDate || "",
+        ownerAccountId: a.ownerAccountId || "",
+        ownerUsername: owner?.username || "",
+        plan: owner ? (owner.plan || a.plan || "Trial") : (a.plan || "Trial"),
+        expiryDate: owner ? (owner.expiryDate || "") : (a.expiryDate || ""),
         status: a.status,
-        subscriptionBypass: Boolean(a.subscriptionBypass),
+        subscriptionBypass: Boolean(owner ? owner.subscriptionBypass : a.subscriptionBypass),
         sharedMaster: isSharedMaster,
         clients: arrLen("customers"),
         works: arrLen("works"),
@@ -3906,6 +4309,249 @@ async function startServer() {
     });
   });
 
+  // Super Admin Real-Time SaaS Analytics & Retention Cohorts
+  app.get("/api/superadmin/analytics", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims || claims.role !== "super_admin") {
+      res.status(403).json({ error: tSrv(lang, "শুধু সুপার অ্যাডমিন SaaS অ্যানালিটিক্স দেখতে পারবেন।", "Only Super Admin can view SaaS analytics.") });
+      return;
+    }
+    const now = Date.now();
+    const todayS = new Date(now).toISOString().slice(0, 10);
+    const msDay = 86400000;
+    const masterDb = (workspaceStore.workspaces["master"] || {}) as Record<string, unknown>;
+    const nonSuper = workspaceStore.accounts.filter((a) => !a.ownerAccountId && a.role !== "super_admin" && a.username !== "admin");
+    const subAccountsTotal = workspaceStore.accounts.filter((a) => Boolean(a.ownerAccountId)).length;
+    const lastSeenMap = new Map<string, number>();
+    workspaceStore.accounts.forEach((a) => {
+      const parsedLogin = a.lastLogin && a.lastLogin !== "Pending Approval" ? Date.parse(a.lastLogin) : 0;
+      const best = Math.max(Number.isFinite(parsedLogin) ? parsedLogin : 0, Number(a.updatedAt || 0));
+      if (best > 0) lastSeenMap.set(a.id, best);
+    });
+    (communityStore.moderation?.loginAudit || []).forEach((l) => {
+      const acc = workspaceStore.accounts.find((a) => a.username.toLowerCase() === String(l.username || "").toLowerCase());
+      if (acc && l.ts > (lastSeenMap.get(acc.id) || 0)) lastSeenMap.set(acc.id, l.ts);
+    });
+    (workspaceStore.rememberSessions || []).forEach((s) => {
+      if (s.userId && s.createdAt > (lastSeenMap.get(s.userId) || 0)) lastSeenMap.set(s.userId, s.createdAt);
+    });
+
+    const approvedReqs = (workspaceStore.subscriptionRequests || []).filter((r) => r.status === "approved" && Number(r.price) > 0);
+    const paidUserIds = new Set(approvedReqs.map((r) => r.userId));
+    const totalRevenue = approvedReqs.reduce((s, r) => s + (Number(r.price) || 0), 0);
+    const ymNow = todayS.slice(0, 7);
+    const monthRevenue = approvedReqs
+      .filter((r) => new Date(r.createdAt || 0).toISOString().slice(0, 7) === ymNow)
+      .reduce((s, r) => s + (Number(r.price) || 0), 0);
+
+    let activeToday = 0;
+    let active7d = 0;
+    let paidUsers = 0;
+    let trialUsers = 0;
+    let bypassUsers = 0;
+    let expiredUsers = 0;
+
+    const cohortExpiring3d: Array<Record<string, unknown>> = [];
+    const cohortInactive14d: Array<Record<string, unknown>> = [];
+    const cohortPowerUsers: Array<Record<string, unknown>> = [];
+    const cohortTrialActive: Array<Record<string, unknown>> = [];
+
+    nonSuper.forEach((a) => {
+      const isShared = !a.ownerAccountId && (a.role === "staff" || a.role === "admin");
+      const ws = (isShared ? masterDb : (workspaceStore.workspaces[`acc_${a.ownerAccountId || a.id}`] || {})) as Record<string, unknown>;
+      const worksCount = Array.isArray(ws.works) ? ws.works.length : 0;
+      const clientsCount = Array.isArray(ws.customers) ? ws.customers.length : 0;
+      const paymentsCount = Array.isArray(ws.payments) ? ws.payments.length : 0;
+      const wsUpdated = Number((ws._serverUpdatedAt as number) || 0);
+      const lastActive = Math.max(lastSeenMap.get(a.id) || 0, wsUpdated, a.updatedAt || 0);
+      const daysIdle = Math.floor((now - lastActive) / msDay);
+      if (daysIdle <= 0 || new Date(lastActive).toISOString().slice(0, 10) === todayS) activeToday++;
+      if (daysIdle <= 7) active7d++;
+
+      const plan = String(a.plan || "Trial");
+      const expStr = String(a.expiryDate || "").trim();
+      let daysLeft: number | null = null;
+      if (expStr && /^\d{4}-\d{2}-\d{2}$/.test(expStr) && plan !== "Lifetime") {
+        daysLeft = Math.ceil((new Date(`${expStr}T23:59:59`).getTime() - now) / msDay);
+      }
+      const isExpired = a.status !== "suspended" && !a.subscriptionBypass && daysLeft !== null && daysLeft < 0;
+      if (a.subscriptionBypass) bypassUsers++;
+      else if (isExpired) expiredUsers++;
+      else if (plan === "Trial") trialUsers++;
+      else paidUsers++;
+
+      const entry = {
+        id: a.id,
+        userNumber: a.userNumber,
+        name: a.name,
+        username: a.username,
+        phone: a.phone || "",
+        email: a.email || "",
+        role: a.role,
+        plan,
+        expiryDate: expStr,
+        daysLeft,
+        daysIdle,
+        lastActive,
+        worksCount,
+        clientsCount,
+        paymentsCount,
+      };
+      if (!a.subscriptionBypass && a.status === "active" && daysLeft !== null && daysLeft >= 0 && daysLeft <= 3) {
+        cohortExpiring3d.push(entry);
+      }
+      if (a.status === "active" && daysIdle >= 14) {
+        cohortInactive14d.push(entry);
+      }
+      if (a.status === "active" && (worksCount >= 5 || clientsCount >= 3 || paidUserIds.has(a.id))) {
+        cohortPowerUsers.push(entry);
+      }
+      if (a.status === "active" && !a.subscriptionBypass && plan === "Trial" && !isExpired) {
+        cohortTrialActive.push(entry);
+      }
+    });
+
+    cohortExpiring3d.sort((a, b) => Number(a.daysLeft ?? 99) - Number(b.daysLeft ?? 99));
+    cohortInactive14d.sort((a, b) => Number(b.daysIdle || 0) - Number(a.daysIdle || 0));
+    cohortPowerUsers.sort((a, b) => Number(b.worksCount || 0) - Number(a.worksCount || 0));
+
+    const trialTotalBase = Math.max(1, nonSuper.length);
+    const trialToPaidPct = Math.round((paidUserIds.size / trialTotalBase) * 100);
+    const arpu = paidUserIds.size > 0 ? Math.round(totalRevenue / paidUserIds.size) : 0;
+
+    res.json({
+      ok: true,
+      summary: {
+        totalUsers: nonSuper.length,
+        subAccountsTotal,
+        activeToday,
+        active7d,
+        paidUsers,
+        trialUsers,
+        bypassUsers,
+        expiredUsers,
+        expiringSoon3d: cohortExpiring3d.length,
+        inactive14d: cohortInactive14d.length,
+        powerUsersCount: cohortPowerUsers.length,
+        trialToPaidPct,
+        arpu,
+        totalRevenue,
+        monthRevenue,
+        emailConfigured: isEmailVerificationConfigured(),
+      },
+      cohorts: {
+        expiring3d: cohortExpiring3d,
+        inactive14d: cohortInactive14d,
+        powerUsers: cohortPowerUsers.slice(0, 40),
+        trialActive: cohortTrialActive,
+      },
+    });
+  });
+
+  // Super Admin Targeted Broadcast (In-App Notification + DM + Optional Email)
+  app.post("/api/superadmin/targeted-broadcast", async (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims || claims.role !== "super_admin") {
+      res.status(403).json({ error: tSrv(lang, "শুধু সুপার অ্যাডমিন টার্গেটেড ব্রডকাস্ট পাঠাতে পারবেন।", "Only Super Admin can send targeted broadcasts.") });
+      return;
+    }
+    const cohort = String(req.body?.cohort || "expiring3d").trim();
+    const title = String(req.body?.title || "Ads Hisab Pro Update").trim().slice(0, 120);
+    const message = String(req.body?.message || "").trim().slice(0, 1200);
+    const sendEmail = Boolean(req.body?.sendEmail);
+    const customIds = Array.isArray(req.body?.userIds) ? new Set(req.body.userIds.map((x: unknown) => String(x))) : null;
+    if (!message) {
+      res.status(400).json({ error: tSrv(lang, "ব্রডকাস্ট মেসেজ লিখুন।", "Broadcast message is required.") });
+      return;
+    }
+
+    const now = Date.now();
+    const msDay = 86400000;
+    const masterDb = (workspaceStore.workspaces["master"] || {}) as Record<string, unknown>;
+    const nonSuper = workspaceStore.accounts.filter((a) => !a.ownerAccountId && a.role !== "super_admin" && a.username !== "admin" && a.status !== "suspended");
+    const targets = nonSuper.filter((a) => {
+      if (customIds && customIds.size > 0) return customIds.has(a.id);
+      const isShared = !a.ownerAccountId && (a.role === "staff" || a.role === "admin");
+      const ws = (isShared ? masterDb : (workspaceStore.workspaces[`acc_${a.ownerAccountId || a.id}`] || {})) as Record<string, unknown>;
+      const worksCount = Array.isArray(ws.works) ? ws.works.length : 0;
+      const parsedLogin = a.lastLogin && a.lastLogin !== "Pending Approval" ? Date.parse(a.lastLogin) : 0;
+      const lastActive = Math.max(Number.isFinite(parsedLogin) ? parsedLogin : 0, Number((ws._serverUpdatedAt as number) || 0), Number(a.updatedAt || 0));
+      const daysIdle = Math.floor((now - lastActive) / msDay);
+      const expStr = String(a.expiryDate || "").trim();
+      const daysLeft = expStr && /^\d{4}-\d{2}-\d{2}$/.test(expStr) && a.plan !== "Lifetime"
+        ? Math.ceil((new Date(`${expStr}T23:59:59`).getTime() - now) / msDay)
+        : null;
+      if (cohort === "expiring3d") return !a.subscriptionBypass && daysLeft !== null && daysLeft >= 0 && daysLeft <= 3;
+      if (cohort === "inactive14d") return daysIdle >= 14;
+      if (cohort === "trial") return !a.subscriptionBypass && (a.plan || "Trial") === "Trial" && (daysLeft === null || daysLeft >= 0);
+      if (cohort === "power_users") return worksCount >= 5;
+      if (cohort === "expired") return !a.subscriptionBypass && daysLeft !== null && daysLeft < 0;
+      return true;
+    });
+
+    if (!targets.length) {
+      res.status(404).json({ error: tSrv(lang, "নির্বাচিত সেগমেন্টে কোনো ইউজার পাওয়া যায়নি।", "No matching users found in selected segment.") });
+      return;
+    }
+
+    const time = fmtSrvTime("en", now);
+    const fullText = title ? `${title}: ${message}` : message;
+    targets.forEach((a) => {
+      communityStore.notifications.unshift({
+        id: `tbc_n_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        toUsername: a.username.toLowerCase(),
+        kind: "subscription_request",
+        text: `📣 ${fullText.slice(0, 175)}`,
+        fromName: claims.name || "Super Admin",
+        fromUsername: claims.username || "admin",
+        read: false,
+        ts: now,
+        time,
+      });
+      communityStore.dms.unshift({
+        id: `tbc_dm_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        fromUsername: claims.username || "admin",
+        fromName: claims.name || "Super Admin",
+        fromRole: "super_admin",
+        toUsername: a.username.toLowerCase(),
+        toName: a.name,
+        text: `📣 *${title}*\n${message}`,
+        read: false,
+        ts: now,
+        time,
+      });
+    });
+    communityStore.notifications = communityStore.notifications.slice(0, 250);
+    communityStore.dms = communityStore.dms.slice(0, 400);
+    persistCommunityStore();
+    broadcastCommunity();
+    broadcastTeamEvent({ type: "targeted_broadcast", cohort, usernames: targets.map((t) => t.username) });
+
+    let emailedCount = 0;
+    let emailError = "";
+    if (sendEmail && isEmailVerificationConfigured()) {
+      const safeTitle = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const safeMsg = message.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+      for (const a of targets.slice(0, 25)) {
+        const em = String(a.email || "").trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) continue;
+        const mailRes = await sendServerEmail({
+          toEmail: em,
+          subject: title,
+          textBody: `${title}\n\n${message}`,
+          html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:22px;border:1px solid #e2e8f0;border-radius:14px;background:#fff"><h2 style="margin:0 0 10px;color:#1e293b">${safeTitle}</h2><p style="color:#334155;font-size:14px;line-height:1.6">${safeMsg}</p></div>`,
+          lang,
+        });
+        if (mailRes.ok) emailedCount++;
+        else if (!emailError) emailError = mailRes.error || "";
+      }
+    }
+
+    res.json({ ok: true, sentCount: targets.length, emailedCount, emailError });
+  });
+
   // 1) User Workspace Inspector & Single-User Backup/Restore
   app.get("/api/superadmin/user-workspace/:userId", (req, res) => {
     const lang = reqLang(req);
@@ -3922,8 +4568,10 @@ async function startServer() {
       res.status(404).json({ error: tSrv(lang, "ইউজার পাওয়া যায়নি।", "User not found.") });
       return;
     }
-    const isShared = !acc || acc.role === "staff" || acc.role === "admin" || acc.role === "super_admin";
-    const wKey = isShared ? "master" : `acc_${acc!.id}`;
+    const isShared = !acc || (!acc.ownerAccountId && (acc.role === "staff" || acc.role === "admin" || acc.role === "super_admin"));
+    const rootTenantId = acc ? (acc.ownerAccountId || acc.id) : "master";
+    const ownerAcc = acc?.ownerAccountId ? workspaceStore.accounts.find((a) => a.id === acc.ownerAccountId) : (acc && !isShared ? acc : null);
+    const wKey = isShared ? "master" : `acc_${rootTenantId}`;
     const ws = (workspaceStore.workspaces[wKey] || {}) as Record<string, unknown>;
     const rawStr = JSON.stringify(ws || {});
     const customers = Array.isArray(ws.customers) ? (ws.customers as Record<string, unknown>[]) : [];
@@ -3931,6 +4579,10 @@ async function startServer() {
     const payments = Array.isArray(ws.payments) ? (ws.payments as Record<string, unknown>[]) : [];
     const cards = Array.isArray(ws.cards) ? (ws.cards as Record<string, unknown>[]) : [];
     const expenses = Array.isArray(ws.expenses) ? (ws.expenses as Record<string, unknown>[]) : [];
+    const activityLogs = Array.isArray(ws.activityLogs) ? (ws.activityLogs as Record<string, unknown>[]) : [];
+    const subAccounts = isShared
+      ? workspaceStore.accounts.filter((a) => !a.ownerAccountId && (a.role === "admin" || a.role === "staff")).map(sanitizeAccountForClient)
+      : workspaceStore.accounts.filter((a) => a.ownerAccountId === rootTenantId).map(sanitizeAccountForClient);
     const totalUsd = works.reduce((s, w) => s + (Number(w.actualDollar) || 0), 0);
     const totalPaid = payments.filter((p) => p.approvalStatus !== "pending" && p.type !== "refund").reduce((s, p) => s + (Number(p.amount) || 0), 0);
     res.json({
@@ -3939,6 +4591,8 @@ async function startServer() {
       sharedMaster: isShared,
       storageKb: Number((Buffer.byteLength(rawStr, "utf8") / 1024).toFixed(1)),
       account: acc ? sanitizeAccountForClient(acc) : buildSuperAdminAccountPayload(),
+      ownerAccount: ownerAcc ? sanitizeAccountForClient(ownerAcc) : null,
+      subAccounts,
       summary: {
         agencyName: String((ws.agency as Record<string, unknown> | undefined)?.name || ""),
         clients: customers.length,
@@ -3946,10 +4600,12 @@ async function startServer() {
         payments: payments.length,
         cards: cards.length,
         expenses: expenses.length,
+        subAccountsCount: subAccounts.length,
         totalUsd: Math.round(totalUsd * 100) / 100,
         totalPaid: Math.round(totalPaid * 100) / 100,
         topClients: customers.slice(0, 8).map((c) => ({ id: c.id, name: c.name, phone: c.phone || "", stage: c.stage || "Active" })),
-        recentWorks: [...works].slice(-8).reverse().map((w) => ({ date: w.date || "", name: w.name || "", platform: w.platform || "Meta", dollar: Number(w.actualDollar || w.dollar || 0), status: w.status || "running" })),
+        recentWorks: [...works].slice(-8).reverse().map((w) => ({ date: w.date || "", name: w.name || "", platform: w.platform || "Meta", dollar: Number(w.actualDollar || w.dollar || 0), status: w.status || "running", staffName: w.staffName || w.createdByName || "" })),
+        recentLogs: activityLogs.slice(0, 25),
       },
       db: ws,
     });
@@ -3973,7 +4629,7 @@ async function startServer() {
       res.status(400).json({ error: tSrv(lang, "সঠিক JSON ডেটা দিন।", "Provide a valid workspace db object.") });
       return;
     }
-    const wKey = (!acc || acc.role === "staff" || acc.role === "admin" || acc.role === "super_admin") ? "master" : `acc_${acc.id}`;
+    const wKey = (!acc || (!acc.ownerAccountId && (acc.role === "staff" || acc.role === "admin" || acc.role === "super_admin"))) ? "master" : `acc_${acc.ownerAccountId || acc.id}`;
     workspaceStore.workspaces[wKey] = {
       ...(incomingDb as Record<string, unknown>),
       _serverUpdatedAt: Date.now(),
@@ -5230,6 +5886,117 @@ async function startServer() {
     }
   });
 
+  // Live Google Ads REST API v18 Insights Proxy (strictly pinned to googleads.googleapis.com)
+  app.post("/api/google-ads/sync", async (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "অনুমতি নেই। আগে লগইন করুন।", "Unauthorized. Please log in first.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const cleanCid = String(req.body?.customerId || "").replace(/\D/g, "");
+    if (!/^\d{8,14}$/.test(cleanCid)) {
+      res.status(400).json({ error: tSrv(lang, "সঠিক Google Ads Customer ID দিন (যেমন: 123-456-7890)।", "Enter a valid Google Ads Customer ID (e.g., 123-456-7890).") });
+      return;
+    }
+    const accessToken = (typeof req.body?.accessToken === "string" && req.body.accessToken.trim()) || "";
+    const devToken = (typeof req.body?.developerToken === "string" && req.body.developerToken.trim()) || String(process.env.GOOGLE_ADS_DEVELOPER_TOKEN || "").trim();
+    if (!accessToken || !devToken) {
+      res.status(400).json({
+        error: tSrv(
+          lang,
+          "Google Ads OAuth Access Token ও Developer Token প্রয়োজন (অথবা নিচে Google Ads CSV / রিপোর্ট পেস্ট ইমপোর্ট ব্যবহার করুন)।",
+          "Google Ads OAuth Access Token and Developer Token are required (or use Google Ads CSV paste import below)."
+        ),
+      });
+      return;
+    }
+    const loginCid = String(req.body?.loginCustomerId || "").replace(/\D/g, "");
+    const presetMap: Record<string, string> = {
+      TODAY: "TODAY",
+      YESTERDAY: "YESTERDAY",
+      LAST_7_DAYS: "LAST_7_DAYS",
+      LAST_30_DAYS: "LAST_30_DAYS",
+      THIS_MONTH: "THIS_MONTH",
+    };
+    const rawPreset = String(req.body?.datePreset || "LAST_7_DAYS").toUpperCase();
+    const gaqlPreset = presetMap[rawPreset] || "LAST_7_DAYS";
+    const gaql = `SELECT campaign.id, campaign.name, campaign.status, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions, metrics.conversions_value, segments.date FROM campaign WHERE segments.date DURING ${gaqlPreset} AND metrics.cost_micros > 0 ORDER BY metrics.cost_micros DESC LIMIT 40`;
+
+    try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${accessToken}`,
+        "developer-token": devToken,
+      };
+      if (/^\d{8,14}$/.test(loginCid)) {
+        headers["login-customer-id"] = loginCid;
+      }
+      const gRes = await fetch(`https://googleads.googleapis.com/v18/customers/${cleanCid}/googleAds:searchStream`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ query: gaql }),
+        signal: AbortSignal.timeout(12000),
+      });
+      const rawJson = await gRes.json().catch(() => ({})) as unknown;
+      if (!gRes.ok) {
+        const errObj = Array.isArray(rawJson) ? rawJson[0] : rawJson;
+        const msg = (errObj as { error?: { message?: string } })?.error?.message || `Google Ads API HTTP ${gRes.status}`;
+        res.status(gRes.status >= 400 ? gRes.status : 502).json({ error: msg });
+        return;
+      }
+      const batches = Array.isArray(rawJson) ? rawJson : [rawJson];
+      const byCamp = new Map<string, { campaignId: string; campaignName: string; spend: number; impressions: number; clicks: number; results: number; revenueUsd: number; dateStart: string; dateStop: string; status: string }>();
+      batches.forEach((b) => {
+        const results = (b as { results?: Array<Record<string, unknown>> })?.results;
+        if (!Array.isArray(results)) return;
+        results.forEach((row) => {
+          const camp = (row.campaign || {}) as Record<string, unknown>;
+          const met = (row.metrics || {}) as Record<string, unknown>;
+          const seg = (row.segments || {}) as Record<string, unknown>;
+          const cid = String(camp.id || "");
+          const name = String(camp.name || "Google Campaign");
+          const dt = String(seg.date || new Date().toISOString().slice(0, 10));
+          const key = cid || name;
+          const prev = byCamp.get(key) || {
+            campaignId: cid,
+            campaignName: name,
+            spend: 0,
+            impressions: 0,
+            clicks: 0,
+            results: 0,
+            revenueUsd: 0,
+            dateStart: dt,
+            dateStop: dt,
+            status: String(camp.status || "ENABLED").toLowerCase() === "paused" ? "paused" : "running",
+          };
+          prev.spend += Number(met.costMicros ?? met.cost_micros ?? 0) / 1_000_000;
+          prev.impressions += Number(met.impressions || 0);
+          prev.clicks += Number(met.clicks || 0);
+          prev.results += Number(met.conversions || 0);
+          prev.revenueUsd += Number(met.conversionsValue ?? met.conversions_value ?? 0);
+          if (dt && dt < prev.dateStart) prev.dateStart = dt;
+          if (dt && dt > prev.dateStop) prev.dateStop = dt;
+          byCamp.set(key, prev);
+        });
+      });
+      const rows = Array.from(byCamp.values()).map((r) => ({
+        ...r,
+        spend: Number(r.spend.toFixed(2)),
+        results: Number(r.results.toFixed(2)),
+        revenueUsd: Number(r.revenueUsd.toFixed(2)),
+      }));
+      res.json({ ok: true, customerId: cleanCid, datePreset: gaqlPreset, rows });
+    } catch (err: unknown) {
+      res.status(502).json({ error: err instanceof Error ? err.message : tSrv(lang, "Google Ads API সংযোগ ব্যর্থ।", "Google Ads API connection failed.") });
+    }
+  });
+
   // SSRF-Protected Server-Side WhatsApp Gateway Relay
   app.post("/api/wa/send", async (req, res) => {
     const lang = reqLang(req);
@@ -5337,6 +6104,34 @@ async function startServer() {
     persistWorkspaceStore();
   }
 
+  function parseMobileBankingSms(rawSmsInput: string, senderHint = "") {
+    const bnMap: Record<string, string> = { "০": "0", "১": "1", "২": "2", "৩": "3", "৪": "4", "৫": "5", "৬": "6", "৭": "7", "৮": "8", "৯": "9" };
+    const normSms = String(rawSmsInput || "").replace(/[০-৯]/g, (d) => bnMap[d] || d).trim().slice(0, 700);
+    const hintText = `${senderHint} ${normSms}`;
+    let method = "";
+    if (/nagad/i.test(hintText)) method = "Nagad";
+    else if (/rocket|dbbl/i.test(hintText)) method = "Rocket";
+    else if (/upay/i.test(hintText)) method = "Upay";
+    else if (/bkash/i.test(hintText)) method = "bKash";
+
+    const looksIncoming = /received|money\s+received|cash[-\s]?in|payment\s+received|send\s+money\s+received|টাকা.*পেয়েছেন|ক্যাশ\s*ইন/i.test(normSms);
+    let trxId = "";
+    let amount = 0;
+    let senderPhone = "";
+    const txMatch = normSms.match(/(?:Trx\s*ID|Txn\s*ID|Transaction\s*ID|TrxId|TxnId|TxID)\s*[:#-]?\s*([A-Z0-9]{6,30})/i);
+    if (txMatch?.[1]) trxId = txMatch[1].trim().slice(0, 60);
+
+    const amtMatch = normSms.match(/(?:Amount\s*[:#-]?\s*)?(?:Tk|BDT|৳|টাকা)\.?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i)
+      || normSms.match(/([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(?:Tk|BDT|৳|টাকা)/i);
+    if (amtMatch?.[1]) amount = Number(amtMatch[1].replace(/,/g, ""));
+
+    const phMatch = normSms.match(/(?:from|Sender|প্রেরক)\s*[:#-]?\s*(\+?8801[3-9]\d{8}|01[3-9]\d{8})/i)
+      || normSms.match(/(\+?8801[3-9]\d{8}|01[3-9]\d{8})/);
+    if (phMatch?.[1]) senderPhone = phMatch[1].trim();
+
+    return { normSms, looksIncoming, trxId, amount, method: method || "bKash", senderPhone };
+  }
+
   // Automated Payment Gateway Webhook (bKash / Nagad / SSLCommerz / SMS Forwarder)
   app.post("/api/webhooks/payment", (req, res) => {
     const expectedSecret = getActiveWebhookSecret();
@@ -5348,37 +6143,21 @@ async function startServer() {
     }
     const rawSms = String(
       req.body?.message ?? req.body?.text ?? req.body?.content ?? req.body?.msg ?? req.body?.body ?? req.body?.sms ?? ""
-    ).trim().slice(0, 600);
+    ).trim().slice(0, 700);
     const smsSenderHint = String(req.body?.from || req.body?.sender || "").trim();
+    const parsed = parseMobileBankingSms(rawSms, smsSenderHint);
 
     let trxId = String(req.body?.trxId || req.body?.transaction_id || "").trim().slice(0, 60);
     let amount = Number(req.body?.amount || 0);
     let method = String(req.body?.method || req.body?.gateway || req.body?.provider || "").trim().slice(0, 30);
     let senderPhone = String(req.body?.senderPhone || req.body?.phone || "").trim().slice(0, 30);
 
-    if (rawSms && (!trxId || !(amount > 0))) {
-      const looksIncoming = /received|money\s+received|cash[-\s]?in|payment\s+received/i.test(rawSms);
-      if (looksIncoming) {
-        if (!trxId) {
-          const txMatch = rawSms.match(/(?:Trx\s*ID|Txn\s*ID|Transaction\s*ID|TrxId|TxnId)\s*[:#-]?\s*([A-Z0-9]{6,30})/i);
-          if (txMatch?.[1]) trxId = txMatch[1].trim().slice(0, 60);
-        }
-        if (!(amount > 0)) {
-          const amtMatch = rawSms.match(/(?:Amount\s*[:#-]?\s*)?(?:Tk|BDT|৳)\.?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i);
-          if (amtMatch?.[1]) amount = Number(amtMatch[1].replace(/,/g, ""));
-        }
-        if (!senderPhone) {
-          const phMatch = rawSms.match(/(?:from|Sender)\s*[:#-]?\s*(\+?8801[3-9]\d{8}|01[3-9]\d{8})/i);
-          if (phMatch?.[1]) senderPhone = phMatch[1].trim();
-        }
-      }
+    if (rawSms && parsed.looksIncoming) {
+      if (!trxId && parsed.trxId) trxId = parsed.trxId;
+      if (!(amount > 0) && parsed.amount > 0) amount = parsed.amount;
+      if (!senderPhone && parsed.senderPhone) senderPhone = parsed.senderPhone;
     }
-    if (!method) {
-      const hintText = `${smsSenderHint} ${rawSms}`;
-      if (/nagad/i.test(hintText)) method = "Nagad";
-      else if (/rocket|dbbl/i.test(hintText)) method = "Rocket";
-      else method = "bKash";
-    }
+    if (!method) method = parsed.method || "bKash";
     const customerName = String(req.body?.customerName || req.body?.name || "Gateway Client").trim().slice(0, 80);
     const note = String(req.body?.note || (rawSms ? rawSms.slice(0, 200) : "Automated Gateway Webhook")).trim().slice(0, 200);
     if (!trxId || !(amount > 0)) {
@@ -5433,8 +6212,9 @@ async function startServer() {
   app.get("/api/webhooks/payment", (req, res) => {
     const lang = reqLang(req);
     const claims = extractBearer(req);
-    if (!claims || (claims.role !== "super_admin" && claims.role !== "admin")) {
-      res.status(403).json({ error: tSrv(lang, "শুধু অ্যাডমিন ওয়েবহুক পেমেন্ট দেখতে পারবেন।", "Only Admin can view webhook payments.") });
+    const callerAcc = claims && claims.id !== "legacy-super-admin" ? workspaceStore.accounts.find((a) => a.id === claims.id) : null;
+    if (!claims || (claims.role !== "super_admin" && !(claims.role === "admin" && !callerAcc?.ownerAccountId))) {
+      res.status(403).json({ error: tSrv(lang, "শুধু প্ল্যাটফর্ম অ্যাডমিন ওয়েবহুক পেমেন্ট দেখতে পারবেন।", "Only Platform Admin can view webhook payments.") });
       return;
     }
     res.json({ ok: true, payments: workspaceStore.webhookPayments });
@@ -5481,7 +6261,8 @@ async function startServer() {
   app.post("/api/webhooks/payment/claim", (req, res) => {
     const lang = reqLang(req);
     const claims = extractBearer(req);
-    if (!claims || (claims.role !== "super_admin" && claims.role !== "admin")) {
+    const callerAcc = claims && claims.id !== "legacy-super-admin" ? workspaceStore.accounts.find((a) => a.id === claims.id) : null;
+    if (!claims || (claims.role !== "super_admin" && !(claims.role === "admin" && !callerAcc?.ownerAccountId))) {
       res.status(403).json({ error: tSrv(lang, "অনুমতি নেই।", "Unauthorized.") });
       return;
     }
@@ -5500,6 +6281,78 @@ async function startServer() {
     item.claimedBy = claims.username;
     persistWorkspaceStore();
     res.json({ ok: true, payment: item });
+  });
+
+  // Super Admin 1-Click SMS Paste -> Parse -> Store Verified Webhook & Auto-Activate Matching Subscription
+  app.post("/api/superadmin/sms-payment-verify", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims || claims.role !== "super_admin") {
+      res.status(403).json({ error: tSrv(lang, "শুধু সুপার অ্যাডমিন SMS পেমেন্ট অটো-ভেরিফাই করতে পারবেন।", "Only Super Admin can auto-verify SMS payments.") });
+      return;
+    }
+    const rawSms = String(req.body?.rawSms || req.body?.message || "").trim().slice(0, 700);
+    const parsed = parseMobileBankingSms(rawSms, String(req.body?.method || ""));
+    const trxId = String(req.body?.trxId || parsed.trxId || "").trim().slice(0, 60);
+    const amount = Number(req.body?.amount || parsed.amount || 0);
+    const method = String(req.body?.method || parsed.method || "bKash").trim().slice(0, 30);
+    const senderPhone = String(req.body?.senderPhone || parsed.senderPhone || "").trim().slice(0, 30);
+    const customerName = String(req.body?.customerName || "SMS Verified Payment").trim().slice(0, 80);
+
+    if (!trxId || !(amount > 0)) {
+      res.status(400).json({ error: tSrv(lang, "SMS থেকে TrxID ও টাকার পরিমাণ পাওয়া যায়নি। আসল bKash/Nagad SMS পেস্ট করুন।", "Could not extract TrxID and positive amount from SMS.") });
+      return;
+    }
+    let item = workspaceStore.webhookPayments.find((p) => p.trxId.toLowerCase() === trxId.toLowerCase());
+    let duplicate = false;
+    if (item) {
+      duplicate = true;
+    } else {
+      item = {
+        id: `wh_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+        trxId,
+        amount,
+        method,
+        senderPhone,
+        customerName,
+        note: rawSms ? rawSms.slice(0, 200) : `Admin SMS Verified (${method})`,
+        source: "verified_gateway",
+        status: "verified",
+        ts: Date.now(),
+        time: fmtSrvTime("en"),
+      };
+      workspaceStore.webhookPayments.unshift(item);
+      workspaceStore.webhookPayments = workspaceStore.webhookPayments.slice(0, 120);
+    }
+
+    const autoMatch = item.status === "verified"
+      ? tryAutoActivateFromVerifiedPayment(item, {
+          username: typeof req.body?.username === "string" ? req.body.username : undefined,
+          userId: typeof req.body?.userId === "string" ? req.body.userId : undefined,
+          planKey: typeof req.body?.planKey === "string" ? req.body.planKey : undefined,
+          subscriptionRequestId: typeof req.body?.subscriptionRequestId === "string" ? req.body.subscriptionRequestId : undefined,
+        })
+      : { matched: false };
+
+    pushWebhookLog(req, {
+      status: duplicate ? "duplicate" : "ok",
+      httpStatus: 200,
+      method,
+      trxId,
+      amount,
+      summary: autoMatch.matched
+        ? `Admin SMS auto-activated ${autoMatch.request?.username || ""}`
+        : `Admin SMS verified & stored (${trxId})`,
+    });
+    persistWorkspaceStore();
+    res.json({
+      ok: true,
+      duplicate,
+      parsed: { trxId, amount, method, senderPhone },
+      payment: item,
+      autoActivatedSubscription: autoMatch.matched,
+      subscriptionRequest: autoMatch.request || null,
+    });
   });
 
   app.get("/api/community", (req, res) => {

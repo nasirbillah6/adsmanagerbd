@@ -10,7 +10,7 @@
 <meta property="og:title" content="Ads হিসাব ম্যানেজার Pro">
 <meta property="og:description" content="Manage Meta, Google, YouTube & TikTok Ads clients, USD cards, billing, P&L, and 1-click WhatsApp broadcasts.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="./style.css?v=82-65" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-65';}">
+<link rel="stylesheet" href="./style.css?v=82-72" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-72';}">
 <script>if(location.protocol!=='file:'){var _m=document.createElement('link');_m.rel='manifest';_m.href='./manifest.json';document.head.appendChild(_m);}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%233157e8'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial' font-size='24' font-weight='bold'%3EAds%3C/text%3E%3C/svg%3E">
 <style>
@@ -509,14 +509,15 @@
         <div class="field"><label>ইউজারনেম *</label><input id="euUsername" autocomplete="off" required></div>
         <div class="field"><label>ইমেইল</label><input id="euEmail" type="email" autocomplete="off"></div>
         <div class="field"><label>মোবাইল</label><input id="euPhone" autocomplete="off"></div>
-        <div class="field"><label>রোল</label><select id="euRole"><option value="user">User (সাধারণ ইউজার)</option><option value="staff">Staff</option><option value="admin">Admin</option></select></div>
+        <div class="field"><label>রোল</label><select id="euRole"><option value="user">User (এজেন্সি ওনার)</option><option value="staff">Staff / Officer</option><option value="admin">Admin</option></select></div>
         <div class="field"><label>স্ট্যাটাস</label><select id="euStatus"><option value="active">Active</option><option value="pending">Pending Approval</option><option value="suspended">Suspended</option></select></div>
+        <div class="field" id="euOwnerWrap" style="grid-column:1 / -1;display:none"><label>🏢 কোন এজেন্সির অধীনে? (Owner / Tenant)</label><select id="euOwnerAccount"><option value="">🛡️ আমার অফিস / মাস্টার এজেন্সি (Master)</option></select></div>
         <div class="field"><label>প্ল্যান</label><select id="euPlan" onchange="autoFillPlanExpiry('euPlan','euExpiry')"><option value="Trial">Trial (৭ দিন ফ্রি)</option><option value="Daily">Daily (১ দিন)</option><option value="Weekly">Weekly (৭ দিন)</option><option value="Monthly">Monthly (৩০ দিন)</option><option value="Yearly">Yearly (৩৬৫ দিন)</option><option value="Lifetime">Lifetime (আজীবন)</option></select></div>
         <div class="field"><label>মেয়াদ শেষের তারিখ</label><input id="euExpiry" type="date"></div>
         <label class="perm-item" style="grid-column:1 / -1;padding:8px 10px;border-radius:8px;background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.3)"><input type="checkbox" id="euFreeBypass"> 🆓 ফ্রি অনুমতি (কোনো সাবস্ক্রিপশন ছাড়াই সবসময় চলবে)</label>
       </div>
       <div class="field"><label>নতুন পাসওয়ার্ড (খালি রাখলে বদলাবে না)</label><div class="password-container"><input id="euNewPass" type="password" autocomplete="new-password" placeholder="কমপক্ষে ৬ অক্ষর" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('euNewPass', this)">👁</button></div></div>
-      <div id="euPermsWrap" class="field"><label>স্টাফ পারমিশন:</label><div class="perm-grid"><label class="perm-item"><input type="checkbox" id="euPermDel"> ডেটা ডিলিট</label><label class="perm-item"><input type="checkbox" id="euPermEdit"> এডিট</label><label class="perm-item"><input type="checkbox" id="euPermPay"> পেমেন্ট ও বকেয়া</label><label class="perm-item"><input type="checkbox" id="euPermExp"> অফিস খরচ</label></div></div>
+      <div id="euPermsWrap" class="field"><label>স্টাফ / সাব-অ্যাডমিন পারমিশন:</label><div class="perm-grid"><label class="perm-item"><input type="checkbox" id="euPermDel"> ডেটা ডিলিট</label><label class="perm-item"><input type="checkbox" id="euPermEdit"> এডিট</label><label class="perm-item"><input type="checkbox" id="euPermPay"> পেমেন্ট ও বকেয়া</label><label class="perm-item"><input type="checkbox" id="euPermExp"> অফিস খরচ</label></div></div>
       <button type="submit" style="width:100%">পরিবর্তন সেভ করুন</button>
     </form>
   </div>
@@ -1457,36 +1458,130 @@
   </div>
 </div>
 
-<!-- MODAL: LIVE META MARKETING API SYNC -->
+<!-- MODAL: LIVE META & GOOGLE ADS SYNC (API + CSV) -->
 <div class="modal-overlay" id="metaSyncModal">
-  <div class="modal-box" style="max-width:780px">
+  <div class="modal-box" style="max-width:860px">
     <div class="modal-head">
-      <h3>📘 লাইভ Meta Ads (Graph API) ক্যাম্পেইন সিঙ্ক</h3>
+      <h3>📡 Meta &amp; Google Ads লাইভ ডেটা সিঙ্ক (API + CSV)</h3>
       <button type="button" class="modal-close" onclick="closeModal('metaSyncModal')">✕</button>
     </div>
-    <p class="muted" style="margin:0 0 12px;font-size:12.5px">সরাসরি আপনার Meta Ad Account থেকে আজকের বা নির্দিষ্ট সময়ের Spend, Impressions, Clicks, Results ও ROAS টেনে এনে <strong>কাজের হিসাবে</strong> যুক্ত করুন।</p>
-    <div class="grid">
-      <div class="field"><label>সেভ করা Meta অ্যাকাউন্ট বাছুন</label><select id="metaSavedAccSelect" onchange="if(this.value && $('metaAdAccInput')) $('metaAdAccInput').value = this.value"><option value="">-- অ্যাকাউন্ট বাছুন অথবা নিচে লিখুন --</option></select></div>
-      <div class="field"><label>Meta Ad Account ID *</label><input id="metaAdAccInput" placeholder="যেমন: act_123456789012"></div>
-      <div class="field"><label>সময়কাল (Date Preset)</label>
-        <select id="metaDatePreset">
-          <option value="today">আজকে (Today)</option>
-          <option value="yesterday">গতকাল (Yesterday)</option>
-          <option value="last_7d">গত ৭ দিন</option>
-          <option value="last_30d">গত ৩০ দিন</option>
-          <option value="this_month">চলতি মাস</option>
-        </select>
+    <div class="sync-mode-tabs" id="adSyncModeTabs">
+      <button type="button" class="active" data-sync-tab="meta" onclick="switchAdSyncTab('meta')">📘 Meta Graph API</button>
+      <button type="button" data-sync-tab="google" onclick="switchAdSyncTab('google')">🔍 Google Ads API ও CSV</button>
+    </div>
+
+    <div id="metaSyncPane">
+      <p class="muted" style="margin:0 0 10px;font-size:12.5px">সরাসরি আপনার Meta Ad Account থেকে Spend, Impressions, Clicks, Results ও ROAS টেনে এনে <strong>কাজের হিসাবে</strong> যুক্ত করুন।</p>
+      <div class="grid">
+        <div class="field"><label>সেভ করা Meta অ্যাকাউন্ট বাছুন</label><select id="metaSavedAccSelect" onchange="if(this.value && $('metaAdAccInput')) $('metaAdAccInput').value = this.value"><option value="">-- অ্যাকাউন্ট বাছুন অথবা নিচে লিখুন --</option></select></div>
+        <div class="field"><label>Meta Ad Account ID *</label><input id="metaAdAccInput" placeholder="যেমন: act_123456789012"></div>
+        <div class="field"><label>সময়কাল (Date Preset)</label>
+          <select id="metaDatePreset">
+            <option value="today">আজকে (Today)</option>
+            <option value="yesterday">গতকাল (Yesterday)</option>
+            <option value="last_7d">গত ৭ দিন</option>
+            <option value="last_30d">গত ৩০ দিন</option>
+            <option value="this_month">চলতি মাস</option>
+          </select>
+        </div>
       </div>
-      <div class="field"><label>ইমপোর্ট কাস্টমার</label><select id="metaSyncCustomer"></select></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+        <button type="button" id="metaFetchBtn" onclick="fetchMetaCampaignInsights()">🔄 Meta লাইভ ডেটা আনুন</button>
+        <span id="metaSyncStatus" class="muted" style="font-size:12px"></span>
+      </div>
+    </div>
+
+    <div id="googleSyncPane" style="display:none">
+      <p class="muted" style="margin:0 0 10px;font-size:12.5px">Google Ads API দিয়ে লাইভ ডেটা আনুন অথবা API টোকেন না থাকলে নিচের বক্সে <strong>Google Ads CSV / রিপোর্ট পেস্ট</strong> করে তাৎক্ষণিক ইমপোর্ট করুন।</p>
+      <div class="grid">
+        <div class="field"><label>সেভ করা Google Ads অ্যাকাউন্ট</label><select id="gadsSavedAccSelect" onchange="if(this.value && $('gadsCustomerId')) $('gadsCustomerId').value = this.value"><option value="">-- অ্যাকাউন্ট বাছুন অথবা নিচে লিখুন --</option></select></div>
+        <div class="field"><label>Google Ads Customer ID *</label><input id="gadsCustomerId" placeholder="যেমন: 123-456-7890"></div>
+        <div class="field"><label>সময়কাল (Date Range)</label>
+          <select id="gadsDatePreset">
+            <option value="TODAY">আজকে (Today)</option>
+            <option value="YESTERDAY">গতকাল (Yesterday)</option>
+            <option value="LAST_7_DAYS" selected>গত ৭ দিন</option>
+            <option value="LAST_30_DAYS">গত ৩০ দিন</option>
+            <option value="THIS_MONTH">চলতি মাস</option>
+          </select>
+        </div>
+        <div class="field"><label>OAuth Access Token (API মোড)</label><input id="gadsAccessToken" type="password" placeholder="ya29.... (ঐচ্ছিক)"></div>
+        <div class="field"><label>Developer Token (সার্ভারে না থাকলে)</label><input id="gadsDevToken" type="password" placeholder="Google Ads Dev Token (ঐচ্ছিক)"></div>
+        <div class="field"><label>Manager / MCC ID (ঐচ্ছিক)</label><input id="gadsLoginCid" placeholder="যেমন: 987-654-3210"></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+        <button type="button" id="gadsFetchBtn" onclick="fetchGoogleAdsInsights()">🔄 Google Ads API আনুন</button>
+        <span id="gadsSyncStatus" class="muted" style="font-size:12px"></span>
+      </div>
+      <details class="brief-box" style="margin-bottom:10px">
+        <summary>📋 Google Ads CSV / রিপোর্ট পেস্ট ইমপোর্ট (কোনো API টোকেন ছাড়াই ফ্রি)</summary>
+        <div style="margin-top:8px">
+          <small class="muted" style="display:block;margin-bottom:6px">Google Ads Campaign Report-এর CSV কপি করে এখানে পেস্ট করুন (Campaign, Cost/Spend, Impressions, Clicks, Conversions কলাম অটো চিনে নেবে):</small>
+          <textarea id="gadsCsvPasteInput" rows="3" placeholder="Campaign,Cost,Impressions,Clicks,Conversions,Conv. value&#10;Search Brand Sale,42.50,12400,680,38,490"></textarea>
+          <button type="button" class="secondary sm" style="margin-top:6px" onclick="parseGoogleAdsCsvToRows()">⚡ CSV থেকে লোড করুন</button>
+        </div>
+      </details>
+    </div>
+
+    <div class="grid" style="margin-top:8px;padding-top:10px;border-top:1px solid var(--line)">
+      <div class="field"><label>ইমপোর্ট কাস্টমার *</label><select id="metaSyncCustomer"></select></div>
       <div class="field"><label>ক্লায়েন্ট বিল রেট (৳/$)</label><input id="metaSyncRate" type="number" step=".01" value="125"></div>
       <div class="field"><label>ইমপোর্ট স্ট্যাটাস</label><select id="metaImportStatus"><option value="running">চলমান (Running)</option><option value="completed">সম্পন্ন (Completed)</option></select></div>
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
-      <button type="button" id="metaFetchBtn" onclick="fetchMetaCampaignInsights()">🔄 লাইভ ডেটা আনুন</button>
-      <button type="button" class="secondary sm" id="metaImportAllBtn" style="display:none" onclick="importMetaRowsToWorks()">📥 সব ক্যাম্পেইন কাজে যোগ করুন</button>
-      <span id="metaSyncStatus" class="muted" style="font-size:12px"></span>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <small id="adSyncSelectionHint" class="muted">সারি নির্বাচন করে এক ক্লিকে কাজের হিসাবে যুক্ত করুন</small>
+      <button type="button" class="sm" id="metaImportAllBtn" style="display:none;background:#059669" onclick="importMetaRowsToWorks()">📥 নির্বাচিত ক্যাম্পেইন কাজে যোগ করুন</button>
     </div>
-    <div class="tablewrap" style="max-height:280px"><table><thead><tr><th>ক্যাম্পেইন</th><th>Spend ($)</th><th>Impr.</th><th>Clicks</th><th>Results</th><th>ROAS</th></tr></thead><tbody id="metaSyncRows"><tr><td colspan="6" class="muted">Ad Account ID দিয়ে “লাইভ ডেটা আনুন” ক্লিক করুন</td></tr></tbody></table></div>
+    <div class="tablewrap" style="max-height:280px"><table><thead><tr><th style="width:30px"><input type="checkbox" id="adSyncSelectAll" checked onchange="toggleAllAdSyncRows(this.checked)"></th><th>ক্যাম্পেইন</th><th>Spend ($)</th><th>Impr.</th><th>Clicks</th><th>Results</th><th>ROAS</th></tr></thead><tbody id="metaSyncRows"><tr><td colspan="7" class="muted">ডেটা আনতে উপরের যেকোনো ট্যাব ব্যবহার করুন</td></tr></tbody></table></div>
+  </div>
+</div>
+
+<!-- MODAL: PREPAID RECHARGE WALLET TOP-UP -->
+<div class="modal-overlay" id="prepaidTopupModal">
+  <div class="modal-box" style="max-width:520px">
+    <div class="modal-head">
+      <h3>💼 ক্লায়েন্ট প্রিপেইড ওয়ালেট টপ-আপ</h3>
+      <button type="button" class="modal-close" onclick="closeModal('prepaidTopupModal')">✕</button>
+    </div>
+    <div id="prepaidTopupMeta" style="padding:10px 12px;border-radius:10px;background:var(--soft);border:1px solid var(--line);margin-bottom:12px;font-size:12.5px"></div>
+    <form id="prepaidTopupForm">
+      <input type="hidden" id="ptCustId">
+      <div class="field"><label>কুইক রিচার্জ পরিমাণ</label>
+        <div class="prepaid-chips">
+          <button type="button" class="prepaid-chip-btn" onclick="if($('ptAmount'))$('ptAmount').value=1000">+৳১,০০০</button>
+          <button type="button" class="prepaid-chip-btn" onclick="if($('ptAmount'))$('ptAmount').value=3000">+৳৩,০০০</button>
+          <button type="button" class="prepaid-chip-btn" onclick="if($('ptAmount'))$('ptAmount').value=5000">+৳৫,০০০</button>
+          <button type="button" class="prepaid-chip-btn" onclick="if($('ptAmount'))$('ptAmount').value=10000">+৳১০,০০০</button>
+        </div>
+      </div>
+      <div class="grid">
+        <div class="field"><label>তারিখ</label><input id="ptDate" type="date" required></div>
+        <div class="field"><label>টপ-আপ পরিমাণ (৳) *</label><input id="ptAmount" type="number" min="1" step=".01" required placeholder="যেমন: 5000"></div>
+        <div class="field"><label>পেমেন্ট মাধ্যম</label><select id="ptMethod"></select></div>
+        <div class="field"><label>TrxID / রেফারেন্স</label><input id="ptRef" placeholder="যেমন: 9GH4K2LP10"></div>
+        <div class="field" style="grid-column:1 / -1"><label>নোট</label><input id="ptNote" value="Prepaid Wallet Recharge"></div>
+      </div>
+      <label class="perm-item" style="margin:6px 0 12px"><input type="checkbox" id="ptSendWa" checked> 📲 জমা করার পর ক্লায়েন্টকে WhatsApp কনফার্মেশন পাঠান</label>
+      <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+        <button type="button" class="secondary" onclick="closeModal('prepaidTopupModal')">বাতিল</button>
+        <button type="submit" style="background:#059669">💰 ওয়ালেট রিচার্জ করুন</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: WEBHOOK PAYMENT CLAIM PICKER -->
+<div class="modal-overlay" id="webhookClaimModal">
+  <div class="modal-box" style="max-width:740px">
+    <div class="modal-head">
+      <h3>⚡ ভেরিফায়েড ওয়েবহুক / SMS পেমেন্ট ক্লেইম</h3>
+      <button type="button" class="modal-close" onclick="closeModal('webhookClaimModal')">✕</button>
+    </div>
+    <p class="muted" style="margin:0 0 10px;font-size:12.5px">অটো-ভেরিফায়েড bKash/Nagad/Rocket পেমেন্টের জন্য সঠিক কাস্টমার নির্বাচন করে ১ ক্লিকে লেজার ও মানি রিসিপ্টে জমা করুন।</p>
+    <div class="field" style="margin-bottom:10px"><label>কাস্টমার নির্বাচন করুন (যার হিসাবে জমা হবে) *</label><select id="whClaimCustSelect"></select></div>
+    <div class="tablewrap" style="max-height:300px">
+      <table><thead><tr><th>সময়</th><th>প্রেরক / ফোন</th><th>পরিমাণ ও মাধ্যম</th><th>TrxID</th><th>অবস্থা</th><th>অ্যাকশন</th></tr></thead><tbody id="payModalWebhookRows"></tbody></table>
+    </div>
   </div>
 </div>
 
@@ -1645,6 +1740,16 @@
       <div>
         <h4 style="margin:0 0 6px;font-size:13px">⚡ সাম্প্রতিক ক্যাম্পেইন / কাজ</h4>
         <div class="tablewrap" style="max-height:220px"><table><thead><tr><th>তারিখ</th><th>নাম</th><th>ডলার</th></tr></thead><tbody id="saInspWorks"></tbody></table></div>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-top:12px">
+      <div>
+        <h4 style="margin:0 0 6px;font-size:13px">🏢 সাব-অ্যাকাউন্ট (অ্যাডমিন / অফিসার / স্টাফ)</h4>
+        <div class="tablewrap" style="max-height:220px"><table><thead><tr><th>নাম ও ইউজার</th><th>রোল ও অবস্থা</th><th>শেষ লগইন</th><th>অ্যাকশন</th></tr></thead><tbody id="saInspSubAccRows"></tbody></table></div>
+      </div>
+      <div>
+        <h4 style="margin:0 0 6px;font-size:13px">📋 কে কোন অ্যাকাউন্ট দিয়ে কী করেছে (অ্যাক্টিভিটি লগ)</h4>
+        <div class="tablewrap" style="max-height:220px"><table><thead><tr><th>সময়</th><th>কে করেছে</th><th>কাজ / বিবরণ</th></tr></thead><tbody id="saInspLogRows"></tbody></table></div>
       </div>
     </div>
   </div>
@@ -1823,13 +1928,68 @@
 <!-- SIDEBAR -->
 <aside id="appSidebar">
   <div style="display:flex;flex-direction:column;flex:1;min-height:0">
-    <div class="brand"><div class="logo-badge">Ads</div><div><h1 id="sideBrandTitle">Ads হিসাব ম্যানেজার</h1><small id="sideBrandSub">Agency OS · Pro</small></div></div>
+    <div class="brand" style="cursor:pointer" onclick="if(isSuperAdmin()&&saWorkspaceMode==='platform'){openSaPlatformTab('overview');}else{goToSection('dash');}" title="ড্যাশবোর্ডে ফিরে যান"><div class="logo-badge">Ads</div><div><h1 id="sideBrandTitle">Ads হিসাব ম্যানেজার</h1><small id="sideBrandSub">Agency OS · Pro</small></div></div>
+    <div id="saSideModeSwitch" class="sa-mode-switch side superadmin-only" role="tablist" aria-label="Super Admin Workspace Mode">
+      <button type="button" class="sa-mode-btn active" data-sa-mode-btn="platform" onclick="setSaWorkspaceMode('platform')">🛡️ সফটওয়্যার</button>
+      <button type="button" class="sa-mode-btn" data-sa-mode-btn="work" onclick="setSaWorkspaceMode('work')">💼 কাজের পার্ট</button>
+    </div>
     <div class="side-search-wrap">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
       <input id="sideMenuFilter" type="text" placeholder="দ্রুত মেনু খুঁজুন..." autocomplete="off">
       <button type="button" class="side-kbd" onclick="openQuickSearch()" title="গ্লোবাল কুইক সার্চ (Ctrl+K)">⌘K</button>
     </div>
     <div class="side-menu">
+      <div id="saPlatformNav" class="superadmin-only">
+        <div class="sa-plat-head"><span id="saPlatHeadLbl">🛡️ পার্ট ১: সফটওয়্যার কন্ট্রোল</span></div>
+        <button type="button" class="sa-plat-dash-btn active" data-sa-sub="overview" onclick="openSaPlatformTab('overview')">
+          <span class="dock-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg></span>
+          <span id="saPlatDashLbl">সফটওয়্যার ড্যাশবোর্ড</span>
+        </button>
+        <div class="sa-plat-folder" data-sa-folder="business" style="--hub-accent:#38bdf8">
+          <button type="button" class="sa-plat-folder-head" onclick="toggleSaPlatFolder('business')">
+            <span class="hub-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+            <span id="saPfBusinessLbl">ব্যবসা ও ক্রেতা</span>
+            <span class="hub-count">3</span>
+            <span class="nav-folder-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+          </button>
+          <div class="sa-plat-folder-body">
+            <button type="button" data-sa-sub="users" onclick="openSaPlatformTab('users')"><span>👥 ইউজার, বায়ার ও সাব-অ্যাকাউন্ট</span></button>
+            <button type="button" data-sa-sub="revenue" onclick="openSaPlatformTab('revenue')"><span>💰 রেভিনিউ, কুপন ও ইউসেজ</span></button>
+            <button type="button" data-sa-sub="help" onclick="openSaPlatformTab('help')"><span>📩 অর্ডার ও হেল্প ইনবক্স</span><span id="saSideHelpBadge" class="sa-side-badge">0</span></button>
+          </div>
+        </div>
+        <div class="sa-plat-folder" data-sa-folder="security" style="--hub-accent:#fbbf24">
+          <button type="button" class="sa-plat-folder-head" onclick="toggleSaPlatFolder('security')">
+            <span class="hub-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+            <span id="saPfSecurityLbl">কন্ট্রোল ও নিরাপত্তা</span>
+            <span class="hub-count">4</span>
+            <span class="nav-folder-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+          </button>
+          <div class="sa-plat-folder-body">
+            <button type="button" data-sa-sub="sessions" onclick="openSaPlatformTab('sessions')"><span>🌐 লাইভ সেশন ও ডিভাইস</span></button>
+            <button type="button" data-sa-sub="rules" onclick="openSaPlatformTab('rules')"><span>🛡️ শর্তাবলি, ব্রডকাস্ট ও মেনু লক</span></button>
+            <button type="button" data-sa-sub="approvals" onclick="openSaPlatformTab('approvals')"><span>✅ মেকার-চেকার অ্যাপ্রুভাল</span><span id="saSideApprovalsBadge" class="sa-side-badge warn">0</span></button>
+            <button type="button" data-sa-sub="moderation" onclick="openSaPlatformTab('moderation')"><span>🚨 কমিউনিটি মডারেশন</span><span id="saSideModBadge" class="sa-side-badge">0</span></button>
+          </div>
+        </div>
+        <div class="sa-plat-folder" data-sa-folder="system" style="--hub-accent:#c084fc">
+          <button type="button" class="sa-plat-folder-head" onclick="toggleSaPlatFolder('system')">
+            <span class="hub-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+            <span id="saPfSystemLbl">সিস্টেম ও রেকর্ড</span>
+            <span class="hub-count">5</span>
+            <span class="nav-folder-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+          </button>
+          <div class="sa-plat-folder-body">
+            <button type="button" data-sa-sub="roles" onclick="openSaPlatformTab('roles')"><span>🎭 রোল ও ক্ষমতা ম্যাট্রিক্স</span></button>
+            <button type="button" data-sa-sub="trash" onclick="openSaPlatformTab('trash')"><span>🗑️ রিসাইকেল বিন</span></button>
+            <button type="button" data-sa-sub="cloud" onclick="openSaPlatformTab('cloud')"><span>☁️ সার্ভার ব্যাকআপ ও সিঙ্ক</span></button>
+            <button type="button" data-sa-sub="logs" onclick="openSaPlatformTab('logs')"><span>📋 মাস্টার অ্যাক্টিভিটি লগ</span></button>
+            <button type="button" data-sa-sub="guide" onclick="openSaPlatformTab('guide')"><span>📖 সুপার অ্যাডমিন গাইড</span></button>
+          </div>
+        </div>
+        <button type="button" id="saPlatFootBtn" class="sa-plat-foot-btn" onclick="setSaWorkspaceMode('work')"><span>💼 আমার কাজের এজেন্সি (Part 2)</span></button>
+      </div>
+      <div class="sa-work-nav-wrap">
       <div class="side-dock-grid">
         <button class="active" data-tab="dash" id="navDash">
           <span class="dock-ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg></span>
@@ -1890,10 +2050,12 @@
           <span class="hub-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
           <span id="nfTeamLbl">অ্যানালিটিক্স ও টিম</span>
           <span id="commFolderBadge" class="badge-danger" style="display:none;font-size:10px;padding:1px 6px;margin-left:auto">0</span>
-          <span class="hub-count" id="teamHubCount">5</span>
+          <span class="hub-count" id="teamHubCount">7</span>
           <span class="nav-folder-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
         </button>
         <div class="nav-folder-body">
+          <button data-tab="agencyTeam" id="navAgencyTeam" style="display:none">🏢 টিম ও সাব-অ্যাকাউন্ট</button>
+          <button data-tab="teamBoard" id="navTeamBoard">📋 টিম টাস্ক ও অ্যাপ্রুভাল বোর্ড</button>
           <button data-tab="monthly" id="navMonthly">📅 মাসিক হিসাব</button>
           <button data-tab="reports" id="navRep" class="staff-hide">📂 রিপোর্ট, কমিশন ও ব্যাকআপ</button>
           <button data-tab="newsFeed" id="navNewsFeed"><span>📰 নিউজ ফিড ও পোস্ট</span><span id="feedUnreadBadge" class="badge-admin" style="display:none;margin-left:auto;font-size:10px;padding:1px 6px">0</span></button>
@@ -1916,6 +2078,7 @@
           <button data-tab="training" id="navTraining">🎓 ব্যবহার নির্দেশিকা</button>
         </div>
       </div>
+      </div>
     </div>
   </div>
   <div class="side-footer">
@@ -1929,6 +2092,11 @@
   <header>
     <div class="head-left"><button type="button" id="mobileMenuBtn" aria-label="Menu">☰</button><div class="welcome"><h2 id="welcomeTitle">স্বাগতম!</h2><p id="headerSubText">Meta, Google, YouTube ও TikTok বিজ্ঞাপন এবং লাভ পরিচালনা করুন</p></div><div id="headerLiveClock" class="header-clock-pill" title="বর্তমান সময় ও তারিখ"><span class="clk-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg><span class="clk-live-dot"></span></span><div class="clk-stack"><div class="clk-top"><span id="headerClockTime" class="clk-time">--:--</span><span id="headerClockSec" class="clk-sec">:--</span><span id="headerClockAmPm" class="clk-ampm">AM</span></div><div id="headerClockDate" class="clk-date">...</div></div></div></div>
     <div class="user-info">
+      <div id="saHeaderModeSwitch" class="sa-mode-switch superadmin-only" role="tablist" aria-label="Super Admin Mode">
+        <button type="button" class="sa-mode-btn active" data-sa-mode-btn="platform" onclick="setSaWorkspaceMode('platform')">🛡️ পার্ট ১: সফটওয়্যার কন্ট্রোল</button>
+        <button type="button" class="sa-mode-btn" data-sa-mode-btn="work" onclick="setSaWorkspaceMode('work')">💼 পার্ট ২: আমার কাজের এজেন্সি</button>
+      </div>
+      <button type="button" id="saMobileModeBtn" class="sa-mobile-mode-btn superadmin-only" onclick="setSaWorkspaceMode(document.body.getAttribute('data-sa-mode')==='work'?'platform':'work')">💼 কাজের পার্ট</button>
       <button type="button" id="headerBroadcastBtn" class="wa-btn sm" style="margin:0;white-space:nowrap" onclick="openBroadcastModal('rate')" title="সব কাস্টমারকে ১ ক্লিকে WhatsApp মেসেজ পাঠান">📢 WhatsApp ব্রডকাস্ট</button>
       <button type="button" id="headerLangBtn" class="lang-pill" onclick="toggleLanguage()" title="ভাষা পরিবর্তন (বাংলা / English)">🌐 BN | EN</button>
       <button type="button" id="headerPlanBtn" class="secondary sm" style="display:none;margin:0;white-space:nowrap" onclick="isDemoMode() ? exitDemoToAuth('register') : openSubscriptionModal()">💎 প্ল্যান</button>
@@ -2364,7 +2532,7 @@
       </div>
       <div id="workPrepaidAlertBanner" class="noprint" style="display:none;margin-bottom:14px;padding:11px 14px;border-radius:11px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-size:13px;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
         <span id="workPrepaidAlertText">⚠️ লো-অ্যাডভান্স অ্যালার্ট</span>
-        <div style="display:flex;gap:8px;align-items:center"><a id="workPrepaidAlertWaLink" href="#" target="_blank" rel="noopener noreferrer" style="display:none;text-decoration:none"><button type="button" class="wa-btn sm" style="margin:0">📲 WhatsApp রিচার্জ রিমাইন্ডার</button></a><button type="button" class="secondary sm" onclick="$('workPrepaidAlertBanner').style.display='none'">✕</button></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" id="workPrepaidAlertTopupBtn" class="sm perm-pay" style="display:none;margin:0;background:#059669" onclick="openPrepaidTopupModal(this.dataset.cid)">💰 + টপ-আপ</button><a id="workPrepaidAlertWaLink" href="#" target="_blank" rel="noopener noreferrer" style="display:none;text-decoration:none"><button type="button" class="wa-btn sm" style="margin:0">📲 WhatsApp রিচার্জ রিমাইন্ডার</button></a><button type="button" class="secondary sm" onclick="$('workPrepaidAlertBanner').style.display='none'">✕</button></div>
       </div>
       <form id="workForm">
         <div class="grid">
@@ -2437,7 +2605,7 @@
       <div style="margin-top:24px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
         <h2 style="margin:0">কাজের ইতিহাস ও বিস্তারিত</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <button type="button" class="sm" style="margin:0" onclick="openMetaSyncModal()">📘 Meta Ads লাইভ সিঙ্ক</button>
+          <button type="button" class="sm" style="margin:0" onclick="openMetaSyncModal()">📡 Meta &amp; Google Ads লাইভ সিঙ্ক</button>
           <button type="button" class="secondary sm perm-edit" style="margin:0" onclick="openCsvImportModal()">📥 Ads Manager CSV ইমপোর্ট</button>
           <button type="button" class="secondary sm" style="margin:0" onclick="exportFilteredWorksCsv()" title="ফিল্টার করা কাজগুলো CSV ডাউনলোড">📥 ফিল্টার CSV</button>
           <input id="workFrom" type="date" style="width:138px" title="শুরুর তারিখ">
@@ -2669,7 +2837,10 @@
     <section id="payments">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
         <h2 style="margin:0">💰 পেমেন্ট গ্রহণ ও মোবাইল ওয়ালেট ক্যাশবুক</h2>
-        <button type="button" class="sm perm-pay" style="margin:0;background:#059669" onclick="openBulkPaymentModal()">⚡ একসাথে অনেকগুলো পেমেন্ট (Bulk Entry)</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="secondary sm perm-pay" style="margin:0" onclick="openWebhookClaimModal()">⚡ ওয়েবহুক / SMS ক্লেইম</button>
+          <button type="button" class="sm perm-pay" style="margin:0;background:#059669" onclick="openBulkPaymentModal()">⚡ একসাথে অনেকগুলো পেমেন্ট (Bulk Entry)</button>
+        </div>
       </div>
       <div class="metrics-grid staff-hide priv-blur" id="todayCashflowMetrics" style="grid-template-columns:repeat(auto-fit,minmax(175px,1fr));margin-bottom:14px"></div>
       <div class="dashboard-grid staff-hide" style="margin-bottom:16px">
@@ -2719,17 +2890,21 @@
 
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
         <h2 style="margin:0">📑 বকেয়া, লো-অ্যাডভান্স ও WhatsApp রিমাইন্ডার</h2>
-        <button type="button" class="sm perm-pay" style="margin:0;background:#059669" onclick="openBulkPaymentModal('due')">⚡ বাল্ক পেমেন্ট এন্ট্রি</button>
+        <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+          <select id="dueOverdueBatchDays" style="width:auto;min-width:118px;margin:0"><option value="7">⏰ ৭+ দিন ওভারডিউ</option><option value="14">⏰ ১৪+ দিন ওভারডিউ</option><option value="30">🔴 ৩০+ দিন ওভারডিউ</option></select>
+          <button type="button" class="warn sm" style="margin:0" onclick="sendOverdueBatchReminders()">📲 ওভারডিউ ব্যাচ WhatsApp</button>
+          <button type="button" class="sm perm-pay" style="margin:0;background:#059669" onclick="openBulkPaymentModal('due')">⚡ বাল্ক পেমেন্ট এন্ট্রি</button>
+        </div>
       </div>
       <div class="metrics-grid" id="dueMetrics" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))"></div>
       <div id="dueAgingStrip" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px"><h3 style="margin:0">বকেয়া থাকা কাস্টমার</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><select id="dueAgingFilter" style="width:195px" onchange="renderDues()"><option value="all">সব বকেয়া কাস্টমার</option><option value="promise">🤝 প্রতিশ্রুতি / আজকের তারিখ</option><option value="30plus">🔴 ৩০+ দিন পুরোনো বকেয়া</option><option value="8to30">🟡 ৮-৩০ দিন পুরোনো</option></select><input id="dueSearch" type="text" placeholder="🔍 নাম বা ফোন..." style="width:210px"></div></div>
       <div class="tablewrap"><table><thead><tr><th>কাস্টমার ও বয়স</th><th>ফোন</th><th>মোট বিল</th><th>আদায়</th><th>বকেয়া</th><th>প্রতিশ্রুতি ও রিমাইন্ডার</th><th>অ্যাকশন</th></tr></thead><tbody id="dueRows"></tbody></table></div>
       <div style="margin-top:24px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
-        <h3 style="margin:0">💼 প্রিপেইড ওয়ালেট ও লো-অ্যাডভান্স অ্যালার্ট</h3>
+        <h3 style="margin:0">💼 প্রিপেইড ওয়ালেট, ডেইলি বার্ন ও লো-অ্যাডভান্স অ্যালার্ট</h3>
         <select id="prepaidWalletFilter" style="width:210px" onchange="renderDues()"><option value="low">⚠️ শুধু লো-অ্যাডভান্স (&lt; সীমা)</option><option value="all_adv">💼 সব প্রিপেইড ওয়ালেট ক্লায়েন্ট</option></select>
       </div>
-      <div class="tablewrap"><table><thead><tr><th>কাস্টমার</th><th>ফোন</th><th>ওয়ালেট ব্যালেন্স / সীমা</th><th>অ্যাকশন</th></tr></thead><tbody id="lowPrepaidRows"></tbody></table></div>
+      <div class="tablewrap"><table><thead><tr><th>কাস্টমার</th><th>ফোন</th><th>ওয়ালেট ব্যালেন্স ও রানওয়ে</th><th>অ্যাকশন</th></tr></thead><tbody id="lowPrepaidRows"></tbody></table></div>
       <h3 style="margin-top:24px">🕒 সাম্প্রতিক ব্রডকাস্ট হিস্ট্রি</h3>
       <div class="tablewrap"><table><thead><tr><th>সময়</th><th>বিষয় / রেট</th><th>প্রাপক</th><th>ধরণ</th></tr></thead><tbody id="waBcHistoryRows"></tbody></table></div>
     </section>
@@ -3015,11 +3190,66 @@
       </div>
     </section>
 
+    <!-- 14B: TEAM TASK & CAMPAIGN APPROVAL KANBAN BOARD -->
+    <section id="teamBoard">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+        <div>
+          <h2 style="margin:0">📋 টিম টাস্ক ও ক্যাম্পেইন অ্যাপ্রুভাল বোর্ড (Kanban)</h2>
+          <small class="muted">কাজ টেনে (Drag &amp; Drop) বা বাটন দিয়ে ধাপ বদলান: Pending → Design/Setup → Client Review → Live · এক ক্লিকে WhatsApp অ্যাপ্রুভাল</small>
+        </div>
+        <div style="display:flex;gap:7px;flex-wrap:wrap">
+          <span id="wfKanbanSummaryBadge" class="badge-admin">০ পেন্ডিং / ০ মোট</span>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openTaskBoardModal()">✅ পুরোনো লিস্ট ভিউ</button>
+        </div>
+      </div>
+
+      <form id="wfQuickTaskForm" class="card-add-box" style="margin-bottom:14px">
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
+          <div class="field" style="grid-column:span 2"><label>টাস্ক / ক্যাম্পেইনের শিরোনাম *</label><input id="wfTitle" required placeholder="যেমন: Eid Offer Carousel Ad Setup & Approval"></div>
+          <div class="field"><label>ক্লায়েন্ট</label><select id="wfCustomer"></select></div>
+          <div class="field"><label>প্ল্যাটফর্ম</label><select id="wfPlatform"><option value="Meta">📘 Meta</option><option value="Google">🔍 Google</option><option value="YouTube">▶️ YouTube</option><option value="TikTok">🎵 TikTok</option></select></div>
+          <div class="field"><label>ধরণ</label><select id="wfTaskType"><option value="Campaign Setup">🚀 Campaign Setup</option><option value="Ad Creative">🎨 Ad Creative</option><option value="Pixel / Tracking">🎯 Pixel / Tracking</option><option value="Report / Review">📊 Report / Review</option></select></div>
+          <div class="field"><label>দায়িত্বপ্রাপ্ত</label><select id="wfAssignee"></select></div>
+          <div class="field"><label>ডেডলাইন</label><input id="wfDueDate" type="date"></div>
+          <div class="field"><label>প্রাধান্য</label><select id="wfPriority"><option value="High">🔴 High</option><option value="Medium" selected>🟡 Medium</option><option value="Low">🟢 Low</option></select></div>
+          <div class="field"><label>বাজেট ($)</label><input id="wfBudgetUsd" type="number" min="0" step=".5" value="0"></div>
+          <div class="field"><label>ড্রাইভ / ক্রিয়েটিভ লিংক</label><input id="wfLink" type="url" placeholder="https://drive.google.com/..."></div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <button type="submit" style="margin:0">+ Kanban বোর্ডে টাস্ক যোগ করুন</button>
+          <span class="muted" style="font-size:12px">নতুন টাস্ক অটোমেটিক “Pending” কলামে যুক্ত হবে</span>
+        </div>
+      </form>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+        <input id="wfSearch" type="text" placeholder="🔍 টাস্ক বা ক্লায়েন্ট খুঁজুন..." style="flex:1;min-width:190px" oninput="renderTeamKanban()">
+        <select id="wfFilterCustomer" style="width:auto;min-width:165px" onchange="renderTeamKanban()"><option value="">সব ক্লায়েন্ট</option></select>
+        <select id="wfFilterAssignee" style="width:auto;min-width:145px" onchange="renderTeamKanban()"><option value="">সব দায়িত্বপ্রাপ্ত</option></select>
+        <select id="wfFilterPriority" style="width:auto;min-width:130px" onchange="renderTeamKanban()"><option value="">সব Priority</option><option value="High">🔴 High</option><option value="Medium">🟡 Medium</option><option value="Low">🟢 Low</option></select>
+      </div>
+
+      <div id="wfKanbanBoard" class="wf-kanban-grid"></div>
+    </section>
+
     <!-- 15: ADMIN PANEL -->
     <section id="adminPanel">
       <h2>🛡 অ্যাডমিন সিকিউরিটি, শর্তাবলি, অর্ডার ইনবক্স ও ইউজার</h2>
+      <div id="saPart1HeaderCard">
+        <div class="sa-p1-title-wrap">
+          <div id="saPart1Icon" class="sa-p1-ico">🛡️</div>
+          <div style="min-width:0">
+            <div id="saPart1Kicker" class="sa-p1-kicker">পার্ট ১ · সফটওয়্যার কন্ট্রোল সেন্টার</div>
+            <h2 id="saPart1Title" class="sa-p1-title">সফটওয়্যার কন্ট্রোল ড্যাশবোর্ড</h2>
+            <p id="saPart1Sub" class="sa-p1-sub">সব ক্রেতা এজেন্সি, সাব-অ্যাকাউন্ট, সফটওয়্যার আয় ও সিকিউরিটির সারসংক্ষেপ</p>
+          </div>
+        </div>
+        <div class="sa-p1-actions">
+          <button type="button" class="secondary sm" style="margin:0" onclick="setSaWorkspaceMode('work')">💼 আমার কাজের এজেন্সি (Part 2)</button>
+        </div>
+      </div>
       <div class="admin-subtabs">
-        <button type="button" class="secondary active superadmin-only" id="adminTabUsersBtn" onclick="switchAdminSubTab('users')">👥 ইউজার ও প্ল্যান</button>
+        <button type="button" class="secondary active superadmin-only" id="adminTabOverviewBtn" onclick="switchAdminSubTab('overview')">📊 সফটওয়্যার ড্যাশবোর্ড</button>
+        <button type="button" class="secondary superadmin-only" id="adminTabUsersBtn" onclick="switchAdminSubTab('users')">👥 ইউজার ও প্ল্যান</button>
         <button type="button" class="secondary superadmin-only" id="adminTabRevenueBtn" onclick="switchAdminSubTab('revenue')">💰 রেভিনিউ, কুপন ও ইউসেজ</button>
         <button type="button" class="secondary superadmin-only" id="adminTabSessionsBtn" onclick="switchAdminSubTab('sessions')">🌐 লাইভ সেশন ও ডিভাইস</button>
         <button type="button" class="secondary superadmin-only" id="adminTabRulesBtn" onclick="switchAdminSubTab('rules')">🛡️ শর্তাবলি ও মেনু লক</button>
@@ -3032,7 +3262,46 @@
         <button type="button" class="secondary" id="adminTabLogsBtn" onclick="switchAdminSubTab('logs')">📋 লগ</button>
         <button type="button" class="secondary superadmin-only" id="adminTabGuideBtn" onclick="switchAdminSubTab('guide')">📖 সুপার অ্যাডমিন গাইড</button>
       </div>
-      <div id="adminUsersSubPanel" class="superadmin-only">
+      <div id="adminOverviewSubPanel" class="superadmin-only">
+        <div id="saOverviewKpis" class="sa-ov-kpis"></div>
+        <div class="sa-ov-toolbar">
+          <div style="font-size:13px;font-weight:700;color:var(--ink)">দ্রুত সফটওয়্যার কন্ট্রোল</div>
+          <div id="saOverviewActions" class="sa-ov-actions"></div>
+        </div>
+        <div class="sa-ov-grid">
+          <div class="sa-ov-panel">
+            <div class="sa-ov-panel-head">
+              <h3>ক্রেতা এজেন্সি ও সাব-অ্যাকাউন্ট</h3>
+              <button type="button" class="secondary sm" style="margin:0" onclick="openSaPlatformTab('users')">সব ক্রেতা দেখুন</button>
+            </div>
+            <div class="tablewrap" style="margin:0">
+              <table>
+                <thead><tr><th>এজেন্সি</th><th>প্ল্যান ও মেয়াদ</th><th>টিম</th><th>অ্যাকশন</th></tr></thead>
+                <tbody id="saOverviewBuyerRows"></tbody>
+              </table>
+            </div>
+            <div id="saOverviewPlanMix" class="sa-ov-mix-row"></div>
+          </div>
+          <div class="sa-ov-panel">
+            <div class="sa-ov-panel-head">
+              <h3>অপেক্ষমাণ কাজ ও অ্যালার্ট</h3>
+              <button type="button" class="secondary sm" style="margin:0" onclick="loadSubscriptionRequests(true);renderAdminPanel()">রিফ্রেশ</button>
+            </div>
+            <div id="saOverviewQueueList" class="sa-ov-queue"></div>
+            <div class="sa-ov-panel-head" style="margin-top:6px;padding-top:10px;border-top:1px solid var(--line)">
+              <h3>সাম্প্রতিক মাস্টার লগ</h3>
+              <button type="button" class="secondary sm" style="margin:0" onclick="openSaPlatformTab('logs')">সব লগ</button>
+            </div>
+            <div class="tablewrap" style="margin:0;max-height:220px">
+              <table>
+                <thead><tr><th>সময়</th><th>বিবরণ</th></tr></thead>
+                <tbody id="saOverviewLogRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="adminUsersSubPanel" class="superadmin-only" style="display:none">
         <div class="card-add-box" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px">
           <div><strong style="font-size:14px">⚡ সুপার অ্যাডমিন কুইক কমান্ড</strong><br><small class="muted">এক ক্লিকে এজেন্সি রিস্ক অডিট, এক্সিকিউটিভ PDF রিপোর্ট, গ্লোবাল লকডাউন ও সেশন নিয়ন্ত্রণ</small></div>
           <div style="display:flex;gap:7px;flex-wrap:wrap">
@@ -3093,6 +3362,15 @@
               </div>
             </div>
             <small class="muted" style="display:block;margin-top:6px">bKash/Nagad SMS Forwarder অ্যাপ বা পেমেন্ট গেটওয়ে থেকে <code>x-webhook-secret</code> হেডারসহ পেমেন্ট পাঠালেই TrxID/ফোন ম্যাচ করে ইউজারের প্ল্যান অটো কিনে চালু হয়ে যাবে। অনলাইন কার্ড ও মোবাইল ব্যাংকিং পেমেন্ট গেটওয়ে সার্ভার কনফিগারেশনের মাধ্যমে চালু করা যায়।</small>
+            <div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)">
+              <strong style="display:block;font-size:12px;margin-bottom:6px">⚡ ১-ক্লিক SMS পেস্ট ও অটো-ভেরিফাই (bKash / Nagad / Rocket)</strong>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+                <textarea id="saSmsPasteInput" rows="2" placeholder="ফোনে আসা পেমেন্ট রিসিভ SMS পেস্ট করুন (যেমন: You have received Tk 500.00 from 017XXXXXXXX... TrxID 9GH4K2LP10)..." style="flex:1;min-width:240px;margin:0"></textarea>
+                <input id="saSmsVerifyUserHint" placeholder="@username (ঐচ্ছিক)" style="width:145px;margin:0">
+                <button type="button" class="sm" style="margin:0;background:#059669" onclick="submitSaSmsPaymentVerify()">⚡ পার্স ও অটো-অ্যাক্টিভ</button>
+              </div>
+              <small id="saSmsVerifyStatus" class="muted" style="display:block;margin-top:5px"></small>
+            </div>
           </div>
         </div>
         <div class="card-add-box">
@@ -3105,7 +3383,7 @@
         <div class="card-add-box">
           <h3 style="margin:0 0 10px;font-size:14px">➕ নতুন স্টাফ / অ্যাডমিন / ইউজার (ক্যাম্পেইন আনলিমিটেড)</h3>
           <form id="adminCreateUserForm" autocomplete="off">
-            <div class="grid"><div class="field"><label>নাম *</label><input id="auName" autocomplete="off" required></div><div class="field"><label>ইউজারনেম *</label><input id="auUsername" name="ads_au_user" autocomplete="off" required readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"></div><div class="field"><label>মোবাইল / ইমেইল</label><input id="auContact" autocomplete="off"></div><div class="field"><label>পাসওয়ার্ড (৬+) *</label><input id="auPass" name="ads_au_pass" type="password" autocomplete="new-password" minlength="6" required readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"></div><div class="field"><label>রোল</label><select id="auRole"><option value="user" selected>User (সাধারণ ইউজার)</option><option value="staff">Staff</option><option value="admin">Admin</option></select></div><div class="field"><label>প্ল্যান</label><select id="auPlan" onchange="autoFillPlanExpiry('auPlan','auExpiry')"><option value="Trial">Trial (৭ দিন ফ্রি)</option><option value="Daily">Daily (১ দিন)</option><option value="Weekly">Weekly (৭ দিন)</option><option value="Monthly">Monthly (৩০ দিন)</option><option value="Yearly">Yearly (৩৬৫ দিন)</option><option value="Lifetime">Lifetime (আজীবন)</option></select></div><div class="field"><label>মেয়াদ শেষ</label><input id="auExpiry" type="date"></div><div class="field" style="display:flex;align-items:end"><button type="submit" style="width:100%">তৈরি করুন</button></div></div>
+            <div class="grid"><div class="field"><label>নাম *</label><input id="auName" autocomplete="off" required></div><div class="field"><label>ইউজারনেম *</label><input id="auUsername" name="ads_au_user" autocomplete="off" required readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"></div><div class="field"><label>মোবাইল / ইমেইল</label><input id="auContact" autocomplete="off"></div><div class="field"><label>পাসওয়ার্ড (৬+) *</label><input id="auPass" name="ads_au_pass" type="password" autocomplete="new-password" minlength="6" required readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"></div><div class="field"><label>রোল</label><select id="auRole"><option value="user" selected>User (এজেন্সি ওনার)</option><option value="staff">Staff / Officer</option><option value="admin">Admin</option></select></div><div class="field" id="auOwnerWrap" style="display:none"><label>🏢 কোন এজেন্সির অধীনে? (Owner)</label><select id="auOwnerAccount"><option value="">🛡️ আমার অফিস / মাস্টার এজেন্সি (Master)</option></select></div><div class="field"><label>প্ল্যান</label><select id="auPlan" onchange="autoFillPlanExpiry('auPlan','auExpiry')"><option value="Trial">Trial (৭ দিন ফ্রি)</option><option value="Daily">Daily (১ দিন)</option><option value="Weekly">Weekly (৭ দিন)</option><option value="Monthly">Monthly (৩০ দিন)</option><option value="Yearly">Yearly (৩৬৫ দিন)</option><option value="Lifetime">Lifetime (আজীবন)</option></select></div><div class="field"><label>মেয়াদ শেষ</label><input id="auExpiry" type="date"></div><div class="field" style="display:flex;align-items:end"><button type="submit" style="width:100%">তৈরি করুন</button></div></div>
             <label class="perm-item" style="margin:6px 0 8px;padding:7px 10px;border-radius:8px;background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.3);display:inline-flex"><input type="checkbox" id="auFreeBypass"> 🆓 ফ্রি অনুমতি দিন (কোনো সাবস্ক্রিপশন ছাড়াই সবসময় চলবে)</label>
             <div id="auPermsWrap" style="margin-top:6px;display:none">
               <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px">
@@ -3125,9 +3403,13 @@
         <div id="saExpiringAlertBar" style="display:none"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
           <input id="saUserSearch" type="text" placeholder="🔍 ইউজার নাম, @username বা ফোন..." style="flex:1;min-width:190px">
-          <select id="saRoleFilter" style="width:auto;min-width:130px"><option value="all">সব রোল</option><option value="super_admin">Super Admin</option><option value="admin">Admin</option><option value="staff">Staff</option><option value="user">User</option></select>
+          <select id="saRoleFilter" style="width:auto;min-width:160px"><option value="all">সব রোল (Owners + Sub)</option><option value="super_admin">Super Admin</option><option value="master_team">🛡️ আমার মাস্টার টিম</option><option value="user">🏢 এজেন্সি ওনার (Buyers)</option><option value="sub_accounts">👥 বায়ারদের সাব-অ্যাকাউন্ট</option><option value="admin">Admin (সব)</option><option value="staff">Staff (সব)</option></select>
           <select id="saStatusFilter" style="width:auto;min-width:145px"><option value="all">সব স্ট্যাটাস</option><option value="active">Active</option><option value="bypass">🆓 Free Permitted</option><option value="pending">Pending Approval</option><option value="expiring">Expiring (৭ দিন)</option><option value="suspended">Suspended</option><option value="expired">Expired</option></select>
           <button type="button" class="secondary sm" id="saExportUsersBtn" style="margin:0">📥 ইউজার CSV</button>
+        </div>
+        <div id="saOwnerFilterBar" style="display:none;margin-bottom:10px;padding:8px 12px;border-radius:10px;background:rgba(79,70,229,.1);border:1px solid rgba(79,70,229,.28);justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px">
+          <span id="saOwnerFilterText">🏢 ফিল্টার করা এজেন্সি</span>
+          <button type="button" class="secondary sm" style="margin:0" onclick="clearSaOwnerFilter()">✕ সব এজেন্সি দেখুন</button>
         </div>
         <div id="saUserBulkBar" class="bulk-bar">
           <span><strong id="saSelectedCount">0</strong> জন ইউজার নির্বাচিত</span>
@@ -3162,6 +3444,34 @@
               <table><thead><tr><th>তারিখ</th><th>ইউজার</th><th>প্ল্যান</th><th>আয় (৳)</th></tr></thead><tbody id="saRevRecentRows"></tbody></table>
             </div>
           </div>
+        </div>
+        <div class="card-add-box" id="saCohortAnalyticsCard">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+            <div><h3 style="margin:0">📈 SaaS রিয়েল-টাইম অ্যানালিটিক্স, রিটেনশন কোহর্ট ও টার্গেটেড ব্রডকাস্ট</h3><small class="muted">দৈনিক/সাপ্তাহিক সক্রিয় ইউজার, ট্রায়াল→পেইড কনভার্সন, ARPU এবং নির্দিষ্ট সেগমেন্টে ইন-অ্যাপ + ইমেইল ব্রডকাস্ট</small></div>
+            <button type="button" class="secondary sm" style="margin:0" onclick="loadSaAnalyticsAndCohorts(true)">🔄 অ্যানালিটিক্স রিফ্রেশ</button>
+          </div>
+          <div id="saCohortStats" class="sa-analytics-grid"></div>
+          <div class="sa-cohort-tabs" id="saCohortTabs">
+            <button type="button" class="secondary sm active" data-cohort="expiring3d" onclick="selectSaCohort('expiring3d')">⏳ ৩ দিনে মেয়াদ শেষ</button>
+            <button type="button" class="secondary sm" data-cohort="inactive14d" onclick="selectSaCohort('inactive14d')">💤 নিষ্ক্রিয় ১৪+ দিন</button>
+            <button type="button" class="secondary sm" data-cohort="powerUsers" onclick="selectSaCohort('powerUsers')">🔥 পাওয়ার ইউজার</button>
+            <button type="button" class="secondary sm" data-cohort="trialActive" onclick="selectSaCohort('trialActive')">🆓 অ্যাক্টিভ ট্রায়াল</button>
+          </div>
+          <div class="tablewrap" style="max-height:220px;margin-bottom:12px">
+            <table><thead><tr><th>ইউজার</th><th>প্ল্যান / মেয়াদ</th><th>ওয়ার্কস্পেস ব্যবহার</th><th>সক্রিয়তা</th><th>দ্রুত অ্যাকশন</th></tr></thead><tbody id="saCohortUserRows"></tbody></table>
+          </div>
+          <form id="saTargetedBroadcastForm" style="padding:10px 12px;border-radius:10px;background:var(--soft);border:1px solid var(--line)">
+            <strong style="display:block;font-size:12.5px;margin-bottom:8px">📣 টার্গেটেড ব্রডকাস্ট পাঠান (ইন-অ্যাপ নোটিফিকেশন + DM + ঐচ্ছিক ইমেইল)</strong>
+            <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(175px,1fr));margin-bottom:8px">
+              <div class="field" style="margin:0"><label>টার্গেট সেগমেন্ট</label><select id="saBcCohort"><option value="expiring3d">⏳ ৩ দিনে মেয়াদ শেষ হচ্ছে</option><option value="inactive14d">💤 ১৪+ দিন নিষ্ক্রিয় ইউজার</option><option value="trial">🆓 অ্যাক্টিভ ট্রায়াল ইউজার</option><option value="power_users">🔥 পাওয়ার ইউজার (৫+ কাজ)</option><option value="expired">🔴 মেয়াদোত্তীর্ণ ইউজার</option><option value="all_non_super">🌐 সব সক্রিয় ইউজার</option></select></div>
+              <div class="field" style="margin:0"><label>শিরোনাম *</label><input id="saBcTitle" required value="রিনিউ ও বিশেষ ডিসকাউন্ট অফার"></div>
+            </div>
+            <div class="field" style="margin-bottom:8px"><label>মেসেজ *</label><textarea id="saBcMessage" rows="2" required placeholder="যেমন: আপনার সাবস্ক্রিপশন শীঘ্রই শেষ হচ্ছে — রিনিউ করে সব ডেটা সচল রাখুন!"></textarea></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <label class="perm-item" style="margin:0"><input type="checkbox" id="saBcSendEmail"> 📧 ভেরিফায়েড ইমেইলেও পাঠান (সার্ভার ইমেইল চালু থাকলে)</label>
+              <button type="submit" class="sm" style="margin:0">📣 নির্বাচিত সেগমেন্টে পাঠান</button>
+            </div>
+          </form>
         </div>
         <div class="card-add-box">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
@@ -3433,6 +3743,90 @@
       </div>
     </section>
 
+    <!-- 15.2: AGENCY TEAM, SUB-ACCOUNTS & STAFF AUDIT HUB -->
+    <section id="agencyTeam">
+      <div class="team-scope-banner">
+        <div>
+          <h2 id="agencyTeamHeading" style="margin:0 0 3px">🏢 অফিস টিম, সাব-অ্যাডমিন ও অফিসার/স্টাফ অ্যাকাউন্ট</h2>
+          <small id="agencyTeamScopeText" class="muted">আপনার নিজস্ব এজেন্সি ওয়ার্কস্পেসে আলাদা লগইনসহ অ্যাডমিন ও অফিসার/স্টাফ নিয়োগ দিন এবং কে কোন অ্যাকাউন্ট দিয়ে কী কাজ করেছে ট্র্যাক করুন।</small>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span id="agencyTeamQuotaBadge" class="badge-admin">০ সাব-অ্যাকাউন্ট</span>
+          <button type="button" class="secondary sm" style="margin:0" onclick="loadAgencySubAccounts(true)">🔄 রিফ্রেশ</button>
+        </div>
+      </div>
+
+      <div class="card-add-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <h3 id="subAccFormTitle" style="margin:0;font-size:15px">➕ নতুন অফিস অ্যাডমিন বা অফিসার/স্টাফ সাব-অ্যাকাউন্ট তৈরি করুন</h3>
+          <button type="button" id="subAccCancelBtn" class="secondary sm" style="display:none;margin:0" onclick="resetSubAccountForm()">✕ নতুন মোড</button>
+        </div>
+        <form id="subAccForm" autocomplete="off">
+          <input type="hidden" id="subAccEditId">
+          <div class="grid">
+            <div class="field"><label>নাম *</label><input id="subAccName" required placeholder="যেমন: রাকিব অফিসার"></div>
+            <div class="field"><label>ইউজারনেম (লগইন আইডি) *</label><input id="subAccUsername" name="ads_sub_u" autocomplete="off" required placeholder="ছোট হাতের ইংরেজি (যেমন: rakib_office)" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"></div>
+            <div class="field"><label>মোবাইল নম্বর</label><input id="subAccPhone" autocomplete="off" placeholder="01XXXXXXXXX"></div>
+            <div class="field"><label>ইমেইল (ঐচ্ছিক)</label><input id="subAccEmail" type="email" autocomplete="off" placeholder="officer@agency.com"></div>
+            <div class="field"><label>পাসওয়ার্ড <span id="subAccPassReqHint">(কমপক্ষে ৬ অক্ষর)</span></label><div class="password-container"><input id="subAccPass" name="ads_sub_p" type="password" autocomplete="new-password" placeholder="কমপক্ষে ৬ অক্ষর" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('subAccPass', this)">👁</button></div></div>
+            <div class="field"><label>দায়িত্ব / রোল</label><select id="subAccRole"><option value="staff" selected>👤 অফিসার / স্টাফ (Staff)</option><option value="admin">🛡️ অফিস ম্যানেজার (Sub-Admin)</option></select></div>
+            <div class="field"><label>স্ট্যাটাস</label><select id="subAccStatus"><option value="active">🟢 Active (সক্রিয়)</option><option value="suspended">⛔ Suspended (ব্লকড)</option></select></div>
+            <div class="field" style="display:flex;align-items:end"><button type="submit" id="subAccSaveBtn" style="width:100%">✓ সাব-অ্যাকাউন্ট সেভ করুন</button></div>
+          </div>
+          <div style="margin-top:8px;padding:10px;border-radius:10px;background:var(--soft);border:1px solid var(--line)">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px">
+              <strong style="font-size:12.5px">🔐 কাজের অনুমতি (Permissions)</strong>
+              <div style="display:flex;gap:5px;flex-wrap:wrap">
+                <button type="button" class="secondary sm" style="margin:0;padding:3px 8px;font-size:11px" onclick="applySubAccPreset('manager')">🛡️ ম্যানেজার</button>
+                <button type="button" class="secondary sm" style="margin:0;padding:3px 8px;font-size:11px" onclick="applySubAccPreset('officer')">👤 সাধারণ অফিসার</button>
+                <button type="button" class="secondary sm" style="margin:0;padding:3px 8px;font-size:11px" onclick="applySubAccPreset('readonly')">👁️ শুধু দেখা</button>
+              </div>
+            </div>
+            <div class="perm-grid">
+              <label class="perm-item"><input type="checkbox" id="subAccPermEdit" checked> ✏️ কাজ ও কাস্টমার এডিট</label>
+              <label class="perm-item"><input type="checkbox" id="subAccPermDel"> 🗑️ ডেটা ডিলিট করার ক্ষমতা</label>
+              <label class="perm-item"><input type="checkbox" id="subAccPermPay" checked> 💰 পেমেন্ট ও বকেয়া দেখা/জমা</label>
+              <label class="perm-item"><input type="checkbox" id="subAccPermExp" checked> 💸 অফিস খরচ এন্ট্রি</label>
+            </div>
+            <details style="margin-top:8px">
+              <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--brand)">👁️ কোন কোন মেনু দেখতে পাবে / লুকানো থাকবে (ঐচ্ছিক)</summary>
+              <div id="subAccVisibleTabsGrid" class="perm-grid" style="margin-top:8px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))"></div>
+            </details>
+          </div>
+        </form>
+      </div>
+
+      <div class="card-add-box">
+        <h3 style="margin:0 0 8px;font-size:14.5px">👥 আমার অফিসের সাব-অ্যাকাউন্ট তালিকা</h3>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>নাম ও আইডি</th><th>রোল ও পারমিশন</th><th>যোগাযোগ</th><th>শেষ লগইন</th><th>স্ট্যাটাস</th><th>অ্যাকশন</th></tr></thead>
+            <tbody id="subAccRows"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card-add-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <div>
+            <h3 style="margin:0;font-size:14.5px">🕵️ কে কোন অ্যাকাউন্ট দিয়ে কী কাজ করেছে (স্টাফ অ্যাক্টিভিটি অডিট)</h3>
+            <small class="muted">যেকোনো অফিসারের কার্ডে ক্লিক করলে শুধু তার কাজের হিসাব ফিল্টার হয়ে দেখাবে</small>
+          </div>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+            <select id="subAccAuditFilter" style="width:auto;min-width:170px" onchange="renderAgencyAuditLogs()"><option value="all">সব অ্যাকাউন্ট</option></select>
+            <input id="subAccAuditSearch" type="text" placeholder="🔍 কাজের বিবরণ খুঁজুন..." style="width:195px" oninput="renderAgencyAuditLogs()">
+          </div>
+        </div>
+        <div id="agencyAuditStats" class="subacc-audit-grid"></div>
+        <div class="tablewrap" style="max-height:380px">
+          <table>
+            <thead><tr><th>সময়</th><th>কোন অ্যাকাউন্ট (অফিসার/অ্যাডমিন)</th><th>কী কাজ করেছে</th></tr></thead>
+            <tbody id="subAccAuditRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <!-- 15.5: COMMUNITY NEWS FEED (FACEBOOK-STYLE) -->
     <section id="newsFeed">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
@@ -3665,6 +4059,6 @@ document.addEventListener('click', function(e) {
   if (btn) window.openVideoStudio(e);
 }, true);
 </script>
-<script src="./app.js?v=82-65" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-65';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-72" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-72';document.body.appendChild(_s);}"></script>
 </body>
 </html>
