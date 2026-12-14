@@ -2080,6 +2080,21 @@ function validateCountryPhoneNumber(
   return { ok: true, e164: `+${rule.dial}${national}` };
 }
 
+function getAppBrandTitle(lang: AppLang = "en", asciiSafe = false): string {
+  const envBrand = String(process.env.APP_BRAND_NAME || "").trim();
+  if (envBrand) return envBrand;
+  return asciiSafe || lang === "en" ? "Ads Hisab Manager Pro" : "Ads হিসাব ম্যানেজার Pro";
+}
+
+function getPlatformIssuerName(lang: AppLang = "en"): string {
+  const masterAgency = (workspaceStore.workspaces?.master as Record<string, unknown> | undefined)?.agency as Record<string, unknown> | undefined;
+  const agName = String(masterAgency?.name || "").trim();
+  if (agName && !/^ads\s+(?:hisab|হিসাব)(?:\s+manager|\s+ম্যানেজার)?(?:\s+pro)?$/i.test(agName)) {
+    return agName;
+  }
+  return getAppBrandTitle(lang);
+}
+
 async function sendServerEmail(opts: {
   toEmail: string;
   subject: string;
@@ -2104,7 +2119,7 @@ async function sendServerEmail(opts: {
   const resendKey = stripEnv(process.env.RESEND_API_KEY);
   const webhookUrl = isSafeExternalHttpsUrl(stripEnv(process.env.EMAIL_WEBHOOK_URL));
   const fromAddr = stripEnv(process.env.EMAIL_FROM || process.env.SMTP_FROM || gUser || sUser);
-  const appTitle = String(workspaceStore.adminProfile?.name || "Ads Hisab Manager Pro").trim();
+  const appTitle = getAppBrandTitle("en", true);
 
   // 1) Brevo HTTPS API (Port 443 — works on Render Free Tier with verified Gmail sender)
   if (brevoKey && fromAddr) {
@@ -2292,17 +2307,26 @@ async function sendServerEmail(opts: {
   }
 }
 
-async function dispatchEmailVerificationOtp(toEmail: string, code: string, lang: AppLang): Promise<{ ok: boolean; error?: string }> {
-  const appTitle = String(workspaceStore.adminProfile?.name || "Ads Hisab Manager Pro").trim();
-  const safeAppTitle = appTitle.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+async function dispatchEmailVerificationOtp(toEmail: string, code: string, lang: AppLang, recipientName = ""): Promise<{ ok: boolean; error?: string }> {
+  const appTitle = getAppBrandTitle(lang);
+  const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const safeAppTitle = escHtml(appTitle);
+  const cleanRecipient = String(recipientName || "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 80);
+  const safeRecipient = cleanRecipient ? escHtml(cleanRecipient) : "";
   const subject = lang === "en"
     ? `${code} is your ${appTitle} Email Verification Code`
     : `${appTitle} — আপনার ইমেইল ভেরিফিকেশন কোড: ${code}`;
-  const textBody = `${subject}\nOTP: ${code}`;
+  const greetingText = cleanRecipient
+    ? (lang === "en" ? `Hi ${cleanRecipient},\n` : `হ্যালো ${cleanRecipient},\n`)
+    : "";
+  const textBody = `${greetingText}${subject}\nOTP: ${code}`;
+  const greetingHtml = safeRecipient
+    ? (lang === "en" ? `Hi <strong>${safeRecipient}</strong>,<br>` : `হ্যালো <strong>${safeRecipient}</strong>,<br>`)
+    : "";
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:14px;background:#ffffff">
       <h2 style="margin:0 0 8px;color:#1e293b">${safeAppTitle}</h2>
-      <p style="color:#475569;font-size:14px;line-height:1.5">${lang === "en" ? "Use this 6-digit verification code to verify your email address (valid for 10 minutes):" : "আপনার ইমেইল (Gmail) ভেরিফাই করতে নিচের ৬ সংখ্যার কোডটি ব্যবহার করুন (মেয়াদ ১০ মিনিট):"}</p>
+      <p style="color:#475569;font-size:14px;line-height:1.5">${greetingHtml}${lang === "en" ? "Use this 6-digit verification code to verify your email address (valid for 10 minutes):" : "আপনার ইমেইল (Gmail) ভেরিফাই করতে নিচের ৬ সংখ্যার কোডটি ব্যবহার করুন (মেয়াদ ১০ মিনিট):"}</p>
       <div style="margin:18px 0;padding:14px;text-align:center;font-size:28px;font-weight:800;letter-spacing:6px;color:#3157e8;background:#eff6ff;border-radius:10px;border:1px dashed #93c5fd">${code}</div>
       <p style="color:#94a3b8;font-size:12px;margin:0">${lang === "en" ? "If you did not request this code, ignore this email." : "আপনি এই অনুরোধ না করে থাকলে ইমেইলটি উপেক্ষা করুন।"}</p>
     </div>
@@ -3039,7 +3063,8 @@ async function startServer() {
       lastSentAt: now,
     };
     persistWorkspaceStore();
-    const sent = await dispatchEmailVerificationOtp(emailCheck.email, code, lang);
+    const recipientName = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 80) : "";
+    const sent = await dispatchEmailVerificationOtp(emailCheck.email, code, lang, recipientName);
     if (!sent.ok) {
       delete workspaceStore.verificationChallenges[cKey];
       persistWorkspaceStore();
@@ -5555,7 +5580,7 @@ async function startServer() {
       invoice: {
         invoiceNo: `INV-SUB-${item.id.slice(-6).toUpperCase()}`,
         request: item,
-        issuerName: String(workspaceStore.adminProfile?.name || "Ads Hisab Manager Pro"),
+        issuerName: getPlatformIssuerName(lang),
         issuerPhone: String(workspaceStore.adminProfile?.phone || ""),
         issuerEmail: String(workspaceStore.adminProfile?.email || ""),
         validUntil: acc?.expiryDate || (item.planKey === "lifetime" ? "Lifetime" : ""),
@@ -5927,7 +5952,10 @@ async function startServer() {
       lastSentAt: now,
     };
     persistWorkspaceStore();
-    const sent = await dispatchEmailVerificationOtp(targetEmail, code, lang);
+    const recipientName = claims.id === "legacy-super-admin"
+      ? String(workspaceStore.adminProfile?.name || "").trim()
+      : String(activeCheck.acc?.name || "").trim();
+    const sent = await dispatchEmailVerificationOtp(targetEmail, code, lang, recipientName);
     if (!sent.ok) {
       delete workspaceStore.verificationChallenges[cKey];
       persistWorkspaceStore();

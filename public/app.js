@@ -5302,10 +5302,11 @@ window.sendRegEmailOtp = async () => {
   if (btn) btn.disabled = true;
   if (st) { st.className = 'auth-field-hint'; st.textContent = L('⏳ Gmail-এ কোড পাঠানো হচ্ছে...', '⏳ Sending code to Gmail...'); }
   try {
+    const signupName = ($('regName')?.value || '').trim().slice(0, 80);
     const res = await fetch('/api/auth/register/send-otp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-App-Lang': isEn() ? 'en' : 'bn' },
-      body: JSON.stringify({ email })
+      body: JSON.stringify({ email, name: signupName })
     });
     const d = await res.json().catch(() => ({}));
     if (!res.ok) {

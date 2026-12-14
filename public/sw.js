@@ -1,5 +1,5 @@
-const CACHE_NAME = 'ads-hisab-pwa-v82-80';
-const ASSETS = ['./', './index.html', './style.css?v=82-80', './app.js?v=82-80', './firebase-auth-bridge.js?v=82-80', './manifest.json', './ads-park-video.html', './assets/mp4-muxer.js'];
+const CACHE_NAME = 'ads-hisab-pwa-v82-81';
+const ASSETS = ['./', './index.html', './style.css?v=82-81', './app.js?v=82-81', './firebase-auth-bridge.js?v=82-81', './manifest.json', './ads-park-video.html', './assets/mp4-muxer.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(ASSETS)).catch(() => {}));
