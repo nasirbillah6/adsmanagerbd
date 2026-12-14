@@ -13554,8 +13554,8 @@ function buildLiveAgencyContext() {
 
 window.openLiveVoiceModal = () => {
   if (!$('liveVoiceModal')) return;
-  if ($('appSidebar')) $('appSidebar').classList.remove('open');
-  if ($('sidebarBackdrop')) $('sidebarBackdrop').classList.remove('open');
+  if (typeof collapseAllSideFolders === 'function') collapseAllSideFolders();
+  toggleMobileMenu(false);
   $('liveVoiceModal').style.display = 'flex';
   if (!lvReady && !lvWs) setLiveVoiceUiState('idle');
 };
@@ -18491,6 +18491,8 @@ function renderAiGuideMessages() {
 
 window.openAiGuideModal = () => {
   if (!checkTrialFeatureLimit('ai')) return;
+  if (typeof collapseAllSideFolders === 'function') collapseAllSideFolders();
+  toggleMobileMenu(false);
   if (!aiGuideHistory.length) loadAiGuideHistory();
   renderAiGuideMessages();
   if ($('aiGuideModal')) $('aiGuideModal').style.display = 'flex';
