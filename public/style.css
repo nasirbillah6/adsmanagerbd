@@ -61,11 +61,11 @@ aside .brand small{display:block;margin-top:2px;font-size:10px;color:#93c5fd;let
 
 /* App Shell */
 .app-container{flex:1;display:flex;flex-direction:column;height:100vh;min-width:0;overflow:hidden;background:var(--soft)}
-header{background:var(--surface);border-bottom:1px solid var(--line);padding:12px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-shrink:0;box-shadow:0 3px 14px rgba(28,42,80,.035)}
-header .head-left{display:flex;align-items:center;gap:12px;min-width:0}
-header .welcome{min-width:0}
-header .welcome h2{margin:0;font-size:18px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-header .welcome p{margin:2px 0 0;font-size:11.5px;color:var(--muted)}
+header{background:var(--surface);border-bottom:1px solid var(--line);padding:11px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px 14px;flex-shrink:0;box-shadow:0 3px 14px rgba(28,42,80,.035)}
+header .head-left{display:flex;align-items:center;gap:12px;flex:1 1 280px;min-width:0}
+header .welcome{flex:1 1 160px;min-width:0}
+header .welcome h2{margin:0;font-size:17.5px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header .welcome p{margin:2px 0 0;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .header-clock-pill{display:inline-flex;align-items:center;gap:9px;padding:5px 12px 5px 7px;border-radius:13px;background:linear-gradient(135deg,rgba(49,87,232,.075),rgba(112,70,232,.06));border:1px solid rgba(49,87,232,.2);flex-shrink:0;white-space:nowrap;box-shadow:0 3px 12px rgba(49,87,232,.07),inset 0 1px 0 rgba(255,255,255,.55);transition:border-color .2s,box-shadow .2s,transform .15s}
 .header-clock-pill:hover{border-color:rgba(49,87,232,.38);box-shadow:0 5px 16px rgba(49,87,232,.12)}
 body.dark .header-clock-pill{background:linear-gradient(135deg,rgba(56,189,248,.1),rgba(99,102,241,.13));border-color:rgba(99,102,241,.32);box-shadow:0 4px 14px rgba(0,0,0,.22)}
@@ -80,7 +80,7 @@ body.dark .header-clock-pill .clk-sec{color:#93c5fd}
 .header-clock-pill .clk-ampm{margin-left:4px;padding:1px 5px;border-radius:5px;font-size:9.5px;font-weight:800;background:rgba(49,87,232,.13);color:var(--brand);letter-spacing:.4px;line-height:1.25}
 body.dark .header-clock-pill .clk-ampm{background:rgba(147,197,253,.16);color:#93c5fd}
 .header-clock-pill .clk-date{font-size:10.8px;font-weight:600;color:var(--muted);letter-spacing:.1px}
-header .user-info{display:flex;align-items:center;gap:8px;position:relative;flex-shrink:0}
+header .user-info{display:flex;align-items:center;gap:7px;position:relative;flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;max-width:100%;min-width:0}
 header .icon-btn,header .theme-toggle,header .notif{background:var(--soft);border:1px solid var(--line);border-radius:50%;width:36px;height:36px;flex-shrink:0;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:15px;position:relative;color:var(--ink);padding:0;transition:transform .15s ease,border-color .18s ease,background .18s ease,color .18s ease}
 header .icon-btn:hover,header .theme-toggle:hover,header .notif:hover{transform:translateY(-1px);border-color:var(--brand);color:var(--brand)}
 header .notif span{position:absolute;top:-2px;right:-2px;background:#ef4444;color:white;font-size:10px;min-width:17px;height:17px;padding:0 4px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:bold}
@@ -881,13 +881,13 @@ body.dark .wf-kanban-card{background:#111a2e}
 @media(max-width:600px){.wf-kanban-grid{grid-template-columns:1fr}}
 
 /* === 2-PART SUPER ADMIN MODE SWITCHER & MULTI-TENANT SUB-ACCOUNT HUB === */
-.sa-mode-switch{display:none;align-items:center;gap:4px;padding:4px;border-radius:11px;background:var(--soft);border:1px solid var(--line)}
+.sa-mode-switch{display:none;align-items:center;gap:4px;padding:4px;border-radius:11px;background:var(--soft);border:1px solid var(--line);max-width:100%;min-width:0}
 body.dark .sa-mode-switch{background:rgba(15,23,42,.65);border-color:rgba(148,163,184,.2)}
 body.role-superadmin .sa-mode-switch{display:inline-flex}
-.sa-mode-switch.side{width:100%;margin:2px 0 10px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);padding:4px}
-body.role-superadmin .sa-mode-switch.side{display:grid;grid-template-columns:1fr 1fr}
-.sa-mode-btn{appearance:none;border:0;background:transparent;color:var(--muted);padding:6px 11px;border-radius:8px;font-size:11.8px;font-weight:700;cursor:pointer;transition:background .16s ease,color .16s ease;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:5px;margin:0;flex-shrink:0}
-.sa-mode-switch.side .sa-mode-btn{color:#94a3b8;padding:7px 6px;font-size:11.5px}
+.sa-mode-switch.side{width:100%;margin:2px 0 10px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);padding:4px;gap:4px;overflow:hidden}
+body.role-superadmin .sa-mode-switch.side{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.sa-mode-btn{appearance:none;border:0;background:transparent;color:var(--muted);padding:6px 10px;border-radius:8px;font-size:11.6px;font-weight:700;line-height:1.25;cursor:pointer;transition:background .16s ease,color .16s ease;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:4px;margin:0;min-width:0}
+.sa-mode-switch.side .sa-mode-btn{width:100%;color:#94a3b8;padding:7px 5px;font-size:11.2px;overflow:hidden;text-overflow:ellipsis}
 .sa-mode-btn:hover{color:var(--ink)}
 .sa-mode-switch.side .sa-mode-btn:hover{color:#fff;background:rgba(255,255,255,.07)}
 .sa-mode-btn.active{background:var(--brand);color:#fff!important;box-shadow:0 2px 8px rgba(49,87,232,.26)}
@@ -1005,7 +1005,7 @@ body.dark .subacc-audit-card.selected{background:rgba(49,87,232,.16)}
 .subacc-perm-tags span{display:inline-flex;align-items:center;gap:3px}
 #saUserRows td,#subAccRows td,#subAccAuditRows td,#saInspSubAccRows td,#saInspLogRows td{font-variant-numeric:tabular-nums}
 
-@media(max-width:760px){
+@media(max-width:960px){
   #saHeaderModeSwitch{display:none!important}
   body.role-superadmin .sa-mobile-mode-btn{display:inline-flex}
 }

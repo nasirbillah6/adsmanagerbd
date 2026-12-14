@@ -1,5 +1,5 @@
-const CACHE_NAME = 'ads-hisab-pwa-v82-72';
-const ASSETS = ['./', './index.html', './style.css?v=82-72', './app.js?v=82-72', './manifest.json', './ads-park-video.html', './assets/mp4-muxer.js'];
+const CACHE_NAME = 'ads-hisab-pwa-v82-73';
+const ASSETS = ['./', './index.html', './style.css?v=82-73', './app.js?v=82-73', './manifest.json', './ads-park-video.html', './assets/mp4-muxer.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(ASSETS)).catch(() => {}));

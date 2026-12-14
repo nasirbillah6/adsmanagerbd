@@ -20640,7 +20640,7 @@ window.syncSaModeUi = (preserveMode = false) => {
     if (isSide) {
       btn.textContent = m === 'platform' ? L('🛡️ সফটওয়্যার', '🛡️ Part 1') : L('💼 কাজের পার্ট', '💼 Part 2');
     } else {
-      btn.textContent = m === 'platform' ? L('🛡️ পার্ট ১: সফটওয়্যার কন্ট্রোল', '🛡️ Part 1: Software Control') : L('💼 পার্ট ২: আমার কাজের এজেন্সি', '💼 Part 2: My Work Agency');
+      btn.textContent = m === 'platform' ? L('🛡️ পার্ট ১: সফটওয়্যার', '🛡️ Part 1: Software') : L('💼 পার্ট ২: কাজের পার্ট', '💼 Part 2: Work Agency');
     }
     btn.classList.toggle('active', m === saWorkspaceMode);
     btn.classList.toggle('work-active', m === 'work' && saWorkspaceMode === 'work');
