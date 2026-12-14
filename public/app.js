@@ -1254,8 +1254,13 @@ async function pullServerWorkspace() {
 }
 
 function setSyncUi(state, label) {
-  const el = $('syncStatusBtn'); if (!el) return; el.className = 'sync-pill ' + (state || '');
-  el.innerHTML = `${state === 'ok' ? '🟢' : (state === 'busy' ? '🟡' : (state === 'err' ? '🔴' : '⚪'))} <span class="sync-txt">${esc(label || L('লোকাল', 'Local'))}</span>`;
+  const el = $('syncStatusBtn'); if (!el) return; el.className = 'icon-btn sync-pill ' + (state || '');
+  const txt = label || L('লোকাল', 'Local');
+  const dot = state === 'ok' ? '🟢' : (state === 'busy' ? '🟡' : (state === 'err' ? '🔴' : '⚪'));
+  el.innerHTML = `${dot}<span class="sync-txt">${esc(txt)}</span>`;
+  const tip = `${L('সিঙ্ক স্ট্যাটাস', 'Sync Status')}: ${txt}`;
+  el.setAttribute('data-tip', tip);
+  el.setAttribute('aria-label', tip);
 }
 let autoSyncTimer = null;
 function triggerAccountCloudSync() {
@@ -1496,7 +1501,7 @@ const DYNAMIC_I18N_SKIP_IDS = new Set([
   'wfKanbanBoard','wfKanbanSummaryBadge','saCohortStats','saCohortUserRows','prepaidTopupMeta','payModalWebhookRows','saSmsVerifyStatus','gadsSyncStatus','adSyncSelectionHint','portalOverdueBanner',
   'subAccRows','subAccAuditRows','agencyAuditStats','saPlatformNav','saOwnerFilterText','agencyTeamScopeText','agencyTeamQuotaBadge','subAccAuditFilter','subAccVisibleTabsGrid',
   'saPart1Title','saPart1Sub','saPart1Kicker','saPart1Icon','saMobileModeBtn','saSideApprovalsBadge','saSideHelpBadge','saSideModBadge',
-  'saOverviewKpis','saOverviewActions','saOverviewBuyerRows','saOverviewPlanMix','saOverviewQueueList','saOverviewLogRows','saPlatDashLbl'
+  'saOverviewKpis','saOverviewActions','saOverviewBuyerRows','saOverviewPlanMix','saOverviewQueueList','saOverviewLogRows','saPlatDashLbl','headerHoverTip'
 ]);
 
 const UI_BN_TO_EN = {
@@ -3590,7 +3595,12 @@ function applyLanguage(lang) {
     : 'Ads হিসাব ম্যানেজার Pro — এজেন্সি ও এডস হিসাবরক্ষণ';
   const t = translations[safeLang] || translations.bn;
   if ($('languageSelect')) $('languageSelect').value = safeLang;
-  if ($('headerLangBtn')) $('headerLangBtn').textContent = safeLang === 'en' ? '🌐 EN | বাংলা' : '🌐 BN | EN';
+  if ($('headerLangBtn')) {
+    $('headerLangBtn').textContent = '🌐';
+    $('headerLangBtn').setAttribute('data-tip', 'ভাষা: বাংলা (English করুন)');
+    $('headerLangBtn').setAttribute('data-tip-en', 'Language: English (Switch to বাংলা)');
+    $('headerLangBtn').setAttribute('aria-label', safeLang === 'en' ? 'Language: English' : 'ভাষা: বাংলা');
+  }
   translateStaticDom(safeLang);
   const map = { navDashLabel: t.navDash, navCust: t.navCust, navQuotes: t.navQuotes, navCards: t.navCards, navTrading: t.navTrading, navRates: t.navRates, navWorksLabel: t.navWorks, navGfx: t.navGfx, navPixel: t.navPixel, navExp: t.navExp, navPay: t.navPay, navDue: t.navDue, navMonthly: t.navMonthly, navRep: t.navRep, navSet: t.navSet, navChatLabel: t.navChat, navTraining: t.navTraining, nfClientLbl: t.nfClientLbl, nfFinanceLbl: t.nfFinanceLbl, nfStudioLbl: t.nfStudioLbl, nfTeamLbl: t.nfTeamLbl, nfSystemLbl: t.nfSystemLbl, headerSubText: t.headerSub, uiLoginTitle: t.loginTitle, uiLoginSub: t.loginSub, uiUserLabel: t.userLabel, uiPassLabel: t.passLabel, uiRememberText: t.rememberText, loginBtn: t.loginBtnText, uiNotifHeader: t.notifHead, cardTitleTodayProfit: t.c1, cardTitleTotalBill: t.c2, cardTitleTotalCost: t.c3, cardTitleNetProfit: t.c4, secTitleCust: t.secCust, secTitleCards: t.secCards, secTitleRates: t.secRates, secTitleWorks: t.secWorks, secTitleGfx: t.secGfx };
   Object.entries(map).forEach(([id, txt]) => { if ($(id) && txt) $(id).textContent = txt; });
@@ -3677,11 +3687,82 @@ window.toggleLanguage = () => {
 if ($('applyLanguageBtn')) $('applyLanguageBtn').onclick = () => { applyLanguage($('languageSelect').value); toast(L('ভাষা পরিবর্তন হয়েছে!', 'Language updated!')); };
 applyLanguage(localStorage.getItem(LANG_KEY) || 'bn');
 
+function initHeaderHoverTooltips() {
+  const hdr = document.querySelector('.app-container > header');
+  if (!hdr || hdr.dataset.tipBound) return;
+  hdr.dataset.tipBound = '1';
+  let tipEl = $('headerHoverTip');
+  if (!tipEl) {
+    tipEl = document.createElement('div');
+    tipEl.id = 'headerHoverTip';
+    tipEl.className = 'hdr-hover-tip';
+    tipEl.setAttribute('role', 'tooltip');
+    document.body.appendChild(tipEl);
+  }
+  let activeTarget = null;
+  const hideTip = () => {
+    activeTarget = null;
+    tipEl.classList.remove('show');
+  };
+  const showTipFor = el => {
+    if (!el) return hideTip();
+    if (!el.dataset.tip && el.getAttribute('title')) {
+      el.dataset.tip = el.getAttribute('title');
+      el.removeAttribute('title');
+    }
+    const text = (isEn() && el.dataset.tipEn) ? el.dataset.tipEn : (el.dataset.tip || el.getAttribute('aria-label') || '');
+    if (!text) return hideTip();
+    if (el.getAttribute('title')) el.removeAttribute('title');
+    activeTarget = el;
+    tipEl.textContent = text;
+    tipEl.classList.add('show');
+    const r = el.getBoundingClientRect();
+    const tw = tipEl.offsetWidth || 120;
+    const th = tipEl.offsetHeight || 28;
+    const cx = r.left + r.width / 2;
+    const left = Math.max(8, Math.min(window.innerWidth - tw - 8, cx - tw / 2));
+    let top = r.bottom + 8;
+    if (top + th > window.innerHeight - 8) top = Math.max(8, r.top - th - 8);
+    tipEl.style.left = Math.round(left) + 'px';
+    tipEl.style.top = Math.round(top) + 'px';
+    const arrowLeft = Math.max(10, Math.min(tw - 10, cx - left));
+    tipEl.style.setProperty('--tip-arrow-x', Math.round(arrowLeft) + 'px');
+  };
+  hdr.addEventListener('pointerover', e => {
+    const t = e.target && e.target.closest ? e.target.closest('[data-tip], [title]') : null;
+    if (!t || !hdr.contains(t)) { hideTip(); return; }
+    if (t !== activeTarget) showTipFor(t);
+  });
+  hdr.addEventListener('pointerout', e => {
+    if (!activeTarget) return;
+    const rel = e.relatedTarget;
+    if (!rel || !activeTarget.contains(rel)) {
+      const next = rel && rel.closest ? rel.closest('[data-tip], [title]') : null;
+      if (next && hdr.contains(next)) showTipFor(next);
+      else hideTip();
+    }
+  });
+  hdr.addEventListener('focusin', e => {
+    const t = e.target && e.target.closest ? e.target.closest('[data-tip], [title]') : null;
+    if (t && hdr.contains(t)) showTipFor(t);
+  });
+  hdr.addEventListener('focusout', hideTip);
+  hdr.addEventListener('pointerdown', hideTip);
+  window.addEventListener('scroll', hideTip, true);
+  window.addEventListener('resize', hideTip);
+}
+initHeaderHoverTooltips();
+
 function applyPrivacyMode(on) {
   const active = Boolean(on);
   document.body.classList.toggle('privacy-blur', active);
   const btn = $('privacyModeBtn');
-  if (btn) { btn.classList.toggle('priv-active', active); btn.textContent = active ? '🙈' : '👁️'; }
+  if (btn) {
+    btn.classList.toggle('priv-active', active);
+    btn.textContent = active ? '🙈' : '👁️';
+    btn.setAttribute('data-tip', active ? 'প্রাইভেসি ব্লার চালু (টাকা লুকানো)' : 'প্রাইভেসি ব্লার মোড (টাকা ও লাভ লুকান)');
+    btn.setAttribute('data-tip-en', active ? 'Privacy Blur ON (Amounts Hidden)' : 'Privacy Blur Mode (Hide Amounts)');
+  }
   try { localStorage.setItem(PRIVACY_KEY, active ? '1' : '0'); } catch (e) {}
 }
 window.togglePrivacyMode = () => {
@@ -3692,7 +3773,15 @@ window.togglePrivacyMode = () => {
 applyPrivacyMode(localStorage.getItem(PRIVACY_KEY) === '1');
 
 // Theme & Navigation
-function setTheme(isDark) { document.body.classList.toggle('dark', isDark); if ($('themeToggleBtn')) $('themeToggleBtn').textContent = isDark ? '☀️' : '🌙'; localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light'); }
+function setTheme(isDark) {
+  document.body.classList.toggle('dark', isDark);
+  if ($('themeToggleBtn')) {
+    $('themeToggleBtn').textContent = isDark ? '☀️' : '🌙';
+    $('themeToggleBtn').setAttribute('data-tip', isDark ? 'লাইট থিম চালু করুন' : 'ডার্ক থিম চালু করুন');
+    $('themeToggleBtn').setAttribute('data-tip-en', isDark ? 'Switch to Light Theme' : 'Switch to Dark Theme');
+  }
+  localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+}
 if ($('themeToggleBtn')) $('themeToggleBtn').onclick = () => setTheme(!document.body.classList.contains('dark'));
 if (localStorage.getItem(THEME_KEY) === 'dark') setTheme(true);
 window.openVideoStudio = async () => {
@@ -3814,7 +3903,7 @@ function getPendingUrlReferralCode() {
 }
 function clearAuthForms() {
   if ($('rememberMeChk')) $('rememberMeChk').checked = false;
-  ['loginUser', 'loginPass', 'login2faCode', 'regName', 'regUsername', 'regEmail', 'regPhone', 'regPass', 'regPass2', 'regReferralCode', 'claimAdminEmail', 'claimAdminPass', 'claimAdminPass2', 'recEmail', 'recPhone', 'recNewPass'].forEach(id => {
+  ['loginUser', 'loginPass', 'login2faCode', 'regName', 'regUsername', 'regEmail', 'regEmailOtp', 'regPhone', 'regPass', 'regPass2', 'regReferralCode', 'claimAdminEmail', 'claimAdminPass', 'claimAdminPass2', 'recEmail', 'recPhone', 'recNewPass'].forEach(id => {
     const el = $(id);
     if (el) {
       el.value = '';
@@ -3822,6 +3911,14 @@ function clearAuthForms() {
       rearmNoAutofill(el);
     }
   });
+  if (typeof resetRegGoogleVerification === 'function') resetRegGoogleVerification(true);
+  if ($('regPhoneCountry')) $('regPhoneCountry').value = 'BD';
+  if ($('regEmailOtpStatus')) { $('regEmailOtpStatus').textContent = ''; $('regEmailOtpStatus').className = 'auth-field-hint'; }
+  if ($('regPassHint')) { $('regPassHint').textContent = ''; $('regPassHint').className = 'auth-field-hint'; }
+  ['regEmail', 'regPhone', 'regPass', 'regPass2'].forEach(id => $(id)?.classList.remove('auth-inp-ok', 'auth-inp-warn', 'auth-inp-bad'));
+  if (typeof syncRegEmailOtpVisibility === 'function') syncRegEmailOtpVisibility();
+  if (typeof updateRegEmailLiveHint === 'function') updateRegEmailLiveHint();
+  if (typeof updateRegPhoneLiveHint === 'function') updateRegPhoneLiveHint();
   if ($('login2faBox')) $('login2faBox').style.display = 'none';
   const refUrl = getPendingUrlReferralCode();
   if ($('regReferralCode') && refUrl) $('regReferralCode').value = refUrl;
@@ -4833,10 +4930,420 @@ if ($('loginUser')) $('loginUser').addEventListener('input', () => {
     if ($('authMsg')) $('authMsg').textContent = '';
   }
 });
+const DISPOSABLE_EMAIL_DOMAINS = new Set([
+  'tempmail.com','temp-mail.org','temp-mail.io','temp-mail.com','temp-mail.ru','tmpmail.org','tmpmail.net','mailinator.com',
+  'guerrillamail.com','guerrillamail.org','guerrillamail.net','guerrillamail.de','guerrillamailblock.com','sharklasers.com','grr.la','pokemail.net',
+  '10minutemail.com','10minutemail.net','10minutemail.org','yopmail.com','yopmail.fr','yopmail.net',
+  'trashmail.com','trashmail.net','trashymail.com','getnada.com','nada.email','fakeinbox.com','maildrop.cc',
+  'dispostable.com','throwawaymail.com','throwawayemailaddress.com','mohmal.com','mohmal.im','emailondeck.com','mintemail.com',
+  'spam4.me','burnermail.io','mailnesia.com','moakt.com','fakemail.net','crazymailing.com','emailfake.com','generator.email',
+  'inboxbear.com','mytemp.email','tempmailo.com','tempmail.plus','spamgourmet.com','tempail.com','tempemail.net','tempemail.com',
+  'dropmail.me','harakirimail.com','mailcatch.com','meltmail.com','nowmymail.com','mail.tm','1secmail.com','1secmail.org','1secmail.net',
+  'mailsac.com','cmail.club','tempr.email','tmail.ws','shitmail.me','trash-mail.com','trashemail.de',
+  'spambox.us','wegwerfemail.de','wegwerfmail.de','tempinbox.com','discard.email','mailpoof.com','incognitomail.org',
+  'example.com','example.org','example.net','test.com','fake.com','invalid.com',
+  'none.com','noemail.com','localhost','mail.test','fakemail.com','fakegmail.com'
+]);
+const EMAIL_DOMAIN_TYPOS = {
+  'gamil.com':'gmail.com','gmial.com':'gmail.com','gnail.com':'gmail.com','gmaill.com':'gmail.com',
+  'gmal.com':'gmail.com','gmsil.com':'gmail.com','gmai.com':'gmail.com','gmail.co':'gmail.com',
+  'gmail.om':'gmail.com','gmail.con':'gmail.com','gmail.cim':'gmail.com','gmail.comm':'gmail.com',
+  'yaho.com':'yahoo.com','yhoo.com':'yahoo.com','yahoo.con':'yahoo.com',
+  'hotmal.com':'hotmail.com','hotmial.com':'hotmail.com','outlok.com':'outlook.com','outllok.com':'outlook.com','iclod.com':'icloud.com'
+};
+const FAKE_GMAIL_LOCAL_STEMS = new Set([
+  'test','test1','test12','test123','test1234','testing','testmail','testuser',
+  'fake','fake1','fake12','fake123','fake1234','fakegmail','fakemail','fakeuser',
+  'fack','fack1','fack12','fack123','fackgmail','fackmail',
+  'dummy','dummy1','dummy12','sample','asdf','asdfg','asdfgh','asdf12','asdf123',
+  'qwerty','qwerty1','123456','1234567','12345678','123456789','1234567890',
+  'abcdef','abcdefg','noemail','nobody','none12','null12','user123','admin12',
+  'admin123','demo123','example','temp123','noreply'
+]);
+const FAKE_LOCAL_SUBSTR_RE = /(?:fake|fack|dummy|tempmail|throwaway|dispos|trashmail|notreal|noemail|noreply|testmail|testuser|testacc|demoacc|qwerty|asdfgh|zxcvbn|012345|123456|abcdef)/i;
+function canonicalEmailKeyClient(raw) {
+  const clean = String(raw || '').trim().toLowerCase();
+  const at = clean.indexOf('@');
+  if (at <= 0) return clean;
+  let local = clean.slice(0, at);
+  let dom = clean.slice(at + 1);
+  if (dom === 'googlemail.com') dom = 'gmail.com';
+  if (dom === 'gmail.com') {
+    const plus = local.indexOf('+');
+    if (plus !== -1) local = local.slice(0, plus);
+    local = local.replace(/\./g, '');
+  }
+  return `${local}@${dom}`;
+}
+function validateEmailStrictClient(rawEmail) {
+  const email = String(rawEmail || '').trim().toLowerCase();
+  if (!email || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email) || email.includes('..')) {
+    return { ok: false, email, error: L('সঠিক Gmail বা ইমেইল ঠিকানা লিখুন।', 'Enter a valid Gmail or email address.') };
+  }
+  const at = email.indexOf('@');
+  const local = email.slice(0, at);
+  const domain = email.slice(at + 1);
+  if (EMAIL_DOMAIN_TYPOS[domain]) {
+    const fix = EMAIL_DOMAIN_TYPOS[domain];
+    return { ok: false, email, error: L(`বানান ভুল — আপনি কি @${fix} লিখতে চেয়েছিলেন?`, `Email typo — did you mean @${fix}?`) };
+  }
+  if (DISPOSABLE_EMAIL_DOMAINS.has(domain) || DISPOSABLE_EMAIL_DOMAINS.has(domain.split('.').slice(-2).join('.'))) {
+    return { ok: false, email, error: L('ফেক বা টেম্পোরারি ইমেইল দিয়ে অ্যাকাউন্ট খোলা যাবে না — আসল Gmail দিন।', 'Temporary or fake emails are not allowed — use a real Gmail.') };
+  }
+  if (domain === 'gmail.com' || domain === 'googlemail.com') {
+    const baseLocal = local.split('+')[0];
+    if (!/^[a-z0-9.]+$/.test(baseLocal) || baseLocal.startsWith('.') || baseLocal.endsWith('.')) {
+      return { ok: false, email, error: L('সঠিক Gmail দিন (শুধু ইংরেজি অক্ষর, সংখ্যা ও ডট থাকে)।', 'Invalid Gmail (letters, numbers, and dots only).') };
+    }
+    const stripped = baseLocal.replace(/\./g, '');
+    if (stripped.length < 6 || stripped.length > 30) {
+      return { ok: false, email, error: L('ফেক Gmail গ্রহণযোগ্য নয় — আসল Gmail ৬ থেকে ৩০ অক্ষরের হতে হবে।', 'Invalid Gmail — username must be 6 to 30 characters.') };
+    }
+    if (/^(.)\1+$/.test(stripped) || /^\d+$/.test(stripped) || FAKE_GMAIL_LOCAL_STEMS.has(stripped) || FAKE_LOCAL_SUBSTR_RE.test(stripped)) {
+      return { ok: false, email, error: L('ফেক বা ডামি Gmail ব্যবহার করা যাবে না — আসল Gmail দিন।', 'Fake or dummy Gmail is not allowed — enter your real Gmail.') };
+    }
+  }
+  return { ok: true, email, canonical: canonicalEmailKeyClient(email) };
+}
+
+const COUNTRY_PHONE_LIST = [
+  { code: 'BD', flag: '🇧🇩', dial: '880', bn: 'বাংলাদেশ', en: 'Bangladesh', min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, ex: '01712345678', pattern: /^1[3-9]\d{8}$/, hintBn: '013–019 দিয়ে শুরু ১১ সংখ্যা', hintEn: '11 digits starting 013–019' },
+  { code: 'IN', flag: '🇮🇳', dial: '91', bn: 'ভারত', en: 'India', min: 10, max: 10, ex: '9876543210', pattern: /^[6-9]\d{9}$/, hintBn: '১০ সংখ্যা (৬–৯ দিয়ে শুরু)', hintEn: '10 digits starting 6–9' },
+  { code: 'PK', flag: '🇵🇰', dial: '92', bn: 'পাকিস্তান', en: 'Pakistan', min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, ex: '03001234567', pattern: /^3\d{9}$/, hintBn: '১১ সংখ্যা (03 দিয়ে শুরু)', hintEn: '10–11 digits starting 03/3' },
+  { code: 'SA', flag: '🇸🇦', dial: '966', bn: 'সৌদি আরব', en: 'Saudi Arabia', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '512345678', pattern: /^5\d{8}$/, hintBn: '৯ সংখ্যা (5 দিয়ে শুরু)', hintEn: '9 digits starting 5' },
+  { code: 'AE', flag: '🇦🇪', dial: '971', bn: 'দুবাই / UAE', en: 'UAE', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '501234567', pattern: /^5\d{8}$/, hintBn: '৯ সংখ্যা (5 দিয়ে শুরু)', hintEn: '9 digits starting 5' },
+  { code: 'QA', flag: '🇶🇦', dial: '974', bn: 'কাতার', en: 'Qatar', min: 8, max: 8, ex: '55123456', pattern: /^[3567]\d{7}$/, hintBn: '৮ সংখ্যার নম্বর', hintEn: '8 digits' },
+  { code: 'KW', flag: '🇰🇼', dial: '965', bn: 'কুয়েত', en: 'Kuwait', min: 8, max: 8, ex: '55123456', pattern: /^[569]\d{7}$/, hintBn: '৮ সংখ্যার নম্বর', hintEn: '8 digits' },
+  { code: 'OM', flag: '🇴🇲', dial: '968', bn: 'ওমান', en: 'Oman', min: 8, max: 8, ex: '91234567', pattern: /^[79]\d{7}$/, hintBn: '৮ সংখ্যার নম্বর', hintEn: '8 digits' },
+  { code: 'BH', flag: '🇧🇭', dial: '973', bn: 'বাহরাইন', en: 'Bahrain', min: 8, max: 8, ex: '36123456', pattern: /^[36]\d{7}$/, hintBn: '৮ সংখ্যার নম্বর', hintEn: '8 digits' },
+  { code: 'MY', flag: '🇲🇾', dial: '60', bn: 'মালয়েশিয়া', en: 'Malaysia', min: 9, max: 10, allowZero: true, zeroMin: 10, zeroMax: 11, ex: '123456789', pattern: /^1\d{8,9}$/, hintBn: '৯–১০ সংখ্যা (0 সহ ১০–১১)', hintEn: '9–10 digits (10–11 with 0)' },
+  { code: 'SG', flag: '🇸🇬', dial: '65', bn: 'সিঙ্গাপুর', en: 'Singapore', min: 8, max: 8, ex: '81234567', pattern: /^[89]\d{7}$/, hintBn: '৮ সংখ্যার নম্বর', hintEn: '8 digits' },
+  { code: 'US', flag: '🇺🇸', dial: '1', bn: 'যুক্তরাষ্ট্র', en: 'USA', min: 10, max: 10, ex: '2025550147', pattern: /^[2-9]\d{9}$/, hintBn: '১০ সংখ্যার নম্বর', hintEn: '10 digits' },
+  { code: 'CA', flag: '🇨🇦', dial: '1', bn: 'কানাডা', en: 'Canada', min: 10, max: 10, ex: '4165550199', pattern: /^[2-9]\d{9}$/, hintBn: '১০ সংখ্যার নম্বর', hintEn: '10 digits' },
+  { code: 'GB', flag: '🇬🇧', dial: '44', bn: 'যুক্তরাজ্য', en: 'UK', min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, ex: '7400123456', pattern: /^7\d{9}$/, hintBn: '১০ সংখ্যা (0 সহ ১১)', hintEn: '10 digits (11 with 0)' },
+  { code: 'AU', flag: '🇦🇺', dial: '61', bn: 'অস্ট্রেলিয়া', en: 'Australia', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '412345678', pattern: /^4\d{8}$/, hintBn: '৯ সংখ্যা (0 সহ ১০)', hintEn: '9 digits (10 with 0)' },
+  { code: 'DE', flag: '🇩🇪', dial: '49', bn: 'জার্মানি', en: 'Germany', min: 10, max: 12, allowZero: true, zeroMin: 11, zeroMax: 13, ex: '15123456789', hintBn: '১০–১২ সংখ্যা', hintEn: '10–12 digits' },
+  { code: 'FR', flag: '🇫🇷', dial: '33', bn: 'ফ্রান্স', en: 'France', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '612345678', hintBn: '৯ সংখ্যা', hintEn: '9 digits' },
+  { code: 'IT', flag: '🇮🇹', dial: '39', bn: 'ইতালি', en: 'Italy', min: 9, max: 10, ex: '3123456789', hintBn: '৯–১০ সংখ্যা', hintEn: '9–10 digits' },
+  { code: 'ES', flag: '🇪🇸', dial: '34', bn: 'স্পেন', en: 'Spain', min: 9, max: 9, ex: '612345678', hintBn: '৯ সংখ্যার নম্বর', hintEn: '9 digits' },
+  { code: 'PT', flag: '🇵🇹', dial: '351', bn: 'পর্তুগাল', en: 'Portugal', min: 9, max: 9, ex: '912345678', hintBn: '৯ সংখ্যার নম্বর', hintEn: '9 digits' },
+  { code: 'TR', flag: '🇹🇷', dial: '90', bn: 'তুরস্ক', en: 'Turkey', min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, ex: '5321234567', hintBn: '১০ সংখ্যা', hintEn: '10 digits' },
+  { code: 'NP', flag: '🇳🇵', dial: '977', bn: 'নেপাল', en: 'Nepal', min: 10, max: 10, ex: '9841234567', pattern: /^9\d{9}$/, hintBn: '১০ সংখ্যার নম্বর', hintEn: '10 digits' },
+  { code: 'LK', flag: '🇱🇰', dial: '94', bn: 'শ্রীলঙ্কা', en: 'Sri Lanka', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '712345678', hintBn: '৯ সংখ্যা', hintEn: '9 digits' },
+  { code: 'ID', flag: '🇮🇩', dial: '62', bn: 'ইন্দোনেশিয়া', en: 'Indonesia', min: 9, max: 12, allowZero: true, zeroMin: 10, zeroMax: 13, ex: '81234567890', hintBn: '৯–১২ সংখ্যা', hintEn: '9–12 digits' },
+  { code: 'TH', flag: '🇹🇭', dial: '66', bn: 'থাইল্যান্ড', en: 'Thailand', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '812345678', hintBn: '৯ সংখ্যা', hintEn: '9 digits' },
+  { code: 'JP', flag: '🇯🇵', dial: '81', bn: 'জাপান', en: 'Japan', min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, ex: '9012345678', hintBn: '১০ সংখ্যা', hintEn: '10 digits' },
+  { code: 'KR', flag: '🇰🇷', dial: '82', bn: 'দক্ষিণ কোরিয়া', en: 'South Korea', min: 9, max: 10, allowZero: true, zeroMin: 10, zeroMax: 11, ex: '1012345678', hintBn: '৯–১০ সংখ্যা', hintEn: '9–10 digits' }
+];
+const COUNTRY_PHONE_MAP = Object.fromEntries(COUNTRY_PHONE_LIST.map(c => [c.code, c]));
+function normalizePhoneMatchClient(raw) {
+  let d = String(raw || '').replace(/\D/g, '');
+  if (!d) return '';
+  if (d.length === 11 && d.startsWith('01')) d = '88' + d;
+  else if (d.length === 10 && /^1[3-9]/.test(d)) d = '880' + d;
+  return d;
+}
+function validateCountryPhoneClient(rawPhone, countryCode) {
+  const rule = COUNTRY_PHONE_MAP[String(countryCode || 'BD').toUpperCase()] || COUNTRY_PHONE_MAP.BD;
+  let digits = String(rawPhone || '').replace(/\D/g, '');
+  if (digits.startsWith(rule.dial) && digits.length > rule.min) digits = digits.slice(rule.dial.length);
+  const hasLeadZero = Boolean(rule.allowZero && digits.startsWith('0'));
+  const expectedMin = hasLeadZero ? (rule.zeroMin || rule.min + 1) : rule.min;
+  const expectedMax = hasLeadZero ? (rule.zeroMax || rule.max + 1) : rule.max;
+  const cName = isEn() ? rule.en : rule.bn;
+  if (!digits) {
+    return { ok: false, state: 'muted', digits: '', expectedMin, expectedMax, rule, e164: '', msg: `${rule.flag} +${rule.dial} — ${isEn() ? (rule.hintEn || `${rule.min} digits`) : (rule.hintBn || `${rule.min} সংখ্যা`)}` };
+  }
+  if (digits.length < expectedMin) {
+    const left = expectedMin - digits.length;
+    return {
+      ok: false,
+      state: 'warn',
+      digits,
+      expectedMin,
+      expectedMax,
+      rule,
+      e164: '',
+      msg: L(`⚠️ নম্বরটি শর্ট (ছোট)! ${rule.flag} ${cName} (+${rule.dial})-এর জন্য ${expectedMin} সংখ্যা লাগবে (দিয়েছেন ${digits.length}টি, আরও ${left}টি বাকি)`, `⚠️ Too short! ${rule.flag} ${cName} (+${rule.dial}) needs ${expectedMin} digits (${digits.length}/${expectedMin}, ${left} more)`)
+    };
+  }
+  if (digits.length > expectedMax) {
+    return {
+      ok: false,
+      state: 'bad',
+      digits,
+      expectedMin,
+      expectedMax,
+      rule,
+      e164: '',
+      msg: L(`⚠️ নম্বরটি বড় হয়ে গেছে — সর্বোচ্চ ${expectedMax} সংখ্যা দিন (${digits.length}/${expectedMax})`, `⚠️ Too long — max ${expectedMax} digits allowed (${digits.length}/${expectedMax})`)
+    };
+  }
+  const national = hasLeadZero ? digits.slice(1) : digits;
+  if (/^(\d)\1{7,}$/.test(national)) {
+    return { ok: false, state: 'bad', digits, expectedMin, expectedMax, rule, e164: '', msg: L('⚠️ একই সংখ্যা বারবার দিয়ে ভুয়া নম্বর দেবেন না', '⚠️ Repeated fake digits not allowed') };
+  }
+  if (rule.pattern && !rule.pattern.test(national)) {
+    return { ok: false, state: 'bad', digits, expectedMin, expectedMax, rule, e164: '', msg: L(`⚠️ সঠিক ফরম্যাট নয় (${rule.hintBn || 'সঠিক নম্বর দিন'})`, `⚠️ Invalid format (${rule.hintEn || 'enter valid number'})`) };
+  }
+  return { ok: true, state: 'ok', digits, expectedMin, expectedMax, rule, e164: `+${rule.dial}${national}`, msg: L(`✅ সঠিক ${rule.flag} +${rule.dial} নম্বর (${digits.length}/${expectedMax})`, `✅ Valid ${rule.flag} +${rule.dial} number (${digits.length}/${expectedMax})`) };
+}
+function populateRegCountrySelect() {
+  const sel = $('regPhoneCountry');
+  if (!sel || sel.dataset.populated) return;
+  sel.dataset.populated = '1';
+  sel.innerHTML = COUNTRY_PHONE_LIST.map(c => `<option value="${c.code}">${c.flag} ${c.code} (+${c.dial})</option>`).join('');
+  sel.value = 'BD';
+}
+let regGoogleVerifyState = { email: '', canonical: '', idToken: '', name: '' };
+function hasVerifiedRegGoogleEmail() {
+  const curEmail = ($('regEmail')?.value || '').trim().toLowerCase();
+  return Boolean(regGoogleVerifyState.idToken && curEmail && canonicalEmailKeyClient(curEmail) === regGoogleVerifyState.canonical);
+}
+window.resetRegGoogleVerification = function(silent) {
+  regGoogleVerifyState = { email: '', canonical: '', idToken: '', name: '' };
+  if ($('regEmail')) $('regEmail').readOnly = false;
+  if ($('regGoogleVerifyBtn')) {
+    $('regGoogleVerifyBtn').classList.remove('verified');
+    $('regGoogleVerifyBtn').disabled = false;
+    $('regGoogleVerifyBtn').innerHTML = `<span class="g-dot">G</span> ${L('Google দিয়ে আসল Gmail যাচাই করুন', 'Verify real Gmail with Google')}`;
+  }
+  if ($('regGoogleChangeBtn')) $('regGoogleChangeBtn').style.display = 'none';
+  if ($('regGoogleStatus')) { $('regGoogleStatus').style.display = 'none'; $('regGoogleStatus').textContent = ''; $('regGoogleStatus').className = 'auth-field-hint'; }
+  if (!silent && typeof window.__clearFirebaseVerifySession === 'function') void window.__clearFirebaseVerifySession();
+  updateRegEmailLiveHint();
+};
+window.verifyRegGmailWithGoogle = async () => {
+  const btn = $('regGoogleVerifyBtn');
+  const st = $('regGoogleStatus');
+  if (typeof window.__verifyGoogleGmailPopup !== 'function') {
+    if ($('authMsg')) $('authMsg').textContent = L('Google যাচাই সেবা লোড হচ্ছে — ১ সেকেন্ড পর আবার চাপুন।', 'Google verification is loading — try again in a second.');
+    return;
+  }
+  if (btn) btn.disabled = true;
+  if (st) { st.style.display = 'block'; st.className = 'auth-field-hint'; st.textContent = L('⏳ Google পপআপ খোলা হচ্ছে...', '⏳ Opening Google sign-in...'); }
+  try {
+    const res = await window.__verifyGoogleGmailPopup();
+    const verifiedEmail = String(res.email || '').trim().toLowerCase();
+    regGoogleVerifyState = {
+      email: verifiedEmail,
+      canonical: canonicalEmailKeyClient(verifiedEmail),
+      idToken: res.idToken,
+      name: res.name || ''
+    };
+    if ($('regEmail')) {
+      $('regEmail').value = verifiedEmail;
+      $('regEmail').readOnly = true;
+    }
+    if ($('regName') && !$('regName').value.trim() && res.name) {
+      $('regName').value = res.name;
+    }
+    if (btn) {
+      btn.classList.add('verified');
+      btn.textContent = L(`✅ ভেরিফাইড: ${verifiedEmail}`, `✅ Verified: ${verifiedEmail}`);
+    }
+    if ($('regGoogleChangeBtn')) $('regGoogleChangeBtn').style.display = 'inline-flex';
+    if (st) {
+      st.style.display = 'block';
+      st.className = 'auth-field-hint ok';
+      st.textContent = L('✅ Google দ্বারা আসল Gmail প্রমাণিত হয়েছে!', '✅ Real Gmail ownership verified by Google!');
+    }
+    if ($('authMsg')) $('authMsg').textContent = '';
+    updateRegEmailLiveHint();
+  } catch (err) {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '');
+    const combo = `${code} ${msg}`;
+    const cancelled = /popup-closed-by-user|cancelled-popup-request/i.test(combo);
+    const blocked = /popup-blocked/i.test(combo);
+    const unauthDomain = /unauthorized-domain/i.test(combo);
+    const netErr = /network-request-failed/i.test(combo);
+    const friendly = cancelled
+      ? L('Google যাচাই বাতিল করা হয়েছে — আসল Gmail দিয়ে ভেরিফাই করুন।', 'Google sign-in cancelled.')
+      : blocked
+        ? L('ব্রাউজার পপআপ ব্লক করেছে — পপআপ Allow করে আবার চাপুন।', 'Browser blocked popup — allow popups and retry.')
+        : unauthDomain
+          ? L('এই ডোমেইনটি Firebase Auth-এ অনুমোদিত নয় — অনুগ্রহ করে মূল অ্যাপ লিংক থেকে চেষ্টা করুন।', 'This domain is not authorized in Firebase Auth.')
+          : netErr
+            ? L('ইন্টারনেট সংযোগ দুর্বল — আবার চেষ্টা করুন।', 'Network error — please try again.')
+            : L('Google যাচাই করা যায়নি — আবার চেষ্টা করুন।', 'Google verification failed — please retry.');
+    if (st) { st.style.display = 'block'; st.className = 'auth-field-hint bad'; st.textContent = '❌ ' + friendly; }
+    if ($('authMsg')) $('authMsg').textContent = friendly;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
+function setAuthInputBorderState(el, state) {
+  if (!el) return;
+  el.classList.remove('auth-inp-ok', 'auth-inp-warn', 'auth-inp-bad');
+  if (state === 'ok') el.classList.add('auth-inp-ok');
+  else if (state === 'warn') el.classList.add('auth-inp-warn');
+  else if (state === 'bad') el.classList.add('auth-inp-bad');
+}
+function syncRegEmailOtpVisibility() {
+  const otpActive = Boolean(window.__emailVerifyConfigured);
+  const googleActive = window.__googleVerifyConfigured !== false;
+  const gVerified = hasVerifiedRegGoogleEmail();
+  if ($('regGoogleVerifyWrap')) $('regGoogleVerifyWrap').style.display = googleActive ? 'flex' : 'none';
+  if ($('regSendEmailOtpBtn')) $('regSendEmailOtpBtn').style.display = (otpActive && !gVerified) ? 'inline-flex' : 'none';
+  if ($('regEmailOtpWrap')) $('regEmailOtpWrap').style.display = (otpActive && !gVerified) ? 'block' : 'none';
+}
+function updateRegEmailLiveHint() {
+  const hint = $('regEmailHint');
+  const inp = $('regEmail');
+  const val = (inp?.value || '').trim();
+  const googleActive = window.__googleVerifyConfigured !== false;
+  const otpActive = Boolean(window.__emailVerifyConfigured);
+  if (!hint) return;
+  if (hasVerifiedRegGoogleEmail()) {
+    hint.className = 'auth-field-hint ok';
+    hint.textContent = L('✅ আসল Gmail যাচাই সম্পন্ন — এখন অ্যাকাউন্ট তৈরি করতে পারবেন', '✅ Real Gmail verified — ready to create account');
+    setAuthInputBorderState(inp, 'ok');
+    syncRegEmailOtpVisibility();
+    return;
+  }
+  syncRegEmailOtpVisibility();
+  if (!val) {
+    hint.className = 'auth-field-hint';
+    setAuthInputBorderState(inp, '');
+    if (googleActive && otpActive) {
+      hint.textContent = L('🔐 আসল Gmail যাচাই করতে উপরের Google বাটনে চাপুন অথবা ৬ সংখ্যার OTP নিন', '🔐 Verify via Google button above or 6-digit Gmail OTP');
+    } else if (googleActive) {
+      hint.textContent = L('🔐 ফেক Gmail আটকাতে উপরের "Google দিয়ে আসল Gmail যাচাই করুন" বাটনে ক্লিক করা বাধ্যতামূলক', '🔐 Click "Verify real Gmail with Google" above — fake Gmails are blocked');
+    } else {
+      hint.textContent = otpActive
+        ? L('📩 আসল Gmail দিন — কোড পাঠিয়ে যাচাই করতে হবে', '📩 Enter a real Gmail — 6-digit OTP verification required')
+        : L('🛡️ ফেক বা টেম্পোরারি Gmail দিয়ে অ্যাকাউন্ট খোলা যাবে না', '🛡️ Fake or temporary Gmail addresses are blocked');
+    }
+    return;
+  }
+  const chk = validateEmailStrictClient(val);
+  if (!chk.ok) {
+    hint.className = 'auth-field-hint bad';
+    hint.textContent = '❌ ' + chk.error;
+    setAuthInputBorderState(inp, 'bad');
+  } else {
+    const needsCheck = googleActive || otpActive;
+    hint.className = needsCheck ? 'auth-field-hint warn' : 'auth-field-hint ok';
+    setAuthInputBorderState(inp, needsCheck ? 'warn' : 'ok');
+    hint.textContent = googleActive
+      ? L('⏳ ফরম্যাট ঠিক আছে — এবার "Google দিয়ে আসল Gmail যাচাই করুন" বাটনে চাপুন', '⏳ Format valid — now click "Verify real Gmail with Google" above')
+      : (otpActive ? L('✅ সঠিক Gmail — এবার "কোড পাঠান" চাপুন', '✅ Valid Gmail — click "Send Code" to verify') : L('✅ আসল Gmail ফরম্যাট সঠিক', '✅ Valid Gmail format'));
+  }
+}
+const DIAL_SORTED_COUNTRIES = [...COUNTRY_PHONE_LIST].sort((a, b) => b.dial.length - a.dial.length);
+function updateRegPhoneLiveHint() {
+  const sel = $('regPhoneCountry');
+  const inp = $('regPhone');
+  const hint = $('regPhoneHint');
+  if (!sel || !inp) return;
+  const rawVal = String(inp.value || '').trim();
+  if (rawVal.startsWith('+')) {
+    const intlDigits = rawVal.replace(/[^\d]/g, '');
+    const matched = DIAL_SORTED_COUNTRIES.find(c => intlDigits.startsWith(c.dial) && intlDigits.length > c.dial.length + 2);
+    if (matched) {
+      sel.value = matched.code;
+      inp.value = intlDigits.slice(matched.dial.length);
+    }
+  }
+  const rule = COUNTRY_PHONE_MAP[sel.value] || COUNTRY_PHONE_MAP.BD;
+  inp.placeholder = rule.ex;
+  inp.maxLength = 18;
+  let cleaned = String(inp.value || '').replace(/[^\d]/g, '');
+  const maxAllowed = (rule.zeroMax || rule.max) + 2;
+  if (cleaned.length > maxAllowed && !cleaned.startsWith(rule.dial)) cleaned = cleaned.slice(0, maxAllowed);
+  if (inp.value !== cleaned) inp.value = cleaned;
+  const res = validateCountryPhoneClient(cleaned, sel.value);
+  setAuthInputBorderState(inp, res.state === 'muted' ? '' : res.state);
+  if (hint) {
+    hint.className = 'auth-field-hint' + (res.state && res.state !== 'muted' ? ' ' + res.state : '');
+    hint.textContent = res.msg;
+  }
+}
+function updateRegPassLiveHint() {
+  const p1 = $('regPass')?.value || '';
+  const p2 = $('regPass2')?.value || '';
+  const hint = $('regPassHint');
+  if (!p1 && !p2) {
+    setAuthInputBorderState($('regPass'), '');
+    setAuthInputBorderState($('regPass2'), '');
+    if (hint) { hint.className = 'auth-field-hint'; hint.textContent = ''; }
+    return;
+  }
+  if (p1.length > 0 && p1.length < 6) {
+    setAuthInputBorderState($('regPass'), 'warn');
+    setAuthInputBorderState($('regPass2'), '');
+    if (hint) { hint.className = 'auth-field-hint warn'; hint.textContent = L(`⚠️ পাসওয়ার্ড শর্ট! কমপক্ষে ৬ অক্ষর দিন (এখন ${p1.length} অক্ষর)`, `⚠️ Too short! Need at least 6 characters (${p1.length}/6)`); }
+    return;
+  }
+  setAuthInputBorderState($('regPass'), 'ok');
+  if (!p2) {
+    setAuthInputBorderState($('regPass2'), '');
+    if (hint) { hint.className = 'auth-field-hint'; hint.textContent = L('পুনরায় পাসওয়ার্ডটি লিখে নিশ্চিত করুন', 'Re-type password to confirm'); }
+    return;
+  }
+  if (p1 !== p2) {
+    setAuthInputBorderState($('regPass2'), 'bad');
+    if (hint) { hint.className = 'auth-field-hint bad'; hint.textContent = L('❌ দুই ঘরের পাসওয়ার্ড মিলছে না', '❌ Passwords do not match'); }
+  } else {
+    setAuthInputBorderState($('regPass2'), 'ok');
+    if (hint) { hint.className = 'auth-field-hint ok'; hint.textContent = L('✅ পাসওয়ার্ড মিলেছে', '✅ Passwords match'); }
+  }
+}
+window.sendRegEmailOtp = async () => {
+  const email = ($('regEmail')?.value || '').trim().toLowerCase();
+  const chk = validateEmailStrictClient(email);
+  if (!chk.ok) {
+    if ($('authMsg')) $('authMsg').textContent = chk.error;
+    $('regEmail')?.focus();
+    return;
+  }
+  const btn = $('regSendEmailOtpBtn'), st = $('regEmailOtpStatus');
+  if (btn) btn.disabled = true;
+  if (st) { st.className = 'auth-field-hint'; st.textContent = L('⏳ Gmail-এ কোড পাঠানো হচ্ছে...', '⏳ Sending code to Gmail...'); }
+  try {
+    const res = await fetch('/api/auth/register/send-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-App-Lang': isEn() ? 'en' : 'bn' },
+      body: JSON.stringify({ email })
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const errMsg = d.error || L('কোড পাঠানো যায়নি।', 'Failed to send code.');
+      if (st) { st.className = 'auth-field-hint bad'; st.textContent = '❌ ' + errMsg; }
+      if ($('authMsg')) $('authMsg').textContent = errMsg;
+      return;
+    }
+    if (st) { st.className = 'auth-field-hint ok'; st.textContent = L(`✅ ${d.maskedTarget || email}-এ ৬ সংখ্যার কোড পাঠানো হয়েছে`, `✅ 6-digit code sent to ${d.maskedTarget || email}`); }
+    if ($('authMsg')) $('authMsg').textContent = '';
+    $('regEmailOtp')?.focus();
+  } catch (_) {
+    if (st) { st.className = 'auth-field-hint bad'; st.textContent = L('❌ সার্ভারের সাথে সংযোগ হয়নি', '❌ Server connection failed'); }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
+populateRegCountrySelect();
+if ($('regPhoneCountry')) $('regPhoneCountry').addEventListener('change', updateRegPhoneLiveHint);
+if ($('regPhone')) $('regPhone').addEventListener('input', updateRegPhoneLiveHint);
+if ($('regPass')) $('regPass').addEventListener('input', updateRegPassLiveHint);
+if ($('regPass2')) $('regPass2').addEventListener('input', updateRegPassLiveHint);
+if ($('regEmail')) $('regEmail').addEventListener('input', () => {
+  if (regGoogleVerifyState.idToken && canonicalEmailKeyClient($('regEmail').value) !== regGoogleVerifyState.canonical) {
+    resetRegGoogleVerification(true);
+  }
+  updateRegEmailLiveHint();
+  if ($('regEmailOtpStatus')) { $('regEmailOtpStatus').textContent = ''; $('regEmailOtpStatus').className = 'auth-field-hint'; }
+});
+updateRegPhoneLiveHint();
+updateRegEmailLiveHint();
+syncRegEmailOtpVisibility();
+
 ['loginUser','loginPass','login2faCode'].forEach(id => { if ($(id)) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') window.login(); }); });
 if ($('loginBtn')) $('loginBtn').onclick = window.login;
 if ($('showRegisterBtn')) $('showRegisterBtn').onclick = () => {
   $('loginFormContainer').style.display = 'none'; $('registerPanel').style.display = 'block';
+  populateRegCountrySelect();
   clearAuthForms();
   setTimeout(clearAuthForms, 60);
 };
@@ -4848,17 +5355,42 @@ if ($('backToLoginBtn')) $('backToLoginBtn').onclick = () => {
 if ($('registerBtn')) $('registerBtn').onclick = async () => {
   const policy = getRules().signupPolicy || 'trial7';
   if (policy === 'closed') return ($('authMsg').textContent = L('নতুন সেলফ-সাইনআপ বর্তমানে বন্ধ আছে — অ্যাডমিনের সাথে যোগাযোগ করুন।', 'Self-signup is currently closed — contact Admin.'));
-  const name = $('regName')?.value.trim(), username = ($('regUsername')?.value || '').trim().toLowerCase(), email = ($('regEmail')?.value || '').trim().toLowerCase(), phone = ($('regPhone')?.value || '').trim(), pass = $('regPass')?.value || '', pass2 = $('regPass2')?.value || '';
+  const name = $('regName')?.value.trim(), username = ($('regUsername')?.value || '').trim().toLowerCase(), email = ($('regEmail')?.value || '').trim().toLowerCase(), rawPhone = ($('regPhone')?.value || '').trim(), phoneCountry = ($('regPhoneCountry')?.value || 'BD').toUpperCase(), emailOtp = ($('regEmailOtp')?.value || '').replace(/\s+/g, ''), pass = $('regPass')?.value || '', pass2 = $('regPass2')?.value || '';
   const referralCode = ($('regReferralCode')?.value || '').trim().toUpperCase();
-  if (!name || !username || !email || !phone || !pass) return ($('authMsg').textContent = L('সবগুলো ঘর পূরণ করুন।', 'Fill in all required fields.'));
+  if (!name || !username || !email || !rawPhone || !pass) return ($('authMsg').textContent = L('সবগুলো ঘর পূরণ করুন।', 'Fill in all required fields.'));
   if (username === 'admin') return ($('authMsg').textContent = L('admin ইউজারনেম সংরক্ষিত।', 'Username admin is reserved.'));
+  const gVerified = hasVerifiedRegGoogleEmail();
+  const emailCheck = validateEmailStrictClient(email);
+  if (!gVerified && !emailCheck.ok) { $('regEmail')?.focus(); return ($('authMsg').textContent = emailCheck.error); }
+  const googleActive = window.__googleVerifyConfigured !== false;
+  const otpActive = Boolean(window.__emailVerifyConfigured);
+  const otpOk = otpActive && /^\d{6}$/.test(emailOtp);
+  if ((googleActive || otpActive) && !gVerified && !otpOk) {
+    if ($('regGoogleVerifyBtn')) $('regGoogleVerifyBtn').focus();
+    return ($('authMsg').textContent = googleActive
+      ? L('ফেক Gmail রোধে "Google দিয়ে আসল Gmail যাচাই করুন" বাটনে ক্লিক করে আপনার আসল Gmail ভেরিফাই করুন।', 'Click "Verify real Gmail with Google" first — fake Gmails are not allowed.')
+      : L('আসল Gmail যাচাই করতে "কোড পাঠান" চাপুন এবং ৬ সংখ্যার কোড দিন।', 'Click "Send Code" and enter the 6-digit Gmail OTP.'));
+  }
+  const phoneCheck = validateCountryPhoneClient(rawPhone, phoneCountry);
+  if (!phoneCheck.ok) { $('regPhone')?.focus(); return ($('authMsg').textContent = phoneCheck.msg); }
+  const phone = phoneCheck.e164;
   if (pass.length < 6) return ($('authMsg').textContent = L('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।', 'Password must be at least 6 characters.'));
   if (pass !== pass2) return ($('authMsg').textContent = L('পাসওয়ার্ড মিলছে না।', 'Passwords do not match.'));
   try {
     const res = await fetch('/api/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-App-Lang': isEn() ? 'en' : 'bn' },
-      body: JSON.stringify({ name, username, email, phone, password: pass, referralCode })
+      body: JSON.stringify({
+        name,
+        username,
+        email,
+        phone,
+        phoneCountry,
+        emailOtp,
+        googleIdToken: gVerified ? regGoogleVerifyState.idToken : '',
+        password: pass,
+        referralCode
+      })
     });
     const cType = res.headers.get('content-type') || '';
     if (cType.includes('application/json')) {
@@ -4872,6 +5404,7 @@ if ($('registerBtn')) $('registerBtn').onclick = async () => {
         toast(L('রেজিস্ট্রেশন সম্পন্ন — অ্যাডমিন অনুমোদনের অপেক্ষায়!', 'Registered — pending Admin approval!')); return;
       }
       serverAuthToken = data.token;
+      resetRegGoogleVerification(true);
       const accounts = readLocalAccounts(); accounts.push(data.account); localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accounts));
       localStorage.setItem('ads_hisab_user_profile_v72_' + data.account.id, JSON.stringify({ name, email, phone, pic: '' }));
       enterLoggedInUI(data.account, false); logActivity(L(`নতুন ইউজার রেজিস্ট্রেশন: ${name} (${data.account.plan})`, `New user signup: ${name} (${data.account.plan})`));
@@ -4879,7 +5412,10 @@ if ($('registerBtn')) $('registerBtn').onclick = async () => {
       return;
     }
   } catch (_) {}
-  const accounts = readLocalAccounts(); if (accounts.some(a => a.username === username || a.email === email)) return ($('authMsg').textContent = L('ইউজারনেম বা ইমেইল আগেই আছে।', 'Username or email already exists.'));
+  if (googleActive || otpActive) {
+    return ($('authMsg').textContent = L('সার্ভারের সাথে সংযোগ হয়নি — অনলাইন হয়ে আবার চেষ্টা করুন।', 'Server unreachable — please connect online and try again.'));
+  }
+  const accounts = readLocalAccounts(); if (accounts.some(a => a.username === username || a.email === email || canonicalEmailKeyClient(a.email) === emailCheck.canonical)) return ($('authMsg').textContent = L('ইউজারনেম বা ইমেইল আগেই আছে।', 'Username or email already exists.'));
   const trialDays = readSubscriptionConfig().trialDays || 7;
   let plan = 'Lifetime', expiryDate = '', status = 'active';
   if (policy === 'trial7' || policy === 'pending') {
@@ -4904,10 +5440,12 @@ if ($('forgotBtn')) $('forgotBtn').onclick = () => { $('recoveryMode').value = '
 if ($('forgotUserBtn')) $('forgotUserBtn').onclick = () => { $('recoveryMode').value = 'username'; $('recoveryTitle').textContent = L('ইউজারনেম খুঁজুন', 'Find Username'); $('recNewPassWrap').style.display = 'none'; $('recNewPass').required = false; $('recoveryForm').reset(); ['recEmail','recPhone','recNewPass'].forEach(id => { if ($(id)) { $(id).value = ''; rearmNoAutofill($(id)); } }); $('recoveryModal').style.display = 'flex'; };
 if ($('recoveryForm')) $('recoveryForm').onsubmit = e => {
   e.preventDefault(); const mode = $('recoveryMode').value, email = $('recEmail').value.trim().toLowerCase(), phone = $('recPhone').value.trim(), accounts = readLocalAccounts();
-  const idx = accounts.findIndex(a => String(a.email || '').trim().toLowerCase() === email && String(a.phone || '').trim() === phone);
+  const phoneKey = normalizePhoneMatchClient(phone);
+  const idx = accounts.findIndex(a => canonicalEmailKeyClient(a.email) === canonicalEmailKeyClient(email) && (String(a.phone || '').trim() === phone || (phoneKey.length >= 8 && normalizePhoneMatchClient(a.phone) === phoneKey)));
   if (idx === -1) {
     const saProf = (() => { try { return JSON.parse(localStorage.getItem('ads_hisab_user_profile_v72_legacy-super-admin') || '{}'); } catch (err) { return {}; } })();
-    if (email === String(saProf.email || 'admin@example.com').trim().toLowerCase() && phone === String(saProf.phone || '01700000000').trim()) {
+    const saPhoneKey = normalizePhoneMatchClient(saProf.phone || '01700000000');
+    if (canonicalEmailKeyClient(email) === canonicalEmailKeyClient(saProf.email || 'admin@example.com') && (phone === String(saProf.phone || '01700000000').trim() || (phoneKey.length >= 8 && phoneKey === saPhoneKey))) {
       if (mode === 'username') { toast(L('আপনার ইউজারনেম: admin', 'Your username: admin')); $('recoveryForm').reset(); closeModal('recoveryModal'); }
       else { const np = $('recNewPass').value; if (np.length < 6) return toast(L('৬+ অক্ষর দিন', 'Enter 6+ characters'), 'error'); localStorage.setItem(PASSKEY, hashPass(np)); triggerAccountCloudSync(); toast(L('সুপার অ্যাডমিন পাসওয়ার্ড রিসেট হয়েছে!', 'Super Admin password reset!')); $('recoveryForm').reset(); closeModal('recoveryModal'); }
       return;
@@ -5127,6 +5665,12 @@ function updateHeaderAndProfile() {
   if ($('welcomeTitle')) $('welcomeTitle').textContent = `${L('স্বাগতম', 'Welcome')}, ${currentName}!`;
   refreshHeaderProfileIdentity();
   if ($('headerProfileRole')) $('headerProfileRole').textContent = currentRole + (activeAccount?.ownerUsername ? ` (@${activeAccount.ownerUsername})` : '');
+  const hdrProfileEl = document.querySelector('header .profile-pill');
+  if (hdrProfileEl) {
+    const pTip = `${currentName} (${currentRole}) — ${L('প্রোফাইল ও সেটিংস', 'Profile & Settings')}`;
+    hdrProfileEl.setAttribute('data-tip', pTip);
+    hdrProfileEl.setAttribute('data-tip-en', `${currentName} (${currentRole}) — Profile & Settings`);
+  }
   if ($('sideRoleName')) $('sideRoleName').textContent = currentRole;
   if ($('sideRoleDesc')) {
     $('sideRoleDesc').textContent = isDemoMode()
@@ -5156,21 +5700,30 @@ function updateHeaderAndProfile() {
       hBtn.style.display = 'none';
     } else if (isDemoMode()) {
       hBtn.style.display = 'inline-flex';
-      hBtn.className = 'warn sm';
-      hBtn.textContent = L('🚀 ফ্রি অ্যাকাউন্ট খুলুন', '🚀 Create Free Account');
+      hBtn.className = 'warn sm hdr-plan-btn';
+      hBtn.textContent = L('🚀 অ্যাকাউন্ট', '🚀 Sign Up');
+      hBtn.setAttribute('data-tip', 'ফ্রি অ্যাকাউন্ট খুলুন');
+      hBtn.setAttribute('data-tip-en', 'Create Free Account');
     } else {
       hBtn.style.display = 'inline-flex';
       const exp = activeAccount.expiryDate || '';
       const dLeft = exp ? Math.ceil((new Date(exp + 'T00:00:00Z') - new Date(today() + 'T00:00:00Z')) / 86400000) : null;
       if (activeAccount.subscriptionBypass) {
-        hBtn.className = 'secondary sm';
-        hBtn.textContent = L('🆓 ফ্রি অনুমতি', '🆓 Free Permitted');
+        hBtn.className = 'secondary sm hdr-plan-btn';
+        hBtn.textContent = '🆓';
+        hBtn.setAttribute('data-tip', 'ফ্রি অনুমতি (সাবস্ক্রিপশন)');
+        hBtn.setAttribute('data-tip-en', 'Free Permitted Plan');
       } else if (String(activeAccount.plan || '') === 'Trial') {
-        hBtn.className = (dLeft !== null && dLeft <= 2) ? 'warn sm' : 'secondary sm';
-        hBtn.textContent = L(`⏳ ট্রায়াল (${dLeft !== null ? Math.max(0, dLeft) : 0}দি)`, `⏳ Trial (${dLeft !== null ? Math.max(0, dLeft) : 0}d)`);
+        hBtn.className = (dLeft !== null && dLeft <= 2) ? 'warn sm hdr-plan-btn' : 'secondary sm hdr-plan-btn';
+        hBtn.textContent = `⏳ ${dLeft !== null ? Math.max(0, dLeft) : 0}${L('দি', 'd')}`;
+        hBtn.setAttribute('data-tip', `ট্রায়াল প্ল্যান (${dLeft !== null ? Math.max(0, dLeft) : 0} দিন বাকি)`);
+        hBtn.setAttribute('data-tip-en', `Trial Plan (${dLeft !== null ? Math.max(0, dLeft) : 0} days left)`);
       } else {
-        hBtn.className = (dLeft !== null && dLeft <= 3) ? 'warn sm' : 'secondary sm';
-        hBtn.textContent = `💎 ${planLabelFor(activeAccount.plan, activeAccount.plan)}${dLeft !== null ? ` (${Math.max(0, dLeft)}${L('দি', 'd')})` : ''}`;
+        hBtn.className = (dLeft !== null && dLeft <= 3) ? 'warn sm hdr-plan-btn' : 'secondary sm hdr-plan-btn';
+        hBtn.textContent = dLeft !== null ? `💎 ${Math.max(0, dLeft)}${L('দি', 'd')}` : '💎';
+        const pName = planLabelFor(activeAccount.plan, activeAccount.plan);
+        hBtn.setAttribute('data-tip', `${pName} প্ল্যান${dLeft !== null ? ` (${Math.max(0, dLeft)} দিন বাকি)` : ''}`);
+        hBtn.setAttribute('data-tip-en', `${pName} Plan${dLeft !== null ? ` (${Math.max(0, dLeft)}d left)` : ''}`);
       }
     }
   }
@@ -13306,8 +13859,58 @@ if ($('subTrxId')) $('subTrxId').addEventListener('input', () => {
   }
   toast(L(`✅ SMS থেকে TrxID (${inp.value}) নেওয়া হয়েছে!`, `✅ Extracted TrxID (${inp.value}) from SMS!`));
 });
+let appliedSubCoupon = null;
+window.clearSubCouponPreview = () => {
+  appliedSubCoupon = null;
+  if ($('subCouponFeedback')) {
+    $('subCouponFeedback').style.display = 'none';
+    $('subCouponFeedback').textContent = '';
+  }
+};
+window.applySubCoupon = async () => {
+  const code = ($('subCouponCode')?.value || '').trim().toUpperCase();
+  const fb = $('subCouponFeedback');
+  const planKey = $('subSelectedPlanKey')?.value || $('subPlanSelect')?.value || 'monthly';
+  if (!code) {
+    clearSubCouponPreview();
+    return;
+  }
+  try {
+    const r = await serverFetch('/api/subscription/coupons/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, planKey })
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) {
+      appliedSubCoupon = null;
+      if (fb) {
+        fb.style.display = 'block';
+        fb.style.color = '#dc2626';
+        fb.textContent = '❌ ' + (d.error || L('কুপন কোডটি সঠিক নয়।', 'Invalid coupon code.'));
+      }
+      return;
+    }
+    appliedSubCoupon = { code: d.code || code, discount: Number(d.discount || 0), finalPrice: Number(d.finalPrice || 0) };
+    if (fb) {
+      fb.style.display = 'block';
+      fb.style.color = '#059669';
+      fb.textContent = L(
+        `✅ কুপন (${appliedSubCoupon.code}) অ্যাপ্লাই হয়েছে! ছাড়: ${money(appliedSubCoupon.discount)} · দিতে হবে: ${money(appliedSubCoupon.finalPrice)}`,
+        `✅ Coupon (${appliedSubCoupon.code}) applied! Discount: ${money(appliedSubCoupon.discount)} · Payable: ${money(appliedSubCoupon.finalPrice)}`
+      );
+    }
+  } catch (_) {
+    if (fb) {
+      fb.style.display = 'block';
+      fb.style.color = '#dc2626';
+      fb.textContent = L('❌ কুপন যাচাই করা যায়নি', '❌ Could not validate coupon');
+    }
+  }
+};
 window.closeSubscriptionModal = () => {
   stopSubscriptionAutoWaitPoll();
+  clearSubCouponPreview();
   pendingExpiredSubCreds = null;
   closeModal('subscriptionModal');
 };
@@ -16615,7 +17218,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
       const st = await stRes.json();
       handleServerVersionSnapshot(st, false);
       if (st.adminWhatsapp) window.__adminWaForVerify = String(st.adminWhatsapp);
+      window.__emailVerifyConfigured = Boolean(st.emailVerifyConfigured);
+      window.__googleVerifyConfigured = st.googleVerifyConfigured !== false;
       window.__phoneAutoOtpConfigured = Boolean(st.phoneAutoOtpConfigured);
+      if (typeof syncRegEmailOtpVisibility === 'function') syncRegEmailOtpVisibility();
+      if (typeof updateRegEmailLiveHint === 'function') updateRegEmailLiveHint();
       if (st.subscriptionConfig) writeSubscriptionConfig(st.subscriptionConfig);
       if (st.signupPolicy) {
         const meta = readSuperAdminMeta();
@@ -19837,8 +20444,11 @@ window.refreshContactVerifyUi = () => {
       ? L('ভেরিফাইড ✅', 'Verified ✅')
       : (eVer && emailVal && savedEmail && emailLower !== savedEmail ? L('নতুন Gmail — ভেরিফাই বাকি', 'New Gmail — not verified') : L('ভেরিফাই করা হয়নি', 'Not Verified'));
   }
+  if ($('verifyProfileGoogleBtn')) {
+    $('verifyProfileGoogleBtn').style.display = (!emailMatchesVerified && window.__googleVerifyConfigured !== false) ? 'inline-flex' : 'none';
+  }
   if ($('sendEmailOtpBtn')) {
-    $('sendEmailOtpBtn').style.display = emailMatchesVerified ? 'none' : 'inline-flex';
+    $('sendEmailOtpBtn').style.display = (!emailMatchesVerified && window.__emailVerifyConfigured) ? 'inline-flex' : 'none';
     $('sendEmailOtpBtn').textContent = L('📧 Gmail কোড পাঠান', '📧 Send Gmail Code');
   }
   if (emailMatchesVerified) {
@@ -19903,6 +20513,62 @@ window.cancelContactOtpBox = channel => {
     if ($('phoneVerifyCodeInput')) $('phoneVerifyCodeInput').value = '';
     if ($('phoneVerifyMsg')) $('phoneVerifyMsg').textContent = '';
   }
+};
+
+window.verifyProfileEmailWithGoogle = async btn => {
+  if (isDemoMode()) {
+    promptDemoAccountSignup(L('Gmail ভেরিফাই করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to verify Gmail!'));
+    return;
+  }
+  const msgEl = $('emailVerifyMsg');
+  const setMsg = (txt, err) => { if (msgEl) { msgEl.textContent = txt || ''; msgEl.style.color = err ? '#dc2626' : '#059669'; } };
+  if (!serverAuthToken || !navigator.onLine) {
+    const m = L('Gmail ভেরিফাই করতে সার্ভার অনলাইন সংযোগ প্রয়োজন', 'Online connection required for Gmail verification');
+    setMsg(m, true);
+    return toast(m, 'warn');
+  }
+  if (typeof window.__verifyGoogleGmailPopup !== 'function') {
+    const m = L('Google যাচাই সেবা লোড হচ্ছে — ১ সেকেন্ড পর আবার চাপুন।', 'Google verification is loading — retry in a moment.');
+    setMsg(m, true);
+    return toast(m, 'warn');
+  }
+  await withBtnLoading(btn, L('⏳ যাচাই হচ্ছে...', '⏳ Verifying...'), async () => {
+    setMsg('');
+    try {
+      const g = await window.__verifyGoogleGmailPopup();
+      const r = await serverFetch('/api/auth/verify-email/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ googleIdToken: g.idToken })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) {
+        const m = d.error || L('Google Gmail যাচাই ব্যর্থ হয়েছে', 'Google Gmail verification failed');
+        setMsg(m, true);
+        return toast(m, 'error');
+      }
+      if (d.account) syncActiveAccountContactFlags(d.account);
+      if ($('profileEmail') && d.account?.email) {
+        $('profileEmail').value = d.account.email;
+        delete $('profileEmail').dataset.userEdited;
+      }
+      if ($('emailVerifyOtpWrap')) $('emailVerifyOtpWrap').style.display = 'none';
+      if ($('emailVerifyMsg')) delete $('emailVerifyMsg').dataset.autoDone;
+      updateHeaderAndProfile();
+      refreshContactVerifyUi();
+      logActivity(L('✅ Google দিয়ে Gmail ভেরিফাই সম্পন্ন', '✅ Gmail verified via Google'));
+      const m = L(`✅ ${d.account?.email || g.email} সফলভাবে Google দিয়ে ভেরিফাইড হয়েছে!`, `✅ ${d.account?.email || g.email} verified via Google!`);
+      setMsg(m, false);
+      toast(m);
+    } catch (err) {
+      const em = String(err?.message || '');
+      const m = /popup-closed/i.test(em)
+        ? L('Google যাচাই বাতিল করা হয়েছে', 'Google sign-in cancelled')
+        : L('Google Gmail যাচাই সম্পন্ন হয়নি', 'Google Gmail verification failed');
+      setMsg(m, true);
+      toast(m, 'warn');
+    }
+  });
 };
 
 window.sendEmailVerifyOtp = async btn => {
@@ -20640,7 +21306,9 @@ window.syncSaModeUi = (preserveMode = false) => {
     if (isSide) {
       btn.textContent = m === 'platform' ? L('🛡️ সফটওয়্যার', '🛡️ Part 1') : L('💼 কাজের পার্ট', '💼 Part 2');
     } else {
-      btn.textContent = m === 'platform' ? L('🛡️ পার্ট ১: সফটওয়্যার', '🛡️ Part 1: Software') : L('💼 পার্ট ২: কাজের পার্ট', '💼 Part 2: Work Agency');
+      btn.textContent = m === 'platform' ? L('🛡️ পার্ট ১', '🛡️ Part 1') : L('💼 পার্ট ২', '💼 Part 2');
+      btn.setAttribute('data-tip', m === 'platform' ? 'পার্ট ১: সফটওয়্যার ও ক্রেতা নিয়ন্ত্রণ' : 'পার্ট ২: নিজের কাজের পার্ট');
+      btn.setAttribute('data-tip-en', m === 'platform' ? 'Part 1: Software & Buyer Control' : 'Part 2: Own Agency Work');
     }
     btn.classList.toggle('active', m === saWorkspaceMode);
     btn.classList.toggle('work-active', m === 'work' && saWorkspaceMode === 'work');

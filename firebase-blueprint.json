@@ -1,0 +1,59 @@
+{
+  "entities": {
+    "UserVerification": {
+      "title": "UserVerification",
+      "description": "Verified Google account identity record stored privately under the user's own path.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth user UID matching the document owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google/Gmail address of the user.",
+          "minLength": 6,
+          "maxLength": 120
+        },
+        "emailVerified": {
+          "type": "boolean",
+          "description": "Whether Google/Firebase verified the email ownership."
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["google.com"],
+          "description": "Identity provider confirming the Gmail ownership.",
+          "maxLength": 32
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Verified Google display name.",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["uid", "email", "emailVerified", "provider", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/{docId}": {
+      "schema": {
+        "$ref": "#/entities/UserVerification"
+      },
+      "description": "Private PII verification document owned exclusively by userId."
+    }
+  }
+}

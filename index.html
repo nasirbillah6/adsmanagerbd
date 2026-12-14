@@ -10,7 +10,7 @@
 <meta property="og:title" content="Ads হিসাব ম্যানেজার Pro">
 <meta property="og:description" content="Manage Meta, Google, YouTube & TikTok Ads clients, USD cards, billing, P&L, and 1-click WhatsApp broadcasts.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="./style.css?v=82-73" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-73';}">
+<link rel="stylesheet" href="./style.css?v=82-80" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-80';}">
 <script>if(location.protocol!=='file:'){var _m=document.createElement('link');_m.rel='manifest';_m.href='./manifest.json';document.head.appendChild(_m);}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%233157e8'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial' font-size='24' font-weight='bold'%3EAds%3C/text%3E%3C/svg%3E">
 <style>
@@ -97,10 +97,36 @@
       <div id="regTrialBadge" style="margin:0 0 12px;padding:8px 10px;border-radius:9px;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.3);color:#059669;font-size:12px;font-weight:600;text-align:center">⏳ নতুন অ্যাকাউন্টে ৭ দিনের ফ্রি ট্রায়াল পাবেন — এরপর পছন্দমতো প্ল্যান নিতে পারবেন বা অ্যাডমিনের অনুমতিতে চলবে।</div>
       <div class="field"><label>আপনার নাম *</label><input id="regName" name="ads_reg_name" autocomplete="off" placeholder="পূর্ণ নাম"></div>
       <div class="field"><label>ইউজারনেম *</label><input id="regUsername" name="ads_reg_user" autocomplete="off" placeholder="ইউজারনেম (ছোট হাতের ইংরেজি)" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"></div>
-      <div class="field"><label>ইমেইল *</label><input id="regEmail" name="ads_reg_email" type="email" autocomplete="off" placeholder="name@example.com"></div>
-      <div class="field"><label>মোবাইল নম্বর *</label><input id="regPhone" name="ads_reg_phone" type="tel" autocomplete="off" placeholder="01XXXXXXXXX"></div>
+      <div class="field">
+        <label>আসল Gmail / ইমেইল *</label>
+        <div class="reg-email-row">
+          <input id="regEmail" name="ads_reg_email" type="email" autocomplete="off" placeholder="yourname@gmail.com">
+          <button id="regSendEmailOtpBtn" type="button" class="secondary sm" style="display:none;margin:0;white-space:nowrap" onclick="sendRegEmailOtp()">📩 কোড পাঠান</button>
+        </div>
+        <div id="regGoogleVerifyWrap" style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <button id="regGoogleVerifyBtn" type="button" class="google-verify-btn" onclick="verifyRegGmailWithGoogle()">
+            <span class="g-dot">G</span> Google দিয়ে আসল Gmail যাচাই করুন
+          </button>
+          <button id="regGoogleChangeBtn" type="button" class="secondary sm" style="display:none;margin:0;padding:6px 10px;font-size:11.5px" onclick="resetRegGoogleVerification()">✕ পরিবর্তন</button>
+        </div>
+        <small id="regEmailHint" class="auth-field-hint">🛡️ আসল Gmail ছাড়া অ্যাকাউন্ট খোলা যাবে না</small>
+        <div id="regEmailOtpWrap" style="display:none;margin-top:6px">
+          <div class="reg-otp-row">
+            <input id="regEmailOtp" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Gmail-এ পাঠানো ৬ সংখ্যার কোড">
+            <span id="regEmailOtpStatus" class="auth-field-hint" style="margin:0"></span>
+          </div>
+        </div>
+      </div>
+      <div class="field">
+        <label>মোবাইল নম্বর *</label>
+        <div class="phone-country-row">
+          <select id="regPhoneCountry" aria-label="Country Code"></select>
+          <input id="regPhone" name="ads_reg_phone" type="tel" inputmode="numeric" autocomplete="off" placeholder="017XXXXXXXX">
+        </div>
+        <small id="regPhoneHint" class="auth-field-hint"></small>
+      </div>
       <div class="field"><label>পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *</label><div class="password-container"><input id="regPass" name="ads_reg_pass" type="password" autocomplete="new-password" minlength="6" placeholder="পাসওয়ার্ড" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('regPass', this)">👁</button></div></div>
-      <div class="field"><label>পাসওয়ার্ড আবার *</label><div class="password-container"><input id="regPass2" name="ads_reg_pass2" type="password" autocomplete="new-password" minlength="6" placeholder="পুনরায় পাসওয়ার্ড" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('regPass2', this)">👁</button></div></div>
+      <div class="field"><label>পাসওয়ার্ড আবার *</label><div class="password-container"><input id="regPass2" name="ads_reg_pass2" type="password" autocomplete="new-password" minlength="6" placeholder="পুনরায় পাসওয়ার্ড" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('regPass2', this)">👁</button></div><small id="regPassHint" class="auth-field-hint"></small></div>
       <div class="field"><label>রেফারেল কোড (ঐচ্ছিক)</label><input id="regReferralCode" name="ads_reg_ref" autocomplete="off" placeholder="যেমন: ADS002USR..." style="text-transform:uppercase"></div>
       <button id="registerBtn" type="button" style="width:100%;margin-bottom:10px">অ্যাকাউন্ট তৈরি করুন</button>
       <button id="backToLoginBtn" type="button" class="secondary" style="width:100%">ইতিমধ্যে অ্যাকাউন্ট আছে? লগইন করুন</button>
@@ -2090,34 +2116,34 @@
 <!-- MAIN CONTAINER -->
 <div class="app-container">
   <header>
-    <div class="head-left"><button type="button" id="mobileMenuBtn" aria-label="Menu">☰</button><div class="welcome"><h2 id="welcomeTitle">স্বাগতম!</h2><p id="headerSubText">Meta, Google, YouTube ও TikTok বিজ্ঞাপন এবং লাভ পরিচালনা করুন</p></div><div id="headerLiveClock" class="header-clock-pill" title="বর্তমান সময় ও তারিখ"><span class="clk-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg><span class="clk-live-dot"></span></span><div class="clk-stack"><div class="clk-top"><span id="headerClockTime" class="clk-time">--:--</span><span id="headerClockSec" class="clk-sec">:--</span><span id="headerClockAmPm" class="clk-ampm">AM</span></div><div id="headerClockDate" class="clk-date">...</div></div></div></div>
+    <div class="head-left"><button type="button" id="mobileMenuBtn" aria-label="Menu">☰</button><div class="welcome"><h2 id="welcomeTitle">স্বাগতম!</h2><p id="headerSubText">Meta, Google, YouTube ও TikTok বিজ্ঞাপন এবং লাভ পরিচালনা করুন</p><div id="headerLiveClock" class="header-clock-pill" title="বর্তমান সময় ও তারিখ"><span class="clk-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg><span class="clk-live-dot"></span></span><div class="clk-stack"><div class="clk-top"><span id="headerClockTime" class="clk-time">--:--</span><span id="headerClockSec" class="clk-sec">:--</span><span id="headerClockAmPm" class="clk-ampm">AM</span></div><div id="headerClockDate" class="clk-date">...</div></div></div></div></div>
     <div class="user-info">
       <div id="saHeaderModeSwitch" class="sa-mode-switch superadmin-only" role="tablist" aria-label="Super Admin Mode">
-        <button type="button" class="sa-mode-btn active" data-sa-mode-btn="platform" onclick="setSaWorkspaceMode('platform')">🛡️ পার্ট ১: সফটওয়্যার</button>
-        <button type="button" class="sa-mode-btn" data-sa-mode-btn="work" onclick="setSaWorkspaceMode('work')">💼 পার্ট ২: কাজের পার্ট</button>
+        <button type="button" class="sa-mode-btn active" data-sa-mode-btn="platform" data-tip="পার্ট ১: সফটওয়্যার ও ক্রেতা নিয়ন্ত্রণ" data-tip-en="Part 1: Software & Buyer Control" onclick="setSaWorkspaceMode('platform')">🛡️ পার্ট ১</button>
+        <button type="button" class="sa-mode-btn" data-sa-mode-btn="work" data-tip="পার্ট ২: নিজের কাজের পার্ট" data-tip-en="Part 2: Own Agency Work" onclick="setSaWorkspaceMode('work')">💼 পার্ট ২</button>
       </div>
-      <button type="button" id="saMobileModeBtn" class="sa-mobile-mode-btn superadmin-only" onclick="setSaWorkspaceMode(document.body.getAttribute('data-sa-mode')==='work'?'platform':'work')">💼 কাজের পার্ট</button>
-      <button type="button" id="headerBroadcastBtn" class="wa-btn sm" style="margin:0;white-space:nowrap" onclick="openBroadcastModal('rate')" title="সব কাস্টমারকে ১ ক্লিকে WhatsApp মেসেজ পাঠান">📢 WhatsApp ব্রডকাস্ট</button>
-      <button type="button" id="headerLangBtn" class="lang-pill" onclick="toggleLanguage()" title="ভাষা পরিবর্তন (বাংলা / English)">🌐 BN | EN</button>
-      <button type="button" id="headerPlanBtn" class="secondary sm" style="display:none;margin:0;white-space:nowrap" onclick="isDemoMode() ? exitDemoToAuth('register') : openSubscriptionModal()">💎 প্ল্যান</button>
-      <button type="button" id="pwaInstallBtn" class="secondary sm" style="display:none;margin:0">📲 Install</button>
-      <button type="button" id="syncStatusBtn" class="sync-pill">⚪ <span class="sync-txt">Local</span></button>
-      <button type="button" class="icon-btn" id="usdCalcBtn" title="দ্রুত USD ↔ BDT ও VAT ক্যালকুলেটর" onclick="openUsdCalcModal()">💱</button>
-      <button type="button" class="icon-btn" id="funnelPlannerHeadBtn" title="অ্যাড বাজেট ও ফানেল প্ল্যানার" onclick="openFunnelPlannerModal()">🎯</button>
-      <button type="button" class="icon-btn" id="taskBoardBtn" title="মিডিয়া বায়ার টাস্ক বোর্ড" onclick="openTaskBoardModal()">✅</button>
-      <button type="button" class="icon-btn" id="gfxHubHeadBtn" title="গ্রাফিক্স ও পোস্টার স্টুডিও" onclick="goToSection('graphicsHub')">🎨</button>
-      <button type="button" class="icon-btn" id="newsFeedHeadBtn" title="নিউজ ফিড ও কমিউনিটি" onclick="goToSection('newsFeed')">📰</button>
-      <button type="button" class="icon-btn" id="headerDmBtn" title="প্রাইভেট মেসেজ (1-to-1 DM)" onclick="openDmModal()" style="position:relative">✉️<span id="dmUnreadBadge" style="display:none;position:absolute;top:-5px;right:-5px;background:#dc2626;color:#fff;font-size:9.5px;min-width:16px;height:16px;border-radius:99px;align-items:center;justify-content:center;padding:0 4px;font-weight:700">0</span></button>
-      <button type="button" class="icon-btn" id="aiGuideHeadBtn" title="AI সফটওয়্যার গাইড চ্যাট" onclick="openAiGuideModal()">🤖</button>
-      <button type="button" class="icon-btn" id="liveVoiceHeadBtn" title="লাইভ ভয়েস (কথা বলুন)" onclick="openLiveVoiceModal()">🎙️</button>
-      <button type="button" class="icon-btn" id="videoStudioHeadBtn" title="প্রো ভিডিও মেকার স্টুডিও" onclick="openVideoStudio()">🎬</button>
-      <button type="button" class="icon-btn staff-hide" id="privacyModeBtn" title="প্রাইভেসি ব্লার মোড (লাভ/খরচ লুকান)" onclick="togglePrivacyMode()">👁️</button>
-      <button type="button" class="icon-btn" id="quickSearchBtn" title="দ্রুত খুঁজুন (Ctrl + K)">🔍</button>
-      <button type="button" class="icon-btn" id="lockScreenBtn" title="স্ক্রিন লক">🔒</button>
-      <button type="button" class="theme-toggle" id="themeToggleBtn" title="থিম">🌙</button>
-      <div class="notif" id="notifIcon" title="বিজ্ঞপ্তি">🔔<span id="notifCount" style="display:none">0</span></div>
+      <button type="button" id="saMobileModeBtn" class="sa-mobile-mode-btn superadmin-only" data-tip="পার্ট ১ / পার্ট ২ বদলান" data-tip-en="Switch Part 1 / Part 2" onclick="setSaWorkspaceMode(document.body.getAttribute('data-sa-mode')==='work'?'platform':'work')">💼 কাজের পার্ট</button>
+      <button type="button" id="headerBroadcastBtn" class="icon-btn wa-icon-btn" data-tip="WhatsApp ব্রডকাস্ট — সব কাস্টমারকে মেসেজ পাঠান" data-tip-en="WhatsApp Broadcast (1-Click)" aria-label="WhatsApp Broadcast" onclick="openBroadcastModal('rate')">📢</button>
+      <button type="button" id="headerLangBtn" class="icon-btn" data-tip="ভাষা পরিবর্তন (বাংলা / English)" data-tip-en="Language: English / বাংলা" aria-label="Change Language" onclick="toggleLanguage()">🌐</button>
+      <button type="button" id="headerPlanBtn" class="secondary sm hdr-plan-btn" style="display:none;margin:0;white-space:nowrap" data-tip="সাবস্ক্রিপশন ও প্ল্যান" data-tip-en="Subscription & Plan" onclick="isDemoMode() ? exitDemoToAuth('register') : openSubscriptionModal()">💎</button>
+      <button type="button" id="pwaInstallBtn" class="icon-btn" style="display:none" data-tip="অ্যাপ ইনস্টল করুন" data-tip-en="Install App">📲</button>
+      <button type="button" id="syncStatusBtn" class="icon-btn sync-pill" data-tip="সিঙ্ক স্ট্যাটাস: লোকাল" data-tip-en="Sync Status: Local" aria-label="Sync Status">⚪<span class="sync-txt">Local</span></button>
+      <button type="button" class="icon-btn" id="usdCalcBtn" data-tip="USD ↔ BDT ও VAT ক্যালকুলেটর" data-tip-en="USD ↔ BDT & VAT Calculator" aria-label="USD Calculator" onclick="openUsdCalcModal()">💱</button>
+      <button type="button" class="icon-btn" id="funnelPlannerHeadBtn" data-tip="অ্যাড বাজেট ও ফানেল প্ল্যানার" data-tip-en="Ad Budget & Funnel Planner" aria-label="Funnel Planner" onclick="openFunnelPlannerModal()">🎯</button>
+      <button type="button" class="icon-btn" id="taskBoardBtn" data-tip="মিডিয়া বায়ার টাস্ক বোর্ড" data-tip-en="Media Buyer Task Board" aria-label="Task Board" onclick="openTaskBoardModal()">✅</button>
+      <button type="button" class="icon-btn" id="gfxHubHeadBtn" data-tip="গ্রাফিক্স ও পোস্টার স্টুডিও" data-tip-en="Graphics & Poster Studio" aria-label="Graphics Studio" onclick="goToSection('graphicsHub')">🎨</button>
+      <button type="button" class="icon-btn" id="newsFeedHeadBtn" data-tip="নিউজ ফিড ও কমিউনিটি" data-tip-en="News Feed & Community" aria-label="News Feed" onclick="goToSection('newsFeed')">📰</button>
+      <button type="button" class="icon-btn" id="headerDmBtn" data-tip="প্রাইভেট মেসেজ (1-to-1 DM)" data-tip-en="Private Messages (DM)" aria-label="Private Messages" onclick="openDmModal()" style="position:relative">✉️<span id="dmUnreadBadge" style="display:none;position:absolute;top:-4px;right:-4px;background:#dc2626;color:#fff;font-size:9px;min-width:15px;height:15px;border-radius:99px;align-items:center;justify-content:center;padding:0 3px;font-weight:700">0</span></button>
+      <button type="button" class="icon-btn" id="aiGuideHeadBtn" data-tip="AI সফটওয়্যার গাইড চ্যাট" data-tip-en="AI Software Guide Chat" aria-label="AI Guide" onclick="openAiGuideModal()">🤖</button>
+      <button type="button" class="icon-btn" id="liveVoiceHeadBtn" data-tip="লাইভ ভয়েস (কথা বলুন)" data-tip-en="Live Voice Assistant" aria-label="Live Voice" onclick="openLiveVoiceModal()">🎙️</button>
+      <button type="button" class="icon-btn" id="videoStudioHeadBtn" data-tip="প্রো ভিডিও মেকার স্টুডিও" data-tip-en="Pro Video Maker Studio" aria-label="Video Studio" onclick="openVideoStudio()">🎬</button>
+      <button type="button" class="icon-btn staff-hide" id="privacyModeBtn" data-tip="প্রাইভেসি ব্লার মোড (টাকা ও লাভ লুকান)" data-tip-en="Privacy Blur Mode (Hide Amounts)" aria-label="Privacy Blur" onclick="togglePrivacyMode()">👁️</button>
+      <button type="button" class="icon-btn" id="quickSearchBtn" data-tip="দ্রুত খুঁজুন (Ctrl + K)" data-tip-en="Quick Search (Ctrl + K)" aria-label="Quick Search">🔍</button>
+      <button type="button" class="icon-btn" id="lockScreenBtn" data-tip="স্ক্রিন লক করুন" data-tip-en="Lock Screen" aria-label="Lock Screen">🔒</button>
+      <button type="button" class="theme-toggle" id="themeToggleBtn" data-tip="ডার্ক / লাইট থিম" data-tip-en="Dark / Light Theme" aria-label="Toggle Theme">🌙</button>
+      <div class="notif" id="notifIcon" data-tip="বিজ্ঞপ্তি ও অটো অ্যালার্ট" data-tip-en="Notifications & Auto Alerts" aria-label="Notifications" tabindex="0">🔔<span id="notifCount" style="display:none">0</span></div>
       <div class="notif-dropdown" id="notifBox"><h4 id="uiNotifHeader">বিজ্ঞপ্তি ও অটো অ্যালার্ট</h4><div id="notifList">কোনো নতুন বিজ্ঞপ্তি নেই</div></div>
-      <div class="profile-pill" onclick="goToSection('settings')"><img id="headerProfilePic" alt="Profile"><div><strong id="headerProfileName" style="font-size:13px;display:block">User</strong><small id="headerProfileRole" style="font-size:11px;color:var(--muted)">Admin</small></div></div>
+      <div class="profile-pill" data-tip="প্রোফাইল ও সেটিংস" data-tip-en="Profile & Settings" aria-label="Profile & Settings" tabindex="0" onclick="goToSection('settings')"><img id="headerProfilePic" alt="Profile"><div><strong id="headerProfileName" style="font-size:12.5px;display:block">User</strong><small id="headerProfileRole" style="font-size:10.5px;color:var(--muted)">Admin</small></div></div>
     </div>
   </header>
 
@@ -3036,6 +3062,7 @@
                   </div>
                   <div id="emailVerifyTarget" style="font-size:12px;color:var(--muted);margin-bottom:8px;word-break:break-all">—</div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                    <button type="button" id="verifyProfileGoogleBtn" class="google-verify-btn sm" style="margin:0;width:auto" onclick="verifyProfileEmailWithGoogle(this)"><span class="g-dot">G</span> Google দিয়ে যাচাই</button>
                     <button type="button" id="sendEmailOtpBtn" class="sm" style="margin:0" onclick="sendEmailVerifyOtp(this)">📧 Gmail কোড পাঠান</button>
                   </div>
                   <div id="emailVerifyOtpWrap" style="display:none;margin-top:8px;gap:6px;align-items:center;flex-wrap:wrap">
@@ -4059,6 +4086,7 @@ document.addEventListener('click', function(e) {
   if (btn) window.openVideoStudio(e);
 }, true);
 </script>
-<script src="./app.js?v=82-73" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-73';document.body.appendChild(_s);}"></script>
+<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-80';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-80';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
+<script src="./app.js?v=82-80" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-80';document.body.appendChild(_s);}"></script>
 </body>
 </html>

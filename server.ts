@@ -1,5 +1,6 @@
 import "dotenv/config";
 import crypto from "crypto";
+import dns from "dns";
 import express from "express";
 import fs from "fs";
 import http from "http";
@@ -1709,6 +1710,376 @@ function maskPhoneNumber(phone: string): string {
   return `${clean.slice(0, 3)}****${clean.slice(-3)}`;
 }
 
+const DISPOSABLE_EMAIL_DOMAINS = new Set([
+  "tempmail.com", "temp-mail.org", "temp-mail.io", "temp-mail.com", "temp-mail.ru", "tmpmail.org", "tmpmail.net", "mailinator.com",
+  "guerrillamail.com", "guerrillamail.org", "guerrillamail.net", "guerrillamail.de", "guerrillamailblock.com", "sharklasers.com", "grr.la", "pokemail.net",
+  "10minutemail.com", "10minutemail.net", "10minutemail.org", "yopmail.com", "yopmail.fr", "yopmail.net",
+  "trashmail.com", "trashmail.net", "trashymail.com", "getnada.com", "nada.email", "fakeinbox.com", "maildrop.cc",
+  "dispostable.com", "throwawaymail.com", "throwawayemailaddress.com", "mohmal.com", "mohmal.im", "emailondeck.com", "mintemail.com",
+  "spam4.me", "burnermail.io", "mailnesia.com", "moakt.com", "fakemail.net", "crazymailing.com", "emailfake.com", "generator.email",
+  "inboxbear.com", "mytemp.email", "tempmailo.com", "tempmail.plus", "spamgourmet.com", "tempail.com", "tempemail.net", "tempemail.com",
+  "dropmail.me", "harakirimail.com", "mailcatch.com", "meltmail.com", "nowmymail.com", "mail.tm", "1secmail.com", "1secmail.org", "1secmail.net",
+  "mailsac.com", "cmail.club", "tempr.email", "tmail.ws", "shitmail.me", "trash-mail.com", "trashemail.de",
+  "spambox.us", "wegwerfemail.de", "wegwerfmail.de", "tempinbox.com", "discard.email", "mailpoof.com", "incognitomail.org",
+  "example.com", "example.org", "example.net", "test.com", "fake.com", "invalid.com",
+  "none.com", "noemail.com", "localhost", "mail.test", "fakemail.com", "fakegmail.com",
+]);
+
+const EMAIL_DOMAIN_TYPOS: Record<string, string> = {
+  "gamil.com": "gmail.com",
+  "gmial.com": "gmail.com",
+  "gnail.com": "gmail.com",
+  "gmaill.com": "gmail.com",
+  "gmal.com": "gmail.com",
+  "gmsil.com": "gmail.com",
+  "gmai.com": "gmail.com",
+  "gmail.co": "gmail.com",
+  "gmail.om": "gmail.com",
+  "gmail.con": "gmail.com",
+  "gmail.cim": "gmail.com",
+  "gmail.comm": "gmail.com",
+  "yaho.com": "yahoo.com",
+  "yhoo.com": "yahoo.com",
+  "yahoo.con": "yahoo.com",
+  "hotmal.com": "hotmail.com",
+  "hotmial.com": "hotmail.com",
+  "outlok.com": "outlook.com",
+  "outllok.com": "outlook.com",
+  "iclod.com": "icloud.com",
+};
+
+const FAKE_GMAIL_LOCAL_STEMS = new Set([
+  "test", "test1", "test12", "test123", "test1234", "testing", "testmail", "testuser",
+  "fake", "fake1", "fake12", "fake123", "fake1234", "fakegmail", "fakemail", "fakeuser",
+  "fack", "fack1", "fack12", "fack123", "fackgmail", "fackmail",
+  "dummy", "dummy1", "dummy12", "sample", "asdf", "asdfg", "asdfgh", "asdf12", "asdf123",
+  "qwerty", "qwerty1", "123456", "1234567", "12345678", "123456789", "1234567890",
+  "abcdef", "abcdefg", "noemail", "nobody", "none12", "null12", "user123", "admin12",
+  "admin123", "demo123", "example", "temp123", "noreply",
+]);
+
+const FAKE_LOCAL_SUBSTR_RE = /(?:fake|fack|dummy|tempmail|throwaway|dispos|trashmail|notreal|noemail|noreply|testmail|testuser|testacc|demoacc|qwerty|asdfgh|zxcvbn|012345|123456|abcdef)/i;
+
+let cachedFirebaseProjectId: string | null = null;
+function getFirebaseProjectId(): string {
+  if (cachedFirebaseProjectId !== null) return cachedFirebaseProjectId;
+  try {
+    const cfgPath = path.resolve(__dirname, "firebase-applet-config.json");
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, "utf8")) as { projectId?: unknown };
+      const pid = String(parsed?.projectId || "").trim();
+      if (pid && pid !== "remixed-project-id" && /^[a-z0-9-]+$/i.test(pid)) {
+        cachedFirebaseProjectId = pid;
+        return pid;
+      }
+    }
+  } catch {
+    // ignore invalid config
+  }
+  cachedFirebaseProjectId = "";
+  return "";
+}
+
+let firebaseCertCache: { certs: Record<string, string>; expiresAt: number } = { certs: {}, expiresAt: 0 };
+async function getFirebasePublicCerts(forceRefresh = false): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (!forceRefresh && firebaseCertCache.expiresAt > now && Object.keys(firebaseCertCache.certs).length > 0) {
+    return firebaseCertCache.certs;
+  }
+  const resp = await fetch("https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com", {
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!resp.ok) throw new Error(`Failed to fetch Google certificates (${resp.status})`);
+  const certs = (await resp.json()) as Record<string, string>;
+  const cc = String(resp.headers.get("cache-control") || "");
+  const m = cc.match(/max-age=(\d+)/i);
+  const ttlMs = m ? Math.max(60, Math.min(86400, Number(m[1]))) * 1000 : 3600 * 1000;
+  firebaseCertCache = { certs, expiresAt: now + ttlMs };
+  return certs;
+}
+
+async function verifyFirebaseGoogleIdToken(
+  idToken: string,
+  lang: AppLang
+): Promise<{ ok: boolean; email: string; canonical: string; uid: string; name: string; error?: string }> {
+  const projectId = getFirebaseProjectId();
+  if (!projectId) {
+    return { ok: false, email: "", canonical: "", uid: "", name: "", error: tSrv(lang, "Google ভেরিফিকেশন কনফিগার করা নেই।", "Google verification is not configured.") };
+  }
+  const parts = String(idToken || "").trim().split(".");
+  if (parts.length !== 3) {
+    return { ok: false, email: "", canonical: "", uid: "", name: "", error: tSrv(lang, "Google ভেরিফিকেশন টোকেনটি সঠিক নয়।", "Invalid Google verification token.") };
+  }
+  let header: { alg?: string; kid?: string };
+  let payload: {
+    aud?: string;
+    iss?: string;
+    sub?: string;
+    exp?: number;
+    iat?: number;
+    auth_time?: number;
+    email?: string;
+    email_verified?: boolean;
+    name?: string;
+  };
+  try {
+    header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+    payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+  } catch {
+    return { ok: false, email: "", canonical: "", uid: "", name: "", error: tSrv(lang, "Google টোকেন ডিকোড করা যায়নি।", "Could not decode Google verification token.") };
+  }
+  if (header.alg !== "RS256" || !header.kid) {
+    return { ok: false, email: "", canonical: "", uid: "", name: "", error: tSrv(lang, "Google টোকেন স্বাক্ষর পদ্ধতি সঠিক নয়।", "Invalid Google token algorithm.") };
+  }
+  try {
+    let certs = await getFirebasePublicCerts(false);
+    if (!certs[header.kid]) certs = await getFirebasePublicCerts(true);
+    const certPem = certs[header.kid];
+    if (!certPem) {
+      return { ok: false, email: "", canonical: "", uid: "", name: "", error: tSrv(lang, "Google যাচাই সার্টিফিকেট মেলেনি — আবার চেষ্টা করুন।", "Google signing certificate not found — please try again.") };
+    }
+    const verifier = crypto.createVerify("RSA-SHA256");
+    verifier.update(`${parts[0]}.${parts[1]}`);
+    const sigOk = verifier.verify(certPem, parts[2], "base64url");
+    if (!sigOk) {
+      return { ok: false, email: "", canonical: "", uid: "", name: "", error: tSrv(lang, "Google টোকেন সিগনেচার অবৈধ।", "Invalid Google token signature.") };
+    }
+  } catch {
+    return { ok: false, email: "", canonical: "", uid: "", name: "", error: tSrv(lang, "Google সার্ভারের সাথে যাচাই করা যায়নি — আবার চেষ্টা করুন।", "Failed to verify with Google servers — please retry.") };
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (
+    payload.aud !== projectId ||
+    payload.iss !== `https://securetoken.google.com/${projectId}` ||
+    typeof payload.sub !== "string" || !payload.sub || payload.sub.length > 128 ||
+    typeof payload.exp !== "number" || payload.exp <= nowSec ||
+    typeof payload.iat !== "number" || payload.iat > nowSec + 300
+  ) {
+    return { ok: false, email: "", canonical: "", uid: "", name: "", error: tSrv(lang, "Google যাচাই সেশনের মেয়াদ শেষ — আবার 'Google দিয়ে যাচাই করুন' চাপুন।", "Google verification session expired — please verify again.") };
+  }
+  const verifiedEmail = String(payload.email || "").trim().toLowerCase();
+  if (payload.email_verified !== true || !verifiedEmail || !verifiedEmail.includes("@")) {
+    return { ok: false, email: "", canonical: "", uid: "", name: "", error: tSrv(lang, "আপনার Google অ্যাকাউন্টের ইমেইল ভেরিফাইড নয়।", "Your Google account email is not verified.") };
+  }
+  const dom = verifiedEmail.slice(verifiedEmail.indexOf("@") + 1);
+  if (DISPOSABLE_EMAIL_DOMAINS.has(dom)) {
+    return { ok: false, email: "", canonical: "", uid: "", name: "", error: tSrv(lang, "টেম্পোরারি ইমেইল অনুমোদিত নয়।", "Temporary emails are not allowed.") };
+  }
+  return {
+    ok: true,
+    email: verifiedEmail,
+    canonical: canonicalEmailKey(verifiedEmail),
+    uid: payload.sub,
+    name: String(payload.name || "").trim().slice(0, 80),
+  };
+}
+
+function canonicalEmailKey(raw: string): string {
+  const clean = String(raw || "").trim().toLowerCase();
+  const at = clean.indexOf("@");
+  if (at <= 0) return clean;
+  let local = clean.slice(0, at);
+  let dom = clean.slice(at + 1);
+  if (dom === "googlemail.com") dom = "gmail.com";
+  if (dom === "gmail.com") {
+    const plus = local.indexOf("+");
+    if (plus !== -1) local = local.slice(0, plus);
+    local = local.replace(/\./g, "");
+  }
+  return `${local}@${dom}`;
+}
+
+function validateSignupEmailFormat(rawEmail: string, lang: AppLang): { ok: boolean; email: string; canonical: string; domain: string; error?: string } {
+  const email = String(rawEmail || "").trim().toLowerCase().slice(0, 100);
+  if (!email || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email) || email.includes("..")) {
+    return { ok: false, email, canonical: email, domain: "", error: tSrv(lang, "সঠিক Gmail বা ইমেইল ঠিকানা লিখুন।", "Enter a valid Gmail or email address.") };
+  }
+  const at = email.indexOf("@");
+  const local = email.slice(0, at);
+  const domain = email.slice(at + 1);
+  if (EMAIL_DOMAIN_TYPOS[domain]) {
+    const fix = EMAIL_DOMAIN_TYPOS[domain];
+    return {
+      ok: false,
+      email,
+      canonical: canonicalEmailKey(email),
+      domain,
+      error: tSrv(lang, `ইমেইল বানান ভুল — আপনি কি @${fix} লিখতে চেয়েছিলেন?`, `Email typo detected — did you mean @${fix}?`),
+    };
+  }
+  if (DISPOSABLE_EMAIL_DOMAINS.has(domain) || DISPOSABLE_EMAIL_DOMAINS.has(domain.split(".").slice(-2).join("."))) {
+    return {
+      ok: false,
+      email,
+      canonical: canonicalEmailKey(email),
+      domain,
+      error: tSrv(lang, "ফেক বা টেম্পোরারি ইমেইল দিয়ে অ্যাকাউন্ট খোলা যাবে না — আসল Gmail দিন।", "Temporary or fake emails are not allowed — use a real Gmail."),
+    };
+  }
+  if (domain === "gmail.com" || domain === "googlemail.com") {
+    const baseLocal = local.split("+")[0];
+    if (!/^[a-z0-9.]+$/.test(baseLocal) || baseLocal.startsWith(".") || baseLocal.endsWith(".")) {
+      return {
+        ok: false,
+        email,
+        canonical: canonicalEmailKey(email),
+        domain,
+        error: tSrv(lang, "সঠিক Gmail ঠিকানা দিন (Gmail-এ শুধু ইংরেজি অক্ষর, সংখ্যা ও ডট থাকে)।", "Enter a valid Gmail address (letters, numbers, and dots only)."),
+      };
+    }
+    const stripped = baseLocal.replace(/\./g, "");
+    if (stripped.length < 6 || stripped.length > 30) {
+      return {
+        ok: false,
+        email,
+        canonical: canonicalEmailKey(email),
+        domain,
+        error: tSrv(lang, "ফেক Gmail গ্রহণযোগ্য নয় — আসল Gmail অন্তত ৬ থেকে ৩০ অক্ষরের হতে হবে।", "Invalid Gmail — real Gmail usernames must be 6 to 30 characters."),
+      };
+    }
+    if (/^(.)\1+$/.test(stripped) || /^\d+$/.test(stripped) || FAKE_GMAIL_LOCAL_STEMS.has(stripped) || FAKE_LOCAL_SUBSTR_RE.test(stripped)) {
+      return {
+        ok: false,
+        email,
+        canonical: canonicalEmailKey(email),
+        domain,
+        error: tSrv(lang, "ফেক বা ডামি Gmail ব্যবহার করা যাবে না — আপনার আসল Gmail দিন।", "Fake or dummy Gmail addresses are not allowed — enter your real Gmail."),
+      };
+    }
+  }
+  return { ok: true, email, canonical: canonicalEmailKey(email), domain };
+}
+
+async function hasRealMailServerMx(domain: string): Promise<boolean> {
+  const dom = String(domain || "").trim().toLowerCase();
+  if (!dom) return false;
+  if (dom === "gmail.com" || dom === "googlemail.com") return true;
+  try {
+    const res = await Promise.race([
+      dns.promises.resolveMx(dom),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+    ]);
+    if (res === null) return true; // DNS timeout fallback
+    return Array.isArray(res) && res.length > 0 && Boolean(res[0]?.exchange);
+  } catch (err: unknown) {
+    const code = String((err as { code?: string })?.code || "");
+    if (code === "ENOTFOUND" || code === "ENODATA" || code === "ENOTIMP" || code === "EBADNAME") return false;
+    return true;
+  }
+}
+
+interface CountryPhoneRule {
+  code: string;
+  dial: string;
+  bn: string;
+  en: string;
+  min: number;
+  max: number;
+  allowZero?: boolean;
+  zeroMin?: number;
+  zeroMax?: number;
+  pattern?: RegExp;
+  hintBn?: string;
+  hintEn?: string;
+}
+
+const COUNTRY_PHONE_RULES: Record<string, CountryPhoneRule> = {
+  BD: { code: "BD", dial: "880", bn: "বাংলাদেশ", en: "Bangladesh", min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, pattern: /^1[3-9]\d{8}$/, hintBn: "013–019 দিয়ে শুরু ১১ সংখ্যার নম্বর", hintEn: "11 digits starting with 013–019" },
+  IN: { code: "IN", dial: "91", bn: "ভারত", en: "India", min: 10, max: 10, pattern: /^[6-9]\d{9}$/, hintBn: "৬–৯ দিয়ে শুরু ১০ সংখ্যার নম্বর", hintEn: "10 digits starting with 6–9" },
+  PK: { code: "PK", dial: "92", bn: "পাকিস্তান", en: "Pakistan", min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, pattern: /^3\d{9}$/, hintBn: "03 দিয়ে শুরু ১১ সংখ্যার নম্বর", hintEn: "10–11 digits starting with 03/3" },
+  SA: { code: "SA", dial: "966", bn: "সৌদি আরব", en: "Saudi Arabia", min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, pattern: /^5\d{8}$/, hintBn: "5 দিয়ে শুরু ৯ সংখ্যার নম্বর", hintEn: "9 digits starting with 5" },
+  AE: { code: "AE", dial: "971", bn: "সংযুক্ত আরব আমিরাত", en: "UAE", min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, pattern: /^5\d{8}$/, hintBn: "5 দিয়ে শুরু ৯ সংখ্যার নম্বর", hintEn: "9 digits starting with 5" },
+  QA: { code: "QA", dial: "974", bn: "কাতার", en: "Qatar", min: 8, max: 8, pattern: /^[3567]\d{7}$/, hintBn: "৮ সংখ্যার নম্বর", hintEn: "8 digits" },
+  KW: { code: "KW", dial: "965", bn: "কুয়েত", en: "Kuwait", min: 8, max: 8, pattern: /^[569]\d{7}$/, hintBn: "৮ সংখ্যার নম্বর", hintEn: "8 digits" },
+  OM: { code: "OM", dial: "968", bn: "ওমান", en: "Oman", min: 8, max: 8, pattern: /^[79]\d{7}$/, hintBn: "৮ সংখ্যার নম্বর", hintEn: "8 digits" },
+  BH: { code: "BH", dial: "973", bn: "বাহরাইন", en: "Bahrain", min: 8, max: 8, pattern: /^[36]\d{7}$/, hintBn: "৮ সংখ্যার নম্বর", hintEn: "8 digits" },
+  MY: { code: "MY", dial: "60", bn: "মালয়েশিয়া", en: "Malaysia", min: 9, max: 10, allowZero: true, zeroMin: 10, zeroMax: 11, pattern: /^1\d{8,9}$/, hintBn: "৯–১০ সংখ্যার নম্বর (0 সহ ১০–১১)", hintEn: "9–10 digits (10–11 with 0)" },
+  SG: { code: "SG", dial: "65", bn: "সিঙ্গাপুর", en: "Singapore", min: 8, max: 8, pattern: /^[89]\d{7}$/, hintBn: "8 বা 9 দিয়ে শুরু ৮ সংখ্যা", hintEn: "8 digits starting with 8 or 9" },
+  US: { code: "US", dial: "1", bn: "যুক্তরাষ্ট্র", en: "USA", min: 10, max: 10, pattern: /^[2-9]\d{9}$/, hintBn: "১০ সংখ্যার নম্বর", hintEn: "10 digits" },
+  CA: { code: "CA", dial: "1", bn: "কানাডা", en: "Canada", min: 10, max: 10, pattern: /^[2-9]\d{9}$/, hintBn: "১০ সংখ্যার নম্বর", hintEn: "10 digits" },
+  GB: { code: "GB", dial: "44", bn: "যুক্তরাজ্য", en: "UK", min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, pattern: /^7\d{9}$/, hintBn: "7 দিয়ে শুরু ১০ সংখ্যা (0 সহ ১১)", hintEn: "10 digits starting with 7 (11 with 0)" },
+  AU: { code: "AU", dial: "61", bn: "অস্ট্রেলিয়া", en: "Australia", min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, pattern: /^4\d{8}$/, hintBn: "4 দিয়ে শুরু ৯ সংখ্যা (0 সহ ১০)", hintEn: "9 digits starting with 4 (10 with 0)" },
+  DE: { code: "DE", dial: "49", bn: "জার্মানি", en: "Germany", min: 10, max: 12, allowZero: true, zeroMin: 11, zeroMax: 13 },
+  FR: { code: "FR", dial: "33", bn: "ফ্রান্স", en: "France", min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10 },
+  IT: { code: "IT", dial: "39", bn: "ইতালি", en: "Italy", min: 9, max: 10 },
+  ES: { code: "ES", dial: "34", bn: "স্পেন", en: "Spain", min: 9, max: 9 },
+  PT: { code: "PT", dial: "351", bn: "পর্তুগাল", en: "Portugal", min: 9, max: 9 },
+  TR: { code: "TR", dial: "90", bn: "তুরস্ক", en: "Turkey", min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11 },
+  NP: { code: "NP", dial: "977", bn: "নেপাল", en: "Nepal", min: 10, max: 10, pattern: /^9\d{9}$/ },
+  LK: { code: "LK", dial: "94", bn: "শ্রীলঙ্কা", en: "Sri Lanka", min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10 },
+  ID: { code: "ID", dial: "62", bn: "ইন্দোনেশিয়া", en: "Indonesia", min: 9, max: 12, allowZero: true, zeroMin: 10, zeroMax: 13 },
+  TH: { code: "TH", dial: "66", bn: "থাইল্যান্ড", en: "Thailand", min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10 },
+  JP: { code: "JP", dial: "81", bn: "জাপান", en: "Japan", min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11 },
+  KR: { code: "KR", dial: "82", bn: "দক্ষিণ কোরিয়া", en: "South Korea", min: 9, max: 10, allowZero: true, zeroMin: 10, zeroMax: 11 },
+};
+
+function normalizePhoneMatchKey(raw: string): string {
+  let d = String(raw || "").replace(/\D/g, "");
+  if (!d) return "";
+  if (d.length === 11 && d.startsWith("01")) d = `88${d}`;
+  else if (d.length === 10 && /^1[3-9]/.test(d)) d = `880${d}`;
+  return d;
+}
+
+function validateCountryPhoneNumber(
+  rawPhone: string,
+  countryCode: string,
+  lang: AppLang
+): { ok: boolean; e164: string; error?: string } {
+  const cc = String(countryCode || "BD").toUpperCase();
+  const rule = COUNTRY_PHONE_RULES[cc] || COUNTRY_PHONE_RULES.BD;
+  let digits = String(rawPhone || "").replace(/\D/g, "");
+  if (digits.startsWith(rule.dial) && digits.length > rule.min) {
+    digits = digits.slice(rule.dial.length);
+  }
+  const hasLeadZero = Boolean(rule.allowZero && digits.startsWith("0"));
+  const expectedMin = hasLeadZero ? (rule.zeroMin || rule.min + 1) : rule.min;
+  const expectedMax = hasLeadZero ? (rule.zeroMax || rule.max + 1) : rule.max;
+  const cName = lang === "en" ? rule.en : rule.bn;
+
+  if (!digits) {
+    return { ok: false, e164: "", error: tSrv(lang, `${cName} (+${rule.dial})-এর মোবাইল নম্বর দিন।`, `Enter a valid ${cName} (+${rule.dial}) mobile number.`) };
+  }
+  if (digits.length < expectedMin) {
+    return {
+      ok: false,
+      e164: "",
+      error: tSrv(
+        lang,
+        `নম্বরটি শর্ট (ছোট)! ${cName} (+${rule.dial})-এর জন্য কমপক্ষে ${expectedMin} সংখ্যার নম্বর দিন (এখন দিয়েছেন ${digits.length}টি)।`,
+        `Number is too short! ${cName} (+${rule.dial}) requires at least ${expectedMin} digits (entered ${digits.length}).`
+      ),
+    };
+  }
+  if (digits.length > expectedMax) {
+    return {
+      ok: false,
+      e164: "",
+      error: tSrv(
+        lang,
+        `নম্বরটি বেশি বড়! ${cName} (+${rule.dial})-এর জন্য সর্বোচ্চ ${expectedMax} সংখ্যার নম্বর দিন।`,
+        `Number is too long! ${cName} (+${rule.dial}) allows at most ${expectedMax} digits.`
+      ),
+    };
+  }
+  const national = hasLeadZero ? digits.slice(1) : digits;
+  if (/^(\d)\1{7,}$/.test(national)) {
+    return { ok: false, e164: "", error: tSrv(lang, "একই সংখ্যা বারবার দিয়ে ভুয়া নম্বর দেবেন না।", "Repeated fake digits are not allowed.") };
+  }
+  if (rule.pattern && !rule.pattern.test(national)) {
+    return {
+      ok: false,
+      e164: "",
+      error: tSrv(
+        lang,
+        `${cName} (+${rule.dial})-এর সঠিক ফরম্যাট দিন (${rule.hintBn || "সঠিক নম্বর"})।`,
+        `Enter a valid ${cName} (+${rule.dial}) number (${rule.hintEn || "valid format"}).`
+      ),
+    };
+  }
+  return { ok: true, e164: `+${rule.dial}${national}` };
+}
+
 async function sendServerEmail(opts: {
   toEmail: string;
   subject: string;
@@ -2289,6 +2660,8 @@ async function startServer() {
       maintenanceMode: Boolean(workspaceStore.globalRules?.maintenanceMode),
       subscriptionConfig: workspaceStore.subscriptionConfig,
       adminWhatsapp: getAdminWhatsappNumber(),
+      emailVerifyConfigured: isEmailVerificationConfigured(),
+      googleVerifyConfigured: Boolean(getFirebaseProjectId()),
       phoneAutoOtpConfigured: isSmsVerificationConfigured(),
       version: cachedPkgVersion,
       buildHash: getAppBuildHash(),
@@ -2526,8 +2899,14 @@ async function startServer() {
     }
 
     // 2) Registered accounts lookup
+    const identCanonEmail = canonicalEmailKey(identity);
+    const identPhoneKey = normalizePhoneMatchKey(identity);
     const acc = workspaceStore.accounts.find((a) =>
-      [a.username, a.email, a.phone].some((v) => String(v || "").trim().toLowerCase() === identity)
+      String(a.username || "").trim().toLowerCase() === identity
+      || String(a.email || "").trim().toLowerCase() === identity
+      || (identity.includes("@") && canonicalEmailKey(a.email) === identCanonEmail)
+      || String(a.phone || "").trim().toLowerCase() === identity
+      || (identPhoneKey.length >= 8 && normalizePhoneMatchKey(a.phone) === identPhoneKey)
     );
     if (!acc || !verifyServerPass(password, acc.passwordHash)) {
       recordFailedLoginAttempt(req, identity, acc ? "Wrong password" : "Unknown username/email");
@@ -2600,8 +2979,83 @@ async function startServer() {
     res.json({ ok: true, token, account: sanitizeAccountForClient(acc), rememberMe, subscriptionConfig: workspaceStore.subscriptionConfig });
   });
 
-  app.post("/api/auth/register", (req, res) => {
+  const signupOtpIpTracker = new Map<string, number[]>();
+
+  app.post("/api/auth/register/send-otp", async (req, res) => {
     const lang = reqLang(req);
+    const ipStatus = getActiveIpBlock(req);
+    if (ipStatus.blocked) {
+      res.status(429).json({ error: tSrv(lang, "নিরাপত্তার জন্য সাময়িক অপেক্ষা করুন।", "Temporarily blocked for security.") });
+      return;
+    }
+    const policy = String(workspaceStore.globalRules?.signupPolicy || "trial7");
+    if (policy === "closed") {
+      res.status(403).json({ error: tSrv(lang, "নতুন সেলফ-সাইনআপ বর্তমানে বন্ধ আছে।", "Self-signup is currently closed.") });
+      return;
+    }
+    if (!isEmailVerificationConfigured()) {
+      res.status(400).json({ emailNotConfigured: true, error: tSrv(lang, "সার্ভারে Gmail OTP পাঠানো চালু নেই।", "Gmail OTP sending is not configured on the server.") });
+      return;
+    }
+    const now = Date.now();
+    const recentIp = (signupOtpIpTracker.get(ipStatus.ip) || []).filter((t) => now - t < 15 * 60 * 1000);
+    if (recentIp.length >= 6) {
+      res.status(429).json({ error: tSrv(lang, "অতিরিক্ত কোড পাঠানোর চেষ্টা হয়েছে — ১৫ মিনিট পর আবার চেষ্টা করুন।", "Too many OTP requests — try again in 15 minutes.") });
+      return;
+    }
+    const rawEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const emailCheck = validateSignupEmailFormat(rawEmail, lang);
+    if (!emailCheck.ok) {
+      res.status(400).json({ error: emailCheck.error });
+      return;
+    }
+    const mxOk = await hasRealMailServerMx(emailCheck.domain);
+    if (!mxOk) {
+      res.status(400).json({ error: tSrv(lang, "এই ইমেইল ডোমেইনের কোনো আসল মেইল সার্ভার নেই — আসল Gmail দিন।", "No real mail server found for this email domain — enter a real Gmail.") });
+      return;
+    }
+    if (workspaceStore.accounts.some((a) => canonicalEmailKey(a.email) === emailCheck.canonical || a.email === emailCheck.email)) {
+      res.status(409).json({ error: tSrv(lang, "এই ইমেইল দিয়ে আগেই অ্যাকাউন্ট খোলা আছে।", "An account with this email already exists.") });
+      return;
+    }
+    workspaceStore.verificationChallenges = workspaceStore.verificationChallenges || {};
+    const cKey = `signup:${emailCheck.canonical}`;
+    const prev = workspaceStore.verificationChallenges[cKey];
+    if (prev && now - prev.lastSentAt < 45000) {
+      const waitSec = Math.ceil((45000 - (now - prev.lastSentAt)) / 1000);
+      res.status(429).json({ error: tSrv(lang, `আবার কোড পাঠাতে ${waitSec} সেকেন্ড অপেক্ষা করুন।`, `Please wait ${waitSec}s before sending another code.`) });
+      return;
+    }
+    recentIp.push(now);
+    signupOtpIpTracker.set(ipStatus.ip, recentIp);
+    const code = String(crypto.randomInt(100000, 1000000));
+    workspaceStore.verificationChallenges[cKey] = {
+      userId: "signup",
+      channel: "email",
+      target: emailCheck.email,
+      codeHash: hashVerificationOtp("signup", "email", emailCheck.canonical, code),
+      exp: now + 10 * 60 * 1000,
+      attempts: 0,
+      lastSentAt: now,
+    };
+    persistWorkspaceStore();
+    const sent = await dispatchEmailVerificationOtp(emailCheck.email, code, lang);
+    if (!sent.ok) {
+      delete workspaceStore.verificationChallenges[cKey];
+      persistWorkspaceStore();
+      res.status(502).json({ error: sent.error || tSrv(lang, "Gmail-এ কোড পাঠানো যায়নি।", "Failed to send OTP email.") });
+      return;
+    }
+    res.json({ ok: true, maskedTarget: maskEmailAddress(emailCheck.email) });
+  });
+
+  app.post("/api/auth/register", async (req, res) => {
+    const lang = reqLang(req);
+    const ipStatus = getActiveIpBlock(req);
+    if (ipStatus.blocked) {
+      res.status(429).json({ error: tSrv(lang, "নিরাপত্তার জন্য সাময়িক অপেক্ষা করুন।", "Temporarily blocked for security.") });
+      return;
+    }
     const policy = String(workspaceStore.globalRules?.signupPolicy || "trial7");
     if (policy === "closed") {
       res.status(403).json({ error: tSrv(lang, "নতুন সেলফ-সাইনআপ বর্তমানে বন্ধ আছে — অ্যাডমিনের সাথে যোগাযোগ করুন।", "New signups are currently closed — please contact Admin.") });
@@ -2609,12 +3063,15 @@ async function startServer() {
     }
     const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 80) : "";
     const username = typeof req.body?.username === "string" ? req.body.username.trim().toLowerCase().slice(0, 40) : "";
-    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase().slice(0, 100) : "";
-    const phone = typeof req.body?.phone === "string" ? req.body.phone.trim().slice(0, 30) : "";
+    const rawEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase().slice(0, 100) : "";
+    const rawPhone = typeof req.body?.phone === "string" ? req.body.phone.trim().slice(0, 30) : "";
+    const phoneCountry = typeof req.body?.phoneCountry === "string" ? req.body.phoneCountry.trim().toUpperCase().slice(0, 4) : "BD";
+    const emailOtp = typeof req.body?.emailOtp === "string" ? req.body.emailOtp.replace(/\s+/g, "") : "";
+    const googleIdToken = typeof req.body?.googleIdToken === "string" ? req.body.googleIdToken.trim() : "";
     const password = typeof req.body?.password === "string" ? req.body.password : "";
     const refInput = typeof req.body?.referralCode === "string" ? req.body.referralCode.trim().toUpperCase().slice(0, 24) : "";
 
-    if (!name || !username || !email || !phone || !password) {
+    if (!name || !username || !rawEmail || !rawPhone || !password) {
       res.status(400).json({ error: tSrv(lang, "সবগুলো ঘর পূরণ করুন।", "Please fill in all fields.") });
       return;
     }
@@ -2622,14 +3079,89 @@ async function startServer() {
       res.status(400).json({ error: tSrv(lang, "এই ইউজারনেম সংরক্ষিত।", "This username is reserved.") });
       return;
     }
+
+    let verifiedGoogleEmail: { email: string; canonical: string; uid: string } | null = null;
+    if (googleIdToken) {
+      const gRes = await verifyFirebaseGoogleIdToken(googleIdToken, lang);
+      if (!gRes.ok) {
+        res.status(400).json({ error: gRes.error || tSrv(lang, "Google Gmail ভেরিফিকেশন ব্যর্থ হয়েছে।", "Google email verification failed.") });
+        return;
+      }
+      verifiedGoogleEmail = { email: gRes.email, canonical: gRes.canonical, uid: gRes.uid };
+    }
+
+    const emailCheck = verifiedGoogleEmail
+      ? { ok: true, email: verifiedGoogleEmail.email, canonical: verifiedGoogleEmail.canonical, domain: verifiedGoogleEmail.email.split("@")[1] || "gmail.com" }
+      : validateSignupEmailFormat(rawEmail, lang);
+    if (!emailCheck.ok) {
+      res.status(400).json({ error: emailCheck.error });
+      return;
+    }
+    if (!verifiedGoogleEmail) {
+      const mxOk = await hasRealMailServerMx(emailCheck.domain);
+      if (!mxOk) {
+        res.status(400).json({ error: tSrv(lang, "এই ইমেইল ডোমেইনের কোনো আসল মেইল সার্ভার নেই — আসল Gmail দিন।", "No real mail server found for this email domain — enter a real Gmail.") });
+        return;
+      }
+    } else if (canonicalEmailKey(rawEmail) !== verifiedGoogleEmail.canonical) {
+      res.status(400).json({ error: tSrv(lang, "Google-এ যাচাই করা Gmail আর ফর্মের ইমেইল এক হতে হবে।", "Verified Google email must match the signup email.") });
+      return;
+    }
+
+    const phoneCheck = validateCountryPhoneNumber(rawPhone, phoneCountry, lang);
+    if (!phoneCheck.ok) {
+      res.status(400).json({ error: phoneCheck.error });
+      return;
+    }
     if (password.length < 6) {
       res.status(400).json({ error: tSrv(lang, "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।", "Password must be at least 6 characters.") });
       return;
     }
-    if (workspaceStore.accounts.some((a) => a.username === username || a.email === email)) {
+    if (workspaceStore.accounts.some((a) => a.username === username || a.email === emailCheck.email || canonicalEmailKey(a.email) === emailCheck.canonical)) {
       res.status(409).json({ error: tSrv(lang, "ইউজারনেম বা ইমেইল আগেই আছে।", "Username or email already exists.") });
       return;
     }
+
+    let signupEmailVerified = false;
+    if (verifiedGoogleEmail) {
+      signupEmailVerified = true;
+    } else if (isEmailVerificationConfigured() && emailOtp) {
+      const cKey = `signup:${emailCheck.canonical}`;
+      const chal = workspaceStore.verificationChallenges?.[cKey];
+      if (!chal || Date.now() > chal.exp) {
+        if (workspaceStore.verificationChallenges && chal) {
+          delete workspaceStore.verificationChallenges[cKey];
+          persistWorkspaceStore();
+        }
+        res.status(400).json({ error: tSrv(lang, "Gmail কোডটির মেয়াদ শেষ বা পাঠানো হয়নি — আবার কোড পাঠান।", "Gmail OTP expired or not sent — please send a new code.") });
+        return;
+      }
+      if (chal.attempts >= 5) {
+        delete workspaceStore.verificationChallenges![cKey];
+        persistWorkspaceStore();
+        res.status(429).json({ error: tSrv(lang, "অনেকবার ভুল OTP দিয়েছেন — নতুন কোড পাঠান।", "Too many wrong OTP attempts — send a new code.") });
+        return;
+      }
+      const expectedHash = hashVerificationOtp("signup", "email", emailCheck.canonical, emailOtp);
+      if (!/^\d{6}$/.test(emailOtp) || !timingSafeStrEqual(expectedHash, chal.codeHash)) {
+        chal.attempts += 1;
+        persistWorkspaceStore();
+        res.status(400).json({ error: tSrv(lang, "৬ সংখ্যার Gmail OTP কোডটি সঠিক নয়।", "Invalid 6-digit Gmail OTP code.") });
+        return;
+      }
+      delete workspaceStore.verificationChallenges![cKey];
+      signupEmailVerified = true;
+    } else if (getFirebaseProjectId() || isEmailVerificationConfigured()) {
+      res.status(400).json({
+        error: isEmailVerificationConfigured()
+          ? tSrv(lang, "আসল Gmail যাচাই করা আবশ্যক! 'Google দিয়ে Gmail যাচাই করুন' চাপুন অথবা ৬ সংখ্যার Gmail OTP কোড দিন।", "Real Gmail verification is required! Verify via Google or enter your 6-digit Gmail OTP.")
+          : tSrv(lang, "ফেক Gmail রোধে 'Google দিয়ে আসল Gmail যাচাই করুন' বাটনে চাপ দিয়ে আপনার আসল Gmail ভেরিফাই করুন — যাচাই ছাড়া অ্যাকাউন্ট খোলা যাবে না।", "To block fake Gmail accounts, click 'Verify Gmail with Google' first — signup requires verified email ownership."),
+      });
+      return;
+    }
+
+    const email = emailCheck.email;
+    const phone = phoneCheck.e164;
 
     const trialDays = Math.max(1, Math.min(90, Number(workspaceStore.subscriptionConfig?.trialDays) || 7));
     let plan = "Trial";
@@ -2671,6 +3203,8 @@ async function startServer() {
       lastLogin: status === "pending" ? "Pending Approval" : fmtSrvTime("en"),
       loginCount: status === "pending" ? 0 : 1,
       updatedAt: Date.now(),
+      emailVerified: signupEmailVerified,
+      emailVerifiedAt: signupEmailVerified ? Date.now() : 0,
       referralCode: generateReferralCode(userNumber, username),
       referredByAccountId: referrer?.id,
       referredByCode: referrer?.referralCode,
@@ -5342,8 +5876,13 @@ async function startServer() {
       ? Boolean(workspaceStore.adminEmailVerified)
       : Boolean(activeCheck.acc?.emailVerified);
     const targetEmail = (rawEmail || currentEmail).slice(0, 100);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(targetEmail)) {
-      res.status(400).json({ error: tSrv(lang, "সঠিক Gmail / ইমেইল ঠিকানা লিখুন।", "Enter a valid Gmail / email address.") });
+    const emailCheck = validateSignupEmailFormat(targetEmail, lang);
+    if (!emailCheck.ok) {
+      res.status(400).json({ error: emailCheck.error });
+      return;
+    }
+    if (!(await hasRealMailServerMx(emailCheck.domain))) {
+      res.status(400).json({ error: tSrv(lang, "এই ইমেইল ডোমেইনের কোনো আসল মেইল সার্ভার নেই — আসল Gmail দিন।", "No real mail server found for this email domain — enter a real Gmail.") });
       return;
     }
     if (isAlreadyEmailVerified && currentEmail && targetEmail === currentEmail) {
@@ -5353,7 +5892,7 @@ async function startServer() {
       });
       return;
     }
-    if (claims.id !== "legacy-super-admin" && targetEmail !== currentEmail && workspaceStore.accounts.some((a) => a.id !== claims.id && a.email === targetEmail)) {
+    if (claims.id !== "legacy-super-admin" && targetEmail !== currentEmail && workspaceStore.accounts.some((a) => a.id !== claims.id && (a.email === targetEmail || canonicalEmailKey(a.email) === emailCheck.canonical))) {
       res.status(409).json({ error: tSrv(lang, "এই ইমেইলটি অন্য অ্যাকাউন্টে ব্যবহৃত হচ্ছে।", "Email already in use by another account.") });
       return;
     }
@@ -5446,6 +5985,46 @@ async function startServer() {
     }
     const acc = activeCheck.acc!;
     acc.email = chal.target;
+    acc.emailVerified = true;
+    acc.emailVerifiedAt = now;
+    acc.updatedAt = now;
+    persistWorkspaceStore();
+    res.json({ ok: true, account: sanitizeAccountForClient(acc) });
+  });
+
+  app.post("/api/auth/verify-email/google", async (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "অনুমতি নেই।", "Unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const googleIdToken = typeof req.body?.googleIdToken === "string" ? req.body.googleIdToken.trim() : "";
+    const gRes = await verifyFirebaseGoogleIdToken(googleIdToken, lang);
+    if (!gRes.ok) {
+      res.status(400).json({ error: gRes.error || tSrv(lang, "Google Gmail যাচাই ব্যর্থ হয়েছে।", "Google email verification failed.") });
+      return;
+    }
+    if (claims.id !== "legacy-super-admin" && workspaceStore.accounts.some((a) => a.id !== claims.id && (a.email === gRes.email || canonicalEmailKey(a.email) === gRes.canonical))) {
+      res.status(409).json({ error: tSrv(lang, "এই Gmail অন্য একটি অ্যাকাউন্টে আগেই ভেরিফাইড/ব্যবহৃত আছে।", "This Gmail is already used by another account.") });
+      return;
+    }
+    const now = Date.now();
+    if (claims.id === "legacy-super-admin") {
+      workspaceStore.adminProfile = { ...workspaceStore.adminProfile, email: gRes.email };
+      workspaceStore.adminEmailVerified = true;
+      workspaceStore.adminEmailVerifiedAt = now;
+      persistWorkspaceStore();
+      res.json({ ok: true, account: buildSuperAdminAccountPayload() });
+      return;
+    }
+    const acc = activeCheck.acc!;
+    acc.email = gRes.email;
     acc.emailVerified = true;
     acc.emailVerifiedAt = now;
     acc.updatedAt = now;
@@ -7794,7 +8373,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
       app.use(express.static(publicDir, staticOpts));
       app.use("/public", express.static(publicDir, staticOpts));
     }
-    const ROOT_PUBLIC_ALLOWLIST = new Set(["/app.js", "/style.css", "/sw.js", "/manifest.json", "/ads-park-video.html", "/assets/mp4-muxer.js"]);
+    const ROOT_PUBLIC_ALLOWLIST = new Set(["/app.js", "/style.css", "/sw.js", "/manifest.json", "/ads-park-video.html", "/assets/mp4-muxer.js", "/firebase-applet-config.json"]);
     app.get("*", (req, res) => {
       if (req.path.startsWith("/api/")) {
         res.status(404).json({ error: "API route not found" });
