@@ -22612,8 +22612,8 @@ window.openSaPlatformTab = subTab => {
 
 window.initSaWorkspaceMode = () => {
   if (!isSuperAdmin()) return;
-  let saved = 'platform';
-  try { saved = localStorage.getItem(SA_MODE_STORAGE_KEY) === 'work' ? 'work' : 'platform'; } catch (_) {}
+  let saved = 'work';
+  try { saved = localStorage.getItem(SA_MODE_STORAGE_KEY) === 'platform' ? 'platform' : 'work'; } catch (_) {}
   setSaWorkspaceMode(saved, true);
 };
 
