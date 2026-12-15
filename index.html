@@ -10,7 +10,7 @@
 <meta property="og:title" content="Ads হিসাব ম্যানেজার Pro">
 <meta property="og:description" content="Manage Meta, Google, YouTube & TikTok Ads clients, USD cards, billing, P&L, and 1-click WhatsApp broadcasts.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="./style.css?v=82-84" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-84';}">
+<link rel="stylesheet" href="./style.css?v=82-85" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-85';}">
 <script>if(location.protocol!=='file:'){var _m=document.createElement('link');_m.rel='manifest';_m.href='./manifest.json';document.head.appendChild(_m);}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%233157e8'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial' font-size='24' font-weight='bold'%3EAds%3C/text%3E%3C/svg%3E">
 <style>
@@ -2175,17 +2175,17 @@
       <div class="nav-folder" data-folder="system" style="--hub-accent:#818cf8">
         <button type="button" class="nav-folder-head" onclick="toggleNavFolder('system')">
           <span class="hub-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></span>
-          <span id="nfSystemLbl">সিস্টেম ও কন্ট্রোল</span>
-          <span class="hub-count">4</span>
+          <span id="nfSystemLbl">সেটিংস ও সহায়তা</span>
+          <span class="hub-count">3</span>
           <span class="nav-folder-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
         </button>
         <div class="nav-folder-body">
           <button data-tab="settings" id="navSet">⚙ সেটিংস</button>
-          <button data-tab="adminPanel" id="adminTab" style="display:none">🛡 অ্যাডমিন প্যানেল</button>
           <button type="button" id="navAiGuide" onclick="openAiGuideModal()">🤖 AI গাইড চ্যাট</button>
           <button data-tab="training" id="navTraining">🎓 ব্যবহার নির্দেশিকা</button>
         </div>
       </div>
+      <button data-tab="adminPanel" id="adminTab" style="display:none">🛡 অ্যাডমিন প্যানেল</button>
       </div>
     </div>
   </div>
@@ -2207,7 +2207,7 @@
         <button type="button" class="sa-mode-btn active" data-sa-mode-btn="platform" data-tip="পার্ট ১: সফটওয়্যার ও ক্রেতা নিয়ন্ত্রণ" data-tip-en="Part 1: Software & Buyer Control" onclick="setSaWorkspaceMode('platform')">🛡️ পার্ট ১</button>
         <button type="button" class="sa-mode-btn" data-sa-mode-btn="work" data-tip="পার্ট ২: নিজের কাজের পার্ট" data-tip-en="Part 2: Own Agency Work" onclick="setSaWorkspaceMode('work')">💼 পার্ট ২</button>
       </div>
-      <button type="button" id="saMobileModeBtn" class="sa-mobile-mode-btn superadmin-only" data-tip="পার্ট ১ / পার্ট ২ বদলান" data-tip-en="Switch Part 1 / Part 2" onclick="setSaWorkspaceMode(document.body.getAttribute('data-sa-mode')==='work'?'platform':'work')">💼 কাজের পার্ট</button>
+      <button type="button" id="saMobileModeBtn" class="sa-mobile-mode-btn superadmin-only" data-tip="পার্ট বদলান" data-tip-en="Switch Workspace Part" onclick="toggleSaWorkspaceMode()">💼 কাজের পার্ট</button>
       <button type="button" id="headerBroadcastBtn" class="icon-btn wa-icon-btn" data-tip="WhatsApp ব্রডকাস্ট — সব কাস্টমারকে মেসেজ পাঠান" data-tip-en="WhatsApp Broadcast (1-Click)" aria-label="WhatsApp Broadcast" onclick="openBroadcastModal('rate')">📢</button>
       <button type="button" id="headerLangBtn" class="icon-btn" data-tip="ভাষা পরিবর্তন (বাংলা / English)" data-tip-en="Language: English / বাংলা" aria-label="Change Language" onclick="toggleLanguage()">🌐</button>
       <button type="button" id="headerPlanBtn" class="secondary sm hdr-plan-btn" style="display:none;margin:0;white-space:nowrap" data-tip="সাবস্ক্রিপশন ও প্ল্যান" data-tip-en="Subscription & Plan" onclick="isDemoMode() ? exitDemoToAuth('register') : openSubscriptionModal()">💎</button>
@@ -4238,7 +4238,7 @@ document.addEventListener('click', function(e) {
   if (btn) window.openVideoStudio(e);
 }, true);
 </script>
-<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-84';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-84';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-84" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-84';document.body.appendChild(_s);}"></script>
+<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-85';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-85';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
+<script src="./app.js?v=82-85" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-85';document.body.appendChild(_s);}"></script>
 </body>
 </html>

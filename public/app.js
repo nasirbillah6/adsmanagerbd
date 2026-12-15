@@ -1523,7 +1523,7 @@ const translations = {
     navDash: "ড্যাশবোর্ড", navCust: "👥 কাস্টমার ও CRM", navQuotes: "📝 কোটেশন / প্রোপোজাল", navCards: "💳 ডলার ও কার্ড হিসাব", navTrading: "💱 ডলার ট্রেডিং (Buy/Sell)",
     navRates: "📈 দৈনিক ডলার রেট", navWorks: "কাজের হিসাব", navGfx: "🎨 গ্রাফিক্স ও পোস্টার স্টুডিও", navPixel: "🎯 অ্যাড অ্যাকাউন্ট ও পিক্সেল", navExp: "💸 অফিস ও অন্যান্য খরচ", navPay: "💰 পেমেন্ট ও মোবাইল ওয়ালেট",
     navDue: "📑 বকেয়া ও ১-ক্লিক WhatsApp", navMonthly: "📅 মাসিক হিসাব", navRep: "📂 রিপোর্ট, কমিশন ও ব্যাকআপ", navSet: "⚙ সেটিংস", navChat: "💬 টিম চ্যাট ও ভয়েস", navTraining: "🎓 ব্যবহার নির্দেশিকা",
-    nfClientLbl: "ক্লায়েন্ট ও সেলস", nfFinanceLbl: "কার্ড ও ফাইন্যান্স", nfStudioLbl: "অ্যাডস ও ক্রিয়েটিভ AI", nfTeamLbl: "অ্যানালিটিক্স ও টিম", nfSystemLbl: "সিস্টেম ও কন্ট্রোল",
+    nfClientLbl: "ক্লায়েন্ট ও সেলস", nfFinanceLbl: "কার্ড ও ফাইন্যান্স", nfStudioLbl: "অ্যাডস ও ক্রিয়েটিভ AI", nfTeamLbl: "অ্যানালিটিক্স ও টিম", nfSystemLbl: "সেটিংস ও সহায়তা",
     headerSub: "Meta, Google, YouTube ও TikTok বিজ্ঞাপন এবং লাভ পরিচালনা করুন", loginTitle: "Ads হিসাব ম্যানেজার", loginSub: "আপনার বিজ্ঞাপনের হিসাব ও লাভ-ক্ষতি নিরাপদে পরিচালনা করুন",
     userLabel: "ইউজারনেম / ইমেইল / মোবাইল", passLabel: "পাসওয়ার্ড", rememberText: "মনে রাখুন", loginBtnText: "লগইন করুন", notifHead: "বিজ্ঞপ্তি ও অটো অ্যালার্ট",
     btnResetPass: "পাসওয়ার্ড রিসেট", btnFindUser: "ইউজারনেম খুঁজুন", btnNewAcc: "নতুন অ্যাকাউন্ট তৈরি করুন", btnHelpSupport: "🆘 অ্যাডমিন / সুপার অ্যাডমিন হেল্প",
@@ -1537,7 +1537,7 @@ const translations = {
     navDash: "Dashboard", navCust: "👥 Customers & CRM", navQuotes: "📝 Quotations", navCards: "💳 Cards & USD", navTrading: "💱 USD Trading (Buy/Sell)",
     navRates: "📈 Daily USD Rates", navWorks: "Campaigns", navGfx: "🎨 Graphics & Poster Studio", navPixel: "🎯 Ad Accounts & Pixels", navExp: "💸 Office Expenses", navPay: "💰 Payments & Wallets",
     navDue: "📑 Dues & WhatsApp Broadcast", navMonthly: "📅 Monthly Report", navRep: "📂 Reports, Comm & Backup", navSet: "⚙ Settings", navChat: "💬 Team Chat & Voice", navTraining: "🎓 Training Hub",
-    nfClientLbl: "Clients & Sales", nfFinanceLbl: "Cards & Finance", nfStudioLbl: "Ads & Creative AI", nfTeamLbl: "Analytics & Team", nfSystemLbl: "System & Control",
+    nfClientLbl: "Clients & Sales", nfFinanceLbl: "Cards & Finance", nfStudioLbl: "Ads & Creative AI", nfTeamLbl: "Analytics & Team", nfSystemLbl: "Settings & Support",
     headerSub: "Manage Meta, Google, YouTube & TikTok ad accounts and profit", loginTitle: "Ads Manager Login", loginSub: "Manage ad accounts & clients securely",
     userLabel: "Username / Email / Mobile", passLabel: "Password", rememberText: "Remember me", loginBtnText: "Login", notifHead: "Notifications & Auto Alerts",
     btnResetPass: "Reset Password", btnFindUser: "Find Username", btnNewAcc: "Create Account", btnHelpSupport: "🆘 Admin / Super Admin Help",
@@ -4567,7 +4567,9 @@ if ($('sideMenuFilter')) {
       });
       if (!q) {
         applyPermissionClasses();
-        if (folder.querySelector('button[data-tab].active')) folder.classList.add('open');
+        const hasAct = Boolean(folder.querySelector('button[data-tab].active'));
+        if (!hasAct) folder.classList.remove('open');
+        else folder.classList.add('open');
       } else {
         folder.style.display = matchedAny ? '' : 'none';
         folder.classList.toggle('open', matchedAny);
@@ -4748,8 +4750,10 @@ window.activateMainSection = (tabName, opts = {}) => {
   resetSectionForms(targetTab);
   document.querySelectorAll('.side-menu button[data-tab]').forEach(x => x.classList.toggle('active', x.dataset.tab === targetTab));
   document.querySelectorAll('main section').forEach(s => s.classList.toggle('active', s.id === targetTab));
-  resetSideMenuFilter();
   const parentNavFolder = b?.closest('.nav-folder');
+  document.querySelectorAll('.side-menu .nav-folder').forEach(f => {
+    if (f !== parentNavFolder) f.classList.remove('open');
+  });
   if (parentNavFolder) parentNavFolder.classList.add('open');
   syncNavFolderActive();
   toggleMobileMenu(false);
@@ -22578,6 +22582,7 @@ window.setSaWorkspaceMode = (mode, silent = false) => {
   saActivePlatformSubTab = 'overview';
   try { localStorage.setItem(SA_MODE_STORAGE_KEY, targetMode); } catch (_) {}
   document.body.setAttribute('data-sa-mode', targetMode);
+  if (typeof collapseAllSideFolders === 'function') collapseAllSideFolders();
   if (targetMode === 'platform') {
     activateMainSection('adminPanel', { saMode: 'platform', bypassHiddenCheck: true });
     if (!silent) toast(L('🛡️ পার্ট ১: সফটওয়্যার কন্ট্রোল মোড চালু', '🛡️ Part 1: Software Platform Control Mode'));
@@ -22585,6 +22590,9 @@ window.setSaWorkspaceMode = (mode, silent = false) => {
     activateMainSection('dash', { saMode: 'work', bypassHiddenCheck: true });
     if (!silent) toast(L('💼 পার্ট ২: আপনার কাজের এজেন্সি ওয়ার্কস্পেস চালু', '💼 Part 2: Personal Agency Work Mode'));
   }
+};
+window.toggleSaWorkspaceMode = () => {
+  setSaWorkspaceMode(saWorkspaceMode === 'work' ? 'platform' : 'work');
 };
 
 window.openSaPlatformTab = subTab => {
@@ -22612,9 +22620,7 @@ window.openSaPlatformTab = subTab => {
 
 window.initSaWorkspaceMode = () => {
   if (!isSuperAdmin()) return;
-  let saved = 'work';
-  try { saved = localStorage.getItem(SA_MODE_STORAGE_KEY) === 'platform' ? 'platform' : 'work'; } catch (_) {}
-  setSaWorkspaceMode(saved, true);
+  setSaWorkspaceMode('work', true);
 };
 
 const _origSwitchAdminSubTab = window.switchAdminSubTab;
