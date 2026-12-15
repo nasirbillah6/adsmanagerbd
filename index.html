@@ -143,6 +143,64 @@
   </div>
 </div>
 
+<!-- MODAL: IMAGE CROP & RESIZE -->
+<div id="imageCropModal" class="modal-overlay">
+  <div class="modal-box" style="width:min(500px,100%)">
+    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px">
+      <h3 id="cropModalTitle" style="margin:0">🖼️ ছবি ক্রপ ও সাইজ অ্যাডজাস্ট করুন</h3>
+      <button type="button" class="secondary sm" onclick="closeModal('imageCropModal')">✕</button>
+    </div>
+    <div style="text-align:center;margin-bottom:12px">
+      <div style="max-height:300px;overflow:hidden;border-radius:12px;border:1px solid var(--line);display:inline-block;background:#000">
+        <canvas id="cropCanvas" style="max-width:100%;display:block;cursor:crosshair"></canvas>
+      </div>
+      <small class="muted" style="display:block;margin-top:6px">মাউস দিয়ে ড্র্যাগ করে ছবির সঠিক অংশ সিলেক্ট করুন</small>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px;justify-content:center">
+      <button type="button" class="secondary sm" onclick="adjustCropZoom(-0.1)">🔍 জুম মাইনাস (-)</button>
+      <button type="button" class="secondary sm" onclick="adjustCropZoom(0.1)">🔍 জুম প্লাস (+)</button>
+      <button type="button" class="secondary sm" onclick="resetCropView()">↺ রিসেট</button>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" class="secondary" onclick="closeModal('imageCropModal')">বাতিল</button>
+      <button type="button" onclick="confirmImageCrop()">✅ ক্রপ করে সেভ করুন</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: FACEBOOK PAGE & WHATSAPP BUSINESS CONNECT -->
+<div id="metaWaConnectModal" class="modal-overlay">
+  <div class="modal-box" style="width:min(620px,100%)">
+    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:14px">
+      <div>
+        <h3 style="margin:0">🌐 Facebook Page & WhatsApp Business কানেক্ট</h3>
+        <small class="muted">বিজ্ঞাপনের ইনবক্স ও WhatsApp থেকে আসা লিডগুলোর অটো রিপ্লাই ও মেসেজ সিঙ্ক সেটআপ করুন</small>
+      </div>
+      <button type="button" class="secondary sm" onclick="closeModal('metaWaConnectModal')">✕</button>
+    </div>
+    <div class="field">
+      <label>Facebook Page Name & ID</label>
+      <input id="metaConnPageName" placeholder="যেমন: My Ads Agency Page (ID: 102938485)">
+    </div>
+    <div class="field">
+      <label>Facebook Page Access Token / Webhook Secret</label>
+      <input id="metaConnToken" type="password" placeholder="EAAG... (Page Access Token)">
+    </div>
+    <div class="field">
+      <label>WhatsApp Business Phone Number & API Key</label>
+      <input id="waConnPhone" placeholder="+88017XXXXXXXX (WhatsApp API Number)">
+    </div>
+    <div class="field">
+      <label>অটো কুইক রিপ্লাই / ওয়েলকাম মেসেজ টেমপ্লেট</label>
+      <textarea id="waAutoReplyTpl" rows="3" placeholder="আসসালামু আলাইকুম! আমাদের অ্যাডস সার্ভিসে নক দেওয়ার জন্য ধন্যবাদ। আমাদের প্রতিনিধি শীঘ্রই আপনার সাথে যোগাযোগ করছেন। বিস্তারিত জানতে কল করুন: 017XXXXXXXX"></textarea>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+      <button type="button" class="secondary" onclick="testMetaWaConnection()">🔌 টেস্ট কানেকশন</button>
+      <button type="button" onclick="saveMetaWaSettings()">✅ সেটিংস সেভ করুন</button>
+    </div>
+  </div>
+</div>
+
 <!-- MODAL: 1-CLICK WHATSAPP BROADCAST TO ALL CUSTOMERS -->
 <div id="waBroadcastModal" class="modal-overlay">
   <div class="modal-box" style="width:min(840px,100%)">
@@ -2089,6 +2147,7 @@
         <div class="nav-folder-body">
           <button data-tab="pixelGen" id="navPixel">🎯 অ্যাড অ্যাকাউন্ট ও পিক্সেল</button>
           <button data-tab="graphicsHub" id="navGfx">🎨 গ্রাফিক্স ও পোস্টার স্টুডিও</button>
+          <button data-tab="aiAdStudio" id="navAiAdStudio">✨ AI অ্যাড কপি ও ROI প্রিডিক্টর</button>
           <button type="button" id="navVideoStudio" onclick="openVideoStudio()">🎬 ভিডিও মেকার স্টুডিও</button>
         </div>
       </div>
@@ -2103,6 +2162,7 @@
         </button>
         <div class="nav-folder-body">
           <button data-tab="agencyTeam" id="navAgencyTeam" style="display:none">🏢 টিম ও সাব-অ্যাকাউন্ট</button>
+          <button data-tab="agencyLeaderboard" id="navAgencyLeaderboard">🏆 সেরা এজেন্সি লিডারবোর্ড (1, 2, 3)</button>
           <button data-tab="teamBoard" id="navTeamBoard">📋 টিম টাস্ক ও অ্যাপ্রুভাল বোর্ড</button>
           <button data-tab="monthly" id="navMonthly">📅 মাসিক হিসাব</button>
           <button data-tab="reports" id="navRep" class="staff-hide">📂 রিপোর্ট, কমিশন ও ব্যাকআপ</button>
@@ -2786,6 +2846,43 @@
         </div>
       </div>
       <div class="tablewrap"><table><thead><tr><th>তারিখ ও ডেডলাইন</th><th>কাস্টমার ও ধরন</th><th>টাইটেল ও ডিজাইনার</th><th>রিভিশন</th><th>চার্জ / লাভ</th><th>স্ট্যাটাস</th><th>অ্যাকশন</th></tr></thead><tbody id="gfxOrderRows"></tbody></table></div>
+    </section>
+
+    <!-- 7.5: AI AD COPY & ROI PREDICTOR STUDIO -->
+    <section id="aiAdStudio">
+      <div class="card" style="margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div>
+            <h2 style="margin:0 0 4px">✨ AI অ্যাড কপি ও ROI প্রিডিক্টর স্টুডিও</h2>
+            <p class="muted">পণ্যের বিবরণ লিখে জেমিনি এআই থেকে আকর্ষণীয় ফেসবুক/গুগল অ্যাড কপি এবং সম্ভাব্য রিটার্ন অন ইনভেস্টমেন্ট (ROI) ও কনভার্শন রেট জেনে নিন।</p>
+          </div>
+          <button type="button" class="secondary sm" onclick="clearAiAdStudio()">🧹 রিসেট</button>
+        </div>
+      </div>
+      <div class="grid" style="grid-template-columns:1.1fr .9fr;gap:16px">
+        <div class="card">
+          <h3 style="margin:0 0 10px">📝 ক্যাম্পেইন ও পণ্যের বিবরণ</h3>
+          <div class="field"><label>অ্যাড প্ল্যাটফর্ম</label><select id="aiAdPlat"><option value="Facebook/Instagram">📘 Facebook / Instagram Ads</option><option value="Google Search">🔍 Google Search Ads</option><option value="TikTok Ads">🎵 TikTok Video Ads</option><option value="YouTube Ads">▶️ YouTube Bumper Ads</option></select></div>
+          <div class="field"><label>পণ্যের নাম ও বিবরণ *</label><textarea id="aiAdPrompt" rows="4" placeholder="যেমন: প্রিমিয়াম লেদার জ্যাকেট, শীতকালীন অফার — দাম ১৫০০ টাকা, ডেলিভারি ফ্রি..."></textarea></div>
+          <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+            <div class="field"><label>টার্গেট বাজেট ($ / ৳)</label><input id="aiAdBudget" placeholder="$100 অথবা ৳12,000"></div>
+            <div class="field"><label>অডিয়েন্স / টার্গেটিং</label><input id="aiAdAudience" placeholder="যেমন: বয়স ১৮-৩৫, ফ্যাশন প্রেমী"></div>
+          </div>
+          <button type="button" style="width:100%;margin-top:4px" onclick="generateAiAdStudioContent()">✨ AI দিয়ে কপি ও ROI জেনারেট করুন</button>
+        </div>
+        <div class="card" style="background:var(--soft);display:flex;flex-direction:column;justify-content:space-between">
+          <div>
+            <h3 style="margin:0 0 10px">📊 জেনারেটেড কপি ও ROI প্রিডিকশন</h3>
+            <div id="aiAdResultBox" style="font-size:13px;line-height:1.6;white-space:pre-line;padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:10px;min-height:220px">
+              এখানে আপনার জেমিনি এআই জেনারেটেড অ্যাড কপি, হুক, বডি টেক্সট, CTA এবং সম্ভাব্য ROI পূর্বাভাস প্রদর্শিত হবে...
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:12px">
+            <button type="button" class="secondary sm" style="flex:1" onclick="copyAiAdStudioText()">📋 কপি করুন</button>
+            <button type="button" class="wa-btn sm" style="flex:1" onclick="sendAiAdStudioWhatsApp()">📲 WhatsApp পাঠান</button>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- 8: AD ACCOUNTS, PIXELS & TAGS (MULTI-PLATFORM) -->
@@ -3893,6 +3990,20 @@
           </table>
         </div>
       </div>
+    </section>
+
+    <!-- 15.45: AGENCY LEADERBOARD & BEST RESULTS RANKING -->
+    <section id="agencyLeaderboard">
+      <div class="card" style="margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div>
+            <h2>🏆 সেরা এজেন্সি লিডারবোর্ড ও পারফরম্যান্স র‍্যাংকিং</h2>
+            <p class="muted">কার পারফরম্যান্স ও রেজাল্ট সবচেয়ে ভালো? সকল এজেন্সির লাইভ র‍্যাংক (1st, 2nd, 3rd...) এখানে সবার জন্য দৃশ্যমান।</p>
+          </div>
+          <button type="button" class="secondary sm" onclick="renderAgencyLeaderboard()">🔄 রিফ্রেশ লিডারবোর্ড</button>
+        </div>
+      </div>
+      <div id="agencyLeaderboardCards" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px"></div>
     </section>
 
     <!-- 15.5: COMMUNITY NEWS FEED (FACEBOOK-STYLE) -->
