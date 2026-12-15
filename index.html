@@ -10,7 +10,7 @@
 <meta property="og:title" content="Ads হিসাব ম্যানেজার Pro">
 <meta property="og:description" content="Manage Meta, Google, YouTube & TikTok Ads clients, USD cards, billing, P&L, and 1-click WhatsApp broadcasts.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="./style.css?v=82-85" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-85';}">
+<link rel="stylesheet" href="./style.css?v=82-86" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-86';}">
 <script>if(location.protocol!=='file:'){var _m=document.createElement('link');_m.rel='manifest';_m.href='./manifest.json';document.head.appendChild(_m);}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%233157e8'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial' font-size='24' font-weight='bold'%3EAds%3C/text%3E%3C/svg%3E">
 <style>
@@ -3146,6 +3146,7 @@
                 <div id="profileCoverPlaceholder" class="profile-cover-placeholder">🖼️ কভার ফটো যোগ করুন</div>
                 <div class="profile-cover-actions">
                   <button type="button" class="secondary sm" onclick="$('profileCoverFile')?.click()">📷 কভার পরিবর্তন</button>
+                  <button type="button" class="secondary sm" onclick="openImageCropModal('cover')">🖼️ কভার ক্রপ</button>
                   <button type="button" class="danger sm" id="removeCoverPicBtn" style="display:none">🗑️ কভার সরান</button>
                 </div>
               </div>
@@ -3155,7 +3156,7 @@
                   <strong id="profileDisplayName" style="font-size:17px;display:block">Admin User</strong>
                   <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap"><span id="profileUserId" class="badge-admin">ID: AS-00001</span><span id="profileRoleBadge" class="badge-success">Super Admin</span><span id="profileVerifiedBadge" class="badge-admin" style="display:none;background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd">✓ ভেরিফাইড</span><span id="profileHeroRefPill" class="badge-admin" style="display:none;cursor:pointer;background:rgba(49,87,232,.1);color:var(--brand);border:1px solid rgba(49,87,232,.28)" onclick="copyMyReferralCode()" title="ক্লিক করে রেফারেল কোড কপি করুন">🤝 কোড: —</span></div>
                 </div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:38px"><button type="button" class="secondary sm" id="viewMyPublicProfileBtn" onclick="openPublicProfile(getCurrentActor().username, getCurrentActor().name, getCurrentActor().role)">👁️ পাবলিক প্রোফাইল</button><button type="button" class="danger sm" id="removeProfilePicBtn">🗑️ ছবি সরান</button></div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:38px"><button type="button" class="secondary sm" id="viewMyPublicProfileBtn" onclick="openPublicProfile(getCurrentActor().username, getCurrentActor().name, getCurrentActor().role)">👁️ পাবলিক প্রোফাইল</button><button type="button" class="secondary sm" onclick="openImageCropModal('profile')">🖼️ ছবি ক্রপ</button><button type="button" class="danger sm" id="removeProfilePicBtn">🗑️ ছবি সরান</button></div>
               </div>
             </div>
             <div id="profilePlanCard" class="plan-status-card"></div>
@@ -3221,7 +3222,10 @@
             </div>
           </div>
           <div id="agencyPanel" class="settings-panel">
-            <h3>🏢 এজেন্সি পরিচিতি (নাম, ঠিকানা, QR, Meta ও WhatsApp API)</h3>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:10px">
+              <h3 style="margin:0">🏢 এজেন্সি পরিচিতি (নাম, ঠিকানা, QR, Meta ও WhatsApp API)</h3>
+              <button type="button" class="secondary sm" onclick="openMetaWaConnectModal()">🌐 Facebook Page & WhatsApp কানেক্ট</button>
+            </div>
             <form id="agencyForm">
               <div class="grid"><div class="field"><label>এজেন্সির নাম *</label><input id="agName"></div><div class="field"><label>ট্যাগলাইন</label><input id="agTagline"></div><div class="field"><label>মোবাইল / WhatsApp</label><input id="agPhone"></div><div class="field"><label>অফিস ইমেইল</label><input id="agEmail" type="email"></div><div class="field" style="grid-column:span 2"><label>অফিসের ঠিকানা (Address)</label><input id="agAddress"></div><div class="field"><label>ডিফল্ট বিল রেট (৳/$)</label><input id="agDefaultRate" type="number" step=".01" min="1" value="125"></div><div class="field"><label>ডিফল্ট Meta/Tax VAT (%)</label><input id="agDefaultFee" type="number" step=".1" min="0" value="0"></div><div class="field"><label>মাসিক প্রফিট টার্গেট (৳)</label><input id="agMonthlyGoal" type="number" min="0" step="100" value="100000"></div><div class="field"><label>মাসিক বিলিং টার্গেট (৳)</label><input id="agMonthlyBillGoal" type="number" min="0" step="500" value="500000"></div><div class="field"><label>মাসিক ডলার স্পেন্ড টার্গেট ($)</label><input id="agMonthlyUsdGoal" type="number" min="0" step="10" value="4000"></div></div>
               <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
@@ -4238,7 +4242,7 @@ document.addEventListener('click', function(e) {
   if (btn) window.openVideoStudio(e);
 }, true);
 </script>
-<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-85';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-85';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-85" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-85';document.body.appendChild(_s);}"></script>
+<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-86';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-86';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
+<script src="./app.js?v=82-86" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-86';document.body.appendChild(_s);}"></script>
 </body>
 </html>

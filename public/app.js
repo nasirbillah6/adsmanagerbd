@@ -4769,6 +4769,7 @@ window.activateMainSection = (tabName, opts = {}) => {
   if (targetTab === 'monthly') renderMonthlyReport();
   if (targetTab === 'newsFeed') { if (typeof renderNewsFeed === 'function') renderNewsFeed(); if (typeof loadCommunityState === 'function') loadCommunityState(false); }
   if (targetTab === 'liveChat') { refreshOnlineChat(); if (typeof renderTeamVoicePeers === 'function') renderTeamVoicePeers(); }
+  if (targetTab === 'agencyLeaderboard') { if (typeof renderAgencyLeaderboard === 'function') renderAgencyLeaderboard(); }
   if (typeof syncSaModeUi === 'function') syncSaModeUi(true);
   if (typeof emitActiveTabSync === 'function') emitActiveTabSync();
 };
@@ -23101,18 +23102,36 @@ window.resetCropView = function() {
   drawCropCanvas();
 };
 
-window.confirmImageCrop = function() {
+window.confirmImageCrop = async function() {
   const canvas = $('cropCanvas');
   if (!canvas) return;
   const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
   if (activeCropTarget === 'cover') {
-    if ($('profileCoverPreview')) $('profileCoverPreview').style.backgroundImage = `url(${dataUrl})`;
+    pendingCoverPicData = dataUrl;
+    if ($('profileCoverInput')) $('profileCoverInput').value = '';
+    setProfileCoverPreview(dataUrl);
     toast(L('✅ কভার ছবি ক্রপ করে সেট করা হয়েছে!', '✅ Cover photo cropped & set!'), 'success');
   } else {
-    if ($('profileAvatarImg')) $('profileAvatarImg').src = dataUrl;
+    pendingProfilePicData = dataUrl;
+    if ($('profilePicInput')) $('profilePicInput').value = '';
+    if ($('profilePreview')) $('profilePreview').src = dataUrl;
+    if ($('headerProfilePic')) $('headerProfilePic').src = dataUrl;
     toast(L('✅ প্রোফাইল ছবি ক্রপ করে সেট করা হয়েছে!', '✅ Profile picture cropped & set!'), 'success');
   }
   closeModal('imageCropModal');
+  const curName = ($('profileName')?.value || readProfile().name || activeAccount?.name || '').trim();
+  if (curName && !isDemoMode()) {
+    try {
+      await saveProfileData(
+        curName,
+        ($('profileEmail')?.value || '').trim(),
+        ($('profilePhone')?.value || '').trim(),
+        pendingProfilePicData,
+        ($('profileBio')?.value || '').trim(),
+        pendingCoverPicData
+      );
+    } catch (_) {}
+  }
 };
 
 // --- META PAGE & WHATSAPP CONNECT ---
@@ -23142,17 +23161,17 @@ window.generateAiAdStudioContent = async function() {
   if (resBox) resBox.innerHTML = '✨ জেমিনি এআই আকর্ষণীয় অ্যাড কপি ও ROI প্রিডিকশন তৈরি করছে... অনুগ্রহ করে অপেক্ষা করুন।';
 
   try {
-    const r = await serverFetch('/api/ai/guide', {
+    const r = await serverFetch('/api/ai-guide', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: `Generate high-converting ${plat} ad copy, catchy hook, body, CTA, and estimated ROI / conversion rate for product: "${prompt}". Budget: ${budget}, Audience: ${audience}. Reply in professional Bangla.` })
+      headers: { 'Content-Type': 'application/json', 'X-App-Lang': isEn() ? 'en' : 'bn' },
+      body: JSON.stringify({ question: `Generate high-converting ${plat} ad copy, catchy hook, body, CTA, and estimated ROI / conversion rate for product: "${prompt}". Budget: ${budget}, Audience: ${audience}. Reply in professional Bangla.` })
     });
     const d = await r.json();
     if (resBox) {
-      if (d.ok && d.reply) {
-        resBox.innerHTML = formatAiMarkdown(d.reply);
+      const text = d.answer || d.reply || d.text || '';
+      if (text) {
+        resBox.innerHTML = formatAiMarkdown(text);
       } else {
-        // Fallback simulation if offline/error
         resBox.innerHTML = `🔥 **${plat} Ad Copy & ROI Forecast**\n\n📌 **Hook (হুক):**\n\"সুযোগ হাতছাড়া করবেন না! সীমিত সময়ের জন্য সেরা অফার।\"\n\n📝 **Body (মূল লেখা):**\n${prompt}\n\n🎯 **CTA (কল টু অ্যাকশন):**\nঅর্ডার করতে এখনি ইনবক্স করুন বা নিচের লিংকে ক্লিক করুন!\n\n📈 **ROI & Performance Forecast:**\n- Estimated Reach: 15,000 - 25,000\n- Estimated CPC: $0.03 - $0.06\n- Estimated ROAS (Return on Ad Spend): 3.8x - 5.2x\n- Estimated Conversions: 45 - 75 orders`;
       }
     }
