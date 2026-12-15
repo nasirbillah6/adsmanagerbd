@@ -31,6 +31,82 @@ let lvWs = null, lvInputCtx = null, lvOutputCtx = null, lvMicStream = null, lvSo
 let lvReady = false, lvMuted = false, lvNextPlayTime = 0, lvCurrentUserEl = null, lvCurrentAiEl = null;
 const lvActiveSources = new Set();
 
+// Auth verification & country phone constants (initialized before initial applyLanguage call)
+const DISPOSABLE_EMAIL_DOMAINS = new Set([
+  'tempmail.com','temp-mail.org','temp-mail.io','temp-mail.com','temp-mail.ru','tmpmail.org','tmpmail.net','mailinator.com',
+  'guerrillamail.com','guerrillamail.org','guerrillamail.net','guerrillamail.de','guerrillamailblock.com','sharklasers.com','grr.la','pokemail.net',
+  '10minutemail.com','10minutemail.net','10minutemail.org','yopmail.com','yopmail.fr','yopmail.net',
+  'trashmail.com','trashmail.net','trashymail.com','getnada.com','nada.email','fakeinbox.com','maildrop.cc',
+  'dispostable.com','throwawaymail.com','throwawayemailaddress.com','mohmal.com','mohmal.im','emailondeck.com','mintemail.com',
+  'spam4.me','burnermail.io','mailnesia.com','moakt.com','fakemail.net','crazymailing.com','emailfake.com','generator.email',
+  'inboxbear.com','mytemp.email','tempmailo.com','tempmail.plus','spamgourmet.com','tempail.com','tempemail.net','tempemail.com',
+  'dropmail.me','harakirimail.com','mailcatch.com','meltmail.com','nowmymail.com','mail.tm','1secmail.com','1secmail.org','1secmail.net',
+  'mailsac.com','cmail.club','tempr.email','tmail.ws','shitmail.me','trash-mail.com','trashemail.de',
+  'spambox.us','wegwerfemail.de','wegwerfmail.de','tempinbox.com','discard.email','mailpoof.com','incognitomail.org',
+  'example.com','example.org','example.net','test.com','fake.com','invalid.com',
+  'none.com','noemail.com','localhost','mail.test','fakemail.com','fakegmail.com'
+]);
+const EMAIL_DOMAIN_TYPOS = {
+  'gamil.com':'gmail.com','gmial.com':'gmail.com','gnail.com':'gmail.com','gmaill.com':'gmail.com',
+  'gmal.com':'gmail.com','gmsil.com':'gmail.com','gmai.com':'gmail.com','gmail.co':'gmail.com',
+  'gmail.om':'gmail.com','gmail.con':'gmail.com','gmail.cim':'gmail.com','gmail.comm':'gmail.com',
+  'yaho.com':'yahoo.com','yhoo.com':'yahoo.com','yahoo.con':'yahoo.com',
+  'hotmal.com':'hotmail.com','hotmial.com':'hotmail.com','outlok.com':'outlook.com','outllok.com':'outlook.com','iclod.com':'icloud.com'
+};
+const FAKE_GMAIL_LOCAL_STEMS = new Set([
+  'test','test1','test12','test123','test1234','testing','testmail','testuser',
+  'fake','fake1','fake12','fake123','fake1234','fakegmail','fakemail','fakeuser',
+  'fack','fack1','fack12','fack123','fackgmail','fackmail',
+  'dummy','dummy1','dummy12','sample','asdf','asdfg','asdfgh','asdf12','asdf123',
+  'qwerty','qwerty1','123456','1234567','12345678','123456789','1234567890',
+  'abcdef','abcdefg','noemail','nobody','none12','null12','user123','admin12',
+  'admin123','demo123','example','temp123','noreply'
+]);
+const FAKE_LOCAL_SUBSTR_RE = /(?:fake|fack|dummy|tempmail|throwaway|dispos|trashmail|notreal|noemail|noreply|testmail|testuser|testacc|demoacc|qwerty|asdfgh|zxcvbn|012345|123456|abcdef)/i;
+const COUNTRY_PHONE_LIST = [
+  { code: 'BD', flag: '🇧🇩', dial: '880', bn: 'বাংলাদেশ', en: 'Bangladesh', min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, ex: '01712345678', pattern: /^1[3-9]\d{8}$/, hintBn: '013–019 দিয়ে শুরু ১১ সংখ্যা', hintEn: '11 digits starting 013–019' },
+  { code: 'IN', flag: '🇮🇳', dial: '91', bn: 'ভারত', en: 'India', min: 10, max: 10, ex: '9876543210', pattern: /^[6-9]\d{9}$/, hintBn: '১০ সংখ্যা (৬–৯ দিয়ে শুরু)', hintEn: '10 digits starting 6–9' },
+  { code: 'PK', flag: '🇵🇰', dial: '92', bn: 'পাকিস্তান', en: 'Pakistan', min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, ex: '03001234567', pattern: /^3\d{9}$/, hintBn: '১১ সংখ্যা (03 দিয়ে শুরু)', hintEn: '10–11 digits starting 03/3' },
+  { code: 'SA', flag: '🇸🇦', dial: '966', bn: 'সৌদি আরব', en: 'Saudi Arabia', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '512345678', pattern: /^5\d{8}$/, hintBn: '৯ সংখ্যা (5 দিয়ে শুরু)', hintEn: '9 digits starting 5' },
+  { code: 'AE', flag: '🇦🇪', dial: '971', bn: 'দুবাই / UAE', en: 'UAE', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '501234567', pattern: /^5\d{8}$/, hintBn: '৯ সংখ্যা (5 দিয়ে শুরু)', hintEn: '9 digits starting 5' },
+  { code: 'QA', flag: '🇶🇦', dial: '974', bn: 'কাতার', en: 'Qatar', min: 8, max: 8, ex: '55123456', pattern: /^[3567]\d{7}$/, hintBn: '৮ সংখ্যার নম্বর', hintEn: '8 digits' },
+  { code: 'KW', flag: '🇰🇼', dial: '965', bn: 'কুয়েত', en: 'Kuwait', min: 8, max: 8, ex: '55123456', pattern: /^[569]\d{7}$/, hintBn: '৮ সংখ্যার নম্বর', hintEn: '8 digits' },
+  { code: 'OM', flag: '🇴🇲', dial: '968', bn: 'ওমান', en: 'Oman', min: 8, max: 8, ex: '91234567', pattern: /^[79]\d{7}$/, hintBn: '৮ সংখ্যার নম্বর', hintEn: '8 digits' },
+  { code: 'BH', flag: '🇧🇭', dial: '973', bn: 'বাহরাইন', en: 'Bahrain', min: 8, max: 8, ex: '36123456', pattern: /^[36]\d{7}$/, hintBn: '৮ সংখ্যার নম্বর', hintEn: '8 digits' },
+  { code: 'MY', flag: '🇲🇾', dial: '60', bn: 'মালয়েশিয়া', en: 'Malaysia', min: 9, max: 10, allowZero: true, zeroMin: 10, zeroMax: 11, ex: '123456789', pattern: /^1\d{8,9}$/, hintBn: '৯–১০ সংখ্যা (0 সহ ১০–১১)', hintEn: '9–10 digits (10–11 with 0)' },
+  { code: 'SG', flag: '🇸🇬', dial: '65', bn: 'সিঙ্গাপুর', en: 'Singapore', min: 8, max: 8, ex: '81234567', pattern: /^[89]\d{7}$/, hintBn: '৮ সংখ্যার নম্বর', hintEn: '8 digits' },
+  { code: 'US', flag: '🇺🇸', dial: '1', bn: 'যুক্তরাষ্ট্র', en: 'USA', min: 10, max: 10, ex: '2025550147', pattern: /^[2-9]\d{9}$/, hintBn: '১০ সংখ্যার নম্বর', hintEn: '10 digits' },
+  { code: 'CA', flag: '🇨🇦', dial: '1', bn: 'কানাডা', en: 'Canada', min: 10, max: 10, ex: '4165550199', pattern: /^[2-9]\d{9}$/, hintBn: '১০ সংখ্যার নম্বর', hintEn: '10 digits' },
+  { code: 'GB', flag: '🇬🇧', dial: '44', bn: 'যুক্তরাজ্য', en: 'UK', min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, ex: '7400123456', pattern: /^7\d{9}$/, hintBn: '১০ সংখ্যা (0 সহ ১১)', hintEn: '10 digits (11 with 0)' },
+  { code: 'AU', flag: '🇦🇺', dial: '61', bn: 'অস্ট্রেলিয়া', en: 'Australia', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '412345678', pattern: /^4\d{8}$/, hintBn: '৯ সংখ্যা (0 সহ ১০)', hintEn: '9 digits (10 with 0)' },
+  { code: 'DE', flag: '🇩🇪', dial: '49', bn: 'জার্মানি', en: 'Germany', min: 10, max: 12, allowZero: true, zeroMin: 11, zeroMax: 13, ex: '15123456789', hintBn: '১০–১২ সংখ্যা', hintEn: '10–12 digits' },
+  { code: 'FR', flag: '🇫🇷', dial: '33', bn: 'ফ্রান্স', en: 'France', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '612345678', hintBn: '৯ সংখ্যা', hintEn: '9 digits' },
+  { code: 'IT', flag: '🇮🇹', dial: '39', bn: 'ইতালি', en: 'Italy', min: 9, max: 10, ex: '3123456789', hintBn: '৯–১০ সংখ্যা', hintEn: '9–10 digits' },
+  { code: 'ES', flag: '🇪🇸', dial: '34', bn: 'স্পেন', en: 'Spain', min: 9, max: 9, ex: '612345678', hintBn: '৯ সংখ্যার নম্বর', hintEn: '9 digits' },
+  { code: 'PT', flag: '🇵🇹', dial: '351', bn: 'পর্তুগাল', en: 'Portugal', min: 9, max: 9, ex: '912345678', hintBn: '৯ সংখ্যার নম্বর', hintEn: '9 digits' },
+  { code: 'TR', flag: '🇹🇷', dial: '90', bn: 'তুরস্ক', en: 'Turkey', min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, ex: '5321234567', hintBn: '১০ সংখ্যা', hintEn: '10 digits' },
+  { code: 'NP', flag: '🇳🇵', dial: '977', bn: 'নেপাল', en: 'Nepal', min: 10, max: 10, ex: '9841234567', pattern: /^9\d{9}$/, hintBn: '১০ সংখ্যার নম্বর', hintEn: '10 digits' },
+  { code: 'LK', flag: '🇱🇰', dial: '94', bn: 'শ্রীলঙ্কা', en: 'Sri Lanka', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '712345678', hintBn: '৯ সংখ্যা', hintEn: '9 digits' },
+  { code: 'ID', flag: '🇮🇩', dial: '62', bn: 'ইন্দোনেশিয়া', en: 'Indonesia', min: 9, max: 12, allowZero: true, zeroMin: 10, zeroMax: 13, ex: '81234567890', hintBn: '৯–১২ সংখ্যা', hintEn: '9–12 digits' },
+  { code: 'TH', flag: '🇹🇭', dial: '66', bn: 'থাইল্যান্ড', en: 'Thailand', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '812345678', hintBn: '৯ সংখ্যা', hintEn: '9 digits' },
+  { code: 'JP', flag: '🇯🇵', dial: '81', bn: 'জাপান', en: 'Japan', min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, ex: '9012345678', hintBn: '১০ সংখ্যা', hintEn: '10 digits' },
+  { code: 'KR', flag: '🇰🇷', dial: '82', bn: 'দক্ষিণ কোরিয়া', en: 'South Korea', min: 9, max: 10, allowZero: true, zeroMin: 10, zeroMax: 11, ex: '1012345678', hintBn: '৯–১০ সংখ্যা', hintEn: '9–10 digits' }
+];
+const COUNTRY_PHONE_MAP = Object.fromEntries(COUNTRY_PHONE_LIST.map(c => [c.code, c]));
+const DIAL_SORTED_COUNTRIES = [...COUNTRY_PHONE_LIST].sort((a, b) => b.dial.length - a.dial.length);
+let regGoogleVerifyState = { email: '', canonical: '', idToken: '', name: '' };
+
+// Live App Update & Deploy Broadcast state (initialized at top before applyLanguage runs)
+const ACK_RELOAD_EPOCH_KEY = 'ads_hisab_ack_reload_epoch_v82';
+let clientInitialBuildHash = '';
+let newServerBuildDetected = false;
+let swRegistrationRef = null;
+let swWaitingWorker = null;
+let swUpdateDetected = false;
+let liveUpdateState = { stage: 'idle', screenLock: false, message: '', versionLabel: '', reloadEpoch: 1, updatedAt: 0 };
+let dismissedLiveBuildTag = '';
+let gslAdminBypassed = false;
+
 const $ = id => document.getElementById(id);
 const today = () => { const d = new Date(), z = d.getTimezoneOffset(); return new Date(d.getTime() - z * 60000).toISOString().slice(0, 10); };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -1258,8 +1334,10 @@ function setSyncUi(state, label) {
   const txt = label || L('লোকাল', 'Local');
   const dot = state === 'ok' ? '🟢' : (state === 'busy' ? '🟡' : (state === 'err' ? '🔴' : '⚪'));
   el.innerHTML = `${dot}<span class="sync-txt">${esc(txt)}</span>`;
+  el.dataset.syncState = state || '';
   const tip = `${L('সিঙ্ক স্ট্যাটাস', 'Sync Status')}: ${txt}`;
   el.setAttribute('data-tip', tip);
+  el.setAttribute('data-tip-en', `Sync Status: ${translateBnStringToEn(txt)}`);
   el.setAttribute('aria-label', tip);
 }
 let autoSyncTimer = null;
@@ -1316,7 +1394,7 @@ function compressImageFile(file, maxSize = 240, quality = 0.82) {
 // Trash
 function moveToTrash(type, label, data) { db.trash.unshift({ id: uid(), updatedAt: Date.now(), type, label, data, ts: Date.now(), deletedAt: new Date().toLocaleString('en-US'), deletedBy: activeAccount?.name || 'Admin' }); if (db.trash.length > 100) db.trash.pop(); }
 window.restoreTrash = trashId => {
-  if (!isSuperAdmin()) return toast(L('শুধু Super Admin রিস্টোর করতে পারবেন!', 'Only Super Admin can restore!'), 'error');
+  if (!isSuperAdmin()) return toast(L('শুধু সুপার অ্যাডমিন রিস্টোর করতে পারবেন!', 'Only Super Admin can restore!'), 'error');
   const idx = db.trash.findIndex(x => x.id === trashId); if (idx === -1) return;
   const item = db.trash[idx], d = item.data, unmark = obj => { if (obj?.id) delete db.deletedIds[obj.id]; return obj; };
   if (item.type === 'customer_bundle' && d?.customer) {
@@ -1427,9 +1505,10 @@ if ($('notifIcon') && $('notifBox')) {
       if (isSuperAdmin()) loadSubscriptionRequests(false);
       markNotifsSeen(currentNotifKeys);
       const me = typeof getCurrentActor === 'function' ? getCurrentActor().username : '';
-      const hasUnreadFeed = !isDemoMode() && (communityState.notifications || []).some(n => !n.read && n.toUsername === me);
+      const saMatch = n => n.toUsername === me || (isSuperAdmin() && n.toUsername === 'admin');
+      const hasUnreadFeed = !isDemoMode() && (communityState.notifications || []).some(n => !n.read && saMatch(n));
       if (hasUnreadFeed) {
-        (communityState.notifications || []).forEach(n => { if (n.toUsername === me) n.read = true; });
+        (communityState.notifications || []).forEach(n => { if (saMatch(n)) n.read = true; });
         if (typeof persistCommunityCache === 'function') persistCommunityCache();
         if (typeof postCommunityAction === 'function') postCommunityAction({ action: 'mark_feed_notifs_read' });
       }
@@ -1501,7 +1580,8 @@ const DYNAMIC_I18N_SKIP_IDS = new Set([
   'wfKanbanBoard','wfKanbanSummaryBadge','saCohortStats','saCohortUserRows','prepaidTopupMeta','payModalWebhookRows','saSmsVerifyStatus','gadsSyncStatus','adSyncSelectionHint','portalOverdueBanner',
   'subAccRows','subAccAuditRows','agencyAuditStats','saPlatformNav','saOwnerFilterText','agencyTeamScopeText','agencyTeamQuotaBadge','subAccAuditFilter','subAccVisibleTabsGrid',
   'saPart1Title','saPart1Sub','saPart1Kicker','saPart1Icon','saMobileModeBtn','saSideApprovalsBadge','saSideHelpBadge','saSideModBadge',
-  'saOverviewKpis','saOverviewActions','saOverviewBuyerRows','saOverviewPlanMix','saOverviewQueueList','saOverviewLogRows','saPlatDashLbl','headerHoverTip'
+  'saOverviewKpis','saOverviewActions','saOverviewBuyerRows','saOverviewPlanMix','saOverviewQueueList','saOverviewLogRows','saPlatDashLbl','headerHoverTip',
+  'saOnlineUsersStrip','saOnlineBarTitle','saHeaderOnlineCountLbl','saOuTitle','saOuSubtitle','saOuTelemetry','saOuActionGroups','sideLogoutBtn'
 ]);
 
 const UI_BN_TO_EN = {
@@ -3118,10 +3198,539 @@ const UI_BN_TO_EN = {
   "🤖 AI অডিট": "🤖 AI Audit",
   "🤖 AI পূর্ণাঙ্গ অডিট": "🤖 AI Full Audit",
   "📥 ফিল্টার CSV": "📥 Filtered CSV",
-  "ফিল্টার করা কাজগুলো CSV ডাউনলোড": "Download filtered campaigns CSV"
+  "ফিল্টার করা কাজগুলো CSV ডাউনলোড": "Download filtered campaigns CSV",
+  "↪ লগ আউট": "↪ Sign Out",
+  "অনলাইন": "Online",
+  "অনলাইন (০)": "Online (0)",
+  "🌐 অনলাইন ইউজার কন্ট্রোল": "🌐 Online User Control",
+  "⚠️ সরাসরি সতর্কবার্তা / জরুরি নোটিশ পাঠান": "⚠️ Send Direct Warning / Urgent Notice",
+  "ইউজারের স্ক্রিনে সতর্কবার্তা বা নোটিশ লিখুন...": "Write a warning or notice for this user's screen...",
+  "⚠️ সতর্কবার্তা পাঠান": "⚠️ Send Warning",
+  "এখন সফটওয়্যারে অনলাইনে আছেন (০ জন)": "Currently Online in Software (0)",
+  "যেকোনো অনলাইন ইউজারের কার্ডে ক্লিক করলে পূর্ণ কন্ট্রোল ও অ্যাকশন প্যানেল খুলবে": "Click any online user card to open full controls and actions",
+  "🔄 লাইভ রিফ্রেশ": "🔄 Live Refresh",
+  "🌐 সব সেশন ও নিরাপত্তা": "🌐 All Sessions & Security",
+  "📤 সবাইকে লগআউট": "📤 Force Logout All",
+  "সিস্টেম আপডেট ও লোডিং চলছে...": "System update and loading in progress...",
+  "সার্ভারে নতুন ফিচার ও মেইনটেন্যান্স আপডেট চলছে। অনুগ্রহ করে কিছুক্ষণ অপেক্ষা করুন — আপডেট শেষ হলেই অটোমেটিক স্ক্রিন খুলে যাবে।": "Server maintenance and new features are being deployed. Please wait a moment — this screen will unlock automatically when finished.",
+  "🔐 2FA Authenticator / রিকভারি কোড *": "🔐 2FA Authenticator / Recovery Code *",
+  "Google Authenticator থেকে ৬ সংখ্যার কোড অথবা ৮-অক্ষরের রিকভারি কোড দিন": "Enter the 6-digit code from Google Authenticator or an 8-char recovery code",
+  "👀 অ্যাকাউন্ট ছাড়াই লাইভ ডেমো দেখুন (Try Demo)": "👀 Try Live Demo Without Account",
+  "আসল Gmail / ইমেইল *": "Real Gmail / Email *",
+  "📩 কোড পাঠান": "📩 Send Code",
+  "Google দিয়ে আসল Gmail যাচাই করুন": "Verify Real Gmail with Google",
+  "✕ পরিবর্তন": "✕ Change",
+  "🛡️ আসল Gmail ছাড়া অ্যাকাউন্ট খোলা যাবে না": "🛡️ Real Gmail verification is required to sign up",
+  "রেফারেল কোড (ঐচ্ছিক)": "Referral Code (Optional)",
+  "৳0": "৳0",
+  "⚡ ডেইলি বাল্ক স্পেন্ড আপডেট (Bulk Daily Spend)": "⚡ Bulk Daily Spend Update",
+  "সব রানিং ক্যাম্পেইনের আজকের খরচ ($) বা নতুন মোট খরচ একসাথে আপডেট করুন": "Update today's USD spend or total spend across all running campaigns at once",
+  "➕ বাড়তি যোগ (+Add)": "➕ Add Extra (+Add)",
+  "✏️ মোট খরচ সেট (=Total)": "✏️ Set Total (=Total)",
+  "📐 দৈনিক গড় বসাও": "📐 Apply Daily Avg",
+  "🎯 বাকি বাজেট বসাও": "🎯 Fill Remaining Budget",
+  "ক্লায়েন্ট ও ক্যাম্পেইন": "Client & Campaign",
+  "বাজেট / বর্তমান ($)": "Budget / Current ($)",
+  "আজ যোগ হবে ($)": "Add Today ($)",
+  "নতুন মোট ($)": "New Total ($)",
+  "নতুন বিল (৳)": "New Bill (৳)",
+  "০টি নির্বাচিত": "0 Selected",
+  "💾 নির্বাচিতগুলোতে খরচ আপডেট সেভ করুন": "💾 Save Spend Updates for Selected",
+  "👤 ক্লায়েন্ট প্রোফাইল": "👤 Client Profile",
+  "User (এজেন্সি ওনার)": "User (Agency Owner)",
+  "🏢 কোন এজেন্সির অধীনে? (Owner / Tenant)": "🏢 Parent Agency (Owner / Tenant)",
+  "🛡️ আমার অফিস / মাস্টার এজেন্সি (Master)": "🛡️ My Office / Master Agency",
+  "স্টাফ / সাব-অ্যাডমিন পারমিশন:": "Staff / Sub-Admin Permissions:",
+  "রেফার করেছে (ঐচ্ছিক)": "Referred By (Optional)",
+  "কেউ না / সরাসরি": "None / Direct",
+  "৳": "৳",
+  "VAT / ট্যাক্স (৳)": "VAT / Tax (৳)",
+  "🧾 ভাউচার / রসিদ ছবি (ঐচ্ছিক)": "🧾 Voucher / Receipt Image (Optional)",
+  "🔗 পোর্টাল লিংক কপি": "🔗 Copy Portal Link",
+  "📊 CSV এক্সপোর্ট": "📊 Export CSV",
+  "🎯 মাসিক লক্ষ্যমাত্রা (Goals & Run-Rate)": "🎯 Monthly Goals & Run-Rate",
+  "মাসিক নিট প্রফিট টার্গেট (৳)": "Monthly Net Profit Target (৳)",
+  "মাসিক মোট বিলিং টার্গেট (৳)": "Monthly Total Billing Target (৳)",
+  "মাসিক ডলার স্পেন্ড টার্গেট ($)": "Monthly USD Spend Target ($)",
+  "✓ টার্গেট সেভ করুন": "✓ Save Targets",
+  "📬 ক্লায়েন্ট রিপোর্ট ডেলিভারি ট্র্যাকার": "📬 Client Report Delivery Tracker",
+  "কোন কোন সক্রিয় ক্লায়েন্টকে এই সপ্তাহ/মাসে রিপোর্ট পাঠানো হয়েছে তা ট্র্যাক করুন": "Track which active clients have received their weekly or monthly report",
+  "📅 এই সপ্তাহ (This Week)": "📅 This Week",
+  "📆 এই মাস (This Month)": "📆 This Month",
+  "সব সক্রিয় ক্লায়েন্ট": "All Active Clients",
+  "⏳ পাঠানো বাকি": "⏳ Pending Delivery",
+  "✅ পাঠানো হয়েছে": "✅ Sent",
+  "ক্লায়েন্ট ও অবস্থা": "Client & Status",
+  "এই সময়ের অ্যাড / খরচ": "Period Ads / Spend",
+  "রিপোর্ট স্ট্যাটাস": "Report Status",
+  "অ্যাকশন (WA / মার্ক)": "Action (WA / Mark)",
+  "📅 বকেয়া কিস্তি / ইনস্টলমেন্ট প্ল্যান": "📅 Due Installment Plan",
+  "⚡ দ্রুত সমান কিস্তি প্ল্যান তৈরি করুন (Auto-Split Due)": "⚡ Auto-Split Due into Equal Installments",
+  "কিস্তি সংখ্যা": "Installments",
+  "২ কিস্তি": "2 Installments",
+  "৩ কিস্তি": "3 Installments",
+  "৪ কিস্তি": "4 Installments",
+  "১ম কিস্তির তারিখ": "1st Due Date",
+  "ব্যবধান": "Interval",
+  "৭ দিন পরপর": "Every 7 Days",
+  "১৫ দিন পরপর": "Every 15 Days",
+  "৩০ দিন পরপর": "Every 30 Days",
+  "⚡ অটো কিস্তি বানান": "⚡ Generate Installments",
+  "তারিখ *": "Date *",
+  "+ কিস্তি যোগ": "+ Add Installment",
+  "⚡ বাল্ক পেমেন্ট কালেকশন ও প্রিপেইড টপ-আপ শিট": "⚡ Bulk Payment Collection & Prepaid Top-Up Sheet",
+  "একসাথে একাধিক ক্লায়েন্টের পেমেন্ট জমা, ওয়ালেট ও TrxID ১ ক্লিকে সেভ করুন": "Save multiple client payments, wallets & TrxIDs in one click",
+  "💰 শুধু বকেয়া ক্লায়েন্ট": "💰 Due Clients Only",
+  "🔋 লো-অ্যাডভান্স": "🔋 Low-Advance",
+  "⚡ ওয়ালেট সবগুলোতে বসাও": "⚡ Apply Wallet to All",
+  "ক্লায়েন্ট ও ব্যালেন্স": "Client & Balance",
+  "জমা টাকা (৳)": "Paid Amount (৳)",
+  "০টি পেমেন্ট নির্বাচিত": "0 Payments Selected",
+  "৳0.00": "৳0.00",
+  "💾 নির্বাচিত পেমেন্টগুলো সেভ করুন": "💾 Save Selected Payments",
+  "📡 Meta & Google Ads লাইভ ডেটা সিঙ্ক (API + CSV)": "📡 Meta & Google Ads Live Data Sync (API + CSV)",
+  "🔍 Google Ads API ও CSV": "🔍 Google Ads API & CSV",
+  "সরাসরি আপনার Meta Ad Account থেকে Spend, Impressions, Clicks, Results ও ROAS টেনে এনে": "Pull live Spend, Impressions, Clicks, Results & ROAS from your Meta Ad Account and",
+  "🔄 Meta লাইভ ডেটা আনুন": "🔄 Fetch Meta Live Data",
+  "Google Ads API দিয়ে লাইভ ডেটা আনুন অথবা API টোকেন না থাকলে নিচের বক্সে": "Fetch live data via Google Ads API or paste below without a token using",
+  "Google Ads CSV / রিপোর্ট পেস্ট": "Google Ads CSV / Report Paste",
+  "করে তাৎক্ষণিক ইমপোর্ট করুন।": "for instant import.",
+  "সেভ করা Google Ads অ্যাকাউন্ট": "Saved Google Ads Account",
+  "সময়কাল (Date Range)": "Date Range",
+  "OAuth Access Token (API মোড)": "OAuth Access Token (API Mode)",
+  "Developer Token (সার্ভারে না থাকলে)": "Developer Token (If not on server)",
+  "Manager / MCC ID (ঐচ্ছিক)": "Manager / MCC ID (Optional)",
+  "🔄 Google Ads API আনুন": "🔄 Fetch Google Ads API",
+  "📋 Google Ads CSV / রিপোর্ট পেস্ট ইমপোর্ট (কোনো API টোকেন ছাড়াই ফ্রি)": "📋 Google Ads CSV / Report Paste Import (Free, No Token Needed)",
+  "Google Ads Campaign Report-এর CSV কপি করে এখানে পেস্ট করুন (Campaign, Cost/Spend, Impressions, Clicks, Conversions কলাম অটো চিনে নেবে):": "Paste CSV from Google Ads Campaign Report here (auto-detects Campaign, Cost/Spend, Impressions, Clicks, Conversions):",
+  "⚡ CSV থেকে লোড করুন": "⚡ Load from CSV",
+  "ইমপোর্ট কাস্টমার *": "Import Customer *",
+  "সারি নির্বাচন করে এক ক্লিকে কাজের হিসাবে যুক্ত করুন": "Select rows and add them as campaigns in one click",
+  "📥 নির্বাচিত ক্যাম্পেইন কাজে যোগ করুন": "📥 Add Selected Campaigns",
+  "ডেটা আনতে উপরের যেকোনো ট্যাব ব্যবহার করুন": "Use any tab above to fetch data",
+  "💼 ক্লায়েন্ট প্রিপেইড ওয়ালেট টপ-আপ": "💼 Client Prepaid Wallet Top-Up",
+  "কুইক রিচার্জ পরিমাণ": "Quick Recharge Amount",
+  "+৳১,০০০": "+৳1,000",
+  "+৳৩,০০০": "+৳3,000",
+  "+৳৫,০০০": "+৳5,000",
+  "+৳১০,০০০": "+৳10,000",
+  "টপ-আপ পরিমাণ (৳) *": "Top-Up Amount (৳) *",
+  "পেমেন্ট মাধ্যম": "Payment Method",
+  "📲 জমা করার পর ক্লায়েন্টকে WhatsApp কনফার্মেশন পাঠান": "📲 Send WhatsApp confirmation after deposit",
+  "💰 ওয়ালেট রিচার্জ করুন": "💰 Recharge Wallet",
+  "⚡ ভেরিফায়েড ওয়েবহুক / SMS পেমেন্ট ক্লেইম": "⚡ Verified Webhook / SMS Payment Claim",
+  "অটো-ভেরিফায়েড bKash/Nagad/Rocket পেমেন্টের জন্য সঠিক কাস্টমার নির্বাচন করে ১ ক্লিকে লেজার ও মানি রিসিপ্টে জমা করুন।": "Select the matching client for auto-verified bKash/Nagad/Rocket payments to post to ledger & receipt in 1 click.",
+  "কাস্টমার নির্বাচন করুন (যার হিসাবে জমা হবে) *": "Select Customer (Credit Account) *",
+  "প্রেরক / ফোন": "Sender / Phone",
+  "🔗 UTM ট্র্যাকিং লিংক ও QR কোড স্টুডিও": "🔗 UTM Tracking Link & QR Code Studio",
+  "Meta / TikTok / Google ক্যাম্পেইন লিংক ও WhatsApp অর্ডার QR তৈরি করে ক্লায়েন্ট ভল্টে সেভ করুন": "Generate Meta / TikTok / Google UTM links & WhatsApp order QR codes and save to Client Vault",
+  "🌐 Website UTM লিংক": "🌐 Website UTM Link",
+  "💬 WhatsApp ক্যাম্পেইন লিংক": "💬 WhatsApp Campaign Link",
+  "ক্লায়েন্ট (ভল্টে সেভের জন্য)": "Client (Save to Vault)",
+  "লিংক শিরোনাম": "Link Title",
+  "প্ল্যাটফর্ম প্রিসেট": "Platform Preset",
+  "ওয়েবসাইট / ল্যান্ডিং পেজ URL *": "Website / Landing Page URL *",
+  "Content / Ad (ঐচ্ছিক)": "Content / Ad (Optional)",
+  "WhatsApp নম্বর (BD)": "WhatsApp Number (BD)",
+  "অটো-মেসেজ (ক্লায়েন্ট ক্লিক করলে যে লেখা যাবে)": "Prefilled Message (when client clicks)",
+  "জেনারেটেড ট্র্যাকিং লিংক:": "Generated Tracking Link:",
+  "📋 লিংক কপি": "📋 Copy Link",
+  "💾 ক্লায়েন্ট ভল্টে সেভ": "💾 Save to Client Vault",
+  "📥 QR PNG ডাউনলোড": "📥 Download QR PNG",
+  "স্ক্যানযোগ্য QR কোড": "Scannable QR Code",
+  "🧾 মাসিক VAT / ট্যাক্স সামারি ও ভাউচার গ্যালারি": "🧾 Monthly VAT / Tax Summary & Voucher Gallery",
+  "ক্লায়েন্টদের বিলকৃত VAT, কার্ড ফি/ট্যাক্স ও সংরক্ষিত খরচ ভাউচারের পূর্ণাঙ্গ বিবরণ": "Complete breakdown of billed client VAT, card fees/taxes & saved expense vouchers",
+  "🖼️ সংরক্ষিত ভাউচার / রসিদ গ্যালারি (": "🖼️ Saved Voucher / Receipt Gallery (",
+  "🔍 ইউজার ওয়ার্কস্পেস ইনস্পেক্টর": "🔍 User Workspace Inspector",
+  "📥 JSON ব্যাকআপ": "📥 JSON Backup",
+  "📂 JSON রিস্টোর": "📂 JSON Restore",
+  "👁️ ইমপারসনেট": "👁️ Impersonate",
+  "👥 প্রধান ক্লায়েন্ট": "👥 Top Clients",
+  "ধাপ": "Stage",
+  "⚡ সাম্প্রতিক ক্যাম্পেইন / কাজ": "⚡ Recent Campaigns / Works",
+  "🏢 সাব-অ্যাকাউন্ট (অ্যাডমিন / অফিসার / স্টাফ)": "🏢 Sub-Accounts (Admin / Officer / Staff)",
+  "নাম ও ইউজার": "Name & User",
+  "রোল ও অবস্থা": "Role & Status",
+  "📋 কে কোন অ্যাকাউন্ট দিয়ে কী করেছে (অ্যাক্টিভিটি লগ)": "📋 Staff Activity Audit Log",
+  "কে করেছে": "Performed By",
+  "কাজ / বিবরণ": "Action / Details",
+  "🧾 সাবস্ক্রিপশন পেমেন্ট ইনভয়েস": "🧾 Subscription Payment Invoice",
+  "📣 জরুরি ঘোষণা": "📣 Urgent Announcement",
+  "🔗 বিস্তারিত দেখুন": "🔗 View Details",
+  "✓ পড়েছি / বন্ধ করুন": "✓ Read / Close",
+  "লো-ব্যালেন্স অ্যালার্ট সীমা ($)": "Low-Balance Alert Threshold ($)",
+  "🎟️ প্রোমো / ডিসকাউন্ট কুপন কোড (যদি থাকে)": "🎟️ Promo / Discount Coupon Code (Optional)",
+  "✓ অ্যাপ্লাই": "✓ Apply",
+  "কাজ সেভ করতে অ্যাকাউন্ট প্রয়োজন": "Account Required to Save Work",
+  "আপনি এখন লাইভ ডেমো মোডে আছেন। নতুন কাজ, কাস্টমার, পেমেন্ট বা সেটিংস সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন অথবা লগইন করুন।": "You are currently in Live Demo Mode. Create a free account or sign in to save campaigns, clients, payments, or settings.",
+  "🚀 ফ্রি অ্যাকাউন্ট তৈরি করুন": "🚀 Create Free Account",
+  "🔑 আমার অ্যাকাউন্ট আছে — লগইন করুন": "🔑 I Have an Account — Sign In",
+  "👀 শুধু ডেমো দেখা চালিয়ে যান": "👀 Continue Viewing Demo",
+  "🛡️ সফটওয়্যার": "🛡️ Software",
+  "💼 কাজের পার্ট": "💼 Work Part",
+  "🛡️ পার্ট ১: সফটওয়্যার কন্ট্রোল": "🛡️ Part 1: Software Control",
+  "সফটওয়্যার ড্যাশবোর্ড": "Software Dashboard",
+  "ব্যবসা ও ক্রেতা": "Business & Buyers",
+  "👥 ইউজার, বায়ার ও সাব-অ্যাকাউন্ট": "👥 Users, Buyers & Sub-Accounts",
+  "💰 রেভিনিউ, কুপন ও ইউসেজ": "💰 Revenue, Coupons & Usage",
+  "কন্ট্রোল ও নিরাপত্তা": "Control & Security",
+  "🛡️ শর্তাবলি, ব্রডকাস্ট ও মেনু লক": "🛡️ Rules, Broadcast & Menu Locks",
+  "✅ মেকার-চেকার অ্যাপ্রুভাল": "✅ Maker-Checker Approvals",
+  "🚨 কমিউনিটি মডারেশন": "🚨 Community Moderation",
+  "সিস্টেম ও রেকর্ড": "System & Records",
+  "☁️ সার্ভার ব্যাকআপ ও সিঙ্ক": "☁️ Server Backups & Sync",
+  "📋 মাস্টার অ্যাক্টিভিটি লগ": "📋 Master Activity Logs",
+  "💼 আমার কাজের এজেন্সি (Part 2)": "💼 My Work Agency (Part 2)",
+  "🏢 টিম ও সাব-অ্যাকাউন্ট": "🏢 Team & Sub-Accounts",
+  "📋 টিম টাস্ক ও অ্যাপ্রুভাল বোর্ড": "📋 Team Tasks & Approval Board",
+  "🛡️ পার্ট ১": "🛡️ Part 1",
+  "💼 পার্ট ২": "💼 Part 2",
+  "লাইভ ডেমো মোড": "Live Demo Mode",
+  "আপনি অ্যাকাউন্ট ছাড়াই সব ফিচার দেখছেন। নিজের কাজ সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন।": "You are previewing all features without an account. Create a free account to save your data.",
+  "🔐 লগইন": "🔐 Sign In",
+  "⏳ আপনার সাবস্ক্রিপশন মেয়াদ শেষ হয়েছে — গ্রেস পিরিয়ড চলছে।": "⏳ Your subscription has expired — Grace Period is active.",
+  "💎 এখনই রিনিউ করুন": "💎 Renew Now",
+  "⚡ ডেইলি বাল্ক স্পেন্ড": "⚡ Bulk Daily Spend",
+  "⚡ বাল্ক পেমেন্ট": "⚡ Bulk Payments",
+  "📬 রিপোর্ট ট্র্যাকার": "📬 Report Tracker",
+  "🔗 UTM ও QR": "🔗 UTM & QR",
+  "🔄 রিনিউ ও মেয়াদ": "🔄 Renewal & Expiry",
+  "💰 বকেয়া ও রিচার্জ": "💰 Dues & Recharge",
+  "📞 ফলোআপ ও টাস্ক": "📞 Follow-Ups & Tasks",
+  "৳0 / ৳0": "৳0 / ৳0",
+  "⚙️ টার্গেট সেট": "⚙️ Set Goals",
+  "🔮 ডলার রানওয়ে ও ৩০-দিনের ক্যাশফ্লো পূর্বাভাস": "🔮 USD Runway & 30-Day Cashflow Forecast",
+  "দৈনিক গড় ডলার খরচ অনুযায়ী কার্ডের মেয়াদ ও আগামী ৩০ দিনের সম্ভাব্য ক্যাশ ব্যালেন্স": "Estimated card runway & projected 30-day cash balance from average daily USD spend",
+  "💳 কার্ড টপ-আপ": "💳 Card Top-Up",
+  "📑 বকেয়া আদায়": "📑 Collect Dues",
+  "🔗 UTM ও QR স্টুডিও": "🔗 UTM & QR Studio",
+  "🤝 ক্লায়েন্ট রেফারেল ও বোনাস ট্র্যাকার (Referral Program)": "🤝 Client Referral & Bonus Tracker",
+  "পুরনো ক্লায়েন্টের রেফারেন্সে নতুন ক্লায়েন্ট এলে আয় ট্র্যাক করুন ও ১-ক্লিকে বোনাস/অ্যাডভান্স ক্রেডিট দিন": "Track revenue from referred clients and award 1-click advance/bonus credits",
+  "রেফারার (যিনি এনেছেন) *": "Referrer Client *",
+  "নতুন রেফার্ড ক্লায়েন্ট": "New Referred Client",
+  "বোনাস / ডিসকাউন্ট (৳) *": "Bonus / Discount (৳) *",
+  "রেফারারের লেজারে অটো অ্যাডভান্স/ক্রেডিট হিসেবে পেমেন্ট যোগ করুন": "Automatically credit bonus as advance in referrer's ledger",
+  "🎁 বোনাস প্রদান করুন": "🎁 Grant Bonus",
+  "রেফারার ক্লায়েন্ট": "Referrer Client",
+  "রেফার্ড ক্লায়েন্ট (মোট)": "Referred Clients (Total)",
+  "নতুনদের মোট বিল": "Total Billed (Referred)",
+  "প্রদত্ত বোনাস": "Bonus Awarded",
+  "শেষ তারিখ ও নোট": "Last Date & Note",
+  "💰 + টপ-আপ": "💰 + Top-Up",
+  "🔁 রিকারিং ক্যাম্পেইন ও মাসিক রিটেইনার অটো-শিডিউলার": "🔁 Recurring Campaign & Monthly Retainer Scheduler",
+  "সাপ্তাহিক বা মাসিক রিকারিং ক্যাম্পেইন রুল সেভ করুন — নির্ধারিত তারিখে বকেয়া তালিকায় দেখাবে এবং ১-ক্লিকে কাজ তৈরি হবে।": "Save weekly or monthly recurring rules — due items appear automatically for 1-click creation.",
+  "⚡ সব বকেয়া রিকারিং + রিটেইনার চালান": "⚡ Run All Due Recurring + Retainers",
+  "ফ্রিকোয়েন্সি": "Frequency",
+  "মাসিক (Monthly)": "Monthly",
+  "সাপ্তাহিক (Weekly)": "Weekly",
+  "সার্ভিস চার্জ (৳)": "Service Charge (৳)",
+  "পরবর্তী রান তারিখ *": "Next Run Date *",
+  "+ রিকারিং রুল সেভ করুন": "+ Save Recurring Rule",
+  "কাস্টমার ও কাজ": "Customer & Campaign",
+  "প্ল্যাটফর্ম / সাইকেল": "Platform / Cycle",
+  "বাজেট ও চার্জ": "Budget & Charge",
+  "পরবর্তী তারিখ": "Next Date",
+  "📡 Meta & Google Ads লাইভ সিঙ্ক": "📡 Meta & Google Ads Live Sync",
+  "🧾 মাসিক VAT ও ভাউচার গ্যালারি": "🧾 Monthly VAT & Voucher Gallery",
+  "VAT / ট্যাক্স (৳) [ঐচ্ছিক]": "VAT / Tax (৳) [Optional]",
+  "🧾 ভাউচার / রসিদ ছবি": "🧾 Voucher / Receipt Photo",
+  "VAT / রসিদ": "VAT / Receipt",
+  "⚡ ওয়েবহুক / SMS ক্লেইম": "⚡ Webhook / SMS Claim",
+  "⚡ একসাথে অনেকগুলো পেমেন্ট (Bulk Entry)": "⚡ Bulk Payment Entry",
+  "⏰ ৭+ দিন ওভারডিউ": "⏰ 7+ Days Overdue",
+  "⏰ ১৪+ দিন ওভারডিউ": "⏰ 14+ Days Overdue",
+  "🔴 ৩০+ দিন ওভারডিউ": "🔴 30+ Days Overdue",
+  "📲 ওভারডিউ ব্যাচ WhatsApp": "📲 Overdue Batch WhatsApp",
+  "⚡ বাল্ক পেমেন্ট এন্ট্রি": "⚡ Bulk Payment Entry",
+  "💼 প্রিপেইড ওয়ালেট, ডেইলি বার্ন ও লো-অ্যাডভান্স অ্যালার্ট": "💼 Prepaid Wallets, Daily Burn & Low-Advance Alerts",
+  "⚠️ শুধু লো-অ্যাডভান্স (< সীমা)": "⚠️ Low-Advance Only (< Limit)",
+  "ওয়ালেট ব্যালেন্স ও রানওয়ে": "Wallet Balance & Runway",
+  "📊 ক্লায়েন্ট-ভিত্তিক মাসিক বিল, লাভ-ক্ষতি ও গত মাসের তুলনা": "📊 Client Monthly Billing, P&L & MoM Comparison",
+  "অ্যাড সংখ্যা": "Campaigns",
+  "নিট লাভ ও মার্জিন": "Net Profit & Margin",
+  "গত মাসের তুলনা": "vs Last Month",
+  "🧾 VAT ও ভাউচার গ্যালারি": "🧾 VAT & Voucher Gallery",
+  "⚖️ প্ল্যাটফর্ম ROI ও Cost-per-Result বেঞ্চমার্ক": "⚖️ Platform ROI & Cost-per-Result Benchmarks",
+  "Meta vs TikTok vs Google vs YouTube-এর গড় CPR, CTR, মার্জিন % ও সেরা পারফরম্যান্স ক্যাম্পেইন তুলনা": "Compare average CPR, CTR, Margin % & top winning campaigns across Meta, TikTok, Google & YouTube",
+  "📲 সেরা ফলাফল শেয়ার": "📲 Share Top Results",
+  "ক্যাম্পেইন ও ক্লায়েন্ট": "Campaign & Client",
+  "স্পেন্ড ($)": "Spend ($)",
+  "রেজাল্ট / CTR": "Results / CTR",
+  "নিট মার্জিন": "Net Margin",
+  "💎 হাই মার্জিন (>= ১৫%)": "💎 High Margin (>= 15%)",
+  "⚠️ লো মার্জিন (< ৮%)": "⚠️ Low Margin (< 8%)",
+  "🖼️ কভার ফটো যোগ করুন": "🖼️ Add Cover Photo",
+  "📷 কভার পরিবর্তন": "📷 Change Cover",
+  "🗑️ কভার সরান": "🗑️ Remove Cover",
+  "🤝 কোড: —": "🤝 Code: —",
+  "🤝 রেফারেল প্রোগ্রাম ও ফ্রি বোনাস": "🤝 Referral Program & Free Bonus",
+  "আপনার কোডে নতুন কেউ সাবস্ক্রিপশন নিলে প্রতিবার": "Whenever someone subscribes with your code, earn",
+  "৭": "7",
+  "দিন ফ্রি মেয়াদ পাবেন": "days of free extension each time",
+  "📋 কোড কপি": "📋 Copy Code",
+  "🔗 ইনভাইট লিংক কপি": "🔗 Copy Invite Link",
+  "রেফার্ড ইউজার": "Referred Users",
+  "বোনাস": "Bonus",
+  "প্রোফাইল ছবির লিংক (URL)": "Profile Photo Link (URL)",
+  "প্রোফাইল ছবি আপলোড": "Upload Profile Photo",
+  "কভার ছবির লিংক (URL)": "Cover Photo Link (URL)",
+  "কভার ছবি আপলোড": "Upload Cover Photo",
+  "✅ ইমেইল (Gmail) ও মোবাইল নম্বর ভেরিফিকেশন": "✅ Email (Gmail) & Mobile Number Verification",
+  "আপনার Gmail ও মোবাইল নম্বর ভেরিফাই করে অ্যাকাউন্ট আরও নিরাপদ রাখুন": "Verify your Gmail and mobile number to keep your account secure",
+  "📧 Gmail / ইমেইল": "📧 Gmail / Email",
+  "ভেরিফাই করা হয়নি": "Not Verified",
+  "Google দিয়ে যাচাই": "Verify with Google",
+  "📧 Gmail কোড পাঠান": "📧 Send Gmail Code",
+  "✓ যাচাই": "✓ Verify",
+  "📱 মোবাইল নম্বর": "📱 Mobile Number",
+  "💬 WhatsApp-এ ভেরিফাই": "💬 Verify on WhatsApp",
+  "📱 অটো OTP পাঠান": "📱 Send Auto OTP",
+  "✅ নম্বর ভেরিফাইড করুন": "✅ Verify Number",
+  "আপনার অ্যাকাউন্ট সুরক্ষিত রাখতে স্ক্রিন লক ও ২-ধাপের 2FA নিরাপত্তা ব্যবহার করুন।": "Protect your account with Screen Lock and Two-Factor Authentication (2FA).",
+  "🔐 2FA সেটিংস": "🔐 2FA Settings",
+  "মাসিক বিলিং টার্গেট (৳)": "Monthly Billing Target (৳)",
+  "🔐 ২-ধাপের নিরাপত্তা (Google Authenticator 2FA)": "🔐 Two-Factor Security (Google Authenticator 2FA)",
+  "লগইনের সময় পাসওয়ার্ডের পাশাপাশি ৬ সংখ্যার Authenticator কোড সুরক্ষা": "Require a 6-digit Authenticator code alongside your password on sign-in",
+  "বর্তমান পাসওয়ার্ড নিশ্চিত করুন *": "Confirm Current Password *",
+  "📱 2FA সেটআপ শুরু করুন": "📱 Start 2FA Setup",
+  "১. Google Authenticator / Authy দিয়ে QR স্ক্যান করুন": "1. Scan QR Code in Google Authenticator / Authy",
+  "✕ বাতিল / বন্ধ": "✕ Cancel / Close",
+  "অথবা ম্যানুয়াল কী কপি করুন:": "Or copy manual secret key:",
+  "২. অ্যাপে দেখানো ৬ সংখ্যার কোড দিয়ে চালু করুন:": "2. Enter the 6-digit code shown in the app:",
+  "✓ যাচাই ও চালু": "✓ Verify & Enable",
+  "🗝️ আপনার ওয়ান-টাইম রিকভারি কোডসমূহ (নিরাপদ স্থানে সংরক্ষণ করুন!)": "🗝️ Your One-Time Recovery Codes (Save Somewhere Safe!)",
+  "📋 সব রিকভারি কোড কপি": "📋 Copy All Recovery Codes",
+  "✓ সংরক্ষণ করেছি, বন্ধ করুন": "✓ Saved, Close",
+  "🔓 2FA বন্ধ করতে চাইলে পাসওয়ার্ড ও কোড দিন:": "🔓 Enter Password & Code to Disable 2FA:",
+  "বর্তমান পাসওয়ার্ড *": "Current Password *",
+  "2FA / রিকভারি কোড *": "2FA / Recovery Code *",
+  "2FA বন্ধ করুন": "Disable 2FA",
+  "📋 টিম টাস্ক ও ক্যাম্পেইন অ্যাপ্রুভাল বোর্ড (Kanban)": "📋 Team Task & Campaign Approval Board (Kanban)",
+  "কাজ টেনে (Drag & Drop) বা বাটন দিয়ে ধাপ বদলান: Pending → Design/Setup → Client Review → Live · এক ক্লিকে WhatsApp অ্যাপ্রুভাল": "Drag & drop cards or use buttons to advance stages: Pending → Design/Setup → Client Review → Live · 1-Click WhatsApp Approval",
+  "০ পেন্ডিং / ০ মোট": "0 Pending / 0 Total",
+  "✅ পুরোনো লিস্ট ভিউ": "✅ Classic List View",
+  "টাস্ক / ক্যাম্পেইনের শিরোনাম *": "Task / Campaign Title *",
+  "ডেডলাইন": "Deadline",
+  "প্রাধান্য": "Priority",
+  "ড্রাইভ / ক্রিয়েটিভ লিংক": "Drive / Creative Link",
+  "+ Kanban বোর্ডে টাস্ক যোগ করুন": "+ Add Task to Kanban",
+  "নতুন টাস্ক অটোমেটিক “Pending” কলামে যুক্ত হবে": "New tasks are automatically added to the “Pending” column",
+  "সব ক্লায়েন্ট": "All Clients",
+  "সব দায়িত্বপ্রাপ্ত": "All Assignees",
+  "সব Priority": "All Priorities",
+  "পার্ট ১ · সফটওয়্যার কন্ট্রোল সেন্টার": "Part 1 · Software Control Center",
+  "সফটওয়্যার কন্ট্রোল ড্যাশবোর্ড": "Software Control Dashboard",
+  "সব ক্রেতা এজেন্সি, সাব-অ্যাকাউন্ট, সফটওয়্যার আয় ও সিকিউরিটির সারসংক্ষেপ": "Overview of all buyer agencies, sub-accounts, SaaS revenue & security queue",
+  "📊 সফটওয়্যার ড্যাশবোর্ড": "📊 Software Dashboard",
+  "দ্রুত সফটওয়্যার কন্ট্রোল": "Quick Software Controls",
+  "ক্রেতা এজেন্সি ও সাব-অ্যাকাউন্ট": "Buyer Agencies & Sub-Accounts",
+  "সব ক্রেতা দেখুন": "View All Buyers",
+  "এজেন্সি": "Agency",
+  "প্ল্যান ও মেয়াদ": "Plan & Expiry",
+  "টিম": "Team",
+  "অপেক্ষমাণ কাজ ও অ্যালার্ট": "Pending Queue & Alerts",
+  "রিফ্রেশ": "Refresh",
+  "সাম্প্রতিক মাস্টার লগ": "Recent Master Logs",
+  "সব লগ": "All Logs",
+  "⏳ গ্রেস পিরিয়ড (দিন, ০–১৫)": "⏳ Grace Period (Days, 0–15)",
+  "🤝 রেফারেল বোনাস (দিন, ০–৯০)": "🤝 Referral Bonus (Days, 0–90)",
+  "⚡ ১-ক্লিক SMS পেস্ট ও অটো-ভেরিফাই (bKash / Nagad / Rocket)": "⚡ 1-Click SMS Paste & Auto-Verify (bKash / Nagad / Rocket)",
+  "⚡ পার্স ও অটো-অ্যাক্টিভ": "⚡ Parse & Auto-Activate",
+  "🏢 কোন এজেন্সির অধীনে? (Owner)": "🏢 Parent Agency (Owner)",
+  "সব রোল (Owners + Sub)": "All Roles (Owners + Sub)",
+  "🛡️ আমার মাস্টার টিম": "🛡️ Master Office Team",
+  "🏢 এজেন্সি ওনার (Buyers)": "🏢 Agency Owners (Buyers)",
+  "👥 বায়ারদের সাব-অ্যাকাউন্ট": "👥 Buyer Sub-Accounts",
+  "Admin (সব)": "Admin (All)",
+  "Staff (সব)": "Staff (All)",
+  "🏢 ফিল্টার করা এজেন্সি": "🏢 Filtered Agency",
+  "✕ সব এজেন্সি দেখুন": "✕ Show All Agencies",
+  "📲 রিনিউ নোটিশ": "📲 Renewal Notice",
+  "💰 সাবস্ক্রিপশন রেভিনিউ ও MRR ড্যাশবোর্ড": "💰 Subscription Revenue & MRR Dashboard",
+  "পেইড সাবস্ক্রিপশন আয়, মাসিক প্রবৃদ্ধি এবং প্ল্যান অনুযায়ী বিক্রির পরিসংখ্যান": "Paid subscription revenue, monthly growth, and sales breakdown by plan",
+  "📥 রেভিনিউ CSV": "📥 Revenue CSV",
+  "📊 প্ল্যান অনুযায়ী আয় ব্রেকডাউন": "📊 Revenue Breakdown by Plan",
+  "আয় (৳)": "Revenue (৳)",
+  "📈 SaaS রিয়েল-টাইম অ্যানালিটিক্স, রিটেনশন কোহর্ট ও টার্গেটেড ব্রডকাস্ট": "📈 SaaS Real-Time Analytics, Retention Cohorts & Targeted Broadcast",
+  "দৈনিক/সাপ্তাহিক সক্রিয় ইউজার, ট্রায়াল→পেইড কনভার্সন, ARPU এবং নির্দিষ্ট সেগমেন্টে ইন-অ্যাপ + ইমেইল ব্রডকাস্ট": "Daily/Weekly active users, Trial→Paid conversion, ARPU, and targeted In-App + Email broadcasts",
+  "🔄 অ্যানালিটিক্স রিফ্রেশ": "🔄 Refresh Analytics",
+  "⏳ ৩ দিনে মেয়াদ শেষ": "⏳ Expiring in 3 Days",
+  "💤 নিষ্ক্রিয় ১৪+ দিন": "💤 Inactive 14+ Days",
+  "🔥 পাওয়ার ইউজার": "🔥 Power Users",
+  "🆓 অ্যাক্টিভ ট্রায়াল": "🆓 Active Trial",
+  "প্ল্যান / মেয়াদ": "Plan / Expiry",
+  "ওয়ার্কস্পেস ব্যবহার": "Workspace Usage",
+  "সক্রিয়তা": "Activity",
+  "দ্রুত অ্যাকশন": "Quick Actions",
+  "📣 টার্গেটেড ব্রডকাস্ট পাঠান (ইন-অ্যাপ নোটিফিকেশন + DM + ঐচ্ছিক ইমেইল)": "📣 Send Targeted Broadcast (In-App + DM + Optional Email)",
+  "টার্গেট সেগমেন্ট": "Target Segment",
+  "⏳ ৩ দিনে মেয়াদ শেষ হচ্ছে": "⏳ Expiring Within 3 Days",
+  "💤 ১৪+ দিন নিষ্ক্রিয় ইউজার": "💤 Inactive 14+ Days",
+  "🆓 অ্যাক্টিভ ট্রায়াল ইউজার": "🆓 Active Trial Users",
+  "🔥 পাওয়ার ইউজার (৫+ কাজ)": "🔥 Power Users (5+ Works)",
+  "🔴 মেয়াদোত্তীর্ণ ইউজার": "🔴 Expired Users",
+  "🌐 সব সক্রিয় ইউজার": "🌐 All Active Users",
+  "শিরোনাম *": "Title *",
+  "মেসেজ *": "Message *",
+  "📧 ভেরিফায়েড ইমেইলেও পাঠান (সার্ভার ইমেইল চালু থাকলে)": "📧 Also send via Verified Email (if SMTP active)",
+  "📣 নির্বাচিত সেগমেন্টে পাঠান": "📣 Send to Selected Segment",
+  "🎟️ প্রোমো / ডিসকাউন্ট কুপন ম্যানেজার": "🎟️ Promo / Discount Coupon Manager",
+  "ইউজারদের সাবস্ক্রিপশনে ছাড় দেওয়ার জন্য কুপন কোড তৈরি ও নিয়ন্ত্রণ করুন": "Create and manage discount coupon codes for user subscriptions",
+  "🔄 কুপন রিফ্রেশ": "🔄 Refresh Coupons",
+  "কুপন কোড *": "Coupon Code *",
+  "শতাংশ (%)": "Percentage (%)",
+  "নির্দিষ্ট টাকা (৳)": "Fixed Amount (৳)",
+  "ছাড়ের মান *": "Discount Value *",
+  "সর্বোচ্চ ব্যবহার (০=অসীম)": "Max Uses (0 = Unlimited)",
+  "ন্যূনতম প্ল্যান (৳)": "Min Plan Price (৳)",
+  "+ কুপন সেভ": "+ Save Coupon",
+  "কোড": "Code",
+  "ছাড়": "Discount",
+  "ব্যবহার / লিমিট": "Used / Limit",
+  "📊 ইউজার ওয়ার্কস্পেস, ডেটা ও স্টোরেজ মনিটর": "📊 User Workspace, Data & Storage Monitor",
+  "প্রতিটি ইউজারের কাস্টমার, ক্যাম্পেইন ও সার্ভার/লোকাল স্টোরেজ ব্যবহারের হিসাব": "Track each user's clients, campaigns, and server/local storage usage",
+  "রোল ও প্ল্যান": "Role & Plan",
+  "পেমেন্ট": "Payments",
+  "স্টোরেজ": "Storage",
+  "🎯 ফ্রি ট্রায়াল ও প্ল্যান-ভিত্তিক কোটা / ফিচার লিমিট": "🎯 Trial & Plan Quota / Feature Limits",
+  "ট্রায়াল ইউজারদের জন্য সর্বোচ্চ কাস্টমার/ক্যাম্পেইন সীমা (০ দিলে আনলিমিটেড) ও AI/Export সুবিধা নিয়ন্ত্রণ করুন": "Control max clients/campaigns (0 = unlimited) and AI/Export access for trial users",
+  "ট্রায়াল সর্বোচ্চ কাস্টমার (০=অসীম)": "Trial Max Clients (0 = Unlimited)",
+  "ট্রায়াল সর্বোচ্চ কাজ/অ্যাড (০=অসীম)": "Trial Max Campaigns (0 = Unlimited)",
+  "ট্রায়ালে AI স্টুডিও চালু": "Allow AI Studio on Trial",
+  "ট্রায়ালে PDF / CSV এক্সপোর্ট চালু": "Allow PDF / CSV Export on Trial",
+  "✓ কোটা ও লিমিট সেভ": "✓ Save Quotas & Limits",
+  "🤝 SaaS ইউজার রেফারেল ও অ্যাফিলিয়েট বোনাস": "🤝 SaaS User Referral & Affiliate Bonus",
+  "ইউজারদের রেফারেল কোডের মাধ্যমে আসা সাইনআপ এবং ফ্রি সাবস্ক্রিপশন বোনাস দিন": "Track signups via user referral codes and grant free subscription bonuses",
+  "রেফারার ইউজার": "Referrer User",
+  "নতুন সাইনআপ": "New Signup",
+  "অবস্থা / বোনাস": "Status / Bonus",
+  "🚨 ব্যর্থ লগইন প্রচেষ্টা ও ব্লকড IP (Security Alert)": "🚨 Failed Login Attempts & Blocked IPs (Security Alert)",
+  "ভুল পাসওয়ার্ড বা অননুমোদিত প্রবেশের চেষ্টা মনিটর ও ১-ক্লিকে IP ব্লক করুন (৮+ ভুল চেষ্টায় অটো ১৫ মিনিট ব্লক হয়)": "Monitor failed logins & block IPs in 1 click (8+ wrong attempts auto-block for 15m)",
+  "🧹 লগ পরিষ্কার": "🧹 Clear Logs",
+  "ইউজারনেম / আইডি": "Username / ID",
+  "কারণ": "Reason",
+  "ডিভাইস ও IP": "Device & IP",
+  "🛡️ সুপার অ্যাডমিন ট্রাস্টেড IP গার্ড (Trusted IP Allowlist)": "🛡️ Super Admin Trusted IP Allowlist",
+  "তালিকা খালি থাকলে যেকোনো IP থেকে লগইন করা যাবে। IP যোগ করলে শুধুমাত্র অনুমোদিত IP থেকেই সুপার অ্যাডমিন লগইন করতে পারবে।": "If empty, Super Admin can sign in from any IP. Adding IPs restricts Super Admin login to trusted IPs only.",
+  "+ আমার বর্তমান IP": "+ Add My Current IP",
+  "+ IP যোগ করুন": "+ Add IP",
+  "🌑 কালো আপডেট লক চালু করুন": "🌑 Turn On Dark Update Lock",
+  "✅ সব মেকার-চেকার অ্যাপ্রুভ": "✅ Approve All Maker-Checker",
+  "✅ সব পেমেন্ট/খরচ অ্যাপ্রুভ": "✅ Approve All Payments/Expenses",
+  "📜 ওয়েবহুক ইভেন্ট লগ": "📜 Webhook Event Log",
+  "📜 ওয়েবহুক ডেলিভারি ও এরর লগ (সর্বশেষ ১০০টি)": "📜 Webhook Delivery & Error Log (Latest 100)",
+  "সোর্স IP": "Source IP",
+  "TrxID ও মাধ্যম": "TrxID & Method",
+  "🩺 সার্ভার হেলথ ও লাইভ ডায়াগনস্টিক্স": "🩺 Server Health & Live Diagnostics",
+  "সার্ভার আপটাইম, RAM মেমোরি, ডাটাবেজ ফাইল সাইজ ও লাইভ সেশন অবস্থা": "Server uptime, RAM memory, database file size & live session status",
+  "📸 সার্ভার রিস্টোর পয়েন্ট (Snapshot & Rollback)": "📸 Server Restore Points (Snapshot & Rollback)",
+  "বড় কোনো পরিবর্তনের আগে সার্ভারে নামসহ স্ন্যাপশট সেভ রাখুন এবং প্রয়োজনে ১-ক্লিকে রোলব্যাক করুন (সর্বোচ্চ ১৫টি)": "Save named server snapshots before major changes and roll back in 1 click (up to 15)",
+  "🔄 তালিকা": "🔄 Refresh List",
+  "+ স্ন্যাপশট সেভ করুন": "+ Save Snapshot",
+  "লেবেল": "Label",
+  "ইউজার / ওয়ার্কস্পেস": "User / Workspace",
+  "📣 টার্গেটেড পপ-আপ অ্যানাউন্সমেন্ট ও রিড-রিসিট": "📣 Targeted Pop-Up Announcements & Read Receipts",
+  "নির্দিষ্ট ইউজার গ্রুপের (Trial / Expiring / Paid / Staff) স্ক্রিনে অ্যানাউন্সমেন্ট পপ-আপ পাঠান এবং কতজন পড়েছে দেখুন": "Push pop-up announcements to specific user groups (Trial / Expiring / Paid / Staff) & track reads",
+  "টার্গেট গ্রুপ": "Target Group",
+  "সবাই (All)": "Everyone (All)",
+  "শুধু Trial ইউজার": "Trial Users Only",
+  "মেয়াদ শেষ হচ্ছে (৭ দিন)": "Expiring Soon (7d)",
+  "পেইড ইউজার": "Paid Users",
+  "শুধু Staff": "Staff Only",
+  "শুধু User": "Users Only",
+  "ধরন": "Type",
+  "🔴 জরুরি অফার/অ্যালার্ট": "🔴 Urgent Offer / Alert",
+  "বাটন লেখা (ঐচ্ছিক)": "Button Text (Optional)",
+  "বাটন লিংক (ঐচ্ছিক)": "Button Link (Optional)",
+  "মূল বার্তা *": "Main Message *",
+  "📣 অ্যানাউন্সমেন্ট পাঠান": "📣 Send Announcement",
+  "সময় ও টার্গেট": "Time & Target",
+  "শিরোনাম ও বিবরণ": "Title & Details",
+  "দেখেছেন (Read)": "Read Count",
+  "🏢 অফিস টিম, সাব-অ্যাডমিন ও অফিসার/স্টাফ অ্যাকাউন্ট": "🏢 Office Team, Sub-Admin & Officer/Staff Accounts",
+  "আপনার নিজস্ব এজেন্সি ওয়ার্কস্পেসে আলাদা লগইনসহ অ্যাডমিন ও অফিসার/স্টাফ নিয়োগ দিন এবং কে কোন অ্যাকাউন্ট দিয়ে কী কাজ করেছে ট্র্যাক করুন।": "Assign Admins & Officers/Staff with separate logins in your own workspace and audit every account action.",
+  "০ সাব-অ্যাকাউন্ট": "0 Sub-Accounts",
+  "➕ নতুন অফিস অ্যাডমিন বা অফিসার/স্টাফ সাব-অ্যাকাউন্ট তৈরি করুন": "➕ Create Office Sub-Admin or Officer/Staff Account",
+  "✕ নতুন মোড": "✕ New Mode",
+  "ইউজারনেম (লগইন আইডি) *": "Username (Login ID) *",
+  "ইমেইল (ঐচ্ছিক)": "Email (Optional)",
+  "(কমপক্ষে ৬ অক্ষর)": "(min 6 chars)",
+  "দায়িত্ব / রোল": "Role / Position",
+  "👤 অফিসার / স্টাফ (Staff)": "👤 Officer / Staff",
+  "🛡️ অফিস ম্যানেজার (Sub-Admin)": "🛡️ Office Manager (Sub-Admin)",
+  "🟢 Active (সক্রিয়)": "🟢 Active",
+  "⛔ Suspended (ব্লকড)": "⛔ Suspended",
+  "✓ সাব-অ্যাকাউন্ট সেভ করুন": "✓ Save Sub-Account",
+  "🔐 কাজের অনুমতি (Permissions)": "🔐 Work Permissions",
+  "🛡️ ম্যানেজার": "🛡️ Manager",
+  "👤 সাধারণ অফিসার": "👤 Regular Officer",
+  "👁️ শুধু দেখা": "👁️ View Only",
+  "✏️ কাজ ও কাস্টমার এডিট": "✏️ Edit Works & Clients",
+  "🗑️ ডেটা ডিলিট করার ক্ষমতা": "🗑️ Delete Records Permission",
+  "💰 পেমেন্ট ও বকেয়া দেখা/জমা": "💰 View/Collect Payments & Dues",
+  "💸 অফিস খরচ এন্ট্রি": "💸 Office Expense Entry",
+  "👁️ কোন কোন মেনু দেখতে পাবে / লুকানো থাকবে (ঐচ্ছিক)": "👁️ Menu Visibility / Hidden Tabs (Optional)",
+  "👥 আমার অফিসের সাব-অ্যাকাউন্ট তালিকা": "👥 Agency Sub-Accounts List",
+  "নাম ও আইডি": "Name & ID",
+  "রোল ও পারমিশন": "Role & Permissions",
+  "🕵️ কে কোন অ্যাকাউন্ট দিয়ে কী কাজ করেছে (স্টাফ অ্যাক্টিভিটি অডিট)": "🕵️ Per-Account Activity Audit",
+  "যেকোনো অফিসারের কার্ডে ক্লিক করলে শুধু তার কাজের হিসাব ফিল্টার হয়ে দেখাবে": "Click any officer card to filter actions performed by that account",
+  "সব অ্যাকাউন্ট": "All Accounts",
+  "কোন অ্যাকাউন্ট (অফিসার/অ্যাডমিন)": "Actor Account (Officer/Admin)",
+  "কী কাজ করেছে": "Action Performed",
+  "৬ সংখ্যার OTP অথবা রিকভারি কোড": "6-digit OTP or Recovery Code",
+  "Gmail-এ পাঠানো ৬ সংখ্যার কোড": "6-digit code sent to Gmail",
+  "যেমন: ADS002USR...": "e.g. ADS002USR...",
+  "🔍 ক্লায়েন্ট বা ক্যাম্পেইন খুঁজুন...": "🔍 Search clients or campaigns...",
+  "ক্লায়েন্ট পরিবর্তন করুন": "Switch Client",
+  "যেমন: ১ম কিস্তি বিকাশ": "e.g. 1st Installment bKash",
+  "পেমেন্টের তারিখ": "Payment Date",
+  "যেমন: 123-456-7890": "e.g. 123-456-7890",
+  "ya29.... (ঐচ্ছিক)": "ya29.... (Optional)",
+  "Google Ads Dev Token (ঐচ্ছিক)": "Google Ads Dev Token (Optional)",
+  "যেমন: 987-654-3210": "e.g. 987-654-3210",
+  "যেমন: 5000": "e.g. 5000",
+  "যেমন: 9GH4K2LP10": "e.g. 9GH4K2LP10",
+  "যেমন: Eid Sale Meta Link": "e.g. Eid Sale Meta Link",
+  "আসসালামু আলাইকুম, আমি এই অফারটি সম্পর্কে জানতে চাই!": "Hello, I would like to know more about this offer!",
+  "যেমন: 50": "e.g. 50",
+  "যেমন: EID20": "e.g. EID20",
+  "ড্যাশবোর্ডে ফিরে যান": "Back to Dashboard",
+  "যেমন: প্রথম কাজের রেফারেল বোনাস": "e.g. First Campaign Referral Bonus",
+  "লো-ব্যালেন্স ($)": "Low Balance ($)",
+  "এই ডলারের নিচে নামলে অ্যালার্ট দেখাবে": "Alert when balance drops below this USD",
+  "যেমন: Monthly Boost Retainer": "e.g. Monthly Boost Retainer",
+  "ক্লিক করে রেফারেল কোড কপি করুন": "Click to copy referral code",
+  "৬ সংখ্যার ইমেইল কোড": "6-digit Email Code",
+  "৬ সংখ্যার WhatsApp / SMS কোড": "6-digit WhatsApp / SMS Code",
+  "আপনার বর্তমান পাসওয়ার্ড": "Your Current Password",
+  "যেমন: 123456": "e.g. 123456",
+  "৬ সংখ্যার OTP / রিকভারি": "6-digit OTP / Recovery",
+  "যেমন: Eid Offer Carousel Ad Setup & Approval": "e.g. Eid Offer Carousel Ad Setup & Approval",
+  "🔍 টাস্ক বা ক্লায়েন্ট খুঁজুন...": "🔍 Search tasks or clients...",
+  "ফোনে আসা পেমেন্ট রিসিভ SMS পেস্ট করুন (যেমন: You have received Tk 500.00 from 017XXXXXXXX... TrxID 9GH4K2LP10)...": "Paste incoming payment SMS here (e.g. You have received Tk 500.00 from 017XXXXXXXX... TrxID 9GH4K2LP10)...",
+  "@username (ঐচ্ছিক)": "@username (Optional)",
+  "যেমন: আপনার সাবস্ক্রিপশন শীঘ্রই শেষ হচ্ছে — রিনিউ করে সব ডেটা সচল রাখুন!": "e.g. Your subscription is expiring soon — renew to keep all data active!",
+  "ঈদ অফার": "Eid Offer",
+  "যেমন: 103.120.45.12": "e.g. 103.120.45.12",
+  "যেমন: প্রোমো অফারের আগের ব্যাকআপ": "e.g. Backup before promo update",
+  "যেমন: ঈদ স্পেশাল ৩০% ছাড় বা জরুরি মেইনটেন্যান্স": "e.g. Eid Special 30% Off or Scheduled Maintenance",
+  "যেমন: রিনিউ করুন": "e.g. Renew Now",
+  "বিস্তারিত ঘোষণা লিখুন...": "Write announcement details...",
+  "যেমন: রাকিব অফিসার": "e.g. Rakib Officer",
+  "ছোট হাতের ইংরেজি (যেমন: rakib_office)": "Lowercase English (e.g. rakib_office)",
+  "🔍 কাজের বিবরণ খুঁজুন...": "🔍 Search activity details...",
+  "🟢 লাইভ ইউজার কন্ট্রোল": "🟢 Live User Control",
+  "অনলাইন: ১": "Online: 1",
+  "🟢 এখন লাইভ অনলাইন: ১ জন": "🟢 Live Online Now: 1",
+  "যেকোনো অনলাইন ইউজারকে ক্লিক করে সরাসরি নিয়ন্ত্রণ করুন": "Click any online user to control account, warnings & live session",
+  "🌐 সব সেশন ও লগ": "🌐 All Sessions & Logs",
+  "⛔ সবাইকে লগআউট": "⛔ Logout All"
 };
 
 const BN_PHRASES_EN = [
+  ["সুপার অ্যাডমিন", "Super Admin"],
+  ["সাব-অ্যাডমিন", "Sub-Admin"],
   ["বিজ্ঞাপনের হিসাব", "Ad accounts"],
   ["কাস্টমার", "Customer"],
   ["ক্লায়েন্ট", "Client"],
@@ -3152,9 +3761,17 @@ const BN_PHRASES_EN = [
   ["ব্যাকআপ", "Backup"],
   ["সেটিংস", "Settings"],
   ["এজেন্সি", "Agency"],
+  ["অফিসার", "Officer"],
   ["স্টাফ", "Staff"],
   ["অ্যাডমিন", "Admin"],
   ["ঐচ্ছিক", "Optional"],
+  ["অনলাইন", "Online"],
+  ["সক্রিয়", "Active"],
+  ["পেন্ডিং", "Pending"],
+  ["ব্লকড", "Suspended"],
+  ["মেয়াদ শেষ", "Expired"],
+  ["পার্ট ১", "Part 1"],
+  ["পার্ট ২", "Part 2"],
   ["দিন", "Days"],
   ["টাকা", "BDT"],
   ["ডলার", "USD"]
@@ -3503,7 +4120,54 @@ const UI_EN_TO_BN = {
   "Ads Park BD · 017XXXXXXXX": "Ads Park BD · 017XXXXXXXX",
   "e.g. Agency Meta Acc-1": "যেমন: এজেন্সি Meta অ্যাকাউন্ট-১",
   "e.g. act_123456789 / 123-456-7890": "যেমন: act_123456789 / 123-456-7890",
-  "e.g. Main Agency BM": "যেমন: মেইন এজেন্সি BM"
+  "e.g. Main Agency BM": "যেমন: মেইন এজেন্সি BM",
+  "🔄 LIVE SYSTEM UPDATE": "🔄 লাইভ সিস্টেম আপডেট",
+  "🛡️ Admin Login": "🛡️ অ্যাডমিন লগইন",
+  "Staff / Officer": "স্টাফ / অফিসার",
+  "📘 Meta Graph API": "📘 Meta গ্রাফ API",
+  "Google Ads Customer ID *": "Google Ads কাস্টমার আইডি *",
+  "🔍 Google Search Ads": "🔍 Google সার্চ অ্যাডস",
+  "Source (utm_source)": "উৎস (utm_source)",
+  "Medium (utm_medium)": "মাধ্যম (utm_medium)",
+  "Campaign (utm_campaign)": "ক্যাম্পেইন (utm_campaign)",
+  "📥 CSV": "📥 CSV ডাউনলোড",
+  "📘 Meta": "📘 Meta",
+  "CPR ($)": "প্রতি রেজাল্ট খরচ ($)",
+  "✓ Verified": "✓ ভেরিফায়েড",
+  "Telegram Chat ID": "Telegram চ্যাট আইডি",
+  "🚀 Campaign Setup": "🚀 ক্যাম্পেইন সেটআপ",
+  "🎨 Ad Creative": "🎨 অ্যাড ক্রিয়েটিভ",
+  "🎯 Pixel / Tracking": "🎯 পিক্সেল / ট্র্যাকিং",
+  "📊 Report / Review": "📊 রিপোর্ট / রিভিউ",
+  "Master: —": "মাস্টার: —",
+  "IP: —": "আইপি: —",
+  "Country Code": "দেশের কোড",
+  "Super Admin Workspace Mode": "সুপার অ্যাডমিন ওয়ার্কস্পেস মোড",
+  "Super Admin Mode": "সুপার অ্যাডমিন মোড",
+  "WhatsApp Broadcast": "WhatsApp ব্রডকাস্ট",
+  "Change Language": "ভাষা পরিবর্তন",
+  "Sync Status": "সিঙ্ক স্ট্যাটাস",
+  "USD Calculator": "ডলার ক্যালকুলেটর",
+  "Funnel Planner": "ফানেল প্ল্যানার",
+  "Task Board": "টাস্ক বোর্ড",
+  "Graphics Studio": "গ্রাফিক্স স্টুডিও",
+  "News Feed": "নিউজ ফিড",
+  "Private Messages": "প্রাইভেট মেসেজ",
+  "AI Guide": "AI গাইড",
+  "Live Voice": "লাইভ ভয়েস",
+  "Video Studio": "ভিডিও স্টুডিও",
+  "Privacy Blur": "প্রাইভেসি ব্লার",
+  "Quick Search": "দ্রুত অনুসন্ধান",
+  "Lock Screen": "স্ক্রিন লক",
+  "Toggle Theme": "থিম পরিবর্তন",
+  "Notifications": "বিজ্ঞপ্তি",
+  "Profile & Settings": "প্রোফাইল ও সেটিংস",
+  "Esc": "বন্ধ",
+  "+work": "+কাজ",
+  "+pay": "+পেমেন্ট",
+  "+cust": "+কাস্টমার",
+  "due": "বকেয়া",
+  "ai": "AI"
 };
 
 const EN_PHRASES_BN = [
@@ -3515,13 +4179,23 @@ const EN_PHRASES_BN = [
   ["Quotation Sent", "কোটেশন পাঠানো"],
   ["Advance Pending", "অ্যাডভান্স পেন্ডিং"],
   ["Super Admin", "সুপার অ্যাডমিন"],
+  ["Master Admin", "মাস্টার অ্যাডমিন"],
+  ["Sub-Admin", "সাব-অ্যাডমিন"],
+  ["Agency Owner", "এজেন্সি মালিক"],
+  ["Agency Staff", "এজেন্সি স্টাফ"],
+  ["Master Staff", "মাস্টার স্টাফ"],
+  ["Free Pass", "ফ্রি পাস"],
   ["Ad Account ID", "অ্যাড অ্যাকাউন্ট আইডি"],
   ["Ad Account", "অ্যাড অ্যাকাউন্ট"],
+  ["Sync Status", "সিঙ্ক স্ট্যাটাস"],
+  ["Verified", "ভেরিফায়েড"],
   ["Suspended", "ব্লকড / সাসপেন্ডেড"],
   ["Completed", "সম্পন্ন"],
   ["Running", "চলমান"],
   ["Paused", "বিরতি"],
   ["Expired", "মেয়াদ শেষ"],
+  ["Online", "অনলাইন"],
+  ["Local", "লোকাল"],
   ["English", "ইংরেজি"],
   ["Lifetime", "আজীবন"],
   ["Monthly", "মাসিক"],
@@ -3633,6 +4307,28 @@ function applyLanguage(lang) {
         : 'কল শুরু করে মাইক্রোফোনে সরাসরি কথা বলুন অথবা নিচে লিখে পাঠান।';
     }
   }
+  if (typeof populateRegCountrySelect === 'function') populateRegCountrySelect(true);
+  if (typeof updateRegPhoneLiveHint === 'function') updateRegPhoneLiveHint();
+  if (typeof updateRegEmailLiveHint === 'function') updateRegEmailLiveHint();
+  if (typeof resetRegGoogleVerification === 'function' && (typeof hasVerifiedRegGoogleEmail !== 'function' || !hasVerifiedRegGoogleEmail())) {
+    resetRegGoogleVerification(true);
+  }
+  const sbSync = $('syncStatusBtn');
+  if (sbSync) {
+    const curState = sbSync.dataset.syncState || '';
+    if (curState === '' || curState === 'warn' || curState === 'ok') {
+      const txtEl = sbSync.querySelector('.sync-txt');
+      if (txtEl) {
+        const curTxt = txtEl.textContent.trim();
+        if (curTxt === 'লোকাল' || curTxt === 'Local') setSyncUi('', L('লোকাল', 'Local'));
+        else if (curTxt === 'ডেমো মোড' || curTxt === 'Demo Mode') setSyncUi('warn', L('ডেমো মোড', 'Demo Mode'));
+        else if (curTxt === 'সার্ভার সিঙ্কড' || curTxt === 'Server Synced') setSyncUi('ok', L('সার্ভার সিঙ্কড', 'Server Synced'));
+      }
+    }
+  }
+  if (typeof renderSaLiveUpdateAdminStatus === 'function') renderSaLiveUpdateAdminStatus();
+  if (typeof syncSideLogoutBtn === 'function') syncSideLogoutBtn();
+  if (typeof syncSaModeUi === 'function') syncSaModeUi(true);
   if (typeof renderTeamVoicePeers === 'function') renderTeamVoicePeers();
   if (typeof syncTeamRoomHello === 'function') syncTeamRoomHello();
   if (typeof updateLiveClock === 'function') updateLiveClock();
@@ -3645,6 +4341,9 @@ function applyLanguage(lang) {
     updateWorkPreview();
     updateQuotePreview();
     updateTradePreview();
+    if (typeof renderAgencyTeamPanel === 'function') renderAgencyTeamPanel();
+    if (typeof renderAdminPanel === 'function' && isAdminOrSuper()) renderAdminPanel();
+    if (typeof renderSaOnlineBar === 'function' && isSuperAdmin()) renderSaOnlineBar();
     if (typeof renderNewsFeed === 'function') renderNewsFeed();
     if (typeof renderDmModal === 'function' && $('dmModal')?.style.display === 'flex') renderDmModal();
     if (typeof renderAiGuideMessages === 'function' && $('aiGuideModal')?.style.display === 'flex') renderAiGuideMessages();
@@ -3824,22 +4523,13 @@ function syncNavFolderActive() {
 window.toggleNavFolder = key => {
   const target = document.querySelector(`.side-menu .nav-folder[data-folder="${key}"]`);
   if (!target) return;
-  const willOpen = !target.classList.contains('open');
-  document.querySelectorAll('.side-menu .nav-folder').forEach(f => f.classList.toggle('open', f === target && willOpen));
+  target.classList.toggle('open');
 };
 window.toggleSaPlatFolder = key => {
   const target = document.querySelector(`#saPlatformNav .sa-plat-folder[data-sa-folder="${key}"]`);
   if (!target) return;
-  const willOpen = !target.classList.contains('open');
-  document.querySelectorAll('#saPlatformNav .sa-plat-folder').forEach(f => f.classList.toggle('open', f === target && willOpen));
+  target.classList.toggle('open');
 };
-document.addEventListener('click', e => {
-  const t = e.target;
-  if (!t || !t.closest) return;
-  if (!t.closest('#appSidebar') && !t.closest('#mobileMenuBtn')) {
-    collapseAllSideFolders();
-  }
-});
 if ($('sideMenuFilter')) {
   const filterSideMenu = () => {
     const q = ($('sideMenuFilter')?.value || '').trim().toLowerCase();
@@ -3858,7 +4548,7 @@ if ($('sideMenuFilter')) {
         });
         if (!q) {
           folder.style.display = '';
-          folder.classList.remove('open');
+          if (folder.querySelector('button[data-sa-sub].active')) folder.classList.add('open');
         } else {
           folder.style.display = hitGrp ? '' : 'none';
           folder.classList.toggle('open', hitGrp);
@@ -3877,7 +4567,7 @@ if ($('sideMenuFilter')) {
       });
       if (!q) {
         applyPermissionClasses();
-        folder.classList.toggle('open', Boolean(folder.querySelector('button[data-tab].active')));
+        if (folder.querySelector('button[data-tab].active')) folder.classList.add('open');
       } else {
         folder.style.display = matchedAny ? '' : 'none';
         folder.classList.toggle('open', matchedAny);
@@ -4058,8 +4748,9 @@ window.activateMainSection = (tabName, opts = {}) => {
   resetSectionForms(targetTab);
   document.querySelectorAll('.side-menu button[data-tab]').forEach(x => x.classList.toggle('active', x.dataset.tab === targetTab));
   document.querySelectorAll('main section').forEach(s => s.classList.toggle('active', s.id === targetTab));
-  collapseAllSideFolders();
   resetSideMenuFilter();
+  const parentNavFolder = b?.closest('.nav-folder');
+  if (parentNavFolder) parentNavFolder.classList.add('open');
   syncNavFolderActive();
   toggleMobileMenu(false);
   render();
@@ -4075,6 +4766,7 @@ window.activateMainSection = (tabName, opts = {}) => {
   if (targetTab === 'newsFeed') { if (typeof renderNewsFeed === 'function') renderNewsFeed(); if (typeof loadCommunityState === 'function') loadCommunityState(false); }
   if (targetTab === 'liveChat') { refreshOnlineChat(); if (typeof renderTeamVoicePeers === 'function') renderTeamVoicePeers(); }
   if (typeof syncSaModeUi === 'function') syncSaModeUi(true);
+  if (typeof emitActiveTabSync === 'function') emitActiveTabSync();
 };
 document.querySelectorAll('.side-menu button[data-tab]').forEach(b => b.onclick = () => {
   activateMainSection(b.dataset.tab, { clickedBtn: b });
@@ -4676,6 +5368,7 @@ window.exitDemoToAuth = (mode = 'register') => {
   if ($('headerPlanBtn')) $('headerPlanBtn').style.display = 'none';
   if ($('adminTab')) $('adminTab').style.display = 'none';
   if ($('settingsMenuLogoutBtn')) $('settingsMenuLogoutBtn').textContent = L('↪ লগ আউট', '↪ Sign Out');
+  if (typeof syncSideLogoutBtn === 'function') syncSideLogoutBtn();
   document.body.removeAttribute('data-sa-mode');
   document.body.classList.remove('role-staff', 'role-superadmin', 'no-perm-del', 'no-perm-edit', 'no-perm-pay', 'no-perm-exp');
   KEY = MASTER_DB_KEY;
@@ -4696,6 +5389,13 @@ window.exitDemoToAuth = (mode = 'register') => {
     }
   }
 };
+window.syncSideLogoutBtn = () => {
+  const btn = $('sideLogoutBtn');
+  if (!btn) return;
+  const demo = isDemoMode();
+  btn.textContent = demo ? L('🚀 অ্যাকাউন্ট / লগইন', '🚀 Create Account / Sign In') : L('↪ লগ আউট', '↪ Sign Out');
+  btn.classList.toggle('demo-cta', demo);
+};
 function enterLoggedInUI(account, skipLog = false) {
   sessionLoginTs = Date.now();
   gslAdminBypassed = false;
@@ -4704,6 +5404,7 @@ function enterLoggedInUI(account, skipLog = false) {
   if ($('demoModeBanner')) $('demoModeBanner').style.display = demo ? 'flex' : 'none';
   if ($('settingsMenuLogoutBtn')) $('settingsMenuLogoutBtn').textContent = demo ? L('🚀 ফ্রি অ্যাকাউন্ট / লগইন', '🚀 Create Account / Sign In') : L('↪ লগ আউট', '↪ Sign Out');
   activeAccount = account;
+  if (typeof syncSideLogoutBtn === 'function') syncSideLogoutBtn();
   if (!demo) { try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(account)); } catch (e) {} }
   applyPermissionClasses(); activateAccountData(account); if (!skipLog && !demo) logActivity(L('লগইন করেছেন', 'Logged in'));
   clearAuthForms(); resetAllTransientForms();
@@ -4743,6 +5444,7 @@ function enterLoggedInUI(account, skipLog = false) {
   if (serverAuthToken) pullServerWorkspace();
   if (canManageAgencyTeam() && typeof loadAgencySubAccounts === 'function') loadAgencySubAccounts(false);
   if (typeof connectTeamRoomSocket === 'function') connectTeamRoomSocket();
+  if (typeof emitActiveTabSync === 'function') setTimeout(() => emitActiveTabSync(), 350);
   if (typeof loadCommunityState === 'function') loadCommunityState(false);
   if (typeof checkMyWarnings === 'function') checkMyWarnings();
   if (typeof checkPendingAnnouncements === 'function') setTimeout(() => checkPendingAnnouncements(), 900);
@@ -4762,6 +5464,7 @@ window.performLocalLogout = reasonMsg => {
   if ($('settingsMenuLogoutBtn')) $('settingsMenuLogoutBtn').textContent = L('↪ লগ আউট', '↪ Sign Out');
   if ($('headerPlanBtn')) $('headerPlanBtn').style.display = 'none';
   localStorage.removeItem(REMEMBER_LOGIN_KEY); sessionStorage.removeItem(SESSION_ACC_KEY); sessionStorage.removeItem('ads_hisab_last_tab_v82'); activeAccount = null; realSuperAdmin = null;
+  if (typeof syncSideLogoutBtn === 'function') syncSideLogoutBtn();
   mySaasReferralCache = { ownerId: '', referralCode: '', referralBonusDays: 7 };
   if ($('impersonateBanner')) $('impersonateBanner').style.display = 'none';
   document.body.removeAttribute('data-sa-mode');
@@ -4872,7 +5575,7 @@ window.login = async () => {
     } catch (e) {}
     return ($('authMsg') && ($('authMsg').textContent = L('লগইন তথ্য সঠিক নয়।', 'Invalid login credentials.')));
   }
-  if (account.status === 'suspended') return ($('authMsg') && ($('authMsg').textContent = L('অ্যাকাউন্ট ব্লক (Suspended) করা আছে।', 'Account is suspended.')));
+  if (account.status === 'suspended') return ($('authMsg') && ($('authMsg').textContent = L('অ্যাকাউন্ট ব্লক করা আছে।', 'Account is suspended.')));
   if (account.status === 'pending') return ($('authMsg') && ($('authMsg').textContent = L('আপনার অ্যাকাউন্টটি অ্যাডমিন অনুমোদনের অপেক্ষায় আছে ⏳', 'Your account is pending admin approval ⏳')));
   if (isAccountExpired(account)) {
     const lockMsg = L(`আপনার ফ্রি ট্রায়াল / সাবস্ক্রিপশন মেয়াদ (${account.expiryDate}) শেষ হওয়ায় অ্যাকাউন্ট অটো-লক হয়েছে 🔒`, `Free trial / subscription expired (${account.expiryDate}) — Account auto-locked 🔒`);
@@ -4930,37 +5633,6 @@ if ($('loginUser')) $('loginUser').addEventListener('input', () => {
     if ($('authMsg')) $('authMsg').textContent = '';
   }
 });
-const DISPOSABLE_EMAIL_DOMAINS = new Set([
-  'tempmail.com','temp-mail.org','temp-mail.io','temp-mail.com','temp-mail.ru','tmpmail.org','tmpmail.net','mailinator.com',
-  'guerrillamail.com','guerrillamail.org','guerrillamail.net','guerrillamail.de','guerrillamailblock.com','sharklasers.com','grr.la','pokemail.net',
-  '10minutemail.com','10minutemail.net','10minutemail.org','yopmail.com','yopmail.fr','yopmail.net',
-  'trashmail.com','trashmail.net','trashymail.com','getnada.com','nada.email','fakeinbox.com','maildrop.cc',
-  'dispostable.com','throwawaymail.com','throwawayemailaddress.com','mohmal.com','mohmal.im','emailondeck.com','mintemail.com',
-  'spam4.me','burnermail.io','mailnesia.com','moakt.com','fakemail.net','crazymailing.com','emailfake.com','generator.email',
-  'inboxbear.com','mytemp.email','tempmailo.com','tempmail.plus','spamgourmet.com','tempail.com','tempemail.net','tempemail.com',
-  'dropmail.me','harakirimail.com','mailcatch.com','meltmail.com','nowmymail.com','mail.tm','1secmail.com','1secmail.org','1secmail.net',
-  'mailsac.com','cmail.club','tempr.email','tmail.ws','shitmail.me','trash-mail.com','trashemail.de',
-  'spambox.us','wegwerfemail.de','wegwerfmail.de','tempinbox.com','discard.email','mailpoof.com','incognitomail.org',
-  'example.com','example.org','example.net','test.com','fake.com','invalid.com',
-  'none.com','noemail.com','localhost','mail.test','fakemail.com','fakegmail.com'
-]);
-const EMAIL_DOMAIN_TYPOS = {
-  'gamil.com':'gmail.com','gmial.com':'gmail.com','gnail.com':'gmail.com','gmaill.com':'gmail.com',
-  'gmal.com':'gmail.com','gmsil.com':'gmail.com','gmai.com':'gmail.com','gmail.co':'gmail.com',
-  'gmail.om':'gmail.com','gmail.con':'gmail.com','gmail.cim':'gmail.com','gmail.comm':'gmail.com',
-  'yaho.com':'yahoo.com','yhoo.com':'yahoo.com','yahoo.con':'yahoo.com',
-  'hotmal.com':'hotmail.com','hotmial.com':'hotmail.com','outlok.com':'outlook.com','outllok.com':'outlook.com','iclod.com':'icloud.com'
-};
-const FAKE_GMAIL_LOCAL_STEMS = new Set([
-  'test','test1','test12','test123','test1234','testing','testmail','testuser',
-  'fake','fake1','fake12','fake123','fake1234','fakegmail','fakemail','fakeuser',
-  'fack','fack1','fack12','fack123','fackgmail','fackmail',
-  'dummy','dummy1','dummy12','sample','asdf','asdfg','asdfgh','asdf12','asdf123',
-  'qwerty','qwerty1','123456','1234567','12345678','123456789','1234567890',
-  'abcdef','abcdefg','noemail','nobody','none12','null12','user123','admin12',
-  'admin123','demo123','example','temp123','noreply'
-]);
-const FAKE_LOCAL_SUBSTR_RE = /(?:fake|fack|dummy|tempmail|throwaway|dispos|trashmail|notreal|noemail|noreply|testmail|testuser|testacc|demoacc|qwerty|asdfgh|zxcvbn|012345|123456|abcdef)/i;
 function canonicalEmailKeyClient(raw) {
   const clean = String(raw || '').trim().toLowerCase();
   const at = clean.indexOf('@');
@@ -5005,37 +5677,6 @@ function validateEmailStrictClient(rawEmail) {
   }
   return { ok: true, email, canonical: canonicalEmailKeyClient(email) };
 }
-
-const COUNTRY_PHONE_LIST = [
-  { code: 'BD', flag: '🇧🇩', dial: '880', bn: 'বাংলাদেশ', en: 'Bangladesh', min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, ex: '01712345678', pattern: /^1[3-9]\d{8}$/, hintBn: '013–019 দিয়ে শুরু ১১ সংখ্যা', hintEn: '11 digits starting 013–019' },
-  { code: 'IN', flag: '🇮🇳', dial: '91', bn: 'ভারত', en: 'India', min: 10, max: 10, ex: '9876543210', pattern: /^[6-9]\d{9}$/, hintBn: '১০ সংখ্যা (৬–৯ দিয়ে শুরু)', hintEn: '10 digits starting 6–9' },
-  { code: 'PK', flag: '🇵🇰', dial: '92', bn: 'পাকিস্তান', en: 'Pakistan', min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, ex: '03001234567', pattern: /^3\d{9}$/, hintBn: '১১ সংখ্যা (03 দিয়ে শুরু)', hintEn: '10–11 digits starting 03/3' },
-  { code: 'SA', flag: '🇸🇦', dial: '966', bn: 'সৌদি আরব', en: 'Saudi Arabia', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '512345678', pattern: /^5\d{8}$/, hintBn: '৯ সংখ্যা (5 দিয়ে শুরু)', hintEn: '9 digits starting 5' },
-  { code: 'AE', flag: '🇦🇪', dial: '971', bn: 'দুবাই / UAE', en: 'UAE', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '501234567', pattern: /^5\d{8}$/, hintBn: '৯ সংখ্যা (5 দিয়ে শুরু)', hintEn: '9 digits starting 5' },
-  { code: 'QA', flag: '🇶🇦', dial: '974', bn: 'কাতার', en: 'Qatar', min: 8, max: 8, ex: '55123456', pattern: /^[3567]\d{7}$/, hintBn: '৮ সংখ্যার নম্বর', hintEn: '8 digits' },
-  { code: 'KW', flag: '🇰🇼', dial: '965', bn: 'কুয়েত', en: 'Kuwait', min: 8, max: 8, ex: '55123456', pattern: /^[569]\d{7}$/, hintBn: '৮ সংখ্যার নম্বর', hintEn: '8 digits' },
-  { code: 'OM', flag: '🇴🇲', dial: '968', bn: 'ওমান', en: 'Oman', min: 8, max: 8, ex: '91234567', pattern: /^[79]\d{7}$/, hintBn: '৮ সংখ্যার নম্বর', hintEn: '8 digits' },
-  { code: 'BH', flag: '🇧🇭', dial: '973', bn: 'বাহরাইন', en: 'Bahrain', min: 8, max: 8, ex: '36123456', pattern: /^[36]\d{7}$/, hintBn: '৮ সংখ্যার নম্বর', hintEn: '8 digits' },
-  { code: 'MY', flag: '🇲🇾', dial: '60', bn: 'মালয়েশিয়া', en: 'Malaysia', min: 9, max: 10, allowZero: true, zeroMin: 10, zeroMax: 11, ex: '123456789', pattern: /^1\d{8,9}$/, hintBn: '৯–১০ সংখ্যা (0 সহ ১০–১১)', hintEn: '9–10 digits (10–11 with 0)' },
-  { code: 'SG', flag: '🇸🇬', dial: '65', bn: 'সিঙ্গাপুর', en: 'Singapore', min: 8, max: 8, ex: '81234567', pattern: /^[89]\d{7}$/, hintBn: '৮ সংখ্যার নম্বর', hintEn: '8 digits' },
-  { code: 'US', flag: '🇺🇸', dial: '1', bn: 'যুক্তরাষ্ট্র', en: 'USA', min: 10, max: 10, ex: '2025550147', pattern: /^[2-9]\d{9}$/, hintBn: '১০ সংখ্যার নম্বর', hintEn: '10 digits' },
-  { code: 'CA', flag: '🇨🇦', dial: '1', bn: 'কানাডা', en: 'Canada', min: 10, max: 10, ex: '4165550199', pattern: /^[2-9]\d{9}$/, hintBn: '১০ সংখ্যার নম্বর', hintEn: '10 digits' },
-  { code: 'GB', flag: '🇬🇧', dial: '44', bn: 'যুক্তরাজ্য', en: 'UK', min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, ex: '7400123456', pattern: /^7\d{9}$/, hintBn: '১০ সংখ্যা (0 সহ ১১)', hintEn: '10 digits (11 with 0)' },
-  { code: 'AU', flag: '🇦🇺', dial: '61', bn: 'অস্ট্রেলিয়া', en: 'Australia', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '412345678', pattern: /^4\d{8}$/, hintBn: '৯ সংখ্যা (0 সহ ১০)', hintEn: '9 digits (10 with 0)' },
-  { code: 'DE', flag: '🇩🇪', dial: '49', bn: 'জার্মানি', en: 'Germany', min: 10, max: 12, allowZero: true, zeroMin: 11, zeroMax: 13, ex: '15123456789', hintBn: '১০–১২ সংখ্যা', hintEn: '10–12 digits' },
-  { code: 'FR', flag: '🇫🇷', dial: '33', bn: 'ফ্রান্স', en: 'France', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '612345678', hintBn: '৯ সংখ্যা', hintEn: '9 digits' },
-  { code: 'IT', flag: '🇮🇹', dial: '39', bn: 'ইতালি', en: 'Italy', min: 9, max: 10, ex: '3123456789', hintBn: '৯–১০ সংখ্যা', hintEn: '9–10 digits' },
-  { code: 'ES', flag: '🇪🇸', dial: '34', bn: 'স্পেন', en: 'Spain', min: 9, max: 9, ex: '612345678', hintBn: '৯ সংখ্যার নম্বর', hintEn: '9 digits' },
-  { code: 'PT', flag: '🇵🇹', dial: '351', bn: 'পর্তুগাল', en: 'Portugal', min: 9, max: 9, ex: '912345678', hintBn: '৯ সংখ্যার নম্বর', hintEn: '9 digits' },
-  { code: 'TR', flag: '🇹🇷', dial: '90', bn: 'তুরস্ক', en: 'Turkey', min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, ex: '5321234567', hintBn: '১০ সংখ্যা', hintEn: '10 digits' },
-  { code: 'NP', flag: '🇳🇵', dial: '977', bn: 'নেপাল', en: 'Nepal', min: 10, max: 10, ex: '9841234567', pattern: /^9\d{9}$/, hintBn: '১০ সংখ্যার নম্বর', hintEn: '10 digits' },
-  { code: 'LK', flag: '🇱🇰', dial: '94', bn: 'শ্রীলঙ্কা', en: 'Sri Lanka', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '712345678', hintBn: '৯ সংখ্যা', hintEn: '9 digits' },
-  { code: 'ID', flag: '🇮🇩', dial: '62', bn: 'ইন্দোনেশিয়া', en: 'Indonesia', min: 9, max: 12, allowZero: true, zeroMin: 10, zeroMax: 13, ex: '81234567890', hintBn: '৯–১২ সংখ্যা', hintEn: '9–12 digits' },
-  { code: 'TH', flag: '🇹🇭', dial: '66', bn: 'থাইল্যান্ড', en: 'Thailand', min: 9, max: 9, allowZero: true, zeroMin: 10, zeroMax: 10, ex: '812345678', hintBn: '৯ সংখ্যা', hintEn: '9 digits' },
-  { code: 'JP', flag: '🇯🇵', dial: '81', bn: 'জাপান', en: 'Japan', min: 10, max: 10, allowZero: true, zeroMin: 11, zeroMax: 11, ex: '9012345678', hintBn: '১০ সংখ্যা', hintEn: '10 digits' },
-  { code: 'KR', flag: '🇰🇷', dial: '82', bn: 'দক্ষিণ কোরিয়া', en: 'South Korea', min: 9, max: 10, allowZero: true, zeroMin: 10, zeroMax: 11, ex: '1012345678', hintBn: '৯–১০ সংখ্যা', hintEn: '9–10 digits' }
-];
-const COUNTRY_PHONE_MAP = Object.fromEntries(COUNTRY_PHONE_LIST.map(c => [c.code, c]));
 function normalizePhoneMatchClient(raw) {
   let d = String(raw || '').replace(/\D/g, '');
   if (!d) return '';
@@ -5088,14 +5729,14 @@ function validateCountryPhoneClient(rawPhone, countryCode) {
   }
   return { ok: true, state: 'ok', digits, expectedMin, expectedMax, rule, e164: `+${rule.dial}${national}`, msg: L(`✅ সঠিক ${rule.flag} +${rule.dial} নম্বর (${digits.length}/${expectedMax})`, `✅ Valid ${rule.flag} +${rule.dial} number (${digits.length}/${expectedMax})`) };
 }
-function populateRegCountrySelect() {
+function populateRegCountrySelect(forceRebuild = false) {
   const sel = $('regPhoneCountry');
-  if (!sel || sel.dataset.populated) return;
+  if (!sel || (sel.dataset.populated && !forceRebuild)) return;
+  const prevVal = sel.value || 'BD';
   sel.dataset.populated = '1';
-  sel.innerHTML = COUNTRY_PHONE_LIST.map(c => `<option value="${c.code}">${c.flag} ${c.code} (+${c.dial})</option>`).join('');
-  sel.value = 'BD';
+  sel.innerHTML = COUNTRY_PHONE_LIST.map(c => `<option value="${c.code}">${c.flag} ${isEn() ? c.en : c.bn} (+${c.dial})</option>`).join('');
+  sel.value = COUNTRY_PHONE_MAP[prevVal] ? prevVal : 'BD';
 }
-let regGoogleVerifyState = { email: '', canonical: '', idToken: '', name: '' };
 function hasVerifiedRegGoogleEmail() {
   const curEmail = ($('regEmail')?.value || '').trim().toLowerCase();
   return Boolean(regGoogleVerifyState.idToken && curEmail && canonicalEmailKeyClient(curEmail) === regGoogleVerifyState.canonical);
@@ -5231,7 +5872,6 @@ function updateRegEmailLiveHint() {
       : (otpActive ? L('✅ সঠিক Gmail — এবার "কোড পাঠান" চাপুন', '✅ Valid Gmail — click "Send Code" to verify') : L('✅ আসল Gmail ফরম্যাট সঠিক', '✅ Valid Gmail format'));
   }
 }
-const DIAL_SORTED_COUNTRIES = [...COUNTRY_PHONE_LIST].sort((a, b) => b.dial.length - a.dial.length);
 function updateRegPhoneLiveHint() {
   const sel = $('regPhoneCountry');
   const inp = $('regPhone');
@@ -5666,6 +6306,7 @@ function updateHeaderAndProfile() {
   if ($('welcomeTitle')) $('welcomeTitle').textContent = `${L('স্বাগতম', 'Welcome')}, ${currentName}!`;
   refreshHeaderProfileIdentity();
   if ($('headerProfileRole')) $('headerProfileRole').textContent = currentRole + (activeAccount?.ownerUsername ? ` (@${activeAccount.ownerUsername})` : '');
+  if (typeof syncSideLogoutBtn === 'function') syncSideLogoutBtn();
   const hdrProfileEl = document.querySelector('header .profile-pill');
   if (hdrProfileEl) {
     const pTip = `${currentName} (${currentRole}) — ${L('প্রোফাইল ও সেটিংস', 'Profile & Settings')}`;
@@ -5977,7 +6618,7 @@ window.openMsgTemplates = (custId, workId = '') => {
     {
       title: L(`✅ ${plat} লাইভ / চালু হয়েছে`, `✅ ${plat} Campaign Live`),
       msg: L(
-        `আসসালামু আলাইকুম ${c.name}, ${agName} থেকে জানাচ্ছি—${pg}-এর "${camp}" (${plat}) ক্যাম্পেইনটি সফলভাবে অনুমোদিত হয়ে চালু (Active) হয়েছে! কোনো প্রশ্ন থাকলে জানাবেন। ধন্যবাদ!`,
+        `আসসালামু আলাইকুম ${c.name}, ${agName} থেকে জানাচ্ছি—${pg}-এর "${camp}" (${plat}) ক্যাম্পেইনটি সফলভাবে অনুমোদিত হয়ে চালু হয়েছে! কোনো প্রশ্ন থাকলে জানাবেন। ধন্যবাদ!`,
         `Hello ${c.name}, from ${agName}: Your "${camp}" (${plat}) campaign on ${pg} has been approved and is now Active! Let us know if you have any questions. Thank you!`
       )
     },
@@ -10116,17 +10757,59 @@ function updateNotifications() {
     items.push({ key: `cal_due_${todayS}_${todayCal.length}`, text: L(`📅 আজ ${todayCal.length}টি কনটেন্ট/পোস্ট শিডিউল রয়েছে!`, `📅 ${todayCal.length} content items scheduled today!`), onClick: 'openContentCalendarModal()' });
   }
   const me = typeof getCurrentActor === 'function' ? getCurrentActor().username : '';
+  const openUsersAction = (typeof isSuperAdmin === 'function' && isSuperAdmin() && typeof openSaPlatformTab === 'function')
+    ? "openSaPlatformTab('users')"
+    : "goToSection('adminPanel');switchAdminSubTab('users')";
+  const existingSignupIds = new Set();
   if (me && Array.isArray(communityState?.notifications)) {
     const existingSubIds = new Set(items.filter(x => x.key.startsWith('subreq_')).map(x => x.key.slice(7)));
-    communityState.notifications.filter(n => n.toUsername === me && !n.read).slice(0, 8).forEach(n => {
+    communityState.notifications.filter(n => (n.toUsername === me || (isSuperAdmin() && n.toUsername === 'admin')) && !n.read).slice(0, 10).forEach(n => {
       if (n.kind === 'subscription_request' && existingSubIds.has(n.postId)) return;
+      if (n.kind === 'new_user_signup') {
+        if (n.postId) {
+          if (existingSignupIds.has(n.postId)) return;
+          existingSignupIds.add(n.postId);
+        }
+        const m = n.meta && typeof n.meta === 'object' ? n.meta : {};
+        const isPend = Boolean(m.pending);
+        const planLbl = m.plan ? planLabelFor(String(m.plan).toLowerCase(), m.plan) : '';
+        const contactInfo = m.phone || m.email || '';
+        const dispName = n.fromName || n.fromUsername || L('নতুন ইউজার', 'New User');
+        const dispUser = n.fromUsername ? ` (@${n.fromUsername})` : '';
+        items.push({
+          key: `comm_${n.id}`,
+          text: isPend
+            ? L(
+                `🆕 নতুন অ্যাকাউন্ট (অ্যাপ্রুভাল বাকি): ${dispName}${dispUser}${contactInfo ? ` · ${contactInfo}` : ''}`,
+                `🆕 New account (Pending Approval): ${dispName}${dispUser}${contactInfo ? ` · ${contactInfo}` : ''}`
+              )
+            : L(
+                `🆕 নতুন অ্যাকাউন্ট তৈরি হয়েছে: ${dispName}${dispUser}${planLbl ? ` · ${planLbl}` : ''}${m.emailVerified ? ` · ${L('ভেরিফায়েড', 'Verified Email')}` : ''}`,
+                `🆕 New user registered: ${dispName}${dispUser}${planLbl ? ` · ${planLbl}` : ''}${m.emailVerified ? ' · Verified Email' : ''}`
+              ),
+          onClick: openUsersAction
+        });
+        return;
+      }
       const fn = esc(n.fromUsername || '').replace(/'/g, "\\'"), fnm = esc(n.fromName || '').replace(/'/g, "\\'");
       items.push({
         key: `comm_${n.id}`,
         text: n.text ? autoLocalizeText(n.text) : L('🔔 কমিউনিটি আপডেট', '🔔 Community update'),
         onClick: n.kind === 'subscription_request'
-          ? `goToSection('adminPanel');switchAdminSubTab('users')`
+          ? openUsersAction
           : (n.kind === 'renewal_alert' ? `openSubscriptionModal()` : (n.kind === 'dm' ? `openDmModal('${fn}','${fnm}')` : `goToSection('newsFeed')`))
+      });
+    });
+  }
+  if (isSuperAdmin()) {
+    readLocalAccounts().filter(a => a.status === 'pending' && !existingSignupIds.has(a.id)).slice(0, 8).forEach(a => {
+      items.push({
+        key: `pend_acc_${a.id}`,
+        text: L(
+          `⏳ নতুন অ্যাকাউন্ট অনুমোদন বাকি: ${a.name} (@${a.username})${a.phone ? ` · ${a.phone}` : ''}`,
+          `⏳ New account awaiting approval: ${a.name} (@${a.username})${a.phone ? ` · ${a.phone}` : ''}`
+        ),
+        onClick: openUsersAction
       });
     });
   }
@@ -11429,6 +12112,7 @@ window.quickExtendUser = (id, days = 30) => {
   if (serverAuthToken) serverFetch('/api/accounts/upsert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account: accs[idx] }) }).catch(() => {});
   logActivity(L(`মেয়াদ বৃদ্ধি (+${days} দিন): ${accs[idx].name}`, `Extended plan (+${days}d): ${accs[idx].name}`));
   triggerAccountCloudSync(); renderAdminPanel();
+  if (typeof refreshOpenSaOnlineModal === 'function') refreshOpenSaOnlineModal();
   toast(L(`${accs[idx].name}-এর মেয়াদ +${days} দিন বাড়ানো হয়েছে (${accs[idx].expiryDate})`, `Extended ${accs[idx].name} by +${days} days (${accs[idx].expiryDate})`));
 };
 const selectedUserIds = new Set();
@@ -11481,6 +12165,7 @@ window.toggleUserBypass = id => {
   if (serverAuthToken) serverFetch('/api/accounts/upsert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account: accs[idx] }) }).catch(() => {});
   logActivity(L(`${accs[idx].subscriptionBypass ? '🆓 ফ্রি পারমিশন চালু' : '🔒 ফ্রি পারমিশন বন্ধ'}: ${accs[idx].name}`, `${accs[idx].subscriptionBypass ? '🆓 Free pass ON' : '🔒 Free pass OFF'}: ${accs[idx].name}`));
   triggerAccountCloudSync(); renderAdminPanel();
+  if (typeof refreshOpenSaOnlineModal === 'function') refreshOpenSaOnlineModal();
   toast(accs[idx].subscriptionBypass ? L(`🆓 ${accs[idx].name}-কে ফ্রি অনুমতি দেওয়া হয়েছে (সাবস্ক্রিপশন লাগবে না)!`, `🆓 Granted free access to ${accs[idx].name}!`) : L(`🔒 ${accs[idx].name}-এর ফ্রি অনুমতি বাতিল করা হয়েছে`, `🔒 Revoked free access for ${accs[idx].name}`), accs[idx].subscriptionBypass ? 'success' : 'warn');
 };
 window.bulkSetBypass = allow => {
@@ -11509,6 +12194,7 @@ window.quickResetUserPass = async id => {
   if (serverAuthToken) serverFetch('/api/accounts/upsert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account: { ...accs[idx], plainPassword: np.trim() } }) }).catch(() => {});
   logActivity(L(`পাসওয়ার্ড রিসেট: ${accs[idx].name}`, `Password reset: ${accs[idx].name}`));
   triggerAccountCloudSync(); renderAdminPanel();
+  if (typeof refreshOpenSaOnlineModal === 'function') refreshOpenSaOnlineModal();
   toast(L(`${accs[idx].name}-এর পাসওয়ার্ড রিসেট হয়েছে 🔑`, `Password reset for ${accs[idx].name} 🔑`));
 };
 let cachedSaGatewayInfo = null;
@@ -12010,6 +12696,7 @@ window.toggleUserAdminRole = async id => {
   if (serverAuthToken) serverFetch('/api/accounts/upsert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account: a }) }).catch(() => {});
   logActivity(L(`রোল পরিবর্তন: ${a.name} -> ${a.role}`, `Changed role: ${a.name} -> ${a.role}`));
   triggerAccountCloudSync(); renderAdminPanel();
+  if (typeof refreshOpenSaOnlineModal === 'function') refreshOpenSaOnlineModal();
   toast(makeAdmin ? L(`🛡️ ${a.name}-কে Admin করা হয়েছে!`, `🛡️ ${a.name} is now Admin!`) : L(`👤 ${a.name} এখন সাধারণ User!`, `👤 ${a.name} is now regular User!`));
 };
 window.toggleUserStatus = id => {
@@ -12021,9 +12708,11 @@ window.toggleUserStatus = id => {
   a.updatedAt = Date.now();
   localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs));
   if (serverAuthToken) serverFetch('/api/accounts/upsert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account: a }) }).catch(() => {});
-  logActivity(L(`${a.name} স্ট্যাটাস: ${translateStatus(a.status)}`, `${a.name} status: ${a.status}`)); triggerAccountCloudSync(); renderAdminPanel(); toast(L('স্ট্যাটাস আপডেট!', 'Status updated!'));
+  logActivity(L(`${a.name} স্ট্যাটাস: ${translateStatus(a.status)}`, `${a.name} status: ${a.status}`)); triggerAccountCloudSync(); renderAdminPanel();
+  if (typeof refreshOpenSaOnlineModal === 'function') refreshOpenSaOnlineModal();
+  toast(L('স্ট্যাটাস আপডেট!', 'Status updated!'));
 };
-window.deleteAccount = async id => { if (!isSuperAdmin() || !(await askConfirm(L('অ্যাকাউন্ট ডিলিট করবেন?', 'Delete this account?')))) return; const target = readLocalAccounts().find(a => a.id === id); localStorage.setItem(ACCOUNTSKEY, JSON.stringify(readLocalAccounts().filter(a => a.id !== id))); localStorage.removeItem('ads_hisab_user_data_v72_' + id); localStorage.removeItem('ads_hisab_user_profile_v72_' + id); if (serverAuthToken) serverFetch('/api/accounts/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }).catch(() => {}); if (target) logActivity(L(`অ্যাকাউন্ট ডিলিট: ${target.name}`, `Deleted account: ${target.name}`)); triggerAccountCloudSync(); renderAdminPanel(); toast(L('ডিলিট হয়েছে!', 'Deleted!'), 'warn'); };
+window.deleteAccount = async id => { if (!isSuperAdmin() || !(await askConfirm(L('অ্যাকাউন্ট ডিলিট করবেন?', 'Delete this account?')))) return; const target = readLocalAccounts().find(a => a.id === id); localStorage.setItem(ACCOUNTSKEY, JSON.stringify(readLocalAccounts().filter(a => a.id !== id))); localStorage.removeItem('ads_hisab_user_data_v72_' + id); localStorage.removeItem('ads_hisab_user_profile_v72_' + id); if (serverAuthToken) serverFetch('/api/accounts/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }).catch(() => {}); if (target) logActivity(L(`অ্যাকাউন্ট ডিলিট: ${target.name}`, `Deleted account: ${target.name}`)); closeModal('saOnlineUserModal'); triggerAccountCloudSync(); renderAdminPanel(); toast(L('ডিলিট হয়েছে!', 'Deleted!'), 'warn'); };
 
 function renderRoleMatrixAndTeam() {
   const mat = $('adminRoleMatrixGrid'), teamBox = $('adminTeamSummaryBox');
@@ -12052,6 +12741,11 @@ function renderAdminPanel() {
   const helps = readHelpRequests().filter(h => isSuperAdmin() || h.target !== 'Super Admin'), oc = helps.filter(h => h.status === 'open').length;
   const helpTot = oc + portalOrders.length + portalPayments.length;
   if (isSuperAdmin()) {
+    if (!saLiveSessionsLoadedOnce && serverAuthToken && navigator.onLine && typeof loadLiveSessions === 'function') {
+      saLiveSessionsLoadedOnce = true;
+      loadLiveSessions(false);
+    }
+    if (typeof renderSaOnlineBar === 'function') renderSaOnlineBar();
     if (typeof renderSaOverviewDashboard === 'function') renderSaOverviewDashboard();
     const accs = readLocalAccounts(), meta = readSuperAdminMeta(), rules = getRules();
     if ($('saTotal')) $('saTotal').textContent = accs.length + 1; if ($('saAdmins')) $('saAdmins').textContent = 1 + accs.filter(a => a.role === 'admin' || a.role === 'staff' || a.role === 'super_admin').length; if ($('saUsers')) $('saUsers').textContent = accs.filter(a => a.role === 'user').length; if ($('saSuspended')) $('saSuspended').textContent = accs.filter(a => a.status === 'suspended' || a.status === 'pending' || isAccountExpired(a)).length;
@@ -12181,7 +12875,7 @@ function renderAdminPanel() {
             : ((a.role === 'admin' || a.role === 'staff')
               ? `<br><span class="subacc-master-pill" style="margin-top:3px">🛡️ ${L('মাস্টার অফিস টিম', 'Master Office Team')}</span>`
               : (subCnt > 0 ? `<br><span class="subacc-owner-pill" style="margin-top:3px;cursor:pointer" onclick="filterSaByOwner('${esc(a.id)}')">👥 ${subCnt} ${L('সাব-অ্যাকাউন্ট দেখুন', 'sub-accounts')}</span>` : ''));
-          const rB = a.role === 'super_admin' ? '<span class="badge-success">Super Admin</span>' : (a.role === 'admin' ? (a.ownerAccountId ? `<span class="badge-admin">${L('Sub-Admin', 'Sub-Admin')}</span>` : '<span class="badge-admin">Master Admin</span>') : (a.role === 'staff' ? `<span class="badge-status status-running">${a.ownerAccountId ? L('Agency Staff', 'Agency Staff') : L('Master Staff', 'Master Staff')}</span>` : `<span class="badge-success">${L('Agency Owner', 'Agency Owner')}</span>`));
+          const rB = a.role === 'super_admin' ? `<span class="badge-success">${L('সুপার অ্যাডমিন', 'Super Admin')}</span>` : (a.role === 'admin' ? (a.ownerAccountId ? `<span class="badge-admin">${L('সাব-অ্যাডমিন', 'Sub-Admin')}</span>` : `<span class="badge-admin">${L('মাস্টার অ্যাডমিন', 'Master Admin')}</span>`) : (a.role === 'staff' ? `<span class="badge-status status-running">${a.ownerAccountId ? L('এজেন্সি স্টাফ', 'Agency Staff') : L('মাস্টার স্টাফ', 'Master Staff')}</span>` : `<span class="badge-success">${L('এজেন্সি মালিক', 'Agency Owner')}</span>`));
           const bypassB = a.subscriptionBypass ? ` <span class="badge-success">🆓 ${L('ফ্রি অনুমতি', 'Free Pass')}</span>` : '';
           const aid = esc(a.id);
           const roleBtn = a.role !== 'super_admin'
@@ -12331,7 +13025,7 @@ const csvCell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
 if ($('exportCsvBtn')) $('exportCsvBtn').onclick = () => { if (!checkTrialFeatureLimit('export')) return; if (isStaff() && getRules().blockStaffExport) return toast(L('স্টাফ এক্সপোর্ট বন্ধ আছে!', 'Staff export is disabled!'), 'error'); const rows = [['Customer', 'Phone', 'USD', 'Bill', 'Paid', 'Due', 'Advance', 'Profit']]; db.customers.forEach(c => { const b = billed(c.id), p = paid(c.id), bal = p - b, cw = db.works.filter(w => w.customerId === c.id); rows.push([c.name, c.phone || '', cw.reduce((s, w) => s + num(w.actualDollar), 0).toFixed(2), b.toFixed(2), p.toFixed(2), Math.max(0, -bal).toFixed(2), Math.max(0, bal).toFixed(2), cw.reduce((s, w) => s + profit(w), 0).toFixed(2)]); }); downloadBlob('\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\n'), `customers_${today()}.csv`, 'text/csv;charset=utf-8;'); };
 if ($('exportWorksCsvBtn')) $('exportWorksCsvBtn').onclick = () => { if (!checkTrialFeatureLimit('export')) return; if (isStaff() && getRules().blockStaffExport) return toast(L('স্টাফ এক্সপোর্ট বন্ধ আছে!', 'Staff export is disabled!'), 'error'); const rows = [['Date', 'Platform', 'Customer', 'Page/Asset', 'Ad Account', 'Campaign', 'Staff', 'Budget', 'Spent', 'Rate', 'ServiceFee', 'Discount', 'VAT/Tax', 'Bill', 'Cost', 'Profit', 'Results', 'Status']]; db.works.forEach(w => rows.push([w.date, w.platform || 'Meta', cname(w.customerId), pname(w.pageId), aaname(w.adAccountId), w.name, w.staffName || '', num(w.dollar), num(w.actualDollar), num(w.rate), workServiceCharge(w).toFixed(2), num(w.discount).toFixed(2), workTaxAmount(w).toFixed(2), bill(w).toFixed(2), actual(w).toFixed(2), profit(w).toFixed(2), num(w.conversions), w.status])); downloadBlob('\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\n'), `works_${today()}.csv`, 'text/csv;charset=utf-8;'); };
 if ($('backupBtn')) $('backupBtn').onclick = () => { if (isStaff() && getRules().blockStaffExport) return toast(L('স্টাফ ব্যাকআপ এক্সপোর্ট বন্ধ আছে!', 'Staff backup export is disabled!'), 'error'); downloadBlob(JSON.stringify(db, null, 2), `ads_hisab_backup_${today()}.json`, 'application/json'); localStorage.setItem(LAST_BACKUP_KEY, today()); checkBackupReminder(); toast(L('ব্যাকআপ ডাউনলোড হয়েছে!', 'Backup downloaded!')); };
-if ($('restoreFile')) $('restoreFile').onchange = e => { if (isDemoMode()) { e.target.value = ''; promptDemoAccountSignup(L('ব্যাকআপ রিস্টোর ও সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to restore and save data!')); return; } const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = ev => { try { const p = JSON.parse(ev.target.result); if (p?.type === 'ads_hisab_master_backup_v72') { if (!isSuperAdmin()) return toast(L('শুধু Super Admin!', 'Super Admin only!'), 'error'); applyMasterSnapshot(p); } else { db = normalizeDb(p); save(); applyAgencyBranding(); } toast(L('রিস্টোর হয়েছে!', 'Restored!')); } catch (err) { toast(L('ভুল ফাইল!', 'Invalid file!'), 'error'); } e.target.value = ''; }; r.readAsText(f); };
+if ($('restoreFile')) $('restoreFile').onchange = e => { if (isDemoMode()) { e.target.value = ''; promptDemoAccountSignup(L('ব্যাকআপ রিস্টোর ও সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to restore and save data!')); return; } const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = ev => { try { const p = JSON.parse(ev.target.result); if (p?.type === 'ads_hisab_master_backup_v72') { if (!isSuperAdmin()) return toast(L('শুধু সুপার অ্যাডমিন!', 'Super Admin only!'), 'error'); applyMasterSnapshot(p); } else { db = normalizeDb(p); save(); applyAgencyBranding(); } toast(L('রিস্টোর হয়েছে!', 'Restored!')); } catch (err) { toast(L('ভুল ফাইল!', 'Invalid file!'), 'error'); } e.target.value = ''; }; r.readAsText(f); };
 if ($('wipeBtn')) $('wipeBtn').onclick = async () => { if (isDemoMode()) { promptDemoAccountSignup(); return; } if (!(await requireMasterPin(L('সব ডেটা মুছুন', 'Wipe All Data')))) return; if (await askConfirm(L('সব ডেটা মুছে ফেলবেন?', 'Erase all workspace data?'))) { db = blank(); save(); applyAgencyBranding(); toast(L('মুছে ফেলা হয়েছে', 'Wiped'), 'warn'); } };
 if ($('printBtn')) $('printBtn').onclick = () => window.print();
 
@@ -14158,7 +14852,6 @@ function buildLiveAgencyContext() {
 
 window.openLiveVoiceModal = () => {
   if (!$('liveVoiceModal')) return;
-  if (typeof collapseAllSideFolders === 'function') collapseAllSideFolders();
   toggleMobileMenu(false);
   $('liveVoiceModal').style.display = 'flex';
   if (!lvReady && !lvWs) setLiveVoiceUiState('idle');
@@ -15599,6 +16292,8 @@ window.verifyCommunityUser = async (targetUsername, opts = {}) => {
       renderPublicProfileBody(uname);
     }
   }
+  if (typeof renderSaOnlineBar === 'function') renderSaOnlineBar();
+  if (typeof refreshOpenSaOnlineModal === 'function') refreshOpenSaOnlineModal();
   if (typeof refreshHeaderProfileIdentity === 'function') refreshHeaderProfileIdentity();
   const nowVerified = isUserVerified(uname);
   if (!opts.silent) {
@@ -15828,10 +16523,80 @@ window.getTeamPeersSnapshot = () => teamPeersList || [];
 window.isTeamRoomConnected = () => Boolean(teamWs && teamWs.readyState === WebSocket.OPEN);
 
 let teamHeartbeatInt = null;
+let sessionPingTimer = null;
+let lastHttpPingTab = '';
+window.getCurrentActiveTabKey = () => {
+  if (typeof isSuperAdmin === 'function' && isSuperAdmin() && typeof saWorkspaceMode !== 'undefined' && saWorkspaceMode === 'platform') {
+    return 'sa:' + (typeof saActivePlatformSubTab === 'string' && saActivePlatformSubTab ? saActivePlatformSubTab : 'overview');
+  }
+  return document.querySelector('main section.active')?.id || 'dash';
+};
+window.getLocalizedTabLabel = tabKey => {
+  const k = String(tabKey || 'dash');
+  if (k.startsWith('sa:')) {
+    const sub = k.slice(3);
+    const meta = (typeof SA_PART1_TAB_META !== 'undefined' && SA_PART1_TAB_META[sub]) ? SA_PART1_TAB_META[sub] : null;
+    if (meta) return `${L('পার্ট ১', 'Part 1')} · ${isEn() ? meta.enTitle : meta.bnTitle}`;
+    return `${L('পার্ট ১', 'Part 1')} · ${sub}`;
+  }
+  const found = Array.isArray(SA_CONFIGURABLE_TABS) ? SA_CONFIGURABLE_TABS.find(t => t.key === k) : null;
+  if (found) return found.label;
+  const extra = {
+    dash: L('📊 ড্যাশবোর্ড', '📊 Dashboard'),
+    settings: L('⚙ প্রোফাইল ও সেটিংস', '⚙ Profile & Settings'),
+    adminPanel: L('🛡️ অ্যাডমিন প্যানেল', '🛡️ Admin Panel'),
+    training: L('🎓 ব্যবহার নির্দেশিকা', '🎓 Training Guide')
+  };
+  return extra[k] || k;
+};
+async function sendSessionPingNow(tabOverride) {
+  if (!activeAccount || isDemoMode() || !serverAuthToken || !navigator.onLine) return;
+  const tabKey = String(tabOverride || getCurrentActiveTabKey());
+  lastHttpPingTab = tabKey;
+  try {
+    const r = await serverFetch('/api/sessions/ping', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentTab: tabKey })
+    });
+    if (r.status === 401 || r.status === 403) {
+      const d = await r.json().catch(() => ({}));
+      if (d?.forceLogout && typeof performLocalLogout === 'function') {
+        performLocalLogout(d.error || L('সেশন বাতিল হয়েছে — আবার লগইন করুন।', 'Session ended — please sign in again.'));
+      }
+    }
+  } catch (_) {}
+}
+window.emitActiveTabSync = () => {
+  if (!activeAccount || isDemoMode()) return;
+  const curTab = getCurrentActiveTabKey();
+  if (teamWs && teamWs.readyState === WebSocket.OPEN) {
+    try { teamWs.send(JSON.stringify({ type: 'tab_change', currentTab: curTab, lang: isEn() ? 'en' : 'bn' })); } catch (_) {}
+  }
+  if (serverAuthToken && navigator.onLine && curTab !== lastHttpPingTab) {
+    clearTimeout(sessionPingTimer);
+    sessionPingTimer = setTimeout(() => sendSessionPingNow(curTab), 600);
+  }
+};
+setInterval(() => {
+  if (activeAccount && !isDemoMode() && serverAuthToken && navigator.onLine) {
+    sendSessionPingNow(getCurrentActiveTabKey());
+  }
+}, 35000);
+
 window.syncTeamRoomHello = () => {
   if (!teamWs || teamWs.readyState !== WebSocket.OPEN || !activeAccount) return;
   const actor = getCurrentActor();
-  teamWs.send(JSON.stringify({ type: 'hello', name: actor.name, username: actor.username, role: actor.role, loginTs: sessionLoginTs, lang: isEn() ? 'en' : 'bn' }));
+  teamWs.send(JSON.stringify({
+    type: 'hello',
+    userId: activeAccount?.id || '',
+    name: actor.name,
+    username: actor.username,
+    role: actor.role,
+    loginTs: sessionLoginTs,
+    currentTab: getCurrentActiveTabKey(),
+    lang: isEn() ? 'en' : 'bn'
+  }));
 };
 
 window.sendTeamTyping = isTyping => {
@@ -15922,7 +16687,7 @@ window.connectTeamRoomSocket = () => {
     clearInterval(teamHeartbeatInt);
     teamHeartbeatInt = setInterval(() => {
       if (teamWs && teamWs.readyState === WebSocket.OPEN) {
-        try { teamWs.send(JSON.stringify({ type: 'heartbeat', lang: isEn() ? 'en' : 'bn' })); } catch (_) {}
+        try { teamWs.send(JSON.stringify({ type: 'heartbeat', currentTab: getCurrentActiveTabKey(), lang: isEn() ? 'en' : 'bn' })); } catch (_) {}
       }
     }, 25000);
     if (typeof window.__redrawTeamChat === 'function') window.__redrawTeamChat();
@@ -15944,11 +16709,18 @@ window.connectTeamRoomSocket = () => {
       renderTeamVoicePeers();
     } else if (msg.type === 'app_update_status') {
       if (typeof handleServerVersionSnapshot === 'function') handleServerVersionSnapshot(msg, true);
+    } else if (msg.type === 'sessions_update' && isSuperAdmin()) {
+      saLiveSessionsCache = Array.isArray(msg.sessions) ? msg.sessions : [];
+      saLiveSessionsLoadedOnce = true;
+      if (typeof renderSaSessionRowsFromList === 'function') renderSaSessionRowsFromList(saLiveSessionsCache);
+      if (typeof renderSaOnlineBar === 'function') renderSaOnlineBar();
+      if (typeof refreshOpenSaOnlineModal === 'function') refreshOpenSaOnlineModal();
     } else if (msg.type === 'peers_update') {
       teamPeersList = Array.isArray(msg.peers) ? msg.peers : [];
       renderTeamVoicePeers();
       renderNewsFeed();
       if (typeof window.__redrawTeamChat === 'function') window.__redrawTeamChat();
+      if (isSuperAdmin() && typeof renderSaOnlineBar === 'function') renderSaOnlineBar();
     } else if (msg.type === 'community_update' && msg.community) {
       applyCommunitySnapshot(msg.community);
     } else if (msg.type === 'subscription_request' && isSuperAdmin()) {
@@ -15963,6 +16735,26 @@ window.connectTeamRoomSocket = () => {
       updateNotifications();
       if (msg.request) {
         toast(L(`💎 নতুন সাবস্ক্রিপশন রিকোয়েস্ট: ${msg.request.name} (${planLabelFor(msg.request.planKey, msg.request.planLabel)} · ৳${num(msg.request.price)})`, `💎 New subscription request: ${msg.request.name} (${planLabelFor(msg.request.planKey, msg.request.planLabel)} · ৳${num(msg.request.price)})`), 'warn');
+      }
+    } else if (msg.type === 'new_user_signup' && isSuperAdmin()) {
+      const a = msg.account;
+      if (a && a.id) {
+        const accs = readLocalAccounts();
+        const idx = accs.findIndex(x => x.id === a.id);
+        if (idx !== -1) accs[idx] = { ...accs[idx], ...a };
+        else accs.push(a);
+        try { localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs)); } catch (_) {}
+      }
+      if (typeof renderAdminPanel === 'function') renderAdminPanel();
+      updateNotifications();
+      if (a) {
+        const planLbl = a.plan ? planLabelFor(String(a.plan).toLowerCase(), a.plan) : '';
+        toast(
+          msg.pending
+            ? L(`🆕 নতুন অ্যাকাউন্ট (অ্যাপ্রুভাল বাকি): ${a.name} (@${a.username})`, `🆕 New user registered (Pending approval): ${a.name} (@${a.username})`)
+            : L(`🆕 নতুন অ্যাকাউন্ট তৈরি হয়েছে: ${a.name} (@${a.username})${planLbl ? ` · ${planLbl}` : ''}`, `🆕 New user registered: ${a.name} (@${a.username})${planLbl ? ` · ${planLbl}` : ''}`),
+          msg.pending ? 'warn' : 'success'
+        );
       }
     } else if (msg.type === 'subscription_updated' && isSuperAdmin()) {
       if (Array.isArray(msg.subscriptionRequests)) writeSubscriptionRequests(msg.subscriptionRequests);
@@ -16944,16 +17736,7 @@ window.downloadClientSummaryPng = async () => {
   }, 'image/png');
 };
 
-// === LIVE APP UPDATE & DEPLOY BROADCAST SYSTEM ===
-const ACK_RELOAD_EPOCH_KEY = 'ads_hisab_ack_reload_epoch_v82';
-let clientInitialBuildHash = '';
-let newServerBuildDetected = false;
-let swRegistrationRef = null;
-let swWaitingWorker = null;
-let swUpdateDetected = false;
-let liveUpdateState = { stage: 'idle', screenLock: false, message: '', versionLabel: '', reloadEpoch: 1, updatedAt: 0 };
-let dismissedLiveBuildTag = '';
-let gslAdminBypassed = false;
+// === LIVE APP UPDATE & DEPLOY BROADCAST SYSTEM === (state initialized at top)
 
 function getAckedReloadEpoch() {
   try { return Number(localStorage.getItem(ACK_RELOAD_EPOCH_KEY) || '0') || 0; } catch (_) { return 0; }
@@ -17332,6 +18115,300 @@ window.rejectMakerRequest = async id => {
   toast(L('❌ রিকোয়েস্ট বাতিল করা হয়েছে', '❌ Request rejected'), 'warn');
 };
 
+let saLiveSessionsCache = [];
+let saLiveSessionsLoadedOnce = false;
+let saActiveOnlineTarget = null;
+
+function buildFallbackSelfSession() {
+  const actor = typeof getCurrentActor === 'function' ? getCurrentActor() : { name: activeAccount?.name || 'Admin', username: activeAccount?.username || 'admin', role: activeAccount?.role || 'super_admin' };
+  const ua = navigator.userAgent || '';
+  const localDev = (/android/i.test(ua) ? 'Android' : /iphone|ipad/i.test(ua) ? 'iOS' : /windows/i.test(ua) ? 'Windows' : /mac/i.test(ua) ? 'macOS' : 'Browser') + ' · ' + (/edg/i.test(ua) ? 'Edge' : /chrome/i.test(ua) ? 'Chrome' : /firefox/i.test(ua) ? 'Firefox' : /safari/i.test(ua) ? 'Safari' : 'Browser');
+  return {
+    clientId: teamClientId || 'self_local',
+    accountId: activeAccount?.id || 'legacy-super-admin',
+    name: actor.name,
+    username: String(actor.username || 'admin').toLowerCase(),
+    role: actor.role || 'super_admin',
+    ip: L('বর্তমান ডিভাইস', 'This Device'),
+    device: localDev,
+    connectedAt: sessionLoginTs || Date.now(),
+    lastSeen: Date.now(),
+    inVoice: Boolean(tvInVoice),
+    currentTab: typeof getCurrentActiveTabKey === 'function' ? getCurrentActiveTabKey() : 'sa:overview',
+    connectionType: teamWs && teamWs.readyState === WebSocket.OPEN ? 'ws' : 'http',
+    isOnline: true,
+    plan: 'Lifetime',
+    expiryDate: '',
+    subscriptionBypass: true,
+    status: 'active',
+    emailVerified: Boolean(activeAccount?.emailVerified),
+    phoneVerified: Boolean(activeAccount?.phoneVerified),
+    twoFactorEnabled: Boolean(activeAccount?.twoFactorEnabled),
+    communityVerified: typeof isUserVerified === 'function' ? isUserVerified(actor.username) : false
+  };
+}
+
+function getMergedOnlineSessions() {
+  const src = Array.isArray(saLiveSessionsCache) && saLiveSessionsCache.length
+    ? saLiveSessionsCache
+    : (Array.isArray(teamPeersList) && teamPeersList.length ? teamPeersList : []);
+  const accByUname = new Map();
+  readLocalAccounts().forEach(a => {
+    if (a?.username) accByUname.set(String(a.username).toLowerCase(), a);
+  });
+  const list = src.map(s => {
+    const uname = String(s.username || '').trim().toLowerCase();
+    const acc = accByUname.get(uname);
+    return {
+      ...s,
+      accountId: s.accountId || acc?.id || '',
+      username: uname,
+      name: acc?.name || s.name || 'User',
+      role: acc?.role || s.role || 'user',
+      plan: s.plan || acc?.plan || 'Trial',
+      expiryDate: s.expiryDate !== undefined ? s.expiryDate : (acc?.expiryDate || ''),
+      subscriptionBypass: s.subscriptionBypass !== undefined ? Boolean(s.subscriptionBypass) : Boolean(acc?.subscriptionBypass),
+      status: s.status || acc?.status || 'active',
+      emailVerified: s.emailVerified !== undefined ? Boolean(s.emailVerified) : Boolean(acc?.emailVerified),
+      phoneVerified: s.phoneVerified !== undefined ? Boolean(s.phoneVerified) : Boolean(acc?.phoneVerified),
+      twoFactorEnabled: s.twoFactorEnabled !== undefined ? Boolean(s.twoFactorEnabled) : Boolean(acc?.twoFactorEnabled),
+      communityVerified: s.communityVerified !== undefined ? Boolean(s.communityVerified) : (typeof isUserVerified === 'function' && isUserVerified(uname))
+    };
+  });
+  const myUname = String(activeAccount?.username || 'admin').toLowerCase();
+  if (isSuperAdmin() && !list.some(x => x.clientId === teamClientId || x.username === myUname)) {
+    list.unshift(buildFallbackSelfSession());
+  }
+  return list.sort((a, b) => {
+    const aSelf = (a.clientId === teamClientId || a.role === 'super_admin') ? 1 : 0;
+    const bSelf = (b.clientId === teamClientId || b.role === 'super_admin') ? 1 : 0;
+    if (aSelf !== bSelf) return bSelf - aSelf;
+    return num(b.lastSeen) - num(a.lastSeen);
+  });
+}
+
+window.renderSaSessionRowsFromList = sessions => {
+  if (!$('saSessionRows')) return;
+  const list = Array.isArray(sessions) ? sessions : [];
+  $('saSessionRows').innerHTML = list.map(s => {
+    const mins = Math.max(0, Math.round((Date.now() - num(s.connectedAt)) / 60000));
+    const isSelf = s.clientId === teamClientId || s.role === 'super_admin';
+    const tabLbl = typeof getLocalizedTabLabel === 'function' ? getLocalizedTabLabel(s.currentTab || 'dash') : (s.currentTab || 'dash');
+    return `<tr>
+      <td><strong style="cursor:pointer;color:var(--brand)" onclick="openSaOnlineUserModal('${esc(s.clientId || '')}','${esc(s.username || '')}','${esc(s.accountId || '')}')">${esc(s.name || 'User')}</strong><br><small class="muted">@${esc(s.username || 'guest')} · ${esc(translateStatus(s.role || 'user'))}</small></td>
+      <td>${esc(s.device || 'Browser')}<br><span class="sa-online-tab-tag" style="margin-top:3px">📍 ${esc(tabLbl)}</span></td>
+      <td><code>${esc(s.ip || 'local')}</code></td>
+      <td><small>${mins} ${L('মিনিট ধরে', 'min active')}</small></td>
+      <td>${s.inVoice ? `<span class="badge-success">🎙️ ${L('কথা বলছে', 'In Voice')}</span>` : '<span class="muted">—</span>'}</td>
+      <td>${isSelf ? `<span class="badge-admin">${L('বর্তমান সেশন', 'Current Session')}</span>` : `<button type="button" class="secondary sm" onclick="openSaOnlineUserModal('${esc(s.clientId || '')}','${esc(s.username || '')}','${esc(s.accountId || '')}')">🎛️ ${L('নিয়ন্ত্রণ', 'Control')}</button> <button type="button" class="danger sm" onclick="forceLogoutSession('${esc(s.clientId)}','${esc(s.username)}','${esc(s.name)}')">📤 ${L('লগআউট', 'Logout')}</button>`}</td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="6">${L('কোনো সক্রিয় সেশন পাওয়া যায়নি।', 'No active sessions found.')}</td></tr>`;
+};
+
+window.renderSaOnlineBar = () => {
+  if (!isSuperAdmin()) return;
+  const list = getMergedOnlineSessions();
+  const cnt = list.length;
+  const nonAdminCnt = list.filter(s => s.role !== 'super_admin' && s.username !== 'admin').length;
+  if ($('saHeaderOnlineCountLbl')) {
+    $('saHeaderOnlineCountLbl').textContent = L(`অনলাইন: ${cnt}`, `Online: ${cnt}`);
+  }
+  if ($('saOnlineBarTitle')) {
+    $('saOnlineBarTitle').textContent = L(`🟢 এখন লাইভ অনলাইন: ${cnt} জন (${nonAdminCnt} ক্রেতা/টিম)`, `🟢 Live Online Now: ${cnt} (${nonAdminCnt} buyer/team)`);
+  }
+  if ($('saOnlineBarSub')) {
+    $('saOnlineBarSub').textContent = L('যেকোনো অনলাইন ইউজারকে ক্লিক করে সরাসরি নিয়ন্ত্রণ করুন', 'Click any online user to control account, warnings & live session');
+  }
+  const strip = $('saOnlineUsersStrip');
+  if (!strip) return;
+  if (!list.length) {
+    strip.innerHTML = `<div class="sa-online-empty">🟢 ${L('বর্তমানে অন্য কোনো ইউজার অনলাইনে নেই — কেউ লগইন করলেই সাথে সাথে এখানে দেখাবে।', 'No other users online right now — live logins appear here automatically.')}</div>`;
+    return;
+  }
+  strip.innerHTML = list.map(s => {
+    const isSelf = s.clientId === teamClientId || s.role === 'super_admin';
+    const mins = Math.max(0, Math.round((Date.now() - num(s.connectedAt || Date.now())) / 60000));
+    const tabLbl = typeof getLocalizedTabLabel === 'function' ? getLocalizedTabLabel(s.currentTab || 'dash') : (s.currentTab || 'dash');
+    const tick = s.communityVerified && typeof verifiedTickHtml === 'function' ? verifiedTickHtml(s.username) : '';
+    const planTag = s.role === 'super_admin'
+      ? L('ওনার', 'Owner')
+      : (s.subscriptionBypass ? L('ফ্রি পাস', 'Free Pass') : planLabelFor(s.plan || 'Trial', s.plan || 'Trial'));
+    return `<button type="button" class="sa-online-card ${isSelf ? 'is-self' : ''} ${s.inVoice ? 'is-voice' : ''}" onclick="openSaOnlineUserModal('${esc(s.clientId || '')}','${esc(s.username || '')}','${esc(s.accountId || '')}')">
+      <div class="sa-online-user-top">
+        <span class="sa-online-user-name">${s.inVoice ? '🎙️' : '🟢'} ${esc(s.name || 'User')}${tick}</span>
+        <span class="${isSelf ? 'badge-admin' : 'badge-success'}" style="font-size:10px">${esc(translateStatus(s.role || 'user'))}</span>
+      </div>
+      <div class="sa-online-user-meta">@${esc(s.username || 'guest')} · ${esc(planTag)}${s.twoFactorEnabled ? ' · 🔐' : ''}</div>
+      <div class="sa-online-tab-tag">📍 ${esc(tabLbl)}</div>
+      <div class="sa-online-card-foot">
+        <span>💻 ${esc(s.device || 'Browser')}</span>
+        <span>${mins}m · ${esc(s.connectionType === 'http' ? 'HTTP' : 'WS')}</span>
+      </div>
+    </button>`;
+  }).join('');
+};
+
+function findLiveSessionForTarget(clientId, username, accountId) {
+  const list = getMergedOnlineSessions();
+  const cId = String(clientId || '').trim();
+  const uName = String(username || '').trim().toLowerCase();
+  const aId = String(accountId || '').trim();
+  return list.find(s => (cId && s.clientId === cId) || (uName && s.username === uName) || (aId && s.accountId === aId)) || null;
+}
+
+window.sendSaDirectWarning = async (username, displayName) => {
+  if (!isSuperAdmin() || !username) return;
+  const inp = $('saOuWarnMsg');
+  const reason = (inp?.value || '').trim();
+  if (!reason) {
+    inp?.focus();
+    return toast(L('আগে সতর্কবার্তা বা নোটিশ লিখুন!', 'Please write a warning or notice message first!'), 'warn');
+  }
+  await warnCommunityUser(username, displayName || username, reason, 0);
+  if (inp) inp.value = '';
+};
+
+window.renderSaOnlineUserModal = session => {
+  if (!session) return;
+  const accs = readLocalAccounts();
+  const acc = accs.find(a => (session.accountId && a.id === session.accountId) || (session.username && String(a.username || '').toLowerCase() === session.username));
+  const isSelf = session.clientId === teamClientId || session.role === 'super_admin' || session.accountId === 'legacy-super-admin';
+  const uname = String(acc?.username || session.username || 'user').toLowerCase();
+  const dName = acc?.name || session.name || uname;
+  const aid = esc(acc?.id || session.accountId || '');
+  const exp = acc ? isAccountExpired(acc) : false;
+  const tabLbl = typeof getLocalizedTabLabel === 'function' ? getLocalizedTabLabel(session.currentTab || 'dash') : (session.currentTab || 'dash');
+  const mins = Math.max(0, Math.round((Date.now() - num(session.connectedAt || Date.now())) / 60000));
+  const isMuted = Boolean(uname && typeof getActiveMuteInfo === 'function' && getActiveMuteInfo(uname));
+  const isVer = Boolean(uname && typeof isUserVerified === 'function' && isUserVerified(uname));
+  const emailVer = Boolean(acc ? acc.emailVerified : session.emailVerified);
+  const phoneVer = Boolean(acc ? acc.phoneVerified : session.phoneVerified);
+  const has2fa = Boolean(acc ? acc.twoFactorEnabled : session.twoFactorEnabled);
+  const bypass = Boolean(acc ? acc.subscriptionBypass : session.subscriptionBypass);
+  const st = acc?.status || session.status || 'active';
+  const safeIp = String(session.ip || '').trim();
+  const canBlockIp = Boolean(safeIp && safeIp !== 'local' && safeIp !== '127.0.0.1' && safeIp !== '::1' && !safeIp.includes('Device') && !safeIp.includes('ডিভাইস'));
+
+  if ($('saOuTitle')) {
+    const tick = isVer && typeof verifiedTickHtml === 'function' ? verifiedTickHtml(uname) : '';
+    $('saOuTitle').innerHTML = `🟢 ${esc(dName)}${tick} <small class="muted">(@${esc(uname)})</small>`;
+  }
+  if ($('saOuSubtitle')) {
+    $('saOuSubtitle').textContent = `${translateStatus(acc?.role || session.role || 'user')} · ${L('বর্তমান স্ক্রিন:', 'Active screen:')} ${tabLbl}`;
+  }
+  if ($('saOuWarnLabel')) $('saOuWarnLabel').textContent = L('⚠️ সরাসরি সতর্কবার্তা / জরুরি নোটিশ পাঠান', '⚠️ Send Direct Warning / Urgent Notice');
+  if ($('saOuWarnMsg')) $('saOuWarnMsg').placeholder = L('ইউজারের স্ক্রিনে তাৎক্ষণিক সতর্কবার্তা বা নোটিশ লিখুন...', 'Type an instant warning or notice for this user screen...');
+  if ($('saOuSendWarnBtn')) {
+    $('saOuSendWarnBtn').textContent = L('⚠️ সতর্কবার্তা পাঠান', '⚠️ Send Warning');
+    $('saOuSendWarnBtn').onclick = () => sendSaDirectWarning(uname, dName);
+  }
+  const warnBox = document.querySelector('#saOnlineUserModal .sa-online-warn-box');
+  if (warnBox) warnBox.style.display = isSelf ? 'none' : 'block';
+
+  if ($('saOuTelemetry')) {
+    const verSummary = [
+      emailVer ? '📧✓' : '📧✕',
+      phoneVer ? '📱✓' : '📱✕',
+      isVer ? '☑️✓' : '☑️✕',
+      has2fa ? '🔐 2FA' : '🔓 No-2FA'
+    ].join(' · ');
+    const planStr = isSelf
+      ? L('ওনার · আজীবন', 'Owner · Lifetime')
+      : (bypass ? `🆓 ${L('ফ্রি অনুমতি', 'Free Pass')}` : `${planLabelFor(acc?.plan || session.plan || 'Trial', acc?.plan || session.plan || 'Trial')}${acc?.expiryDate ? ' (' + acc.expiryDate + (exp ? ' 🔒' : '') + ')' : ''}`);
+    $('saOuTelemetry').innerHTML = `
+      <div class="sa-ou-stat"><small>${L('সংযোগ ও স্ট্যাটাস', 'Connection & Status')}</small><strong>🟢 ${L('অনলাইন', 'Online')} · ${esc(session.connectionType === 'http' ? 'HTTP' : 'WS')}</strong></div>
+      <div class="sa-ou-stat"><small>${L('বর্তমান অবস্থান', 'Current Screen')}</small><strong>📍 ${esc(tabLbl)}</strong></div>
+      <div class="sa-ou-stat"><small>${L('ডিভাইস ও IP', 'Device & IP')}</small><strong>${esc(session.device || 'Browser')}<br><code>${esc(session.ip || 'local')}</code></strong></div>
+      <div class="sa-ou-stat"><small>${L('প্ল্যান ও মেয়াদ', 'Plan & Expiry')}</small><strong>${esc(planStr)}</strong></div>
+      <div class="sa-ou-stat"><small>${L('ভেরিফিকেশন ও 2FA', 'Verification & 2FA')}</small><strong>${esc(verSummary)}</strong></div>
+      <div class="sa-ou-stat"><small>${L('অ্যাক্টিভ সময় ও ভয়েস', 'Active & Voice')}</small><strong>${mins} ${L('মিনিট', 'min')}${session.inVoice ? ` · 🎙️ ${L('ভয়েস রুমে', 'In Voice')}` : ''}</strong></div>
+    `;
+  }
+
+  if ($('saOuActionGroups')) {
+    if (isSelf) {
+      $('saOuActionGroups').innerHTML = `<div class="sa-online-action-group" style="grid-column:1/-1">
+        <h4>🛡️ ${L('এটি আপনার নিজের সুপার অ্যাডমিন সেশন', 'This is your active Super Admin session')}</h4>
+        <div class="sa-online-action-btns">
+          <button type="button" class="secondary sm" onclick="closeModal('saOnlineUserModal');goToSection('settings')">⚙️ ${L('প্রোফাইল ও সেটিংস', 'Profile & Settings')}</button>
+          <button type="button" class="secondary sm" onclick="closeModal('saOnlineUserModal');openSaPlatformTab('sessions')">🌐 ${L('সব সেশন ও নিরাপত্তা লগ', 'All Sessions & Audit')}</button>
+        </div>
+      </div>`;
+      return;
+    }
+    const uJson = esc(JSON.stringify(uname));
+    const nJson = esc(JSON.stringify(dName));
+    const cidEsc = esc(session.clientId || '');
+    const manageBtns = acc ? `
+      <button type="button" class="secondary sm" onclick="quickExtendUser('${aid}',7)">📅 +7${L('দি', 'd')}</button>
+      <button type="button" class="secondary sm" onclick="quickExtendUser('${aid}',30)">📅 +30${L('দি', 'd')}</button>
+      <button type="button" class="secondary sm" onclick="toggleUserBypass('${aid}')">${bypass ? `🔒 ${L('ফ্রি বন্ধ', 'Revoke Free')}` : `🆓 ${L('ফ্রি অনুমতি', 'Free Pass')}`}</button>
+      ${acc.role !== 'super_admin' ? `<button type="button" class="secondary sm" onclick="toggleUserAdminRole('${aid}')">${acc.role === 'admin' ? `👤 ${L('User করুন', 'Set User')}` : `🛡️ ${L('Admin করুন', 'Set Admin')}`}</button>` : ''}
+      <button type="button" class="secondary sm" onclick="verifyCommunityUser(${uJson})">${isVer ? `☑️ ${L('ব্যাজ সরান', 'Unverify Badge')}` : `☑️ ${L('ভেরিফাই ব্যাজ', 'Grant Badge')}`}</button>
+      <button type="button" class="secondary sm" onclick="toggleUserContactVerified('${aid}','email',${!emailVer})">${emailVer ? `📧✕ ${L('ইমেইল বাতিল', 'Unverify Email')}` : `📧✓ ${L('ইমেইল ভেরিফাই', 'Verify Email')}`}</button>
+      <button type="button" class="secondary sm" onclick="toggleUserContactVerified('${aid}','phone',${!phoneVer})">${phoneVer ? `📱✕ ${L('ফোন বাতিল', 'Unverify Phone')}` : `📱✓ ${L('ফোন ভেরিফাই', 'Verify Phone')}`}</button>
+      <button type="button" class="secondary sm" onclick="closeModal('saOnlineUserModal');openEditUserModal('${aid}')">✏️ ${L('প্রোফাইল এডিট', 'Edit Account')}</button>
+    ` : `<small class="muted">${L('সেশন ডেটা পাওয়া গেছে — পূর্ণ প্রোফাইলের জন্য রিফ্রেশ করুন।', 'Session live — refresh users list for full profile controls.')}</small>`;
+
+    const securityBtns = `
+      ${acc ? `<button type="button" class="secondary sm" onclick="quickResetUserPass('${aid}')">🔑 ${L('পাসওয়ার্ড রিসেট', 'Reset Password')}</button>` : ''}
+      ${acc && has2fa ? `<button type="button" class="warn sm" onclick="resetUser2fa('${aid}')">🔓 ${L('2FA রিসেট', 'Reset 2FA')}</button>` : ''}
+      <button type="button" class="secondary sm" onclick="muteCommunityUser(${uJson},${isMuted ? 0 : 24},${isMuted ? 'true' : 'false'})">${isMuted ? `🔊 ${L('আনমিউট', 'Unmute')}` : `🔇 ${L('২৪ঘণ্টা মিউট', 'Mute 24h')}`}</button>
+      ${canBlockIp ? `<button type="button" class="danger sm" onclick="blockFailedIp('${esc(safeIp)}')">🚫 ${L('IP ব্লক', 'Block IP')}</button>` : ''}
+      ${acc ? `<button type="button" class="warn sm" onclick="toggleUserStatus('${aid}')">${st === 'active' ? `⛔ ${L('অ্যাকাউন্ট ব্লক', 'Block User')}` : `✅ ${L('আনব্লক', 'Unblock User')}`}</button>` : ''}
+      <button type="button" class="danger sm" onclick="forceLogoutSession('${cidEsc}',${uJson},${nJson})">📤 ${L('ফোর্স লগআউট', 'Force Logout')}</button>
+      ${acc ? `<button type="button" class="danger sm" onclick="deleteAccount('${aid}')">🗑️ ${L('অ্যাকাউন্ট ডিলিট', 'Delete Account')}</button>` : ''}
+    `;
+
+    $('saOuActionGroups').innerHTML = `
+      <div class="sa-online-action-group">
+        <h4>💬 ${L('যোগাযোগ ও ওয়ার্কস্পেস', 'Communication & Workspace')}</h4>
+        <div class="sa-online-action-btns">
+          <button type="button" class="secondary sm" onclick="closeModal('saOnlineUserModal');openDmModal(${uJson},${nJson})">💬 ${L('সরাসরি মেসেজ', 'Direct DM')}</button>
+          ${acc ? `<button type="button" class="secondary sm" onclick="closeModal('saOnlineUserModal');inspectUserWorkspace('${aid}')">🔍 ${L('ওয়ার্কস্পেস দেখুন', 'Inspect Data')}</button>` : ''}
+          ${acc ? `<button type="button" class="sm" onclick="closeModal('saOnlineUserModal');impersonateUser('${aid}')">👁️ ${L('অ্যাকাউন্টে প্রবেশ', 'Impersonate')}</button>` : ''}
+        </div>
+      </div>
+      <div class="sa-online-action-group">
+        <h4>💎 ${L('প্ল্যান, রোল ও ভেরিফিকেশন', 'Plan, Role & Verification')}</h4>
+        <div class="sa-online-action-btns">${manageBtns}</div>
+      </div>
+      <div class="sa-online-action-group" style="grid-column:1/-1">
+        <h4>🔐 ${L('নিরাপত্তা ও সেশন নিয়ন্ত্রণ', 'Security & Session Control')}</h4>
+        <div class="sa-online-action-btns">${securityBtns}</div>
+      </div>
+    `;
+  }
+};
+
+window.openSaOnlineUserModal = (clientId, username, accountId) => {
+  if (!isSuperAdmin() || !$('saOnlineUserModal')) return;
+  saActiveOnlineTarget = { clientId: String(clientId || ''), username: String(username || '').toLowerCase(), accountId: String(accountId || '') };
+  const session = findLiveSessionForTarget(clientId, username, accountId) || {
+    clientId: saActiveOnlineTarget.clientId || `http_${saActiveOnlineTarget.username}`,
+    accountId: saActiveOnlineTarget.accountId,
+    username: saActiveOnlineTarget.username,
+    name: saActiveOnlineTarget.username || 'User',
+    role: 'user',
+    ip: 'local',
+    device: 'Browser',
+    connectedAt: Date.now(),
+    lastSeen: Date.now(),
+    inVoice: false,
+    currentTab: 'dash',
+    connectionType: 'http'
+  };
+  renderSaOnlineUserModal(session);
+  $('saOnlineUserModal').style.display = 'flex';
+};
+
+window.refreshOpenSaOnlineModal = () => {
+  const modal = $('saOnlineUserModal');
+  if (!modal || modal.style.display !== 'flex' || !saActiveOnlineTarget) return;
+  const session = findLiveSessionForTarget(saActiveOnlineTarget.clientId, saActiveOnlineTarget.username, saActiveOnlineTarget.accountId);
+  if (session) renderSaOnlineUserModal(session);
+};
+
 window.loadLiveSessions = async (showToast = false) => {
   if (!isSuperAdmin()) return;
   try {
@@ -17348,23 +18425,14 @@ window.loadLiveSessions = async (showToast = false) => {
       throw err;
     }
     const sessions = Array.isArray(data.sessions) ? data.sessions : [];
+    saLiveSessionsCache = sessions;
+    saLiveSessionsLoadedOnce = true;
     const audit = Array.isArray(data.loginAudit) ? data.loginAudit : [];
     const failed = Array.isArray(data.failedLogins) ? data.failedLogins : [];
     const blockedIps = data.blockedIps && typeof data.blockedIps === 'object' ? data.blockedIps : {};
-    if ($('saSessionRows')) {
-      $('saSessionRows').innerHTML = sessions.map(s => {
-        const mins = Math.max(0, Math.round((Date.now() - num(s.connectedAt)) / 60000));
-        const isSelf = s.clientId === teamClientId || s.role === 'super_admin';
-        return `<tr>
-          <td><strong>${esc(s.name || 'User')}</strong><br><small class="muted">@${esc(s.username || 'guest')} · ${esc(translateStatus(s.role || 'user'))}</small></td>
-          <td>${esc(s.device || 'Browser')}</td>
-          <td><code>${esc(s.ip || 'local')}</code></td>
-          <td><small>${mins} ${L('মিনিট ধরে', 'min active')}</small></td>
-          <td>${s.inVoice ? `<span class="badge-success">🎙️ ${L('কথা বলছে', 'In Voice')}</span>` : '<span class="muted">—</span>'}</td>
-          <td>${isSelf ? `<span class="badge-admin">${L('বর্তমান সেশন', 'Current Session')}</span>` : `<button type="button" class="danger sm" onclick="forceLogoutSession('${esc(s.clientId)}','${esc(s.username)}','${esc(s.name)}')">📤 ${L('লগআউট', 'Logout')}</button>`}</td>
-        </tr>`;
-      }).join('') || `<tr><td colspan="6">${L('কোনো সক্রিয় সেশন পাওয়া যায়নি।', 'No active sessions found.')}</td></tr>`;
-    }
+    renderSaSessionRowsFromList(sessions);
+    renderSaOnlineBar();
+    refreshOpenSaOnlineModal();
     if ($('saLoginAuditRows')) {
       $('saLoginAuditRows').innerHTML = audit.map(a => `<tr><td><small>${esc(fmtTs(a.ts, a.time))}</small></td><td><strong>${esc(a.name)}</strong> <small class="muted">(@${esc(a.username)})</small></td><td><span class="badge-admin">${esc(translateStatus(a.role))}</span></td><td>${esc(a.device)}</td><td><code>${esc(a.ip)}</code></td></tr>`).join('') || `<tr><td colspan="5">${L('কোনো লগইন অডিট ইতিহাস নেই।', 'No login audit history.')}</td></tr>`;
     }
@@ -17383,6 +18451,7 @@ window.loadLiveSessions = async (showToast = false) => {
     }
     if (showToast) toast(L(`🌐 ${sessions.length}টি লাইভ সেশন রিফ্রেশ হয়েছে!`, `🌐 ${sessions.length} live sessions refreshed!`));
   } catch (err) {
+    renderSaOnlineBar();
     const isNetworkErr = !navigator.onLine || err?.name === 'TypeError' || /failed to fetch|network/i.test(String(err?.message || ''));
     if (err?.status === 404) {
       const actor = typeof getCurrentActor === 'function' ? getCurrentActor() : { name: activeAccount?.name || 'Admin', username: activeAccount?.username || 'admin', role: activeAccount?.role || 'super_admin' };
@@ -17422,6 +18491,14 @@ window.forceLogoutSession = async (clientId, targetUsername, displayName) => {
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || 'Error');
+    if (Array.isArray(d.sessions)) {
+      saLiveSessionsCache = d.sessions;
+      saLiveSessionsLoadedOnce = true;
+    }
+    if (saActiveOnlineTarget && targetUsername && saActiveOnlineTarget.username === String(targetUsername).toLowerCase()) {
+      closeModal('saOnlineUserModal');
+    }
+    renderSaOnlineBar();
     logActivity(L(`রিমোট ফোর্স লগআউট: ${displayName || targetUsername}`, `Remote force logout: ${displayName || targetUsername}`));
     toast(L(`📤 ${displayName || targetUsername} কে লগআউট করা হয়েছে!`, `📤 ${displayName || targetUsername} logged out!`));
     loadLiveSessions(false);
@@ -17440,6 +18517,12 @@ window.forceLogoutAllNonSuper = async () => {
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || 'Error');
+    if (Array.isArray(d.sessions)) {
+      saLiveSessionsCache = d.sessions;
+      saLiveSessionsLoadedOnce = true;
+    }
+    closeModal('saOnlineUserModal');
+    renderSaOnlineBar();
     logActivity(L(`গ্লোবাল ফোর্স লগআউট (${d.kicked || 0} সেশন)`, `Global force logout (${d.kicked || 0} sessions)`));
     toast(L(`📤 ${d.kicked || 0}টি সেশন রিমোট লগআউট করা হয়েছে!`, `📤 ${d.kicked || 0} sessions logged out remotely!`), 'warn');
     loadLiveSessions(false);
@@ -17447,6 +18530,7 @@ window.forceLogoutAllNonSuper = async () => {
     toast(err.message || L('ব্যর্থ হয়েছে', 'Failed'), 'error');
   }
 };
+window.forceLogoutAllUsers = () => window.forceLogoutAllNonSuper();
 
 // === SUPER ADMIN UPGRADES: FAILED LOGIN / IP BLOCK, BULK APPROVE, REVENUE/MRR, COUPONS, USAGE, RENEWAL REMIND ===
 window.blockFailedIp = async ip => {
@@ -17983,7 +19067,7 @@ window.renderSuperAdminPowerGuide = () => {
   const grid = $('saPowerGuideGrid');
   if (!grid) return;
   const guides = [
-    { icon: '👥', title: L('১. ইউজার ও পারমিশন টেমপ্লেট', '1. Users & Permission Templates'), bullets: [L('নতুন স্টাফ/অ্যাডমিন/ইউজার তৈরি ও মেয়াদ (+৩০ দিন) নিয়ন্ত্রণ', 'Create staff/admin/users & manage expiry (+30d)'), L('এক ক্লিকে পুরোনো স্টাফের পারমিশন কপি (🧬 Clone Template)', '1-click permission cloning (🧬 Clone Template)'), L('👁️ ইমপারসনেট প্রিভিউ দিয়ে যেকোনো ইউজারের অ্যাকাউন্ট সরাসরি দেখা', '👁️ Impersonate preview any user account'), L('বাল্ক সিলেকশন করে একসাথে Active, ভেরিফাইড বা Suspend', 'Bulk select to Activate, Verify or Suspend')], btn: L('ইউজার ট্যাবে যান', 'Go to Users Tab'), act: "switchAdminSubTab('users')" },
+    { icon: '👥', title: L('১. ইউজার ও পারমিশন টেমপ্লেট', '1. Users & Permission Templates'), bullets: [L('নতুন স্টাফ/অ্যাডমিন/ইউজার তৈরি ও মেয়াদ (+৩০ দিন) নিয়ন্ত্রণ', 'Create staff/admin/users & manage expiry (+30d)'), L('এক ক্লিকে পুরোনো স্টাফের পারমিশন কপি (🧬 টেমপ্লেট ক্লোন)', '1-click permission cloning (🧬 Clone Template)'), L('👁️ ইমপারসনেট প্রিভিউ দিয়ে যেকোনো ইউজারের অ্যাকাউন্ট সরাসরি দেখা', '👁️ Impersonate preview any user account'), L('বাল্ক সিলেকশন করে একসাথে সক্রিয়, ভেরিফাইড বা ব্লক', 'Bulk select to Activate, Verify or Suspend')], btn: L('ইউজার ট্যাবে যান', 'Go to Users Tab'), act: "switchAdminSubTab('users')" },
     { icon: '🌐', title: L('২. লাইভ IP/ডিভাইস ও রিমোট লগআউট', '2. Live IPs, Devices & Remote Logout'), bullets: [L('কে কোন ডিভাইস (Android/Windows/Chrome) ও IP থেকে লগইনে আছে দেখা', 'Monitor active devices & IP addresses live'), L('সন্দেহজনক বা পুরোনো কর্মীর সেশন ১ ক্লিকে সাথে সাথে ফোর্স লগআউট', '1-click force logout any user session'), L('জরুরি প্রয়োজনে সব স্টাফ/ইউজারকে এক ক্লিকে লগআউট', 'Emergency force-logout all non-admin sessions'), L('সর্বশেষ লগইন IP ইতিহাস অডিট ট্র্যাক', 'Recent login IP audit log')], btn: L('লাইভ সেশন দেখুন', 'View Live Sessions'), act: "switchAdminSubTab('sessions')" },
     { icon: '🔐', title: L('৩. মেকার-চেকার ও মেনু লক ম্যাট্রিক্স', '3. Maker-Checker & Menu Lock Matrix'), bullets: [L('দৈনিক ডলার রেট, কার্ড ডিপোজিট/ট্রান্সফার/রিফান্ড ও ওয়ালেট ট্রান্সফারে ২-ধাপের লক', '2-step approval lock on rates, cards & wallet transfers'), L('স্টাফ সাবমিট করলে মূল হিসাব বদলাবে না যতক্ষণ না আপনি ✓ অনুমোদন দেন', 'Staff submissions stay queued until Super Admin approves'), L('রোল-ভিত্তিক সাইডবার ম্যাট্রিক্স দিয়ে Staff/User/Admin-এর যেকোনো পেজ লুকানো', 'Hide any sidebar tab per role via visibility matrix'), L('২৪-ঘণ্টা এডিট লক, লস-ব্লক ও মাস্টার PIN সিকিউরিটি', '24h edit lock, loss-block & master PIN security')], btn: L('শর্তাবলি ও মেনু লক', 'Rules & Menu Locks'), act: "switchAdminSubTab('rules')" },
     { icon: '🕵️', title: L('৪. ডিপ রিস্ক অডিট ও এক্সিকিউটিভ PDF', '4. Deep Risk Audit & Executive PDF'), bullets: [L('১ ক্লিকে বকেয়া সীমা অতিক্রম, লস ক্যাম্পেইন ও নেগেটিভ কার্ড/ওয়ালেট শনাক্ত', '1-click scan for due limits, loss campaigns & negative balances'), L('সাপ্তাহিক/মাসিক এক্সিকিউটিভ প্রফিট ও স্টাফ পারফরম্যান্স PDF/PNG রিপোর্ট', 'Weekly/monthly executive profit & staff PDF/PNG reports'), L('ডিলিট করা ডেটা রিসাইকেল বিন থেকে রিস্টোর বা মাস্টার ফুল ব্যাকআপ', 'Restore deleted records or export full master backup')], btn: L('📊 এক্সিকিউটিভ PDF খুলুন', '📊 Open Executive PDF'), act: 'openExecReportModal()' },
@@ -19099,7 +20183,6 @@ function renderAiGuideMessages() {
 
 window.openAiGuideModal = () => {
   if (!checkTrialFeatureLimit('ai')) return;
-  if (typeof collapseAllSideFolders === 'function') collapseAllSideFolders();
   toggleMobileMenu(false);
   if (!aiGuideHistory.length) loadAiGuideHistory();
   renderAiGuideMessages();
@@ -20351,6 +21434,7 @@ window.resetUser2fa = async userId => {
     if (idx !== -1 && d.account) { accs[idx] = { ...accs[idx], ...d.account }; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs)); }
     logActivity(L(`🔓 ইউজারের 2FA রিসেট: ${d.account?.username || userId}`, `🔓 Reset user 2FA: ${d.account?.username || userId}`));
     renderAdminPanel();
+    if (typeof refreshOpenSaOnlineModal === 'function') refreshOpenSaOnlineModal();
     toast(L('🔓 ইউজারের 2FA সফলভাবে রিসেট হয়েছে', '🔓 User 2FA reset successfully'));
   } catch (_) {
     toast(L('সার্ভার সংযোগে সমস্যা হয়েছে', 'Server connection failed'), 'error');
@@ -20905,6 +21989,7 @@ window.toggleUserContactVerified = async (userId, channel, nextVerified) => {
     }
     updateHeaderAndProfile();
     renderAdminPanel();
+    if (typeof refreshOpenSaOnlineModal === 'function') refreshOpenSaOnlineModal();
     toast(nextVerified
       ? (channel === 'email' ? L('📧 ইমেইল ভেরিফাইড করা হয়েছে', '📧 Email marked verified') : L('📱 মোবাইল ভেরিফাইড করা হয়েছে', '📱 Phone marked verified'))
       : L('ভেরিফিকেশন বাতিল করা হয়েছে', 'Verification removed'), nextVerified ? 'success' : 'warn');
@@ -21328,7 +22413,7 @@ window.syncSaModeUi = (preserveMode = false) => {
   if ($('saPfSystemLbl')) $('saPfSystemLbl').textContent = L('সিস্টেম ও রেকর্ড', 'System & Records');
   if ($('saPlatFootBtn')) {
     const sp = $('saPlatFootBtn').querySelector('span');
-    if (sp) sp.textContent = L('💼 আমার কাজের এজেন্সি (Part 2)', '💼 My Work Agency (Part 2)');
+    if (sp) sp.textContent = L('💼 আমার কাজের এজেন্সি (পার্ট ২)', '💼 My Work Agency (Part 2)');
   }
   const mobBtn = $('saMobileModeBtn');
   if (mobBtn) {
@@ -21508,17 +22593,20 @@ window.openSaPlatformTab = subTab => {
   saActivePlatformSubTab = String(subTab || 'overview');
   try { localStorage.setItem(SA_MODE_STORAGE_KEY, 'platform'); } catch (_) {}
   document.body.setAttribute('data-sa-mode', 'platform');
+  const activeSaBtn = document.querySelector('#saPlatformNav button[data-sa-sub="' + saActivePlatformSubTab + '"]');
+  const parentSaFolder = activeSaBtn?.closest('.sa-plat-folder');
+  if (parentSaFolder) parentSaFolder.classList.add('open');
   const adminSec = $('adminPanel');
   if (adminSec && !adminSec.classList.contains('active')) {
     activateMainSection('adminPanel', { saMode: 'platform', bypassHiddenCheck: true });
   } else {
-    collapseAllSideFolders();
     resetSideMenuFilter();
     if (typeof switchAdminSubTab === 'function') switchAdminSubTab(saActivePlatformSubTab);
     const mainEl = document.querySelector('main');
     if (mainEl) { try { mainEl.scrollTo({ top: 0, behavior: 'smooth' }); } catch (_) { mainEl.scrollTop = 0; } }
     syncSaModeUi(true);
     toggleMobileMenu(false);
+    if (typeof emitActiveTabSync === 'function') emitActiveTabSync();
   }
 };
 
@@ -21535,6 +22623,7 @@ if (typeof _origSwitchAdminSubTab === 'function') {
     saActivePlatformSubTab = tabName || 'overview';
     _origSwitchAdminSubTab(tabName);
     syncSaModeUi(true);
+    if (typeof emitActiveTabSync === 'function') emitActiveTabSync();
   };
 }
 
@@ -21545,7 +22634,7 @@ function getAgencyTeamScopeMeta() {
       canAdminRole: isSuperAdmin(),
       scopeTitle: L('🛡️ আমার নিজস্ব অফিস টিম (Master Office Sub-Accounts)', '🛡️ Master Office Team & Staff Accounts'),
       scopeSub: isSuperAdmin()
-        ? L('এখানে আপনি আপনার নিজের অফিসের জন্য আলাদা Master Admin বা অফিসার/স্টাফ অ্যাকাউন্ট তৈরি করতে পারবেন — তারা শুধু আপনার নিজের এজেন্সির কাজ দেখবে, সফটওয়্যার কন্ট্রোল (Part 1) দেখবে না।', 'Create Master Admins or Staff for your own agency office — they only access your work workspace and never touch Platform Control (Part 1).')
+        ? L('এখানে আপনি আপনার নিজের অফিসের জন্য আলাদা মাস্টার অ্যাডমিন বা অফিসার/স্টাফ অ্যাকাউন্ট তৈরি করতে পারবেন — তারা শুধু আপনার নিজের এজেন্সির কাজ দেখবে, সফটওয়্যার কন্ট্রোল (পার্ট ১) দেখবে না।', 'Create Master Admins or Staff for your own agency office — they only access your work workspace and never touch Platform Control (Part 1).')
         : L('এখানে আপনি মাস্টার অফিসের জন্য অফিসার/স্টাফ অ্যাকাউন্ট তৈরি ও পরিচালনা করতে পারবেন।', 'Create and manage Office Staff accounts for your Master Agency workspace.')
     };
   }

@@ -161,6 +161,7 @@ interface CommunityNotification {
   fromName: string;
   fromUsername: string;
   postId?: string;
+  meta?: Record<string, unknown>;
   read: boolean;
   ts: number;
   time: string;
@@ -2569,6 +2570,7 @@ async function startServer() {
   app.use(express.json({ limit: "8mb" }));
   let broadcastCommunity = () => {};
   let broadcastTeamEvent = (_payload: Record<string, unknown>) => {};
+  let broadcastTeamEventToSuperAdmins = (_payload: Record<string, unknown>) => {};
 
   app.get("/api/health", (_req, res) => {
     res.json({
@@ -2761,11 +2763,82 @@ async function startServer() {
     });
   });
 
+  interface HttpActiveSession {
+    clientId: string;
+    userId: string;
+    username: string;
+    name: string;
+    role: string;
+    ip: string;
+    device: string;
+    connectedAt: number;
+    lastSeen: number;
+    currentTab: string;
+  }
+  const httpActiveSessions = new Map<string, HttpActiveSession>();
+  const HTTP_SESSION_TTL_MS = 95000;
+  let broadcastLiveSessionsToAdmins: (immediate?: boolean) => void = () => {};
+
+  function recordActiveHttpSession(req: express.Request, claims: AuthSessionClaims, currentTab?: string): void {
+    const uname = String(claims.username || "").trim().toLowerCase();
+    if (!uname) return;
+    const now = Date.now();
+    const prev = httpActiveSessions.get(uname);
+    const cleanTab = typeof currentTab === "string" && currentTab.trim()
+      ? currentTab.trim().slice(0, 48)
+      : (prev?.currentTab || "dash");
+    const acc = workspaceStore.accounts.find((a) => a.id === claims.id || a.username === uname);
+    httpActiveSessions.set(uname, {
+      clientId: prev?.clientId || `http_${uname}`,
+      userId: String(claims.id || acc?.id || ""),
+      username: uname,
+      name: String(acc?.name || claims.name || uname).slice(0, 60),
+      role: String(acc?.role || claims.role || "user"),
+      ip: extractClientIp(req),
+      device: parseDeviceLabel(String(req.headers["user-agent"] || "")),
+      connectedAt: prev?.connectedAt || now,
+      lastSeen: now,
+      currentTab: cleanTab,
+    });
+  }
+
+  app.post("/api/sessions/ping", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ ok: false, forceLogout: true, error: tSrv(lang, "সেশন অনুমোদিত নয়।", "Session unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      const uname = String(claims.username || "").toLowerCase();
+      if (uname) httpActiveSessions.delete(uname);
+      broadcastLiveSessionsToAdmins(true);
+      res.status(activeCheck.status).json({
+        ok: false,
+        error: activeCheck.error,
+        forceLogout: true,
+        subscriptionExpired: Boolean(activeCheck.subscriptionExpired),
+        account: activeCheck.account,
+      });
+      return;
+    }
+    const tab = typeof req.body?.currentTab === "string" ? req.body.currentTab : undefined;
+    recordActiveHttpSession(req, claims, tab);
+    broadcastLiveSessionsToAdmins(false);
+    res.json({ ok: true, ts: Date.now() });
+  });
+
   app.post("/api/auth/logout", (req, res) => {
     const lang = reqLang(req);
     if (!isSameOriginCookieRequest(req)) {
       res.status(403).json({ ok: false, error: tSrv(lang, "অনুমোদিত নয়।", "Forbidden.") });
       return;
+    }
+    const claims = extractBearer(req);
+    if (claims?.username) {
+      httpActiveSessions.delete(String(claims.username).toLowerCase());
+      broadcastLiveSessionsToAdmins(true);
     }
     clearRememberCookie(req, res);
     res.json({ ok: true });
@@ -3255,6 +3328,15 @@ async function startServer() {
       workspaceStore.saasReferrals = workspaceStore.saasReferrals.slice(0, 400);
     }
     persistWorkspaceStore();
+    notifySuperAdminsNewSignup(newAcc, status === "pending", policy);
+    broadcastCommunity();
+    broadcastTeamEventToSuperAdmins({
+      type: "new_user_signup",
+      account: sanitizeAccountForClient(newAcc),
+      pending: status === "pending",
+      signupPolicy: policy,
+    });
+    void sendNewSignupAdminEmailAlert(newAcc, status === "pending").catch(() => {});
 
     if (status === "pending") {
       res.json({ ok: true, pending: true, account: sanitizeAccountForClient(newAcc), subscriptionConfig: workspaceStore.subscriptionConfig });
@@ -3418,6 +3500,7 @@ async function startServer() {
       });
       return;
     }
+    recordActiveHttpSession(req, claims);
     const wKey = workspaceKeyForClaims(claims);
     const selfAcc = activeCheck.acc;
     const isSuper = claims.role === "super_admin" || claims.id === "legacy-super-admin";
@@ -3464,6 +3547,7 @@ async function startServer() {
       });
       return;
     }
+    recordActiveHttpSession(req, claims);
     const wKey = workspaceKeyForClaims(claims);
     const incomingDb = req.body?.db;
     if (incomingDb && typeof incomingDb === "object") {
@@ -3603,7 +3687,7 @@ async function startServer() {
   }
 
   function notifySuperAdminsSubscription(text: string, acc: ServerAccount, reqId: string, markRead = false) {
-    const superTargets = new Set<string>(["admin"]);
+    const superTargets = new Set<string>(["admin", getSuperAdminUsername()]);
     workspaceStore.accounts.forEach((a) => {
       if (a.role === "super_admin" && a.username) superTargets.add(a.username.toLowerCase());
     });
@@ -3625,6 +3709,96 @@ async function startServer() {
     });
     communityStore.notifications = communityStore.notifications.slice(0, 200);
     persistCommunityStore();
+  }
+
+  function notifySuperAdminsNewSignup(acc: ServerAccount, pending: boolean, signupPolicy: string) {
+    const superTargets = new Set<string>(["admin", getSuperAdminUsername()]);
+    workspaceStore.accounts.forEach((a) => {
+      if (a.role === "super_admin" && a.username) superTargets.add(a.username.toLowerCase());
+    });
+    const tStr = fmtSrvTime("en");
+    const planTag = acc.plan || "Trial";
+    const text = pending
+      ? `🆕 New account (Pending Approval): ${acc.name} (@${acc.username}) · ${acc.phone || acc.email}`
+      : `🆕 New user registered: ${acc.name} (@${acc.username}) · ${planTag}${acc.emailVerified ? " · Verified Email" : ""}`;
+    superTargets.forEach((toUser) => {
+      if (toUser === acc.username.toLowerCase()) return;
+      communityStore.notifications.unshift({
+        id: `regn_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        toUsername: toUser,
+        kind: "new_user_signup",
+        text: text.slice(0, 180),
+        fromName: acc.name,
+        fromUsername: acc.username,
+        postId: acc.id,
+        meta: {
+          pending,
+          plan: planTag,
+          email: acc.email,
+          phone: acc.phone,
+          emailVerified: Boolean(acc.emailVerified),
+          referredByCode: acc.referredByCode || "",
+          signupPolicy,
+        },
+        read: false,
+        ts: Date.now(),
+        time: tStr,
+      });
+    });
+    communityStore.notifications = communityStore.notifications.slice(0, 200);
+    persistCommunityStore();
+  }
+
+  async function sendNewSignupAdminEmailAlert(acc: ServerAccount, pending: boolean): Promise<void> {
+    if (!isEmailVerificationConfigured()) return;
+    const rawProfileEmail = String(workspaceStore.adminProfile?.email || "").trim().toLowerCase();
+    const fallbackAlert = String(process.env.ADMIN_ALERT_EMAIL || process.env.GMAIL_USER || "").trim().toLowerCase();
+    const targetEmail = rawProfileEmail && rawProfileEmail !== "admin@example.com"
+      ? rawProfileEmail
+      : fallbackAlert;
+    if (!targetEmail || targetEmail === "admin@example.com" || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(targetEmail)) {
+      return;
+    }
+    const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const appTitle = getAppBrandTitle("bn");
+    const safeTitle = escHtml(appTitle);
+    const statusLabel = pending ? "Pending Approval (অনুমোদন বাকি)" : `Active (${escHtml(acc.plan || "Trial")})`;
+    const subject = pending
+      ? `🆕 [Approval Needed] নতুন অ্যাকাউন্ট: ${acc.name} (@${acc.username}) — ${appTitle}`
+      : `🆕 নতুন অ্যাকাউন্ট তৈরি হয়েছে: ${acc.name} (@${acc.username}) — ${appTitle}`;
+    const textBody = [
+      `${appTitle} — New User Registration Alert`,
+      `Name: ${acc.name}`,
+      `Username: @${acc.username}`,
+      `Email: ${acc.email} (${acc.emailVerified ? "Verified" : "Unverified"})`,
+      `Phone: ${acc.phone}`,
+      `Status / Plan: ${pending ? "Pending Approval" : `Active - ${acc.plan || "Trial"}`}`,
+      acc.expiryDate ? `Expiry: ${acc.expiryDate}` : "",
+      acc.referredByCode ? `Referral Code Used: ${acc.referredByCode}` : "",
+      `Time: ${fmtSrvTime("en")}`,
+    ].filter(Boolean).join("\n");
+    const html = `
+      <div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;padding:20px;background:#f8fafc;border-radius:14px;border:1px solid #e2e8f0;color:#0f172a">
+        <div style="font-size:13px;font-weight:700;color:#3157e8;margin-bottom:6px">${safeTitle} · Super Admin Alert</div>
+        <h2 style="margin:0 0 12px;font-size:18px;color:#0f172a">${pending ? "⏳ নতুন অ্যাকাউন্ট অনুমোদনের অপেক্ষায়" : "🆕 নতুন ইউজার অ্যাকাউন্ট তৈরি হয়েছে"}</h2>
+        <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:14px;font-size:13px;line-height:1.7">
+          <div><strong>নাম / Name:</strong> ${escHtml(acc.name)}</div>
+          <div><strong>ইউজারনেম / Username:</strong> @${escHtml(acc.username)}</div>
+          <div><strong>ইমেইল / Email:</strong> ${escHtml(acc.email)} ${acc.emailVerified ? "✅ Verified" : ""}</div>
+          <div><strong>মোবাইল / Phone:</strong> ${escHtml(acc.phone)}</div>
+          <div><strong>প্ল্যান ও স্ট্যাটাস:</strong> ${statusLabel}${acc.expiryDate ? ` · মেয়াদ: ${escHtml(acc.expiryDate)}` : ""}</div>
+          ${acc.referredByCode ? `<div><strong>রেফারেল কোড:</strong> ${escHtml(acc.referredByCode)}</div>` : ""}
+        </div>
+        <p style="margin:12px 0 0;font-size:12px;color:#64748b">অ্যাডমিন প্যানেলের "ইউজার ও প্ল্যান" ট্যাব থেকে অ্যাকাউন্টটি দেখতে ও পরিচালনা করতে পারবেন।</p>
+      </div>
+    `;
+    await sendServerEmail({
+      toEmail: targetEmail,
+      subject,
+      textBody,
+      html,
+      lang: "bn",
+    });
   }
 
   function tryAutoActivateFromVerifiedPayment(whItem: WebhookPaymentItem, explicitHints?: { username?: string; userId?: string; planKey?: string; subscriptionRequestId?: string }): { matched: boolean; request?: SubscriptionRequest; account?: ServerAccount } {
@@ -4313,6 +4487,7 @@ async function startServer() {
       res.status(401).json({ error: tSrv(lang, "অনুমতি নেই।", "Unauthorized.") });
       return;
     }
+    recordActiveHttpSession(req, claims);
     const isSuper = claims.role === "super_admin" || claims.id === "legacy-super-admin";
     const selfAcc = workspaceStore.accounts.find((a) => a.id === claims.id);
     const ownerId = selfAcc?.ownerAccountId || claims.id;
@@ -4469,8 +4644,10 @@ async function startServer() {
     });
     if (updated.status !== "active") {
       revokeUserRememberSessions({ userId: updated.id });
+      httpActiveSessions.delete(updated.username.toLowerCase());
     }
     persistWorkspaceStore();
+    broadcastLiveSessionsToAdmins(true);
     res.json({ ok: true, account: sanitizeAccountForClient(updated) });
   });
 
@@ -4482,12 +4659,15 @@ async function startServer() {
       return;
     }
     const id = String(req.body?.id || "");
-    const childIds = workspaceStore.accounts.filter((a) => a.ownerAccountId === id).map((a) => a.id);
+    const deletedAccs = workspaceStore.accounts.filter((a) => a.id === id || a.ownerAccountId === id);
+    const childIds = deletedAccs.filter((a) => a.ownerAccountId === id).map((a) => a.id);
     workspaceStore.accounts = workspaceStore.accounts.filter((a) => a.id !== id && a.ownerAccountId !== id);
     workspaceStore.subscriptionRequests = workspaceStore.subscriptionRequests.filter((r) => r.userId !== id);
     revokeUserRememberSessions({ userId: id });
     childIds.forEach((cid) => revokeUserRememberSessions({ userId: cid }));
+    deletedAccs.forEach((acc) => httpActiveSessions.delete(acc.username.toLowerCase()));
     persistWorkspaceStore();
+    broadcastLiveSessionsToAdmins(true);
     res.json({ ok: true, removedSubAccounts: childIds.length });
   });
 
@@ -6974,6 +7154,7 @@ async function startServer() {
       res.status(activeCheck.status).json(activeCheck);
       return;
     }
+    recordActiveHttpSession(req, claims);
     res.json(communityStore);
   });
 
@@ -7524,6 +7705,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
       res.status(activeCheck.status).json(activeCheck);
       return;
     }
+    recordActiveHttpSession(req, claims);
     const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
     const action = typeof body.action === "string" ? body.action : "";
     const actor = (body.actor && typeof body.actor === "object" ? body.actor : {}) as Record<string, unknown>;
@@ -8194,8 +8376,11 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
     }
 
     if (action === "mark_feed_notifs_read") {
+      const saUser = getSuperAdminUsername();
       communityStore.notifications.forEach((n) => {
-        if (n.toUsername === actorUsername) n.read = true;
+        if (n.toUsername === actorUsername || (isActorSuper && (n.toUsername === "admin" || n.toUsername === saUser))) {
+          n.read = true;
+        }
       });
       persistCommunityStore();
       broadcastCommunity();
@@ -8290,6 +8475,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
       res.status(403).json({ error: tSrv(lang, "শুধু সুপার অ্যাডমিন সেশন তালিকা দেখতে পারবেন।", "Only Super Admin can view active sessions.") });
       return;
     }
+    recordActiveHttpSession(req, claims);
     const now = Date.now();
     const activeBlocked: Record<string, { until: number; reason: string; by: string; ts: number }> = {};
     Object.entries(communityStore.moderation.blockedIps || {}).forEach(([ip, info]) => {
@@ -8363,18 +8549,29 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
     if (targetUsername && targetUsername !== "admin") {
       communityStore.moderation.revokedUsers[targetUsername] = now;
       revokeUserRememberSessions({ username: targetUsername });
+      httpActiveSessions.delete(targetUsername);
+    }
+    if (clientId && clientId.startsWith("http_")) {
+      const httpUname = clientId.slice(5).toLowerCase();
+      if (httpUname && httpUname !== "admin") {
+        communityStore.moderation.revokedUsers[httpUname] = now;
+        revokeUserRememberSessions({ username: httpUname });
+        httpActiveSessions.delete(httpUname);
+      }
     }
     if (excludeAdmin) {
       getLiveSessionsSnapshot().forEach((s) => {
         const u = String(s.username || "").toLowerCase();
         if (u && u !== "admin" && s.role !== "super_admin") {
           communityStore.moderation.revokedUsers[u] = now;
+          httpActiveSessions.delete(u);
         }
       });
       revokeUserRememberSessions({ excludeAdmin: true });
     }
     const kicked = forceLogoutMatchingPeers({ clientId, targetUsername, excludeAdmin, reason });
     persistCommunityStore();
+    broadcastLiveSessionsToAdmins(true);
     res.json({ ok: true, kicked, sessions: getLiveSessionsSnapshot() });
   });
 
@@ -8451,6 +8648,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
 
   interface RoomPeer {
     clientId: string;
+    userId?: string;
     name: string;
     username: string;
     role: string;
@@ -8463,6 +8661,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
     inVoice: boolean;
     muted: boolean;
     lastSpeakTs: number;
+    currentTab?: string;
   }
   const teamPeers = new Map<WebSocket, RoomPeer>();
 
@@ -8476,18 +8675,135 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
       muted: p.muted,
     }));
 
-  getLiveSessionsSnapshot = () =>
-    Array.from(teamPeers.values()).map((p) => ({
-      clientId: p.clientId,
-      name: p.name,
-      username: p.username,
-      role: p.role,
-      ip: p.ip,
-      device: p.device,
-      connectedAt: p.connectedAt,
-      lastSeen: p.lastSeen,
-      inVoice: p.inVoice,
-    }));
+  function enrichSessionWithAccountMeta(item: {
+    clientId: string;
+    userId?: string;
+    name: string;
+    username: string;
+    role: string;
+    ip: string;
+    device: string;
+    connectedAt: number;
+    lastSeen: number;
+    inVoice: boolean;
+    currentTab?: string;
+    connectionType: "ws" | "http";
+  }): Record<string, unknown> {
+    const uname = String(item.username || "").trim().toLowerCase();
+    const isLegacySa = item.role === "super_admin" || item.userId === "legacy-super-admin" || isSuperAdminReservedUsername(uname);
+    const acc = !isLegacySa
+      ? workspaceStore.accounts.find((a) => (item.userId && a.id === item.userId) || (uname && a.username.toLowerCase() === uname))
+      : undefined;
+    const verifiedSet = new Set((communityStore.moderation.verifiedUsers || []).map((u) => String(u).toLowerCase()));
+    return {
+      clientId: item.clientId,
+      accountId: isLegacySa ? "legacy-super-admin" : (acc?.id || item.userId || ""),
+      name: acc?.name || item.name || "User",
+      username: uname,
+      role: acc?.role || item.role || "user",
+      ip: item.ip || "local",
+      device: item.device || "Browser",
+      connectedAt: item.connectedAt,
+      lastSeen: item.lastSeen,
+      inVoice: item.inVoice,
+      currentTab: item.currentTab || "dash",
+      connectionType: item.connectionType,
+      isOnline: true,
+      plan: isLegacySa ? "Lifetime" : (acc?.plan || "Trial"),
+      expiryDate: isLegacySa ? "" : (acc?.expiryDate || ""),
+      subscriptionBypass: isLegacySa ? true : Boolean(acc?.subscriptionBypass),
+      status: isLegacySa ? "active" : (acc?.status || "active"),
+      emailVerified: isLegacySa ? Boolean(workspaceStore.superAdminMeta?.adminEmailVerified) : Boolean(acc?.emailVerified),
+      phoneVerified: isLegacySa ? Boolean(workspaceStore.superAdminMeta?.adminPhoneVerified) : Boolean(acc?.phoneVerified),
+      twoFactorEnabled: Boolean(acc?.twoFactor?.enabled),
+      communityVerified: Boolean(uname && verifiedSet.has(uname)),
+    };
+  }
+
+  getLiveSessionsSnapshot = () => {
+    const now = Date.now();
+    const list: Record<string, unknown>[] = [];
+    const seenWsUsernames = new Set<string>();
+    Array.from(teamPeers.values()).forEach((p) => {
+      const uname = String(p.username || "").trim().toLowerCase();
+      if (uname) seenWsUsernames.add(uname);
+      const httpRec = uname ? httpActiveSessions.get(uname) : undefined;
+      list.push(enrichSessionWithAccountMeta({
+        clientId: p.clientId,
+        userId: p.userId || httpRec?.userId || "",
+        name: p.name,
+        username: uname,
+        role: p.role,
+        ip: p.ip,
+        device: p.device,
+        connectedAt: p.connectedAt,
+        lastSeen: Math.max(p.lastSeen, httpRec?.lastSeen || 0),
+        inVoice: p.inVoice,
+        currentTab: p.currentTab || httpRec?.currentTab || "dash",
+        connectionType: "ws",
+      }));
+    });
+    for (const [uname, hs] of httpActiveSessions.entries()) {
+      if (now - hs.lastSeen > HTTP_SESSION_TTL_MS) {
+        httpActiveSessions.delete(uname);
+        continue;
+      }
+      if (seenWsUsernames.has(uname)) continue;
+      list.push(enrichSessionWithAccountMeta({
+        clientId: hs.clientId,
+        userId: hs.userId,
+        name: hs.name,
+        username: hs.username,
+        role: hs.role,
+        ip: hs.ip,
+        device: hs.device,
+        connectedAt: hs.connectedAt,
+        lastSeen: hs.lastSeen,
+        inVoice: false,
+        currentTab: hs.currentTab || "dash",
+        connectionType: "http",
+      }));
+    }
+    return list;
+  };
+
+  let sessionsBroadcastTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastSessionsBroadcastAt = 0;
+  const emitSessionsSnapshotToAdmins = () => {
+    lastSessionsBroadcastAt = Date.now();
+    const adminSockets: WebSocket[] = [];
+    teamPeers.forEach((p, client) => {
+      if (p.role === "super_admin" && client.readyState === WebSocket.OPEN) {
+        adminSockets.push(client);
+      }
+    });
+    if (!adminSockets.length) return;
+    const raw = JSON.stringify({ type: "sessions_update", sessions: getLiveSessionsSnapshot() });
+    adminSockets.forEach((client) => {
+      try { client.send(raw); } catch { /* ignore */ }
+    });
+  };
+  broadcastLiveSessionsToAdmins = (immediate = false) => {
+    if (immediate) {
+      if (sessionsBroadcastTimer) {
+        clearTimeout(sessionsBroadcastTimer);
+        sessionsBroadcastTimer = null;
+      }
+      emitSessionsSnapshotToAdmins();
+      return;
+    }
+    const elapsed = Date.now() - lastSessionsBroadcastAt;
+    if (elapsed >= 1500) {
+      emitSessionsSnapshotToAdmins();
+      return;
+    }
+    if (!sessionsBroadcastTimer) {
+      sessionsBroadcastTimer = setTimeout(() => {
+        sessionsBroadcastTimer = null;
+        emitSessionsSnapshotToAdmins();
+      }, Math.max(250, 1500 - elapsed));
+    }
+  };
 
   forceLogoutMatchingPeers = ({ clientId, targetUsername, excludeAdmin, reason }) => {
     let kicked = 0;
@@ -8525,6 +8841,14 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
   broadcastTeamEvent = (payload: Record<string, unknown>) => {
     broadcastTeamJson(payload);
   };
+  broadcastTeamEventToSuperAdmins = (payload: Record<string, unknown>) => {
+    const raw = JSON.stringify(payload);
+    teamPeers.forEach((p, clientWs) => {
+      if ((p.role === "super_admin" || isSuperAdminReservedUsername(p.username)) && clientWs.readyState === WebSocket.OPEN) {
+        try { clientWs.send(raw); } catch { /* ignore */ }
+      }
+    });
+  };
 
   wssTeamRoom.on("connection", (ws, request) => {
     const nowInit = Date.now();
@@ -8532,6 +8856,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
     const device = parseDeviceLabel(String(request.headers["user-agent"] || ""));
     const peer: RoomPeer = {
       clientId: `peer_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      userId: "",
       name: "User",
       username: "",
       role: "user",
@@ -8544,6 +8869,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
       inVoice: false,
       muted: false,
       lastSpeakTs: 0,
+      currentTab: "dash",
     };
     teamPeers.set(ws, peer);
 
@@ -8568,6 +8894,9 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
       if (msg.lang !== undefined) peer.lang = normalizeAppLang(msg.lang);
 
       if (msg.type === "heartbeat") {
+        if (typeof msg.currentTab === "string" && msg.currentTab.trim()) {
+          peer.currentTab = msg.currentTab.trim().slice(0, 48);
+        }
         const revTs = peer.username ? Number(communityStore.moderation.revokedUsers[peer.username] || 0) : 0;
         if (revTs > 0 && peer.loginTs <= revTs && peer.role !== "super_admin") {
           ws.send(JSON.stringify({ type: "force_logout", reason: tSrv(peer.lang, "সুপার অ্যাডমিন আপনার সেশন লগআউট করেছেন।", "Super Admin logged out your session.") }));
@@ -8586,10 +8915,14 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
           return;
         }
         const prevUser = peer.username;
+        peer.userId = String(msg.userId || "").trim().slice(0, 80);
         peer.name = String(msg.name || "User").slice(0, 50);
         peer.username = uName;
         peer.role = uRole;
         peer.loginTs = loginTs;
+        if (typeof msg.currentTab === "string" && msg.currentTab.trim()) {
+          peer.currentTab = msg.currentTab.trim().slice(0, 48);
+        }
         if (uName && uName !== prevUser) {
           communityStore.moderation.loginAudit.unshift({
             id: `aud_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
@@ -8605,6 +8938,18 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
           persistCommunityStore();
         }
         broadcastTeamJson({ type: "peers_update", peers: getPublicPeerList() });
+        if (peer.role === "super_admin" && ws.readyState === WebSocket.OPEN) {
+          try { ws.send(JSON.stringify({ type: "sessions_update", sessions: getLiveSessionsSnapshot() })); } catch { /* ignore */ }
+        }
+        broadcastLiveSessionsToAdmins(true);
+        return;
+      }
+
+      if (msg.type === "tab_change") {
+        if (typeof msg.currentTab === "string" && msg.currentTab.trim()) {
+          peer.currentTab = msg.currentTab.trim().slice(0, 48);
+          broadcastLiveSessionsToAdmins(false);
+        }
         return;
       }
 
@@ -8615,6 +8960,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
         peer.inVoice = true;
         peer.muted = Boolean(msg.muted);
         broadcastTeamJson({ type: "peers_update", peers: getPublicPeerList() });
+        broadcastLiveSessionsToAdmins(false);
         return;
       }
 
@@ -8622,6 +8968,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
         peer.inVoice = false;
         peer.muted = false;
         broadcastTeamJson({ type: "peers_update", peers: getPublicPeerList() });
+        broadcastLiveSessionsToAdmins(false);
         return;
       }
 
@@ -8662,11 +9009,13 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
     ws.on("close", () => {
       teamPeers.delete(ws);
       broadcastTeamJson({ type: "peers_update", peers: getPublicPeerList() });
+      broadcastLiveSessionsToAdmins(true);
     });
 
     ws.on("error", () => {
       teamPeers.delete(ws);
       broadcastTeamJson({ type: "peers_update", peers: getPublicPeerList() });
+      broadcastLiveSessionsToAdmins(true);
     });
   });
 

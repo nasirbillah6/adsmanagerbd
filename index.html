@@ -10,7 +10,7 @@
 <meta property="og:title" content="Ads হিসাব ম্যানেজার Pro">
 <meta property="og:description" content="Manage Meta, Google, YouTube & TikTok Ads clients, USD cards, billing, P&L, and 1-click WhatsApp broadcasts.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="./style.css?v=82-81" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-81';}">
+<link rel="stylesheet" href="./style.css?v=82-84" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-84';}">
 <script>if(location.protocol!=='file:'){var _m=document.createElement('link');_m.rel='manifest';_m.href='./manifest.json';document.head.appendChild(_m);}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%233157e8'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial' font-size='24' font-weight='bold'%3EAds%3C/text%3E%3C/svg%3E">
 <style>
@@ -1781,6 +1781,28 @@
   </div>
 </div>
 
+<!-- MODAL: SUPER ADMIN LIVE ONLINE USER CONTROL -->
+<div class="modal-overlay" id="saOnlineUserModal" style="z-index:100009">
+  <div class="modal-box" style="width:min(740px,96vw)">
+    <div class="modal-head">
+      <div style="min-width:0">
+        <h3 id="saOuTitle" style="margin:0">🟢 লাইভ ইউজার কন্ট্রোল</h3>
+        <small id="saOuSubtitle" class="muted"></small>
+      </div>
+      <button type="button" class="modal-close" onclick="closeModal('saOnlineUserModal')">✕</button>
+    </div>
+    <div id="saOuTelemetry" class="sa-online-telemetry"></div>
+    <div class="sa-online-warn-box">
+      <label id="saOuWarnLabel" for="saOuWarnMsg" style="display:block;font-size:12px;font-weight:700;margin-bottom:6px">⚠️ সরাসরি সতর্কবার্তা / জরুরি নোটিশ পাঠান</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input type="text" id="saOuWarnMsg" placeholder="ইউজারের স্ক্রিনে তাৎক্ষণিক সতর্কবার্তা বা নোটিশ লিখুন..." style="flex:1;min-width:200px">
+        <button type="button" id="saOuSendWarnBtn" class="warn sm" style="margin:0">⚠️ সতর্কবার্তা পাঠান</button>
+      </div>
+    </div>
+    <div id="saOuActionGroups" class="sa-online-modal-grid"></div>
+  </div>
+</div>
+
 <!-- MODAL: SUBSCRIPTION TAX INVOICE -->
 <div class="modal-overlay" id="subInvoiceModal" style="z-index:100008">
   <div class="modal-box" style="width:min(640px,96vw)">
@@ -2107,9 +2129,12 @@
       </div>
     </div>
   </div>
-  <div class="side-footer">
-    <div><h4 id="sideRoleName">Super Admin</h4><p id="sideRoleDesc">সম্পূর্ণ অ্যাক্সেস ও কন্ট্রোল</p></div>
-    <span class="side-status-dot" title="Online"></span>
+  <div class="side-bottom-dock">
+    <button type="button" id="sideLogoutBtn" class="side-logout-btn" onclick="performLocalLogout()">↪ লগ আউট</button>
+    <div class="side-footer">
+      <div><h4 id="sideRoleName">Super Admin</h4><p id="sideRoleDesc">সম্পূর্ণ অ্যাক্সেস ও কন্ট্রোল</p></div>
+      <span class="side-status-dot" title="অনলাইন"></span>
+    </div>
   </div>
 </aside>
 
@@ -3271,8 +3296,24 @@
           </div>
         </div>
         <div class="sa-p1-actions">
+          <button type="button" id="saHeaderOnlinePill" class="secondary sm" style="margin:0" onclick="loadLiveSessions(true)">🟢 <span id="saHeaderOnlineCountLbl">অনলাইন: ১</span></button>
           <button type="button" class="secondary sm" style="margin:0" onclick="setSaWorkspaceMode('work')">💼 আমার কাজের এজেন্সি (Part 2)</button>
         </div>
+      </div>
+      <div id="saLiveOnlineBar" class="sa-online-bar superadmin-only">
+        <div class="sa-online-bar-head">
+          <div class="sa-online-bar-title">
+            <span class="sa-online-live-dot" aria-hidden="true"></span>
+            <strong id="saOnlineBarTitle">🟢 এখন লাইভ অনলাইন: ১ জন</strong>
+            <small id="saOnlineBarSub" class="muted">যেকোনো অনলাইন ইউজারকে ক্লিক করে সরাসরি নিয়ন্ত্রণ করুন</small>
+          </div>
+          <div class="sa-online-bar-actions">
+            <button type="button" class="secondary sm" style="margin:0" onclick="loadLiveSessions(true)">🔄 লাইভ রিফ্রেশ</button>
+            <button type="button" class="secondary sm" style="margin:0" onclick="openSaPlatformTab('sessions')">🌐 সব সেশন ও লগ</button>
+            <button type="button" class="danger sm" style="margin:0" onclick="forceLogoutAllUsers()">⛔ সবাইকে লগআউট</button>
+          </div>
+        </div>
+        <div id="saOnlineUsersStrip" class="sa-online-strip"></div>
       </div>
       <div class="admin-subtabs">
         <button type="button" class="secondary active superadmin-only" id="adminTabOverviewBtn" onclick="switchAdminSubTab('overview')">📊 সফটওয়্যার ড্যাশবোর্ড</button>
@@ -4086,7 +4127,7 @@ document.addEventListener('click', function(e) {
   if (btn) window.openVideoStudio(e);
 }, true);
 </script>
-<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-81';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-81';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-81" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-81';document.body.appendChild(_s);}"></script>
+<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-84';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-84';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
+<script src="./app.js?v=82-84" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-84';document.body.appendChild(_s);}"></script>
 </body>
 </html>
