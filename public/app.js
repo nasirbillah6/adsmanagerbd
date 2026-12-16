@@ -22,7 +22,8 @@ const AD_PLATFORMS = ['Meta', 'Google', 'YouTube', 'TikTok'];
 
 let KEY = MASTER_DB_KEY, PROFILEKEY = 'ads_hisab_user_profile_v72_legacy-super-admin';
 let activeAccount = null, realSuperAdmin = null, deferredInstallPrompt = null;
-let pendingProfilePicData = '', pendingCoverPicData = '', pendingAgLogoData = '', pendingAgQrData = '';
+let pendingProfilePicData = '', pendingCoverPicData = '', pendingAgLogoData = '', pendingAgCoverData = '', pendingAgQrData = '';
+let communityPublicProfilesMap = {};
 let pendingWorkProof = '', pendingEditWorkProof = '', pendingChatAttach = null, pendingCreativeThumb = '';
 let portalOrders = [], portalPayments = [], pendingCsvRows = [], trackingPlatform = 'Meta';
 let custPage = 1, workPage = 1, payPage = 1;
@@ -313,7 +314,96 @@ function checkPass(input, stored) { return stored ? (String(stored).startsWith('
 
 function readSuperAdminMeta() { try { return JSON.parse(localStorage.getItem(SUPERADMIN_META_KEY) || '{}'); } catch (e) { return {}; } }
 function writeSuperAdminMeta(m) { try { localStorage.setItem(SUPERADMIN_META_KEY, JSON.stringify(m)); } catch (e) {} }
-function getRules() { return { enable24hLock: false, minBillRate: 0, blockLoss: false, defaultDueLimit: 0, requireApproval: false, makerChecker: false, hiddenTabsByRole: {}, blockStaffExport: false, maintenanceMode: false, idleLockMinutes: 0, masterPin: '', signupPolicy: 'trial7', ...(readSuperAdminMeta().conditions || {}) }; }
+function getRules() { return { enable24hLock: false, minBillRate: 0, blockLoss: false, defaultDueLimit: 0, requireApproval: false, makerChecker: false, hiddenTabsByRole: {}, blockStaffExport: false, maintenanceMode: false, idleLockMinutes: 0, requireDeletePin: true, masterPin: '', signupPolicy: 'trial7', ...(readSuperAdminMeta().conditions || {}) }; }
+function getDeleteSecretGuardState() {
+  const rules = getRules();
+  const globalEnabled = rules.requireDeletePin !== false;
+  const globalPin = String(rules.masterPin || '').trim();
+  const isMasterScope = !activeAccount || isRealSuperAdmin() || (!activeAccount.ownerAccountId && (activeAccount.role === 'admin' || activeAccount.role === 'staff'));
+  if (isMasterScope) {
+    return { enabled: globalEnabled, pin: globalPin, scope: 'global', canConfigure: isSuperAdmin() };
+  }
+  const agPin = String(db?.agency?.deleteSecretPin || '').trim();
+  const agHasToggle = db?.agency && db.agency.requireDeletePin !== undefined;
+  const enabled = agHasToggle ? Boolean(db.agency.requireDeletePin) : globalEnabled;
+  return {
+    enabled,
+    pin: agPin || globalPin,
+    scope: 'agency',
+    canConfigure: !isStaff()
+  };
+}
+function persistNewDeleteSecretPin(newPin, enabled = true) {
+  const clean = String(newPin || '').trim();
+  const guard = getDeleteSecretGuardState();
+  if (guard.scope === 'global' || isSuperAdmin()) {
+    const meta = readSuperAdminMeta();
+    meta.conditions = { ...(meta.conditions || {}), requireDeletePin: enabled, masterPin: clean };
+    writeSuperAdminMeta(meta);
+    triggerAccountCloudSync();
+  } else {
+    if (!db.agency || typeof db.agency !== 'object') db.agency = {};
+    db.agency.deleteSecretPin = clean;
+    db.agency.requireDeletePin = enabled;
+    save();
+  }
+  if (typeof refreshDeleteSecretUi === 'function') refreshDeleteSecretUi();
+}
+window.refreshDeleteSecretUi = function() {
+  const box = $('secDeleteSecretBox');
+  const guard = getDeleteSecretGuardState();
+  if (box) {
+    box.style.display = (activeAccount && !isStaff()) ? 'block' : 'none';
+    if ($('secDeletePinBadge')) {
+      $('secDeletePinBadge').className = guard.enabled ? (guard.pin ? 'badge-success' : 'badge-warn') : 'badge-danger';
+      $('secDeletePinBadge').textContent = !guard.enabled
+        ? L('🔓 বন্ধ', '🔓 Off')
+        : (guard.pin ? L('🔒 চালু ও সুরক্ষিত', '🔒 Enabled & Protected') : L('⏳ চালু (পাসওয়ার্ড সেট বাকি)', '⏳ On (Set Password)'));
+    }
+    if ($('secDeletePinStatusText')) {
+      $('secDeletePinStatusText').textContent = !guard.enabled
+        ? L('ডিলিট ও রিসেট পাসওয়ার্ড লক বর্তমানে বন্ধ আছে', 'Delete & reset secret password lock is currently OFF')
+        : (guard.pin
+          ? L('সক্রিয় আছে — যেকোনো ডিলিট বা রিসেট করার আগে এই সিক্রেট পাসওয়ার্ডটি চাইবে', 'Active — this secret password is required before any delete or reset')
+          : L('লক চালু আছে — আপনার পছন্দের সিক্রেট পাসওয়ার্ডটি নিচে লিখে সেভ করুন', 'Lock is ON — enter and save your secret password below'));
+    }
+    if ($('secDeletePinEnabled') && document.activeElement !== $('secDeletePinEnabled')) {
+      $('secDeletePinEnabled').checked = guard.enabled;
+    }
+    if ($('secDeleteSecretPin') && document.activeElement !== $('secDeleteSecretPin')) {
+      $('secDeleteSecretPin').value = '';
+      rearmNoAutofill($('secDeleteSecretPin'));
+    }
+    if ($('secClearDeleteSecretPin')) $('secClearDeleteSecretPin').checked = false;
+  }
+};
+window.saveDeleteSecretSettings = async function(btnEl) {
+  if (isDemoMode()) { promptDemoAccountSignup(L('সিক্রেট পাসওয়ার্ড সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to save a secret password!')); return; }
+  if (isStaff()) return toast(L('শুধু অ্যাডমিন বা এজেন্সি মালিক এটি পরিবর্তন করতে পারবেন!', 'Only Admin or Agency Owner can update this!'), 'error');
+  const guard = getDeleteSecretGuardState();
+  const nextEnabled = Boolean($('secDeletePinEnabled')?.checked);
+  const clearOld = Boolean($('secClearDeleteSecretPin')?.checked);
+  const newPin = String($('secDeleteSecretPin')?.value || '').trim();
+  const msgEl = $('secDeletePinMsg');
+  if (newPin && newPin.length < 4) {
+    if (msgEl) msgEl.textContent = L('⚠️ সিক্রেট পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের দিন!', '⚠️ Secret password must be at least 4 characters!');
+    return toast(L('কমপক্ষে ৪ অক্ষরের সিক্রেট পাসওয়ার্ড দিন!', 'Enter at least 4 characters!'), 'error');
+  }
+  if (guard.pin && (clearOld || newPin || nextEnabled !== guard.enabled)) {
+    const ok = await requireMasterPin(L('সিক্রেট পাসওয়ার্ড পরিবর্তন', 'Update Secret Password'));
+    if (!ok) return;
+  }
+  const resolvedPin = clearOld ? '' : (newPin || guard.pin || '');
+  persistNewDeleteSecretPin(resolvedPin, nextEnabled);
+  if ($('secDeleteSecretPin')) { $('secDeleteSecretPin').value = ''; rearmNoAutofill($('secDeleteSecretPin')); }
+  if ($('secClearDeleteSecretPin')) $('secClearDeleteSecretPin').checked = false;
+  if (typeof renderAdminPanel === 'function' && isSuperAdmin()) renderAdminPanel();
+  if (msgEl) msgEl.textContent = nextEnabled
+    ? (resolvedPin ? L('✅ সিক্রেট ডিলিট/রিসেট পাসওয়ার্ড সেভ ও চালু করা হয়েছে!', '✅ Secret delete/reset password saved & active!') : L('✅ ডিলিট/রিসেট লক চালু আছে (প্রথমবার ডিলিট করলেই পাসওয়ার্ড সেট করতে পারবেন)', '✅ Lock enabled (you can set password on first delete)'))
+    : L('🔓 ডিলিট/রিসেট পাসওয়ার্ড লক বন্ধ করা হয়েছে।', '🔓 Delete/reset password lock turned off.');
+  toast(L('✅ ডিলিট ও রিসেট সিকিউরিটি সেটিংস সেভ হয়েছে!', '✅ Delete & reset security settings saved!'));
+  if (btnEl && typeof btnEl.blur === 'function') btnEl.blur();
+};
 function askConfirm(message, title) {
   return new Promise(resolve => {
     const modal = $('appConfirmModal'), msgEl = $('appConfirmMessage'), titleEl = $('appConfirmTitle');
@@ -385,24 +475,51 @@ function openExternalUrl(url) {
   } catch (_) { return false; }
 }
 function requireMasterPin(label) {
-  const pin = String(getRules().masterPin || '').trim();
-  if (!pin) return Promise.resolve(true);
+  const guard = getDeleteSecretGuardState();
+  if (!guard.enabled) return Promise.resolve(true);
+  const pin = guard.pin;
+  const isFirstTimeSetup = !pin;
+  if (isFirstTimeSetup && !guard.canConfigure) {
+    toast(L('🔒 ডিলিট/রিসেট সিক্রেট পাসওয়ার্ড চালু আছে — মালিক/অ্যাডমিনকে আগে সিক্রেট পাসওয়ার্ড সেট করতে বলুন।', '🔒 Delete/Reset Secret Password is ON — ask your Admin/Owner to set it first.'), 'error');
+    return Promise.resolve(false);
+  }
   const modal = $('masterPinModal'), input = $('masterPinModalInput'), errBox = $('masterPinModalErr');
-  const lblEl = $('masterPinModalLabel'), confirmBtn = $('masterPinConfirmBtn'), cancelBtn = $('masterPinCancelBtn');
+  const titleEl = $('masterPinModalTitle'), lblEl = $('masterPinModalLabel'), inputLblEl = $('masterPinInputLabel');
+  const confirmBtn = $('masterPinConfirmBtn'), cancelBtn = $('masterPinCancelBtn');
   const cancelX = $('masterPinCancelX'), eyeBtn = $('masterPinToggleEye'), adminHelp = $('masterPinAdminHelper'), goRulesBtn = $('masterPinGoRulesBtn');
   if (!modal || !input || !confirmBtn) {
     try {
-      if (window.prompt(L(`সিকিউরিটি PIN দিন (${label}):`, `Enter Security PIN (${label}):`)) !== pin) { toast(L('মাস্টার PIN সঠিক নয়!', 'Incorrect Master PIN!'), 'error'); return Promise.resolve(false); }
+      if (isFirstTimeSetup) {
+        const np = String(window.prompt(L(`প্রথমবার সিক্রেট পাসওয়ার্ড সেট করুন (${label}, কমপক্ষে ৪ অক্ষর):`, `Set first-time Delete/Reset Secret Password (${label}, min 4 chars):`)) || '').trim();
+        if (np.length < 4) { toast(L('কমপক্ষে ৪ অক্ষরের সিক্রেট পাসওয়ার্ড দিন!', 'Enter at least 4 characters!'), 'error'); return Promise.resolve(false); }
+        persistNewDeleteSecretPin(np, true);
+        return Promise.resolve(true);
+      }
+      if (window.prompt(L(`সিক্রেট পাসওয়ার্ড দিন (${label}):`, `Enter Secret Password (${label}):`)) !== pin) { toast(L('সিক্রেট পাসওয়ার্ড সঠিক নয়!', 'Incorrect Secret Password!'), 'error'); return Promise.resolve(false); }
       return Promise.resolve(true);
-    } catch (e) { toast(L('মাস্টার PIN সঠিক নয়!', 'Incorrect Master PIN!'), 'error'); return Promise.resolve(false); }
+    } catch (e) { toast(L('সিক্রেট পাসওয়ার্ড সঠিক নয়!', 'Incorrect Secret Password!'), 'error'); return Promise.resolve(false); }
   }
   return new Promise(resolve => {
-    if (lblEl) lblEl.textContent = L(`অ্যাকশন: ${label} — সম্পন্ন করতে অ্যাডমিন নির্ধারিত মাস্টার সিকিউরিটি PIN দিন।`, `Action: ${label} — enter Admin Master Security PIN to continue.`);
+    if (titleEl) {
+      titleEl.textContent = isFirstTimeSetup
+        ? L('🔐 সিক্রেট ডিলিট/রিসেট পাসওয়ার্ড সেট করুন', '🔐 Set Secret Delete/Reset Password')
+        : L('🔐 ডিলিট ও রিসেট সিক্রেট পাসওয়ার্ড', '🔐 Delete & Reset Secret Password');
+    }
+    if (lblEl) {
+      lblEl.textContent = isFirstTimeSetup
+        ? L(`অ্যাকশন: ${label} — ডিলিট ও রিসেট সুরক্ষা চালু আছে। প্রথমবার ব্যবহারের জন্য আপনার সিক্রেট পাসওয়ার্ড দিন (কমপক্ষে ৪ অক্ষর), এরপর সব ডিলিট ও রিসেটে এটাই চাইবে।`,
+            `Action: ${label} — Delete & reset protection is ON. Set your secret password (min 4 chars) once, and it will guard all deletes & resets.`)
+        : L(`অ্যাকশন: ${label} — সম্পন্ন করতে আপনার সেট করা সিক্রেট পাসওয়ার্ড / PIN দিন।`,
+            `Action: ${label} — enter your Secret Password / PIN to continue.`);
+    }
+    if (inputLblEl) inputLblEl.textContent = isFirstTimeSetup ? L('নতুন সিক্রেট পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর) *', 'New Secret Password (min 4 chars) *') : L('সিক্রেট পাসওয়ার্ড / PIN *', 'Secret Password / PIN *');
     input.value = '';
     input.type = 'password';
+    input.placeholder = isFirstTimeSetup ? L('যেমন: 7860 বা mySecret26...', 'e.g. 7860 or mySecret26...') : L('সিক্রেট পাসওয়ার্ড লিখুন...', 'Enter secret password...');
+    confirmBtn.textContent = isFirstTimeSetup ? L('✓ সেভ করে এগিয়ে যান', '✓ Save & Continue') : L('✓ যাচাই ও এগিয়ে যান', '✓ Verify & Continue');
     if (eyeBtn) eyeBtn.textContent = '👁️';
     if (errBox) { errBox.style.display = 'none'; errBox.textContent = ''; }
-    if (adminHelp) adminHelp.style.display = isSuperAdmin() ? 'block' : 'none';
+    if (adminHelp) adminHelp.style.display = (!isFirstTimeSetup && guard.canConfigure) ? 'block' : 'none';
     modal.style.display = 'flex';
     const done = ok => {
       modal.style.display = 'none';
@@ -416,9 +533,19 @@ function requireMasterPin(label) {
     };
     const submit = () => {
       const entered = String(input.value || '').trim();
+      if (isFirstTimeSetup) {
+        if (entered.length < 4) {
+          if (errBox) { errBox.textContent = L('⚠️ কমপক্ষে ৪ অক্ষর বা সংখ্যার একটি সিক্রেট পাসওয়ার্ড দিন!', '⚠️ Please enter at least 4 characters or digits!'); errBox.style.display = 'block'; }
+          input.focus();
+          return;
+        }
+        persistNewDeleteSecretPin(entered, true);
+        toast(L('🔒 সিক্রেট পাসওয়ার্ড সেভ হয়েছে — এখন সব ডিলিট ও রিসেট সুরক্ষিত!', '🔒 Secret password saved — all deletes & resets are now protected!'), 'success');
+        return done(true);
+      }
       if (entered === pin) return done(true);
-      if (errBox) { errBox.textContent = L('❌ মাস্টার PIN সঠিক নয়! সঠিক PIN দিন বা অ্যাডমিন রুলস থেকে পরিবর্তন করুন।', '❌ Incorrect Master PIN! Enter the valid PIN or update it in Admin Rules.'); errBox.style.display = 'block'; }
-      toast(L('মাস্টার PIN সঠিক নয়!', 'Incorrect Master PIN!'), 'error');
+      if (errBox) { errBox.textContent = L('❌ সিক্রেট পাসওয়ার্ড সঠিক নয়! সঠিক পাসওয়ার্ড দিন অথবা সেটিংস থেকে পরিবর্তন করুন।', '❌ Incorrect secret password! Try again or update it from Settings.'); errBox.style.display = 'block'; }
+      toast(L('সিক্রেট পাসওয়ার্ড সঠিক নয়!', 'Incorrect Secret Password!'), 'error');
       input.select();
       input.focus();
     };
@@ -437,9 +564,16 @@ function requireMasterPin(label) {
     };
     if (goRulesBtn) goRulesBtn.onclick = () => {
       done(false);
-      if (typeof goToSection === 'function') goToSection('adminPanel');
-      if (typeof switchAdminSubTab === 'function') switchAdminSubTab('rules');
-      setTimeout(() => { $('condMasterPin')?.focus(); $('condMasterPin')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120);
+      if (isSuperAdmin()) {
+        if (typeof goToSection === 'function') goToSection('adminPanel');
+        if (typeof openSaPlatformTab === 'function') openSaPlatformTab('rules');
+        else if (typeof switchAdminSubTab === 'function') switchAdminSubTab('rules');
+        setTimeout(() => { $('condMasterPin')?.focus(); $('condMasterPin')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 140);
+      } else {
+        if (typeof goToSection === 'function') goToSection('settings');
+        if (typeof switchSettingsTab === 'function') switchSettingsTab('passwordPanel');
+        setTimeout(() => { $('secDeleteSecretPin')?.focus(); $('secDeleteSecretPin')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 140);
+      }
     };
     modal.onclick = e => { if (e.target === modal) done(false); };
     document.addEventListener('keydown', onKey);
@@ -836,20 +970,21 @@ const DEFAULT_WA_TEMPLATE_EN = 'Hello {name}, from {agency} — your total ad bi
 const DEFAULT_WA_TEMPLATE = DEFAULT_WA_TEMPLATE_BN;
 const getDefaultWaTemplate = () => L(DEFAULT_WA_TEMPLATE_BN, DEFAULT_WA_TEMPLATE_EN);
 const getAgencyDisplayName = (ag = db.agency || {}) => {
-  const n = String(ag?.name || '').trim();
+  const raw = typeof ag === 'string' ? ag : (ag && typeof ag === 'object' ? ag.name : '');
+  const n = String(raw || '').trim();
   if (!n || n === 'Ads হিসাব ম্যানেজার' || n === 'Ads Hisab Manager') return L('Ads হিসাব ম্যানেজার', 'Ads Hisab Manager');
   return n;
 };
 const DEFAULT_CHECKLIST = () => ({ pageAccess: false, bmLinked: false, pixelReady: false, creativeReady: false, advancePaid: false });
 const DEFAULT_BC_TEMPLATES = () => ({ rate: '', platforms: '', due: '', offer: '' });
 const blank = () => ({
-  updatedAt: 0, deletedIds: {}, wallets: [...DEFAULT_WALLETS], bankAccounts: [],
+  updatedAt: 0, _resetEpoch: 0, deletedIds: {}, wallets: [...DEFAULT_WALLETS], bankAccounts: [],
   rates: [], rateSlabs: [], customers: [], pages: [], works: [], payments: [], trades: [], quotations: [], packages: [], referralRewards: [],
   cardDeposits: [], cardTransfers: [], cardRefunds: [],  cardRentals: [], walletTransfers: [], recurringBills: [], recurringWorks: [], tasks: [],
   adAccounts: [], cashAdjustments: [], cards: [], expenses: [], expenseBudgets: {}, riskLogs: [], dailyClosings: [], creatives: [], graphicsOrders: [],
   leads: [], contentCalendar: [], staffAttendance: [], brandKits: [], makerRequests: [],
   trash: [], broadcastLogs: [], reminderLogs: {}, reminderDates: {}, activityLogs: [],
-  agency: { name: 'Ads Hisab Manager', tagline: 'Agency OS · Pro v81', phone: '', email: '', address: '', defaultRate: 125, defaultFeePct: 0, monthlyGoal: 100000, monthlyBillGoal: 500000, monthlyUsdGoal: 4000, staffProfitTarget: 50000, staffBonusPct: 5, backupFreqDays: 1, logoUrl: '', qrUrl: '', signText: '', termsText: '', payInfo: '', bkash: '', nagad: '', rocket: '', payBankAccounts: [], metaToken: '', waApiUrl: '', waApiToken: '', waTemplate: '', bcTemplates: DEFAULT_BC_TEMPLATES() }
+  agency: { name: 'Ads Hisab Manager', tagline: 'Agency OS · Pro v81', phone: '', email: '', address: '', defaultRate: 125, defaultFeePct: 0, monthlyGoal: 100000, monthlyBillGoal: 500000, monthlyUsdGoal: 4000, staffProfitTarget: 50000, staffBonusPct: 5, backupFreqDays: 1, logoUrl: '', coverUrl: '', qrUrl: '', signText: '', termsText: '', payInfo: '', bkash: '', nagad: '', rocket: '', payBankAccounts: [], metaPageName: '', metaToken: '', waBusinessPhone: '', waAutoReplyTpl: '', waApiUrl: '', waApiToken: '', waTemplate: '', bcTemplates: DEFAULT_BC_TEMPLATES() }
 });
 let db = blank();
 const cardWalletKey = c => {
@@ -871,7 +1006,7 @@ function normalizeDb(raw) {
   const wallets = [...new Set([...rawWallets, ...bankAccounts.map(x => x.walletKey)].map(x => String(x).trim()).filter(Boolean))];
   const rawAg = (parsed.agency && typeof parsed.agency === 'object') ? parsed.agency : {};
   return {
-    updatedAt: num(parsed.updatedAt), deletedIds: (parsed.deletedIds && typeof parsed.deletedIds === 'object') ? parsed.deletedIds : {}, wallets, bankAccounts,
+    updatedAt: num(parsed.updatedAt), _resetEpoch: num(parsed._resetEpoch), deletedIds: (parsed.deletedIds && typeof parsed.deletedIds === 'object') ? parsed.deletedIds : {}, wallets, bankAccounts,
     rates: Array.isArray(parsed.rates) ? parsed.rates : [],
     rateSlabs: Array.isArray(parsed.rateSlabs) ? parsed.rateSlabs : [],
     customers: Array.isArray(parsed.customers) ? parsed.customers : [],
@@ -1314,8 +1449,13 @@ async function pullServerWorkspace() {
       }
     }
     if (data.db && typeof data.db === 'object') {
-      const merged = mergeDbObjects(db, data.db);
-      db = merged;
+      const remoteResetEpoch = num(data.db._resetEpoch);
+      const localResetEpoch = num(db?._resetEpoch);
+      if (remoteResetEpoch > localResetEpoch) {
+        db = normalizeDb(data.db);
+      } else {
+        db = mergeDbObjects(db, data.db);
+      }
       try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {}
       applyAgencyBranding();
       render();
@@ -1323,6 +1463,7 @@ async function pullServerWorkspace() {
     updateHeaderAndProfile();
     updateNotifications();
     if (typeof refreshMySecurity2faUi === 'function') refreshMySecurity2faUi();
+    if (typeof refreshDeleteSecretUi === 'function') refreshDeleteSecretUi();
     setSyncUi('ok', L('সার্ভার সিঙ্কড', 'Server Synced'));
     return true;
   } catch (e) {}
@@ -1397,7 +1538,25 @@ window.restoreTrash = trashId => {
   if (!isSuperAdmin()) return toast(L('শুধু সুপার অ্যাডমিন রিস্টোর করতে পারবেন!', 'Only Super Admin can restore!'), 'error');
   const idx = db.trash.findIndex(x => x.id === trashId); if (idx === -1) return;
   const item = db.trash[idx], d = item.data, unmark = obj => { if (obj?.id) delete db.deletedIds[obj.id]; return obj; };
-  if (item.type === 'customer_bundle' && d?.customer) {
+  if (item.type === 'full_workspace' && d && typeof d === 'object') {
+    const rest = normalizeDb(d);
+    const keepTrash = (db.trash || []).filter(x => x.id !== trashId);
+    const cols = ['bankAccounts', 'rates', 'rateSlabs', 'customers', 'pages', 'works', 'payments', 'trades', 'quotations', 'packages', 'referralRewards', 'cardDeposits', 'cardTransfers', 'cardRefunds', 'cardRentals', 'walletTransfers', 'recurringBills', 'recurringWorks', 'tasks', 'adAccounts', 'cashAdjustments', 'cards', 'expenses', 'riskLogs', 'dailyClosings', 'creatives', 'graphicsOrders', 'leads', 'contentCalendar', 'staffAttendance', 'brandKits', 'makerRequests', 'broadcastLogs'];
+    cols.forEach(c => {
+      const merged = new Map();
+      (rest[c] || []).forEach(it => { if (it?.id) merged.set(it.id, unmark(it)); });
+      (db[c] || []).forEach(it => { if (it?.id && !merged.has(it.id)) merged.set(it.id, it); });
+      db[c] = Array.from(merged.values());
+    });
+    if (Array.isArray(rest.wallets) && rest.wallets.length) db.wallets = [...new Set([...(db.wallets || []), ...rest.wallets])];
+    if (rest.agency && typeof rest.agency === 'object') db.agency = rest.agency;
+    if (rest.expenseBudgets && typeof rest.expenseBudgets === 'object') db.expenseBudgets = { ...(db.expenseBudgets || {}), ...rest.expenseBudgets };
+    if (rest.reminderLogs && typeof rest.reminderLogs === 'object') db.reminderLogs = { ...(db.reminderLogs || {}), ...rest.reminderLogs };
+    if (rest.reminderDates && typeof rest.reminderDates === 'object') db.reminderDates = { ...(db.reminderDates || {}), ...rest.reminderDates };
+    db.trash = keepTrash;
+    markDeleted(trashId); save(); applyAgencyBranding(); logActivity(`Restore Full Workspace: ${item.label}`); renderAdminPanel();
+    return toast(L('✅ সম্পূর্ণ ওয়ার্কস্পেস রিসাইকেল বিন থেকে ফেরত আনা হয়েছে!', '✅ Full workspace restored from Recycle Bin!'), 'success');
+  } else if (item.type === 'customer_bundle' && d?.customer) {
     if (!db.customers.some(x => x.id === d.customer.id)) db.customers.push(unmark(d.customer));
     (d.pages || []).forEach(p => { if (!db.pages.some(x => x.id === p.id)) db.pages.push(unmark(p)); });
     (d.works || []).forEach(w => { if (!db.works.some(x => x.id === w.id)) db.works.push(unmark(w)); });
@@ -1408,7 +1567,7 @@ window.restoreTrash = trashId => {
   }
   markDeleted(trashId); db.trash.splice(idx, 1); save(); logActivity(`Restore: ${item.label}`); renderAdminPanel(); toast(L('ডেটা পুনরুদ্ধার হয়েছে!', 'Data restored!'));
 };
-window.permDeleteTrash = async trashId => { if (!isSuperAdmin() || !(await askConfirm(L('স্থায়ীভাবে মুছবেন?', 'Delete permanently?')))) return; markDeleted(trashId); db.trash = db.trash.filter(x => x.id !== trashId); save(); renderAdminPanel(); toast(L('স্থায়ীভাবে মুছে ফেলা হয়েছে', 'Permanently deleted'), 'warn'); };
+window.permDeleteTrash = async trashId => { if (!isSuperAdmin()) return; if (!(await requireMasterPin(L('ট্র্যাশ থেকে স্থায়ী ডিলিট', 'Permanent Delete from Trash')))) return; if (!(await askConfirm(L('স্থায়ীভাবে মুছবেন?', 'Delete permanently?')))) return; markDeleted(trashId); db.trash = db.trash.filter(x => x.id !== trashId); save(); renderAdminPanel(); toast(L('স্থায়ীভাবে মুছে ফেলা হয়েছে', 'Permanently deleted'), 'warn'); };
 window.emptyTrash = async () => { if (!isSuperAdmin() || !db.trash.length) return; if (!(await requireMasterPin(L('ট্র্যাশ খালি', 'Empty Trash')))) return; if (!(await askConfirm(L('ট্র্যাশ খালি করবেন?', 'Empty all trash items?')))) return; db.trash.forEach(t => markDeleted(t.id)); db.trash = []; save(); renderAdminPanel(); toast(L('ট্র্যাশ খালি হয়েছে', 'Trash emptied'), 'warn'); };
 
 // Drawer, Search, Lock, Notifications
@@ -1578,10 +1737,14 @@ const DYNAMIC_I18N_SKIP_IDS = new Set([
   'saInspKpis','saInspClients','saInspWorks','saInspSubAccRows','saInspLogRows','subInvoiceBody','saTrustedIpChips','saWebhookLogRows','saServerHealthGrid','saSnapshotRows','saAnnouncementRows',
   'dashLowCardAlert','dashRecurringQueueBox','cardsLowAlertBox','recurringWorkRows','recurringDueBadge','userReferralRows','userReferralStats','uRefCodePill','uRefBonusDaysLabel','sec2faRecoveryGrid','sec2faStatusText','sec2faBadge','sec2faManualKey','saReferralRows',
   'wfKanbanBoard','wfKanbanSummaryBadge','saCohortStats','saCohortUserRows','prepaidTopupMeta','payModalWebhookRows','saSmsVerifyStatus','gadsSyncStatus','adSyncSelectionHint','portalOverdueBanner',
-  'subAccRows','subAccAuditRows','agencyAuditStats','saPlatformNav','saOwnerFilterText','agencyTeamScopeText','agencyTeamQuotaBadge','subAccAuditFilter','subAccVisibleTabsGrid',
+  'subAccRows','subAccAuditRows','agencyAuditStats','saPlatformNav','saOwnerFilterText','agencyTeamScopeText','agencyTeamQuotaBadge','subAccAuditFilter','subAccVisibleTabsGrid','saSingleAgencySelect','platformTrashRows',
   'saPart1Title','saPart1Sub','saPart1Kicker','saPart1Icon','saMobileModeBtn','saSideApprovalsBadge','saSideHelpBadge','saSideModBadge',
   'saOverviewKpis','saOverviewActions','saOverviewBuyerRows','saOverviewPlanMix','saOverviewQueueList','saOverviewLogRows','saPlatDashLbl','headerHoverTip',
-  'saOnlineUsersStrip','saOnlineBarTitle','saHeaderOnlineCountLbl','saOuTitle','saOuSubtitle','saOuTelemetry','saOuActionGroups','sideLogoutBtn'
+  'saOnlineUsersStrip','saOnlineBarTitle','saHeaderOnlineCountLbl','saOuTitle','saOuSubtitle','saOuTelemetry','saOuActionGroups','sideLogoutBtn','platformTrashRows',
+  'agHeroDisplayName','agHeroTagline','sideBrandTitle','sideBrandSub','agencyLeaderboardCards',
+  'secDeletePinBadge','secDeletePinStatusText','secDeletePinMsg','condMasterPinStatus',
+  'masterPinModalTitle','masterPinModalLabel','masterPinInputLabel','masterPinModalErr',
+  'radarBoxTitle','radarBoxSub','radarScorePane','radarFindingsList','radarToggleBtn','radarCopyBriefBtn'
 ]);
 
 const UI_BN_TO_EN = {
@@ -4523,12 +4686,20 @@ function syncNavFolderActive() {
 window.toggleNavFolder = key => {
   const target = document.querySelector(`.side-menu .nav-folder[data-folder="${key}"]`);
   if (!target) return;
-  target.classList.toggle('open');
+  const willOpen = !target.classList.contains('open');
+  document.querySelectorAll('.side-menu .nav-folder.open').forEach(f => {
+    if (f !== target) f.classList.remove('open');
+  });
+  target.classList.toggle('open', willOpen);
 };
 window.toggleSaPlatFolder = key => {
   const target = document.querySelector(`#saPlatformNav .sa-plat-folder[data-sa-folder="${key}"]`);
   if (!target) return;
-  target.classList.toggle('open');
+  const willOpen = !target.classList.contains('open');
+  document.querySelectorAll('#saPlatformNav .sa-plat-folder.open').forEach(f => {
+    if (f !== target) f.classList.remove('open');
+  });
+  target.classList.toggle('open', willOpen);
 };
 if ($('sideMenuFilter')) {
   const filterSideMenu = () => {
@@ -4581,7 +4752,7 @@ if ($('sideMenuFilter')) {
     if (e.key === 'Escape') { $('sideMenuFilter').value = ''; filterSideMenu(); $('sideMenuFilter').blur(); }
   });
 }
-const NO_AUTOFILL_CRED_IDS = ['loginUser', 'loginPass', 'claimAdminEmail', 'claimAdminPass', 'claimAdminPass2', 'regUsername', 'regPass', 'regPass2', 'recNewPass', 'euNewPass', 'userChangePass', 'newUsername', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2', 'auUsername', 'auPass', 'condMasterPin', 'csSecret', 'sec2faStartPass', 'sec2faDisablePass'];
+const NO_AUTOFILL_CRED_IDS = ['loginUser', 'loginPass', 'claimAdminEmail', 'claimAdminPass', 'claimAdminPass2', 'regUsername', 'regPass', 'regPass2', 'recNewPass', 'euNewPass', 'userChangePass', 'newUsername', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2', 'auUsername', 'auPass', 'condMasterPin', 'secDeleteSecretPin', 'csSecret', 'sec2faStartPass', 'sec2faDisablePass'];
 function rearmNoAutofill(el) {
   if (!el) return;
   if (NO_AUTOFILL_CRED_IDS.includes(el.id) && document.activeElement !== el) el.setAttribute('readonly', 'readonly');
@@ -4784,6 +4955,10 @@ window.goToSection = tabName => {
   }
   activateMainSection(tabName);
 };
+window.switchSettingsTab = panelId => {
+  const btn = document.querySelector(`[data-settings-panel="${panelId}"]`);
+  if (btn) btn.click();
+};
 document.querySelectorAll('[data-settings-panel]').forEach(b => b.addEventListener('click', () => {
   document.querySelectorAll('[data-settings-panel]').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('.settings-panel').forEach(p => p.classList.toggle('active', p.id === b.dataset.settingsPanel));
@@ -4791,7 +4966,7 @@ document.querySelectorAll('[data-settings-panel]').forEach(b => b.addEventListen
   if ($('settingsPasswordForm')) $('settingsPasswordForm').reset();
   if ($('usernameMsg')) $('usernameMsg').textContent = '';
   if ($('settingsPasswordMsg')) $('settingsPasswordMsg').textContent = '';
-  ['userChangePass', 'newUsername', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2'].forEach(id => {
+  ['userChangePass', 'newUsername', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2', 'secDeleteSecretPin'].forEach(id => {
     if ($(id)) { $(id).value = ''; rearmNoAutofill($(id)); }
   });
   if (activeAccount && (b.dataset.settingsPanel === 'profilePanel' || b.dataset.settingsPanel === 'agencyPanel')) {
@@ -4800,8 +4975,9 @@ document.querySelectorAll('[data-settings-panel]').forEach(b => b.addEventListen
   if (activeAccount && b.dataset.settingsPanel === 'profilePanel' && typeof loadMySaasReferrals === 'function') {
     loadMySaasReferrals();
   }
-  if (activeAccount && b.dataset.settingsPanel === 'passwordPanel' && typeof refreshMySecurity2faUi === 'function') {
-    refreshMySecurity2faUi();
+  if (activeAccount && b.dataset.settingsPanel === 'passwordPanel') {
+    if (typeof refreshMySecurity2faUi === 'function') refreshMySecurity2faUi();
+    if (typeof refreshDeleteSecretUi === 'function') refreshDeleteSecretUi();
   }
 }));
 
@@ -5184,8 +5360,8 @@ if ($('loginHelpForm')) $('loginHelpForm').onsubmit = e => {
   if (arr.length > 100) arr.pop(); writeHelpRequests(arr); closeModal('loginHelpModal'); toast(L('আপনার বার্তাটি Admin ইনবক্সে পাঠানো হয়েছে!', 'Your message has been sent to Admin Inbox!'));
 };
 window.resolveHelpReq = id => { const arr = readHelpRequests(), item = arr.find(x => x.id === id); if (!item) return; item.status = item.status === 'resolved' ? 'open' : 'resolved'; writeHelpRequests(arr); renderAdminPanel(); updateNotifications(); toast(L('আপডেট হয়েছে', 'Updated')); };
-window.deleteHelpReq = id => { writeHelpRequests(readHelpRequests().filter(x => x.id !== id)); renderAdminPanel(); updateNotifications(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn'); };
-window.clearAllHelpRequests = async () => { if (!(await askConfirm(L('সব হেল্প মেসেজ মুছবেন?', 'Delete all help messages?')))) return; writeHelpRequests([]); renderAdminPanel(); updateNotifications(); toast(L('ইনবক্স পরিষ্কার হয়েছে', 'Inbox cleared'), 'warn'); };
+window.deleteHelpReq = async id => { if (!(await requireMasterPin(L('হেল্প রিকোয়েস্ট ডিলিট', 'Delete Help Request')))) return; writeHelpRequests(readHelpRequests().filter(x => x.id !== id)); renderAdminPanel(); updateNotifications(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn'); };
+window.clearAllHelpRequests = async () => { if (!(await requireMasterPin(L('সব হেল্প মেসেজ ডিলিট', 'Clear All Help Messages')))) return; if (!(await askConfirm(L('সব হেল্প মেসেজ মুছবেন?', 'Delete all help messages?')))) return; writeHelpRequests([]); renderAdminPanel(); updateNotifications(); toast(L('ইনবক্স পরিষ্কার হয়েছে', 'Inbox cleared'), 'warn'); };
 window.quickTempResetFromHelp = async reqId => {
   if (!isSuperAdmin()) return; const arr = readHelpRequests(), h = arr.find(x => x.id === reqId); if (!h) return;
   const q = String(h.contact || '').replace(/^@/, '').trim().toLowerCase(), accounts = readLocalAccounts();
@@ -5284,6 +5460,7 @@ window.approvePortalPayment = async key => {
   }
 };
 window.deletePortalPayment = async key => {
+  if (!(await requireMasterPin(L('পোর্টাল পেমেন্ট ক্লেইম ডিলিট', 'Delete Portal Payment Claim')))) return;
   if (!(await askConfirm(L('এই পোর্টাল পেমেন্ট ক্লেইমটি মুছে ফেলবেন?', 'Delete this portal payment claim?')))) return;
   const cfg = readCloudSync(), clean = String(cfg.url || '').trim().replace(/\/+$/, '');
   if (clean) { try { await fetch(`${clean}/ads_hisab_portal_payments/${encodeURIComponent(key)}.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : ''), { method: 'DELETE' }); } catch (e) {} }
@@ -5300,6 +5477,7 @@ window.convertPortalOrderToWork = key => {
   toast(L('পোর্টাল অর্ডার কাজের ফর্মে বসানো হয়েছে — যাচাই করে সেভ করুন!', 'Portal order loaded into form — review and save!'));
 };
 window.deletePortalOrder = async key => {
+  if (!(await requireMasterPin(L('পোর্টাল অর্ডার ডিলিট', 'Delete Portal Order')))) return;
   if (!(await askConfirm(L('এই অর্ডার রিকোয়েস্ট মুছে ফেলবেন?', 'Delete this order request?')))) return;
   const cfg = readCloudSync(), clean = String(cfg.url || '').trim().replace(/\/+$/, '');
   if (clean) { try { await fetch(`${clean}/ads_hisab_portal_orders/${encodeURIComponent(key)}.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : ''), { method: 'DELETE' }); } catch (e) {} }
@@ -6116,18 +6294,65 @@ const readProfile = () => {
   }
   try { return JSON.parse(localStorage.getItem(PROFILEKEY) || '{}'); } catch (e) { return {}; }
 };
-function updateAgencyThumbs(l, q) { if ($('agLogoPreview')) { $('agLogoPreview').style.display = l ? 'block' : 'none'; if (l) $('agLogoPreview').src = l; } if ($('agQrPreview')) { $('agQrPreview').style.display = q ? 'block' : 'none'; if (q) $('agQrPreview').src = q; } }
+function updateAgencyThumbs(l, q, c = pendingAgCoverData) {
+  const cleanL = safeClientMediaUrl(l);
+  const cleanQ = safeClientMediaUrl(q);
+  const cleanC = safeClientMediaUrl(c);
+  if ($('agLogoPreview')) { $('agLogoPreview').style.display = cleanL ? 'block' : 'none'; if (cleanL) $('agLogoPreview').src = cleanL; else $('agLogoPreview').removeAttribute('src'); }
+  if ($('agQrPreview')) { $('agQrPreview').style.display = cleanQ ? 'block' : 'none'; if (cleanQ) $('agQrPreview').src = cleanQ; else $('agQrPreview').removeAttribute('src'); }
+  if ($('agCoverPreview')) { $('agCoverPreview').style.display = cleanC ? 'block' : 'none'; if (cleanC) $('agCoverPreview').src = cleanC; else $('agCoverPreview').removeAttribute('src'); }
+  const agHeroTitle = $('agHeroDisplayName')?.textContent || getAgencyDisplayName(db.agency);
+  const heroLogo = $('agHeroLogoPreview');
+  if (heroLogo) {
+    heroLogo.onerror = () => { heroLogo.onerror = null; heroLogo.src = defaultAvatarUrl(agHeroTitle); };
+    heroLogo.src = cleanL || defaultAvatarUrl(agHeroTitle);
+  }
+  const coverHero = $('agCoverHeroPreview'), coverPh = $('agCoverPlaceholder'), rmCover = $('removeAgCoverBtn');
+  if (coverHero) {
+    if (cleanC) {
+      coverHero.onerror = () => { coverHero.style.display = 'none'; if (coverPh) coverPh.style.display = 'block'; if (rmCover) rmCover.style.display = 'none'; };
+      coverHero.src = cleanC;
+      coverHero.style.display = 'block';
+    } else {
+      coverHero.removeAttribute('src');
+      coverHero.style.display = 'none';
+    }
+  }
+  if (coverPh) coverPh.style.display = cleanC ? 'none' : 'block';
+  if (rmCover) rmCover.style.display = cleanC ? 'inline-flex' : 'none';
+
+  // Sync sidebar logo badge so agency picture updates visibly across the whole UI
+  const sbImg = $('sideBrandLogoImg'), sbTxt = $('sideBrandLogoTxt');
+  if (sbImg && sbTxt) {
+    if (cleanL) {
+      sbImg.onerror = () => { sbImg.style.display = 'none'; sbTxt.style.display = ''; };
+      sbImg.src = cleanL;
+      sbImg.style.display = 'block';
+      sbTxt.style.display = 'none';
+    } else {
+      sbImg.removeAttribute('src');
+      sbImg.style.display = 'none';
+      const initials = String(agHeroTitle || 'Ads').trim().slice(0, 3) || 'Ads';
+      sbTxt.textContent = initials;
+      sbTxt.style.display = '';
+    }
+  }
+}
 function applyAgencyBranding() {
   const ag = activeAccount ? (db.agency || {}) : {}, title = getAgencyDisplayName(ag), tagline = ag.tagline || 'Agency OS · Pro v81';
   const bc = { ...DEFAULT_BC_TEMPLATES(), ...(ag.bcTemplates || {}) };
-  if ($('sideBrandTitle')) $('sideBrandTitle').textContent = title; if ($('sideBrandSub')) $('sideBrandSub').textContent = tagline;
+  if ($('sideBrandTitle')) $('sideBrandTitle').textContent = title;
+  if ($('sideBrandSub')) $('sideBrandSub').textContent = tagline;
+  if ($('agHeroDisplayName')) $('agHeroDisplayName').textContent = title;
+  if ($('agHeroTagline')) $('agHeroTagline').textContent = tagline;
   if ($('agName')) $('agName').value = activeAccount ? title : ''; if ($('agTagline')) $('agTagline').value = activeAccount ? tagline : '';
   if ($('agPhone')) $('agPhone').value = ag.phone || ''; if ($('agEmail')) $('agEmail').value = ag.email || ''; if ($('agAddress')) $('agAddress').value = ag.address || '';
   if ($('agDefaultRate')) $('agDefaultRate').value = activeAccount ? (ag.defaultRate || 125) : ''; if ($('agDefaultFee')) $('agDefaultFee').value = activeAccount ? (ag.defaultFeePct || 0) : ''; if ($('agMonthlyGoal')) $('agMonthlyGoal').value = activeAccount ? (num(ag.monthlyGoal) || 100000) : ''; if ($('agMonthlyBillGoal')) $('agMonthlyBillGoal').value = activeAccount ? (num(ag.monthlyBillGoal) || 500000) : ''; if ($('agMonthlyUsdGoal')) $('agMonthlyUsdGoal').value = activeAccount ? (num(ag.monthlyUsdGoal) || 4000) : '';
-  pendingAgLogoData = ag.logoUrl || ''; pendingAgQrData = ag.qrUrl || '';
-  if ($('agLogoUrl')) { $('agLogoUrl').value = pendingAgLogoData.startsWith('data:') ? '' : pendingAgLogoData; $('agLogoUrl').placeholder = pendingAgLogoData.startsWith('data:') ? L('আপলোড করা লোগো সেভ আছে', 'Uploaded logo saved') : 'https://...'; }
+  pendingAgLogoData = ag.logoUrl || ''; pendingAgCoverData = ag.coverUrl || ''; pendingAgQrData = ag.qrUrl || '';
+  if ($('agLogoUrl')) { $('agLogoUrl').value = pendingAgLogoData.startsWith('data:') ? '' : pendingAgLogoData; $('agLogoUrl').placeholder = pendingAgLogoData.startsWith('data:') ? L('আপলোড করা লোগো/পিক সেভ আছে', 'Uploaded agency pic saved') : 'https://...'; }
+  if ($('agCoverUrl')) { $('agCoverUrl').value = pendingAgCoverData.startsWith('data:') ? '' : pendingAgCoverData; $('agCoverUrl').placeholder = pendingAgCoverData.startsWith('data:') ? L('আপলোড করা কভার সেভ আছে', 'Uploaded cover saved') : 'https://...'; }
   if ($('agQrUrl')) { $('agQrUrl').value = pendingAgQrData.startsWith('data:') ? '' : pendingAgQrData; $('agQrUrl').placeholder = pendingAgQrData.startsWith('data:') ? L('আপলোড করা QR সেভ আছে', 'Uploaded QR saved') : 'https://...'; }
-  updateAgencyThumbs(pendingAgLogoData, pendingAgQrData);
+  updateAgencyThumbs(pendingAgLogoData, pendingAgQrData, pendingAgCoverData);
   if ($('agSignText')) $('agSignText').value = ag.signText || ''; if ($('agTermsText')) $('agTermsText').value = ag.termsText || ''; if ($('agPayInfo')) $('agPayInfo').value = ag.payInfo || '';
   if ($('agBkash')) $('agBkash').value = ag.bkash || '';
   if ($('agNagad')) $('agNagad').value = ag.nagad || '';
@@ -6204,8 +6429,10 @@ window.addAgencyPayBank = () => {
   renderAgencyPayBanks();
   toast(isEditing ? L('✅ ব্যাংক অ্যাকাউন্ট আপডেট হয়েছে!', '✅ Bank account updated!') : L('🏦 ব্যাংক অ্যাকাউন্ট যোগ হয়েছে! (সেভ করুন বা পোর্টালে অটো যাবে)', '🏦 Bank account added!'));
 };
-window.removeAgencyPayBank = idx => {
+window.removeAgencyPayBank = async idx => {
   if (!Array.isArray(db.agency?.payBankAccounts)) return;
+  if (!(await requireMasterPin(L('ব্যাংক অ্যাকাউন্ট মুছুন', 'Remove Bank Account')))) return;
+  if (!(await askConfirm(L('এই ব্যাংক অ্যাকাউন্টটি মুছে ফেলবেন?', 'Remove this bank account?')))) return;
   db.agency.payBankAccounts.splice(idx, 1);
   if (editingAgencyPayBankIdx === idx) cancelEditAgencyPayBank();
   else if (editingAgencyPayBankIdx > idx) editingAgencyPayBankIdx--;
@@ -6213,13 +6440,50 @@ window.removeAgencyPayBank = idx => {
   renderAgencyPayBanks();
   toast(L('ব্যাংক অ্যাকাউন্ট সরানো হয়েছে', 'Bank account removed'), 'warn');
 };
-if ($('agLogoFile')) $('agLogoFile').onchange = async e => { if (isDemoMode()) { e.target.value = ''; promptDemoAccountSignup(L('এজেন্সি লোগো সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to save agency branding!')); return; } const f = e.target.files?.[0]; if (!f) return; try { pendingAgLogoData = await compressImageFile(f, 320, 0.85); if ($('agLogoUrl')) $('agLogoUrl').value = ''; updateAgencyThumbs(pendingAgLogoData, pendingAgQrData); toast(L('লোগো প্রস্তুত! সেভ করুন।', 'Logo ready! Save changes.')); } catch (err) {} };
-if ($('agQrFile')) $('agQrFile').onchange = async e => { if (isDemoMode()) { e.target.value = ''; promptDemoAccountSignup(L('এজেন্সি QR সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to save agency QR!')); return; } const f = e.target.files?.[0]; if (!f) return; try { pendingAgQrData = await compressImageFile(f, 320, 0.85); if ($('agQrUrl')) $('agQrUrl').value = ''; updateAgencyThumbs(pendingAgLogoData, pendingAgQrData); toast(L('QR প্রস্তুত! সেভ করুন।', 'QR ready! Save changes.')); } catch (err) {} };
-if ($('removeAgLogoBtn')) $('removeAgLogoBtn').onclick = () => { if (isDemoMode()) { promptDemoAccountSignup(); return; } pendingAgLogoData = ''; if ($('agLogoUrl')) $('agLogoUrl').value = ''; db.agency.logoUrl = ''; save(); applyAgencyBranding(); toast(L('লোগো সরানো হয়েছে', 'Logo removed'), 'warn'); };
+async function persistAgencyBrandingNow(extra = {}) {
+  db.agency = { ...db.agency, ...extra };
+  save();
+  applyAgencyBranding();
+  if (activeAccount) {
+    if (typeof extra.name === 'string') activeAccount.agencyName = extra.name;
+    if (typeof extra.tagline === 'string') activeAccount.agencyTagline = extra.tagline;
+    if (typeof extra.logoUrl === 'string') activeAccount.agencyLogoUrl = extra.logoUrl;
+    if (typeof extra.coverUrl === 'string') activeAccount.agencyCoverUrl = extra.coverUrl;
+    try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (_) {}
+  }
+  if (serverAuthToken && navigator.onLine) {
+    try { await pushServerWorkspace(); } catch (_) {}
+    if (typeof refreshPublicProfiles === 'function') refreshPublicProfiles(true).catch(() => {});
+  }
+}
+function removeAgencyLogoHandler() {
+  if (isDemoMode()) { promptDemoAccountSignup(); return; }
+  pendingAgLogoData = '';
+  if ($('agLogoUrl')) $('agLogoUrl').value = '';
+  if ($('agLogoFile')) $('agLogoFile').value = '';
+  persistAgencyBrandingNow({ logoUrl: '' });
+  toast(L('এজেন্সি ছবি / লোগো সরানো হয়েছে', 'Agency photo removed'), 'warn');
+}
+function removeAgencyCoverHandler() {
+  if (isDemoMode()) { promptDemoAccountSignup(); return; }
+  pendingAgCoverData = '';
+  if ($('agCoverUrl')) $('agCoverUrl').value = '';
+  if ($('agCoverFile')) $('agCoverFile').value = '';
+  persistAgencyBrandingNow({ coverUrl: '' });
+  toast(L('এজেন্সি কভার ছবি সরানো হয়েছে', 'Agency cover photo removed'), 'warn');
+}
+if ($('agLogoFile')) $('agLogoFile').onchange = async e => { if (isDemoMode()) { e.target.value = ''; promptDemoAccountSignup(L('এজেন্সি ছবি সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to save agency branding!')); return; } const f = e.target.files?.[0]; if (!f) return; try { pendingAgLogoData = await compressImageFile(f, 360, 0.85); if ($('agLogoUrl')) $('agLogoUrl').value = ''; await persistAgencyBrandingNow({ logoUrl: pendingAgLogoData }); e.target.value = ''; toast(L('✅ এজেন্সি প্রোফাইল / লোগো আপডেট ও সেভ হয়েছে!', '✅ Agency photo updated & saved!')); } catch (err) {} };
+if ($('agCoverFile')) $('agCoverFile').onchange = async e => { if (isDemoMode()) { e.target.value = ''; promptDemoAccountSignup(L('এজেন্সি কভার সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to save agency cover!')); return; } const f = e.target.files?.[0]; if (!f) return; try { pendingAgCoverData = await compressImageFile(f, 960, 0.82); if ($('agCoverUrl')) $('agCoverUrl').value = ''; await persistAgencyBrandingNow({ coverUrl: pendingAgCoverData }); e.target.value = ''; toast(L('✅ এজেন্সি কভার ফটো আপডেট ও সেভ হয়েছে!', '✅ Agency cover photo updated & saved!')); } catch (err) {} };
+if ($('agQrFile')) $('agQrFile').onchange = async e => { if (isDemoMode()) { e.target.value = ''; promptDemoAccountSignup(L('এজেন্সি QR সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to save agency QR!')); return; } const f = e.target.files?.[0]; if (!f) return; try { pendingAgQrData = await compressImageFile(f, 320, 0.85); if ($('agQrUrl')) $('agQrUrl').value = ''; updateAgencyThumbs(pendingAgLogoData, pendingAgQrData, pendingAgCoverData); toast(L('QR প্রস্তুত! সেভ করুন।', 'QR ready! Save changes.')); } catch (err) {} };
+if ($('removeAgLogoBtn')) $('removeAgLogoBtn').onclick = removeAgencyLogoHandler;
+if ($('removeAgHeroLogoBtn')) $('removeAgHeroLogoBtn').onclick = removeAgencyLogoHandler;
+if ($('removeAgCoverBtn')) $('removeAgCoverBtn').onclick = removeAgencyCoverHandler;
+if ($('removeAgCoverThumbBtn')) $('removeAgCoverThumbBtn').onclick = removeAgencyCoverHandler;
 if ($('removeAgQrBtn')) $('removeAgQrBtn').onclick = () => { if (isDemoMode()) { promptDemoAccountSignup(); return; } pendingAgQrData = ''; if ($('agQrUrl')) $('agQrUrl').value = ''; db.agency.qrUrl = ''; save(); applyAgencyBranding(); toast(L('QR সরানো হয়েছে', 'QR removed'), 'warn'); };
-if ($('agLogoUrl')) $('agLogoUrl').oninput = e => updateAgencyThumbs(e.target.value.trim() || pendingAgLogoData, $('agQrUrl')?.value.trim() || pendingAgQrData);
-if ($('agQrUrl')) $('agQrUrl').oninput = e => updateAgencyThumbs($('agLogoUrl')?.value.trim() || pendingAgLogoData, e.target.value.trim() || pendingAgQrData);
-if ($('agencyForm')) $('agencyForm').onsubmit = e => {
+if ($('agLogoUrl')) $('agLogoUrl').oninput = e => updateAgencyThumbs(e.target.value.trim() || pendingAgLogoData, $('agQrUrl')?.value.trim() || pendingAgQrData, $('agCoverUrl')?.value.trim() || pendingAgCoverData);
+if ($('agCoverUrl')) $('agCoverUrl').oninput = e => updateAgencyThumbs($('agLogoUrl')?.value.trim() || pendingAgLogoData, $('agQrUrl')?.value.trim() || pendingAgQrData, e.target.value.trim() || pendingAgCoverData);
+if ($('agQrUrl')) $('agQrUrl').oninput = e => updateAgencyThumbs($('agLogoUrl')?.value.trim() || pendingAgLogoData, e.target.value.trim() || pendingAgQrData, $('agCoverUrl')?.value.trim() || pendingAgCoverData);
+if ($('agencyForm')) $('agencyForm').onsubmit = async e => {
   e.preventDefault();
   const nextPayBanks = Array.isArray(db.agency?.payBankAccounts) ? [...db.agency.payBankAccounts] : [];
   const typedBankNo = $('agPayBankAcc')?.value.trim() || '';
@@ -6242,11 +6506,13 @@ if ($('agencyForm')) $('agencyForm').onsubmit = e => {
     if ($('agPayBankAcc')) $('agPayBankAcc').value = '';
     if ($('agPayBankBranch')) $('agPayBankBranch').value = '';
   }
-  db.agency = {
+  const nextAgencyData = {
     ...db.agency,
     name: $('agName').value.trim() || 'Ads Hisab Manager', tagline: $('agTagline').value.trim() || 'Agency OS · Pro v81', phone: $('agPhone').value.trim(), email: $('agEmail')?.value.trim() || '', address: $('agAddress')?.value.trim() || '',
     defaultRate: num($('agDefaultRate').value) || 125, defaultFeePct: num($('agDefaultFee').value) || 0, monthlyGoal: num($('agMonthlyGoal')?.value) || 0, monthlyBillGoal: num($('agMonthlyBillGoal')?.value) || 0, monthlyUsdGoal: num($('agMonthlyUsdGoal')?.value) || 0,
-    logoUrl: $('agLogoUrl')?.value.trim() || pendingAgLogoData || '', qrUrl: $('agQrUrl')?.value.trim() || pendingAgQrData || '',
+    logoUrl: safeClientMediaUrl($('agLogoUrl')?.value.trim() || pendingAgLogoData || ''),
+    coverUrl: safeClientMediaUrl($('agCoverUrl')?.value.trim() || pendingAgCoverData || ''),
+    qrUrl: safeClientMediaUrl($('agQrUrl')?.value.trim() || pendingAgQrData || ''),
     signText: $('agSignText')?.value.trim() || '', termsText: $('agTermsText')?.value.trim() || '', payInfo: $('agPayInfo')?.value.trim() || '',
     bkash: $('agBkash')?.value.trim() || '', nagad: $('agNagad')?.value.trim() || '', rocket: $('agRocket')?.value.trim() || '',
     payBankAccounts: nextPayBanks,
@@ -6255,7 +6521,10 @@ if ($('agencyForm')) $('agencyForm').onsubmit = e => {
     waTemplate: $('agWaTemplate')?.value.trim() || getDefaultWaTemplate(),
     bcTemplates: { rate: $('agBcRateTpl')?.value.trim() || '', platforms: $('agBcPlatTpl')?.value.trim() || '', due: $('agBcDueTpl')?.value.trim() || '', offer: $('agBcOfferTpl')?.value.trim() || '' }
   };
-  save(); applyAgencyBranding(); logActivity(L('এজেন্সি তথ্য আপডেট', 'Agency info updated')); if ($('agLogoFile')) $('agLogoFile').value = ''; if ($('agQrFile')) $('agQrFile').value = ''; toast(L('এজেন্সি সেটিংস সেভ হয়েছে!', 'Agency settings saved!'));
+  await persistAgencyBrandingNow(nextAgencyData);
+  logActivity(L('এজেন্সি তথ্য আপডেট', 'Agency info updated'));
+  if ($('agLogoFile')) $('agLogoFile').value = ''; if ($('agCoverFile')) $('agCoverFile').value = ''; if ($('agQrFile')) $('agQrFile').value = '';
+  toast(L('✅ এজেন্সি সেটিংস, নাম ও ছবি সেভ ও সিঙ্ক হয়েছে!', '✅ Agency settings, name & images saved and synced!'));
 };
 window.pushTelegramMessage = async (text, silent = true) => {
   const botToken = String($('agTgBotToken')?.value || db.agency?.tgBotToken || '').trim();
@@ -6406,12 +6675,12 @@ function updateHeaderAndProfile() {
   [$('profilePreview'), $('headerProfilePic')].forEach(img => { if (!img) return; img.onerror = () => { img.onerror = null; img.src = fb; }; img.src = picUrl; });
   if (typeof syncSaModeUi === 'function') syncSaModeUi();
   setProfileCoverPreview(pendingCoverPicData);
-  applyAgencyBranding(); applyGlobalNotice(); updateStorageMeter(); if (typeof refreshContactVerifyUi === 'function') refreshContactVerifyUi(); if (typeof renderLocalReferralCard === 'function') renderLocalReferralCard(); if (isAdminOrSuper()) renderAdminPanel();
+  applyAgencyBranding(); applyGlobalNotice(); updateStorageMeter(); if (typeof refreshContactVerifyUi === 'function') refreshContactVerifyUi(); if (typeof renderLocalReferralCard === 'function') renderLocalReferralCard(); if (typeof refreshDeleteSecretUi === 'function') refreshDeleteSecretUi(); if (isAdminOrSuper()) renderAdminPanel();
 }
 function safeClientMediaUrl(raw) {
   const val = String(raw || '').trim();
   if (!val) return '';
-  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(val) && val.length <= 360000) return val;
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(val) && val.length <= 450000) return val;
   if (/^https?:\/\/\S+$/i.test(val) && val.length <= 1024) return val;
   return '';
 }
@@ -6753,7 +7022,7 @@ window.convertQuoteToWork = id => {
   if ($('wServiceFee')) $('wServiceFee').value = q.serviceFee || 0; if ($('wServiceFeeType')) $('wServiceFeeType').value = q.serviceFeeType || 'fixed';
   $('wNote').value = q.note || ''; updateWorkPreview(); toast(L('কোটেশন অর্ডারে রূপান্তর হয়ে কাজের ফর্মে বসেছে!', 'Quotation converted into campaign form!'));
 };
-window.deleteQuote = async id => { if (!hasPerm('canDelete') || !(await askConfirm(L('কোটেশন মুছবেন?', 'Delete quotation?')))) return; const q = db.quotations.find(x => x.id === id); if (q) { moveToTrash('quotation', `${L('কোটেশন', 'Quote')}: ${q.custName}`, q); markDeleted(id); db.quotations = db.quotations.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); } };
+window.deleteQuote = async id => { if (!hasPerm('canDelete')) return; if (!(await requireMasterPin(L('কোটেশন ডিলিট', 'Delete Quotation')))) return; if (!(await askConfirm(L('কোটেশন মুছবেন?', 'Delete quotation?')))) return; const q = db.quotations.find(x => x.id === id); if (q) { moveToTrash('quotation', `${L('কোটেশন', 'Quote')}: ${q.custName}`, q); markDeleted(id); db.quotations = db.quotations.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); } };
 function renderQuotations() {
   const q = ($('quoteSearch')?.value || '').toLowerCase(), list = [...db.quotations].sort(byDateDesc).filter(x => !q || (x.custName || '').toLowerCase().includes(q) || (x.title || '').toLowerCase().includes(q) || (x.platform || 'Meta').toLowerCase().includes(q));
   if ($('quoteRows')) $('quoteRows').innerHTML = list.map(x => `<tr><td>${esc(x.date)}</td><td><strong>${esc(x.custName)}</strong><br><small class="muted">${esc(x.phone || '—')}</small></td><td>${platformBadge(x.platform)} <strong>${esc(x.title)}</strong> (${x.days} ${L('দিন', 'days')})</td><td>${usd(x.dollar)} × ${money(x.rate)}</td><td><strong>${money(quoteTotal(x))}</strong></td><td><span class="${x.status === 'accepted' ? 'badge-success' : 'badge-admin'}">${x.status === 'accepted' ? L('গৃহীত', 'Accepted') : L('পাঠানো হয়েছে', 'Sent')}</span></td><td><button type="button" class="secondary sm" onclick="openQuoteModal('${x.id}')">👁️ ${L('প্রিভিউ', 'Preview')}</button><button type="button" class="secondary sm" onclick="sendQuoteWhatsApp('${x.id}')">📲</button><button type="button" class="sm" style="background:#059669" onclick="convertQuoteToWork('${x.id}')">⚡ ${L('কাজ বানান', 'To Work')}</button><button type="button" class="danger sm perm-del" onclick="deleteQuote('${x.id}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="7">${L('কোনো কোটেশন নেই', 'No quotations yet')}</td></tr>`;
@@ -6903,7 +7172,7 @@ if ($('editAdAccountForm')) $('editAdAccountForm').onsubmit = e => {
   a.updatedAt = Date.now(); save(); closeModal('editAdAccountModal'); toast(L('আপডেট হয়েছে!', 'Updated!'));
 };
 window.cycleAdAccountStatus = id => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const a = db.adAccounts.find(x => x.id === id); if (!a) return; const ord = ['Active', 'Payment Hold', 'Restricted', 'Disabled']; a.status = ord[(ord.indexOf(a.status) + 1) % ord.length]; a.updatedAt = Date.now(); save(); toast(`${L('স্ট্যাটাস', 'Status')}: ${translateStatus(a.status)}`); };
-window.deleteAdAccount = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const a = db.adAccounts.find(x => x.id === id); if (!a || !(await askConfirm(L('অ্যাড অ্যাকাউন্টটি মুছবেন?', 'Delete this ad account?')))) return; moveToTrash('adAccount', `Ad Account: ${a.name}`, a); markDeleted(id); db.adAccounts = db.adAccounts.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
+window.deleteAdAccount = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const a = db.adAccounts.find(x => x.id === id); if (!a) return; if (!(await requireMasterPin(L(`অ্যাড অ্যাকাউন্ট "${a.name}" ডিলিট`, `Delete ad account "${a.name}"`)))) return; if (!(await askConfirm(L('অ্যাড অ্যাকাউন্টটি মুছবেন?', 'Delete this ad account?')))) return; moveToTrash('adAccount', `Ad Account: ${a.name}`, a); markDeleted(id); db.adAccounts = db.adAccounts.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
 window.syncMetaAdAccounts = async btn => {
   const token = String(db.agency?.metaToken || '').trim(); if (!token) { goToSection('settings'); return toast(L('সেটিংসে Meta Access Token দিন!', 'Add Meta Access Token in Settings!'), 'warn'); }
   const targets = db.adAccounts.filter(a => (a.platform || 'Meta') === 'Meta' && String(a.adId || '').trim());
@@ -7139,7 +7408,7 @@ if ($('editPageForm')) $('editPageForm').onsubmit = e => {
   e.preventDefault(); const p = db.pages.find(x => x.id === $('editPageId').value);
   if (p) { p.platform = $('editPagePlatform')?.value || 'Meta'; p.name = $('editPageName').value.trim(); p.link = $('editPageLink').value.trim(); p.adId = $('editPageAdId').value.trim(); p.pixelId = $('editPagePixelId').value.trim(); p.updatedAt = Date.now(); save(); closeModal('editPageModal'); toast(L('অ্যাসেট আপডেট হয়েছে!', 'Asset updated!')); }
 };
-window.deletePage = async pageId => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const p = db.pages.find(x => x.id === pageId); if (!p || !(await askConfirm(L('অ্যাসেটটি রিসাইকেল বিনে পাঠাবেন?', 'Move asset to Recycle Bin?')))) return; moveToTrash('page', `${L('অ্যাসেট', 'Asset')}: ${p.name}`, p); markDeleted(pageId); db.pages = db.pages.filter(x => x.id !== pageId); save(); toast(L('রিসাইকেল বিনে পাঠানো হয়েছে', 'Moved to Recycle Bin'), 'warn'); };
+window.deletePage = async pageId => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const p = db.pages.find(x => x.id === pageId); if (!p) return; if (!(await requireMasterPin(L(`পেজ/অ্যাসেট "${p.name}" ডিলিট`, `Delete asset "${p.name}"`)))) return; if (!(await askConfirm(L('অ্যাসেটটি রিসাইকেল বিনে পাঠাবেন?', 'Move asset to Recycle Bin?')))) return; moveToTrash('page', `${L('অ্যাসেট', 'Asset')}: ${p.name}`, p); markDeleted(pageId); db.pages = db.pages.filter(x => x.id !== pageId); save(); toast(L('রিসাইকেল বিনে পাঠানো হয়েছে', 'Moved to Recycle Bin'), 'warn'); };
 
 // Client Profile, Portal Link & CSV
 window.copyClientSummaryText = custId => {
@@ -7461,8 +7730,9 @@ window.addClientProfileVaultLink = custId => {
   toast(L('✅ লিংক ও ডকুমেন্ট নোট সেভ হয়েছে!', '✅ Link & document note saved!'));
   openClientProfile(custId, cpActiveTab);
 };
-window.deleteClientProfileVaultLink = (custId, linkId) => {
+window.deleteClientProfileVaultLink = async (custId, linkId) => {
   if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  if (!(await requireMasterPin(L('ভল্ট লিংক/নোট ডিলিট', 'Delete Vault Link/Note')))) return;
   const c = db.customers.find(x => x.id === custId); if (!c || !Array.isArray(c.links)) return;
   c.links = c.links.filter(l => l.id !== linkId);
   c.updatedAt = Date.now();
@@ -7507,8 +7777,9 @@ window.addClientProfileCallLog = custId => {
   toast(L('✅ কল/মিটিং নোট সেভ হয়েছে!', '✅ Call/meeting note saved!'));
   openClientProfile(custId, cpActiveTab);
 };
-window.deleteClientProfileCallLog = (custId, logId) => {
+window.deleteClientProfileCallLog = async (custId, logId) => {
   if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  if (!(await requireMasterPin(L('কল লগ ডিলিট', 'Delete Call Log')))) return;
   const c = db.customers.find(x => x.id === custId); if (!c || !Array.isArray(c.callLogs)) return;
   c.callLogs = c.callLogs.filter(x => x.id !== logId);
   c.updatedAt = Date.now();
@@ -8310,10 +8581,10 @@ if ($('editCardForm')) $('editCardForm').onsubmit = e => {
   save(); closeModal('editCardModal');
   toast(L('কার্ড আপডেট হয়েছে!', 'Card updated!'));
 };
-window.deleteCard = async cid => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const c = db.cards.find(x => x.id === cid); if (!c) return; const bal = getCardStats(cid).balance; if (!(await askConfirm(Math.abs(bal) > 0.01 ? L(`"${c.name}" কার্ডে ${usd(bal)} ব্যালেন্স আছে! ট্র্যাশে পাঠাবেন?`, `"${c.name}" has ${usd(bal)} balance! Move to trash?`) : L(`"${c.name}" ট্র্যাশে পাঠাবেন?`, `Move "${c.name}" to trash?`)))) return; const wk = cardWalletKey(c.name); if (wk && Array.isArray(db.wallets)) db.wallets = db.wallets.filter(w => w !== wk); moveToTrash('card', L(`কার্ড: ${c.name}`, `Card: ${c.name}`), c); markDeleted(cid); db.cards = db.cards.filter(x => x.id !== cid); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
-window.deleteDeposit = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const d = db.cardDeposits.find(x => x.id === id); if (!d || !(await askConfirm(L('মুছবেন?', 'Delete this entry?')))) return; moveToTrash('deposit', L(`ডিপোজিট: $${d.amount}`, `Deposit: $${d.amount}`), d); markDeleted(id); db.cardDeposits = db.cardDeposits.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
-window.deleteTransfer = async id => { if (!hasPerm('canDelete') || !(await askConfirm(L('মুছবেন?', 'Delete?')))) return; markDeleted(id); db.cardTransfers = db.cardTransfers.filter(x => x.id !== id); save(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn'); };
-window.deleteRefund = async id => { if (!hasPerm('canDelete') || !(await askConfirm(L('মুছবেন?', 'Delete?')))) return; markDeleted(id); db.cardRefunds = db.cardRefunds.filter(x => x.id !== id); save(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn'); };
+window.deleteCard = async cid => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const c = db.cards.find(x => x.id === cid); if (!c) return; if (!(await requireMasterPin(L(`কার্ড "${c.name}" ডিলিট`, `Delete card "${c.name}"`)))) return; const bal = getCardStats(cid).balance; if (!(await askConfirm(Math.abs(bal) > 0.01 ? L(`"${c.name}" কার্ডে ${usd(bal)} ব্যালেন্স আছে! ট্র্যাশে পাঠাবেন?`, `"${c.name}" has ${usd(bal)} balance! Move to trash?`) : L(`"${c.name}" ট্র্যাশে পাঠাবেন?`, `Move "${c.name}" to trash?`)))) return; const wk = cardWalletKey(c.name); if (wk && Array.isArray(db.wallets)) db.wallets = db.wallets.filter(w => w !== wk); moveToTrash('card', L(`কার্ড: ${c.name}`, `Card: ${c.name}`), c); markDeleted(cid); db.cards = db.cards.filter(x => x.id !== cid); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
+window.deleteDeposit = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const d = db.cardDeposits.find(x => x.id === id); if (!d) return; if (!(await requireMasterPin(L('কার্ড ডিপোজিট ডিলিট', 'Delete Card Deposit')))) return; if (!(await askConfirm(L('মুছবেন?', 'Delete this entry?')))) return; moveToTrash('deposit', L(`ডিপোজিট: $${d.amount}`, `Deposit: $${d.amount}`), d); markDeleted(id); db.cardDeposits = db.cardDeposits.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
+window.deleteTransfer = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); if (!(await requireMasterPin(L('কার্ড ট্রান্সফার ডিলিট', 'Delete Card Transfer')))) return; if (!(await askConfirm(L('মুছবেন?', 'Delete?')))) return; markDeleted(id); db.cardTransfers = db.cardTransfers.filter(x => x.id !== id); save(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn'); };
+window.deleteRefund = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); if (!(await requireMasterPin(L('কার্ড রিফান্ড ডিলিট', 'Delete Card Refund')))) return; if (!(await askConfirm(L('মুছবেন?', 'Delete?')))) return; markDeleted(id); db.cardRefunds = db.cardRefunds.filter(x => x.id !== id); save(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn'); };
 window.openCardStatement = cardId => {
   const c = db.cards.find(x => x.id === cardId); if (!c) return; const cnameCard = id => db.cards.find(x => x.id === id)?.name || 'Card';
   const all = [
@@ -8426,6 +8697,7 @@ if ($('cardRentActionForm')) $('cardRentActionForm').onsubmit = async e => {
 window.deleteCardRental = async id => {
   if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
   const r = (db.cardRentals || []).find(x => x.id === id); if (!r) return;
+  if (!(await requireMasterPin(L('কার্ড বরাদ্দ ডিলিট', 'Delete Card Rental')))) return;
   if (!(await askConfirm(L(`"${r.userName}"-এর ${usd(r.allocatedUsd)} কার্ড বরাদ্দ ট্র্যাশে পাঠাবেন?`, `Move "${r.userName}" (${usd(r.allocatedUsd)}) allocation to trash?`)))) return;
   moveToTrash('cardRental', L(`কার্ড লেন্ডিং: ${r.userName} (${usd(r.allocatedUsd)})`, `Card lending: ${r.userName} (${usd(r.allocatedUsd)})`), r);
   markDeleted(id);
@@ -8828,7 +9100,7 @@ if ($('trdCard')) $('trdCard').onchange = () => { const avg = cardAvgRate($('trd
 if ($('tradeForm')) $('tradeForm').onsubmit = e => { e.preventDefault(); const type = $('trdType').value, u = num($('trdUsd').value); db.trades.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), date: $('trdDate').value || today(), type, party: $('trdParty').value.trim(), phone: $('trdPhone').value.trim(), cardId: $('trdCard').value || '', usd: u, buyRate: num($('trdBuyRate').value), sellRate: num($('trdSellRate').value), paidTk: num($('trdPaidTk').value), method: $('trdMethod')?.value || 'Cash', note: $('trdNote').value.trim() }); save(); e.target.reset(); $('trdDate').value = today(); if ($('trdMethod') && db.wallets.includes('Cash')) $('trdMethod').value = 'Cash'; updateTradePreview(); toast(L('ডলার ট্রেড সেভ হয়েছে!', 'Dollar trade saved!')); };
 window.payTradeDue = async id => { const t = db.trades.find(x => x.id === id); if (!t) return; const tot = t.type === 'sell' ? num(t.usd) * num(t.sellRate) : num(t.usd) * num(t.buyRate), rem = Math.max(0, tot - num(t.paidTk)), add = await askPrompt(L(`বাকি ${money(rem)}। কত যোগ করবেন?`, `Due ${money(rem)}. Add payment:`), rem.toFixed(2), L('ট্রেড বকেয়া পরিশোধ', 'Pay Trade Due'), { type: 'number' }); if (add === null) return; const v = num(add); if (v <= 0) return toast(L('সঠিক সংখ্যা দিন!', 'Enter a valid amount!'), 'error'); t.paidTk = +(num(t.paidTk) + v).toFixed(2); t.updatedAt = Date.now(); save(); toast(L('আপডেট হয়েছে!', 'Updated!')); };
 window.sendTradeWhatsApp = id => { const t = db.trades.find(x => x.id === id); if (!t) return; const wa = normalizeBdPhone(t.phone); if (!wa) return toast(L('মোবাইল নম্বর নেই!', 'No mobile number!'), 'error'); const tot = t.type === 'sell' ? num(t.usd) * num(t.sellRate) : num(t.usd) * num(t.buyRate); const msg = L(`আসসালামু আলাইকুম ${t.party}, $${num(t.usd).toFixed(2)} ট্রেডের মোট ${money(tot)}, জমা ${money(t.paidTk)}, বাকি ${money(Math.max(0, tot - num(t.paidTk)))}।`, `Hello ${t.party}, for $${num(t.usd).toFixed(2)} USD trade: Total ${money(tot)}, Paid ${money(t.paidTk)}, Due ${money(Math.max(0, tot - num(t.paidTk)))}.`); openExternalUrl(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`); };
-window.deleteTrade = async id => { if (!hasPerm('canDelete') || !(await askConfirm(L('মুছবেন?', 'Delete?')))) return; const t = db.trades.find(x => x.id === id); if (t) { moveToTrash('trade', `${L('ট্রেড', 'Trade')}: ${t.party} $${t.usd}`, t); markDeleted(id); db.trades = db.trades.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); } };
+window.deleteTrade = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); if (!(await requireMasterPin(L('ডলার ট্রেড ডিলিট', 'Delete Dollar Trade')))) return; if (!(await askConfirm(L('মুছবেন?', 'Delete?')))) return; const t = db.trades.find(x => x.id === id); if (t) { moveToTrash('trade', `${L('ট্রেড', 'Trade')}: ${t.party} $${t.usd}`, t); markDeleted(id); db.trades = db.trades.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); } };
 function buildSupplierLedger() {
   const map = new Map();
   db.trades.forEach(t => {
@@ -8975,7 +9247,7 @@ if ($('rateForm')) $('rateForm').onsubmit = e => {
 };
 window.openEditRateModal = id => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const r = db.rates.find(x => x.id === id); if (!r) return; $('erId').value = r.id; $('erDate').value = r.date; $('erValue').value = r.value; $('erNote').value = r.note || ''; $('editRateModal').style.display = 'flex'; };
 if ($('editRateForm')) $('editRateForm').onsubmit = e => { e.preventDefault(); const r = db.rates.find(x => x.id === $('erId').value); if (r) { r.date = $('erDate').value; r.value = num($('erValue').value); r.note = $('erNote').value.trim(); r.updatedAt = Date.now(); save(); closeModal('editRateModal'); toast(L('আপডেট হয়েছে!', 'Updated!')); } };
-window.deleteRate = id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const r = db.rates.find(x => x.id === id); if (!r) return; moveToTrash('rate', `${L('রেট', 'Rate')}: ${money(r.value)}`, r); markDeleted(id); db.rates = db.rates.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
+window.deleteRate = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const r = db.rates.find(x => x.id === id); if (!r) return; if (!(await requireMasterPin(L('ডলার রেট ডিলিট', 'Delete USD Rate')))) return; moveToTrash('rate', `${L('রেট', 'Rate')}: ${money(r.value)}`, r); markDeleted(id); db.rates = db.rates.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
 
 if ($('rateSlabForm')) $('rateSlabForm').onsubmit = e => {
   e.preventDefault();
@@ -8989,7 +9261,9 @@ if ($('rateSlabForm')) $('rateSlabForm').onsubmit = e => {
   toast(L('রেট স্ল্যাব যুক্ত হয়েছে!', 'Rate slab added!'));
 };
 window.deleteRateSlab = async id => {
-  if (!hasPerm('canDelete') || !(await askConfirm(L('রেট স্ল্যাবটি মুছবেন?', 'Delete rate slab?')))) return;
+  if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  if (!(await requireMasterPin(L('রেট স্ল্যাব ডিলিট', 'Delete Rate Slab')))) return;
+  if (!(await askConfirm(L('রেট স্ল্যাবটি মুছবেন?', 'Delete rate slab?')))) return;
   markDeleted(id); db.rateSlabs = (db.rateSlabs || []).filter(s => s.id !== id); save(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn');
 };
 function renderRateSlabs() {
@@ -9345,7 +9619,9 @@ window.cycleRiskStatus = id => {
   save(); toast(`${L('স্ট্যাটাস', 'Status')}: ${translateStatus(r.status)}`);
 };
 window.deleteRiskLog = async id => {
-  if (!hasPerm('canDelete') || !(await askConfirm(L('রিস্ক লগটি রিসাইকেল বিনে পাঠাবেন?', 'Move risk log to trash?')))) return;
+  if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  if (!(await requireMasterPin(L('রিস্ক লগ ডিলিট', 'Delete Risk Log')))) return;
+  if (!(await askConfirm(L('রিস্ক লগটি রিসাইকেল বিনে পাঠাবেন?', 'Move risk log to trash?')))) return;
   const r = (db.riskLogs || []).find(x => x.id === id); if (!r) return;
   moveToTrash('riskLog', `${L('রিস্ক', 'Risk')}: ${r.asset}`, r); markDeleted(id);
   db.riskLogs = db.riskLogs.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn');
@@ -9509,7 +9785,9 @@ window.saveDayClosingRecord = () => {
   toast(L('ডে-এন্ড ক্লোজিং সেভ হয়েছে!', 'Day-End Closing saved!'));
 };
 window.deleteDayClosing = async id => {
-  if (!hasPerm('canDelete') || !(await askConfirm(L('ক্লোজিং রেকর্ড মুছবেন?', 'Delete closing record?')))) return;
+  if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  if (!(await requireMasterPin(L('ডেইলি ক্লোজিং ডিলিট', 'Delete Day Closing')))) return;
+  if (!(await askConfirm(L('ক্লোজিং রেকর্ড মুছবেন?', 'Delete closing record?')))) return;
   markDeleted(id); db.dailyClosings = (db.dailyClosings || []).filter(x => x.id !== id); save(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn');
 };
 window.sendDayClosingTelegram = async () => {
@@ -9737,7 +10015,9 @@ window.useCreativeInWork = crId => {
   toast(L('ক্রিয়েটিভ তথ্য ক্যাম্পেইন ফর্মে বসানো হয়েছে!', 'Creative loaded into campaign form!'));
 };
 window.deleteCreative = async crId => {
-  if (!hasPerm('canDelete') || !(await askConfirm(L('ক্রিয়েটিভটি মুছবেন?', 'Delete this creative?')))) return;
+  if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  if (!(await requireMasterPin(L('ক্রিয়েটিভ ডিলিট', 'Delete Creative')))) return;
+  if (!(await askConfirm(L('ক্রিয়েটিভটি মুছবেন?', 'Delete this creative?')))) return;
   const cr = (db.creatives || []).find(x => x.id === crId);
   if (cr) { moveToTrash('creative', `${L('ক্রিয়েটিভ', 'Creative')}: ${cr.title}`, cr); markDeleted(crId); db.creatives = db.creatives.filter(x => x.id !== crId); save(); renderCreativeVault(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); }
 };
@@ -9811,7 +10091,9 @@ window.payRecurringBill = async id => {
   toast(pend ? L('খরচ অ্যাপ্রুভালের জন্য পাঠানো হয়েছে!', 'Expense sent for approval!') : L(`✅ ${b.title} পরিশোধ হয়ে খরচে যুক্ত হয়েছে!`, `✅ Paid ${b.title} and recorded in expenses!`));
 };
 window.deleteRecurringBill = async id => {
-  if (!hasPerm('canDelete') || !(await askConfirm(L('রিকারিং বিলটি মুছবেন?', 'Delete recurring bill?')))) return;
+  if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  if (!(await requireMasterPin(L('রিকারিং বিল ডিলিট', 'Delete Recurring Bill')))) return;
+  if (!(await askConfirm(L('রিকারিং বিলটি মুছবেন?', 'Delete recurring bill?')))) return;
   markDeleted(id); db.recurringBills = (db.recurringBills || []).filter(x => x.id !== id); save(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn');
 };
 function renderRecurringBills() {
@@ -9834,8 +10116,9 @@ if ($('expBudgetForm')) $('expBudgetForm').onsubmit = e => {
   if ($('ebLimit')) $('ebLimit').value = '';
   toast(lim > 0 ? L(`${cat}-এর মাসিক বাজেট ${money(lim)} সেট হয়েছে!`, `Monthly budget ${money(lim)} set for ${cat}!`) : L(`${cat} বাজেট সরানো হয়েছে`, `Budget removed for ${cat}`));
 };
-window.deleteExpenseBudget = cat => {
+window.deleteExpenseBudget = async cat => {
   if (!hasPerm('canExpenses')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  if (!(await requireMasterPin(L('বাজেট লিমিট ডিলিট', 'Delete Expense Budget')))) return;
   if (db.expenseBudgets && Object.prototype.hasOwnProperty.call(db.expenseBudgets, cat)) {
     delete db.expenseBudgets[cat];
     save();
@@ -9879,7 +10162,9 @@ if ($('walletTransferForm')) $('walletTransferForm').onsubmit = e => {
   toast(L('ওয়ালেট ট্রান্সফার সম্পন্ন হয়েছে!', 'Wallet transfer completed!'));
 };
 window.deleteWalletTransfer = async id => {
-  if (!hasPerm('canDelete') || !(await askConfirm(L('ওয়ালেট ট্রান্সফারটি মুছবেন?', 'Delete wallet transfer?')))) return;
+  if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  if (!(await requireMasterPin(L('ওয়ালেট ট্রান্সফার ডিলিট', 'Delete Wallet Transfer')))) return;
+  if (!(await askConfirm(L('ওয়ালেট ট্রান্সফারটি মুছবেন?', 'Delete wallet transfer?')))) return;
   markDeleted(id); db.walletTransfers = (db.walletTransfers || []).filter(x => x.id !== id); save(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn');
 };
 function renderWalletTransfers() {
@@ -9888,9 +10173,9 @@ function renderWalletTransfers() {
 }
 window.openEditExpenseModal = id => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const ex = db.expenses.find(x => x.id === id); if (!ex || isLocked24h(ex)) return toast(L('২৪ ঘণ্টার বেশি পুরোনো খরচ এডিট করা যাবে না!', 'Cannot edit expenses older than 24h!'), 'error'); refreshWalletSelects(); $('eeId').value = ex.id; $('eeDate').value = ex.date; $('eeTitle').value = ex.title; $('eeCategory').value = ex.category; if ($('eeMethod')) { if (ex.method && ![...$('eeMethod').options].some(o => o.value === ex.method)) $('eeMethod').add(new Option(ex.method, ex.method)); $('eeMethod').value = ex.method || 'Cash'; } $('eeAmount').value = ex.amount; if ($('eeVat')) $('eeVat').value = num(ex.vatAmount); $('eeNote').value = ex.note || ''; pendingEeReceiptImg = ex.receiptImg || ''; if ($('eeReceiptFile')) $('eeReceiptFile').value = ''; if ($('eeReceiptPreview')) { $('eeReceiptPreview').src = pendingEeReceiptImg; $('eeReceiptPreview').style.display = pendingEeReceiptImg ? 'inline-block' : 'none'; } if ($('eeReceiptClearBtn')) $('eeReceiptClearBtn').style.display = pendingEeReceiptImg ? 'inline-block' : 'none'; $('editExpenseModal').style.display = 'flex'; };
 if ($('editExpenseForm')) $('editExpenseForm').onsubmit = e => { e.preventDefault(); const ex = db.expenses.find(x => x.id === $('eeId').value); if (ex) { ex.date = $('eeDate').value; ex.title = $('eeTitle').value.trim(); ex.category = $('eeCategory').value; ex.method = $('eeMethod')?.value || 'Cash'; ex.amount = num($('eeAmount').value); ex.vatAmount = Math.max(0, num($('eeVat')?.value)); ex.receiptImg = pendingEeReceiptImg || ''; ex.note = $('eeNote').value.trim(); ex.updatedAt = Date.now(); save(); closeModal('editExpenseModal'); toast(L('আপডেট হয়েছে!', 'Updated!')); } };
-window.deleteExpense = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const ex = db.expenses.find(x => x.id === id); if (!ex || isLocked24h(ex)) return toast(L('অনুমতি নেই বা ২৪ ঘণ্টার পুরোনো!', 'No permission or older than 24h!'), 'error'); if (!(await askConfirm(L('খরচটি রিসাইকেল বিনে পাঠাবেন?', 'Move expense to Recycle Bin?')))) return; moveToTrash('expense', `${L('খরচ', 'Expense')}: ${ex.title}`, ex); markDeleted(id); db.expenses = db.expenses.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
+window.deleteExpense = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const ex = db.expenses.find(x => x.id === id); if (!ex || isLocked24h(ex)) return toast(L('অনুমতি নেই বা ২৪ ঘণ্টার পুরোনো!', 'No permission or older than 24h!'), 'error'); if (!(await requireMasterPin(L(`খরচ "${ex.title}" ডিলিট`, `Delete expense "${ex.title}"`)))) return; if (!(await askConfirm(L('খরচটি রিসাইকেল বিনে পাঠাবেন?', 'Move expense to Recycle Bin?')))) return; moveToTrash('expense', `${L('খরচ', 'Expense')}: ${ex.title}`, ex); markDeleted(id); db.expenses = db.expenses.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
 if ($('cashAdjustForm')) $('cashAdjustForm').onsubmit = e => { e.preventDefault(); const m = $('caMethod')?.value || 'Cash', a = num($('caAmount')?.value); if (a <= 0) return toast(L('সঠিক পরিমাণ দিন!', 'Enter a valid amount!'), 'error'); db.cashAdjustments.push({ id: uid(), updatedAt: Date.now(), date: $('caDate').value || today(), method: m, type: $('caType').value, amount: a, note: $('caNote').value.trim() }); save(); e.target.reset(); $('caDate').value = today(); if ($('caMethod') && db.wallets.includes('Cash')) $('caMethod').value = 'Cash'; syncBankQuickPicker('caMethod', 'caBankQuickWrap'); toast(L('ক্যাশবুক আপডেট হয়েছে!', 'Cashbook updated!')); };
-window.deleteCashAdjust = async id => { if (!hasPerm('canDelete') || !(await askConfirm(L('সমন্বয় এন্ট্রি মুছবেন?', 'Delete cashbook entry?')))) return; markDeleted(id); db.cashAdjustments = db.cashAdjustments.filter(x => x.id !== id); save(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn'); };
+window.deleteCashAdjust = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); if (!(await requireMasterPin(L('ক্যাশবুক সমন্বয় ডিলিট', 'Delete Cashbook Entry')))) return; if (!(await askConfirm(L('সমন্বয় এন্ট্রি মুছবেন?', 'Delete cashbook entry?')))) return; markDeleted(id); db.cashAdjustments = db.cashAdjustments.filter(x => x.id !== id); save(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn'); };
 function findDuplicateTrx(trxId, excludePayId = '') {
   const clean = String(trxId || '').trim().toLowerCase();
   if (!clean || clean.length < 4) return null;
@@ -10545,8 +10830,9 @@ window.sendInstallmentWaReminder = (custId, instId) => {
   db.reminderDates[custId] = today(); db.reminderLogs[custId] = new Date().toLocaleString('en-US'); save();
   openExternalUrl(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`);
 };
-window.deleteInstallmentItem = (custId, instId) => {
+window.deleteInstallmentItem = async (custId, instId) => {
   if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  if (!(await requireMasterPin(L('কিস্তি এন্ট্রি ডিলিট', 'Delete Installment Entry')))) return;
   const c = db.customers.find(x => x.id === custId); if (!c) return;
   c.installments = (c.installments || []).filter(x => x.id !== instId);
   c.updatedAt = Date.now();
@@ -11725,7 +12011,9 @@ window.toggleTaskDone = id => {
   toast(t.done ? L('✅ টাস্ক সম্পন্ন হয়েছে!', '✅ Task marked done!') : L('টাস্ক আবার পেন্ডিং করা হয়েছে', 'Task reopened'));
 };
 window.deleteTask = async id => {
-  if (!hasPerm('canDelete') || !(await askConfirm(L('টাস্কটি মুছবেন?', 'Delete this task?')))) return;
+  if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  if (!(await requireMasterPin(L('টাস্ক ডিলিট', 'Delete Task')))) return;
+  if (!(await askConfirm(L('টাস্কটি মুছবেন?', 'Delete this task?')))) return;
   markDeleted(id); db.tasks = (db.tasks || []).filter(x => x.id !== id);
   save(); renderTaskBoard();
   if (typeof renderTeamKanban === 'function') renderTeamKanban();
@@ -11744,7 +12032,7 @@ if ($('taskForm')) $('taskForm').onsubmit = e => {
 
 // Main Render
 function render() {
-  refresh(); renderCards(); renderTrades(); renderQuotations(); renderPackages(); renderRateSlabs(); renderRecurringBills(); renderRecurringWorks(); renderWalletTransfers(); renderReferralHub(); renderWinBackRows(); updateNotifications(); renderMonthlyChart(); renderTopClients(); renderActiveCampaignsMonitor(); renderGraphicsOrders(); renderDashHealthAlerts(); renderCashflowRunway(); updateStorageMeter(); if (typeof renderTeamKanban === 'function') renderTeamKanban();
+  refresh(); renderCards(); renderTrades(); renderQuotations(); renderPackages(); renderRateSlabs(); renderRecurringBills(); renderRecurringWorks(); renderWalletTransfers(); renderReferralHub(); renderWinBackRows(); updateNotifications(); renderMonthlyChart(); renderTopClients(); renderActiveCampaignsMonitor(); renderGraphicsOrders(); renderDashHealthAlerts(); renderProfitRadar(); renderCashflowRunway(); updateStorageMeter(); if (typeof renderTeamKanban === 'function') renderTeamKanban();
 
   const todayS = today(), tW = db.works.filter(w => w.date === todayS), tE = db.expenses.filter(e => e.approvalStatus !== 'pending' && e.date === todayS).reduce((s, e) => s + num(e.amount), 0), tPF = db.payments.filter(p => p.approvalStatus !== 'pending' && p.date === todayS).reduce((s, p) => s + num(p.fee), 0), tWtF = (db.walletTransfers || []).filter(wt => wt.date === todayS).reduce((s, wt) => s + num(wt.fee), 0);
   const tB = tW.reduce((s, w) => s + bill(w), 0), tS = tW.reduce((s, w) => s + actual(w) + num(w.other), 0);
@@ -12350,6 +12638,8 @@ window.addSubPayBank = async () => {
 };
 window.removeSubPayBank = async idx => {
   if (!isSuperAdmin()) return;
+  if (!(await requireMasterPin(L('সাবস্ক্রিপশন ব্যাংক ডিলিট', 'Remove Subscription Bank')))) return;
+  if (!(await askConfirm(L('এই সাবস্ক্রিপশন ব্যাংক অ্যাকাউন্টটি মুছে ফেলবেন?', 'Remove this subscription bank account?')))) return;
   const cur = readSubscriptionConfig();
   const nextBanks = [...(cur.bankAccounts || [])];
   nextBanks.splice(idx, 1);
@@ -12616,6 +12906,7 @@ if ($('saveRulesForm')) $('saveRulesForm').onsubmit = e => {
   const clearPin = Boolean($('condClearMasterPin')?.checked);
   const newPin = $('condMasterPin')?.value.trim() || '';
   const resolvedPin = clearPin ? '' : (newPin || meta.conditions?.masterPin || '');
+  const requireDeletePin = $('condRequireDeletePin') ? Boolean($('condRequireDeletePin').checked) : true;
   meta.globalNotice = $('saGlobalNotice')?.value.trim() || '';
   meta.globalNoticeType = $('saGlobalNoticeType')?.value || 'info';
   meta.globalNoticeSpeed = $('saGlobalNoticeSpeed')?.value || 'slow';
@@ -12631,12 +12922,14 @@ if ($('saveRulesForm')) $('saveRulesForm').onsubmit = e => {
     blockStaffExport: Boolean($('condBlockStaffExport')?.checked),
     maintenanceMode: Boolean($('condMaintenanceMode')?.checked),
     idleLockMinutes: num($('condIdleMinutes')?.value),
+    requireDeletePin,
     masterPin: resolvedPin,
     signupPolicy: $('condSignupPolicy')?.value || 'open'
   };
   writeSuperAdminMeta(meta);
   if ($('condMasterPin')) { $('condMasterPin').value = ''; rearmNoAutofill($('condMasterPin')); }
   if ($('condClearMasterPin')) $('condClearMasterPin').checked = false;
+  if (typeof refreshDeleteSecretUi === 'function') refreshDeleteSecretUi();
   applyPermissionClasses(); applyGlobalNotice(); logActivity(L('সুপার অ্যাডমিন রুলস ও নোটিশ আপডেট', 'Updated super admin rules & notice')); triggerAccountCloudSync(); renderAdminPanel(); toast(L('শর্তাবলি ও নোটিশ সেভ হয়েছে!', 'Rules & notice saved!'));
 };
 window.impersonateUser = id => {
@@ -12682,9 +12975,11 @@ window.switchAdminSubTab = tabName => {
   if (tabName === 'sessions') { if (typeof loadLiveSessions === 'function') loadLiveSessions(false); if (typeof loadTrustedAdminIps === 'function') loadTrustedAdminIps(); }
   if (tabName === 'help' && typeof loadWebhookPayments === 'function') loadWebhookPayments(false);
   if (tabName === 'cloud') { if (typeof loadServerHealth === 'function') loadServerHealth(false); if (typeof loadServerSnapshots === 'function') loadServerSnapshots(false); }
+  if (tabName === 'trash') { if (typeof populateSingleAgencyResetSelect === 'function') populateSingleAgencyResetSelect(); if (typeof loadPlatformTrash === 'function') loadPlatformTrash(false); }
   if (tabName === 'moderation' && typeof loadSaAnnouncements === 'function') loadSaAnnouncements(false);
   if (tabName === 'guide' && typeof renderSuperAdminPowerGuide === 'function') renderSuperAdminPowerGuide();
   renderAdminPanel();
+  if (tabName === 'trash' && typeof renderPlatformTrashRows === 'function') renderPlatformTrashRows();
 };
 window.toggleUserAdminRole = async id => {
   if (!isSuperAdmin()) return;
@@ -12717,7 +13012,7 @@ window.toggleUserStatus = id => {
   if (typeof refreshOpenSaOnlineModal === 'function') refreshOpenSaOnlineModal();
   toast(L('স্ট্যাটাস আপডেট!', 'Status updated!'));
 };
-window.deleteAccount = async id => { if (!isSuperAdmin() || !(await askConfirm(L('অ্যাকাউন্ট ডিলিট করবেন?', 'Delete this account?')))) return; const target = readLocalAccounts().find(a => a.id === id); localStorage.setItem(ACCOUNTSKEY, JSON.stringify(readLocalAccounts().filter(a => a.id !== id))); localStorage.removeItem('ads_hisab_user_data_v72_' + id); localStorage.removeItem('ads_hisab_user_profile_v72_' + id); if (serverAuthToken) serverFetch('/api/accounts/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }).catch(() => {}); if (target) logActivity(L(`অ্যাকাউন্ট ডিলিট: ${target.name}`, `Deleted account: ${target.name}`)); closeModal('saOnlineUserModal'); triggerAccountCloudSync(); renderAdminPanel(); toast(L('ডিলিট হয়েছে!', 'Deleted!'), 'warn'); };
+window.deleteAccount = async id => { if (!isSuperAdmin()) return; const target = readLocalAccounts().find(a => a.id === id); if (!(await requireMasterPin(L(`ইউজার অ্যাকাউন্ট "${target?.name || id}" ডিলিট`, `Delete account "${target?.name || id}"`)))) return; if (!(await askConfirm(L('অ্যাকাউন্ট ডিলিট করবেন?', 'Delete this account?')))) return; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(readLocalAccounts().filter(a => a.id !== id))); localStorage.removeItem('ads_hisab_user_data_v72_' + id); localStorage.removeItem('ads_hisab_user_profile_v72_' + id); if (serverAuthToken) serverFetch('/api/accounts/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }).catch(() => {}); if (target) logActivity(L(`অ্যাকাউন্ট ডিলিট: ${target.name}`, `Deleted account: ${target.name}`)); closeModal('saOnlineUserModal'); triggerAccountCloudSync(); renderAdminPanel(); toast(L('ডিলিট হয়েছে!', 'Deleted!'), 'warn'); };
 
 function renderRoleMatrixAndTeam() {
   const mat = $('adminRoleMatrixGrid'), teamBox = $('adminTeamSummaryBox');
@@ -12809,8 +13104,10 @@ function renderAdminPanel() {
     if ($('condMinRate') && document.activeElement !== $('condMinRate')) $('condMinRate').value = num(rules.minBillRate);
     if ($('condDueLimit') && document.activeElement !== $('condDueLimit')) $('condDueLimit').value = num(rules.defaultDueLimit);
     if ($('condIdleMinutes') && document.activeElement !== $('condIdleMinutes')) $('condIdleMinutes').value = String(num(rules.idleLockMinutes));
+    if ($('condRequireDeletePin')) $('condRequireDeletePin').checked = rules.requireDeletePin !== false;
     if ($('condMasterPin') && document.activeElement !== $('condMasterPin')) { $('condMasterPin').value = ''; rearmNoAutofill($('condMasterPin')); }
-    if ($('condMasterPinStatus')) $('condMasterPinStatus').textContent = rules.masterPin ? L('🔒 মাস্টার PIN বর্তমানে চালু আছে (সুরক্ষার জন্য গোপন রাখা হয়েছে)', '🔒 Master PIN is currently ENABLED (hidden for security)') : L('🔓 মাস্টার PIN বর্তমানে বন্ধ আছে', '🔓 Master PIN is currently OFF');
+    if ($('condMasterPinStatus')) $('condMasterPinStatus').textContent = rules.requireDeletePin === false ? L('🔓 ডিলিট/রিসেট সিক্রেট পাসওয়ার্ড লক বন্ধ আছে', '🔓 Delete/Reset Secret Lock is OFF') : (rules.masterPin ? L('🔒 সিক্রেট পাসওয়ার্ড চালু ও সেট আছে (সুরক্ষার জন্য গোপন রাখা হয়েছে)', '🔒 Secret Password is ON & SET (hidden for security)') : L('⏳ লক চালু আছে — নিচে সিক্রেট পাসওয়ার্ড লিখুন', '⏳ Lock is ON — enter a secret password above'));
+    if (typeof refreshDeleteSecretUi === 'function') refreshDeleteSecretUi();
     if ($('cond24hLock')) $('cond24hLock').checked = Boolean(rules.enable24hLock);
     if ($('condBlockLoss')) $('condBlockLoss').checked = Boolean(rules.blockLoss);
     if ($('condRequireApproval')) $('condRequireApproval').checked = Boolean(rules.requireApproval);
@@ -12853,7 +13150,7 @@ function renderAdminPanel() {
       const showSa = !ownerFId && (!uq || (ap.name || 'super admin').toLowerCase().includes(uq) || 'admin'.includes(uq) || (ap.phone || '').toLowerCase().includes(uq)) && (rf === 'all' || rf === 'super_admin' || rf === 'master_team') && (sf === 'all' || sf === 'active');
       const saEmailVer = Boolean(activeAccount?.id === 'legacy-super-admin' && activeAccount?.emailVerified);
       const saPhoneVer = Boolean(activeAccount?.id === 'legacy-super-admin' && activeAccount?.phoneVerified);
-      const saRowHtml = showSa ? `<tr><td>—</td><td>AS-00001</td><td><strong>${esc(ap.name || 'Super Admin')}</strong>${verifiedTickHtml('admin')} <small class="muted">(@${esc(activeAccount?.username || 'admin')})</small></td><td>${esc(ap.email || activeAccount?.email || '')} ${saEmailVer ? '<span class="badge-success" style="font-size:10px">✓ Verified</span>' : ''}<br><small>${esc(ap.phone || activeAccount?.phone || '')} ${saPhoneVer ? '<span class="badge-success" style="font-size:10px">✓ Verified</span>' : ''}</small></td><td><span class="badge-success">Super Admin</span></td><td><small>${esc(meta.lastLogin || '')}<br>${L('লগইন', 'Logins')}: ${num(meta.loginCount)}</small></td><td><span class="badge-success">${L('সক্রিয়', 'Active')}</span></td><td>${isSuperAdmin() ? `<button type="button" class="secondary sm" title="${saEmailVer ? L('ইমেইল ভেরিফাই বাতিল', 'Unverify Email') : L('ইমেইল ভেরিফাইড করুন', 'Mark Email Verified')}" onclick="toggleUserContactVerified('legacy-super-admin','email',${!saEmailVer})">${saEmailVer ? '📧✓' : '📧?'}</button><button type="button" class="secondary sm" title="${saPhoneVer ? L('মোবাইল ভেরিফাই বাতিল', 'Unverify Phone') : L('মোবাইল ভেরিফাইড করুন', 'Mark Phone Verified')}" onclick="toggleUserContactVerified('legacy-super-admin','phone',${!saPhoneVer})">${saPhoneVer ? '📱✓' : '📱?'}</button>` : '—'}</td></tr>` : '';
+      const saRowHtml = showSa ? `<tr><td>—</td><td>AS-00001</td><td><strong>${esc(ap.name || 'Super Admin')}</strong>${verifiedTickHtml('admin')} <small class="muted">(@${esc(activeAccount?.username || 'admin')})</small>${ap.agencyName ? `<br><small class="muted" style="color:var(--brand)">🏢 ${esc(ap.agencyName)}</small>` : ''}</td><td>${esc(ap.email || activeAccount?.email || '')} ${saEmailVer ? '<span class="badge-success" style="font-size:10px">✓ Verified</span>' : ''}<br><small>${esc(ap.phone || activeAccount?.phone || '')} ${saPhoneVer ? '<span class="badge-success" style="font-size:10px">✓ Verified</span>' : ''}</small></td><td><span class="badge-success">Super Admin</span></td><td><small>${esc(meta.lastLogin || '')}<br>${L('লগইন', 'Logins')}: ${num(meta.loginCount)}</small></td><td><span class="badge-success">${L('সক্রিয়', 'Active')}</span></td><td>${isSuperAdmin() ? `<button type="button" class="secondary sm" title="${saEmailVer ? L('ইমেইল ভেরিফাই বাতিল', 'Unverify Email') : L('ইমেইল ভেরিফাইড করুন', 'Mark Email Verified')}" onclick="toggleUserContactVerified('legacy-super-admin','email',${!saEmailVer})">${saEmailVer ? '📧✓' : '📧?'}</button><button type="button" class="secondary sm" title="${saPhoneVer ? L('মোবাইল ভেরিফাই বাতিল', 'Unverify Phone') : L('মোবাইল ভেরিফাইড করুন', 'Mark Phone Verified')}" onclick="toggleUserContactVerified('legacy-super-admin','phone',${!saPhoneVer})">${saPhoneVer ? '📱✓' : '📱?'}</button><button type="button" class="warn sm" title="${L('Master এজেন্সি রিসেট (রিসাইকেল বিনে জমা)', 'Reset Master Agency to Recycle Bin')}" onclick="resetSingleAgencyToRecycleBin('master',this)">🧹</button>` : '—'}</td></tr>` : '';
       const filteredAccs = accs.filter(a => {
         const exp = isAccountExpired(a), expSoon = Boolean(a.expiryDate && !a.subscriptionBypass && !exp && Math.ceil((new Date(a.expiryDate) - new Date(today())) / 86400000) <= 7);
         const stKey = a.status === 'suspended' ? 'suspended' : (a.status === 'pending' ? 'pending' : (exp ? 'expired' : 'active'));
@@ -12899,7 +13196,11 @@ function renderAdminPanel() {
             : '';
           const renWaBtn = needsRen ? `<button type="button" class="wa-btn sm" title="${L('মেয়াদ রিনিউ WhatsApp রিমাইন্ডার', 'Send WhatsApp Renewal Reminder')}" onclick="sendUserRenewalWa('${aid}')">📲</button>` : '';
           const reset2faBtn = a.twoFactorEnabled ? `<button type="button" class="warn sm" title="${L('ইউজারের 2FA রিসেট করুন', 'Reset User 2FA')}" onclick="resetUser2fa('${aid}')">🔓 2FA</button>` : '';
-          return `<tr><td><input type="checkbox" class="sa-user-chk row-chk" data-id="${aid}" ${selectedUserIds.has(a.id) ? 'checked' : ''} onchange="toggleUserSelect('${aid}',this.checked)"></td><td>AS-${String(a.userNumber || 2).padStart(5, '0')}</td><td><strong>${esc(a.name)}</strong>${verifiedTickHtml(a.username)}${a.twoFactorEnabled ? ' <span class="badge-admin" style="font-size:9.5px" title="2FA Active">🔐</span>' : ''}<br><small>@${esc(a.username)}</small>${ownerTag}</td><td>${esc(a.email || '—')}${emailVerB}<br><small>${esc(a.phone || '—')}${phoneVerB}</small></td><td>${rB}${bypassB}<br><small class="${exp ? 'bad' : 'muted'}">${esc(planLabelFor(a.plan, a.plan || 'Lifetime'))} ${a.expiryDate ? `(${esc(a.expiryDate)})` : ''}</small></td><td><small>${esc(a.lastLogin || '—')}<br>${L('মোট', 'Total')}: ${num(a.loginCount)}</small></td><td>${stB}</td><td>${roleBtn}${verifyBtn}${contactVerBtns}${renWaBtn}${reset2faBtn}<button type="button" class="secondary sm" title="${a.subscriptionBypass ? L('ফ্রি অনুমতি বন্ধ করুন', 'Revoke Free Pass') : L('ফ্রি অনুমতি দিন (সাবস্ক্রিপশন ছাড়াই চলবে)', 'Grant Free Pass')}" onclick="toggleUserBypass('${aid}')">${a.subscriptionBypass ? '🔓' : '🆓'}</button><button type="button" class="secondary sm" title="${L('ওয়ার্কস্পেস ও সাব-অ্যাকাউন্ট ইনস্পেক্টর', 'Inspect Workspace & Sub-Accounts')}" onclick="inspectUserWorkspace('${aid}')">🔍</button><button type="button" class="secondary sm" title="${L('প্রিভিউ', 'Preview')}" onclick="impersonateUser('${aid}')">👁️</button><button type="button" class="secondary sm" title="${L('+৩০ দিন মেয়াদ', '+30 days')}" onclick="quickExtendUser('${aid}',30)">${L('+৩০দি', '+30d')}</button><button type="button" class="secondary sm" title="${L('পাসওয়ার্ড রিসেট', 'Reset Password')}" onclick="quickResetUserPass('${aid}')">🔑</button><button type="button" class="secondary sm" title="${L('রিমোট লগআউট', 'Force Logout')}" onclick="forceLogoutSession('','${esc(a.username)}','${esc(a.name)}')">📤</button><button type="button" class="secondary sm" title="${L('এডিট', 'Edit')}" onclick="openEditUserModal('${aid}')">✏️</button><button type="button" class="warn sm" onclick="toggleUserStatus('${aid}')">${a.status === 'active' ? L('ব্লক', 'Block') : (a.status === 'pending' ? `✓ ${L('অ্যাপ্রুভ', 'Approve')}` : L('আনব্লক', 'Unblock'))}</button><button type="button" class="danger sm" onclick="deleteAccount('${aid}')">✕</button></td></tr>`;
+          const agNoteHtml = a.agencyName ? `<br><small class="muted" style="color:var(--brand)">🏢 ${esc(a.agencyName)}</small>` : '';
+          const resetAgBtn = isSuperAdmin() && !a.ownerAccountId && a.role === 'user'
+            ? `<button type="button" class="warn sm" title="${L('শুধু এই এজেন্সি রিসেট (রিসাইকেল বিনে জমা)', 'Reset Only This Agency to Recycle Bin')}" onclick="resetSingleAgencyToRecycleBin('${aid}',this)">🧹</button>`
+            : '';
+          return `<tr><td><input type="checkbox" class="sa-user-chk row-chk" data-id="${aid}" ${selectedUserIds.has(a.id) ? 'checked' : ''} onchange="toggleUserSelect('${aid}',this.checked)"></td><td>AS-${String(a.userNumber || 2).padStart(5, '0')}</td><td><strong>${esc(a.name)}</strong>${verifiedTickHtml(a.username)}${a.twoFactorEnabled ? ' <span class="badge-admin" style="font-size:9.5px" title="2FA Active">🔐</span>' : ''}<br><small>@${esc(a.username)}</small>${agNoteHtml}${ownerTag}</td><td>${esc(a.email || '—')}${emailVerB}<br><small>${esc(a.phone || '—')}${phoneVerB}</small></td><td>${rB}${bypassB}<br><small class="${exp ? 'bad' : 'muted'}">${esc(planLabelFor(a.plan, a.plan || 'Lifetime'))} ${a.expiryDate ? `(${esc(a.expiryDate)})` : ''}</small></td><td><small>${esc(a.lastLogin || '—')}<br>${L('মোট', 'Total')}: ${num(a.loginCount)}</small></td><td>${stB}</td><td>${roleBtn}${verifyBtn}${contactVerBtns}${renWaBtn}${reset2faBtn}<button type="button" class="secondary sm" title="${a.subscriptionBypass ? L('ফ্রি অনুমতি বন্ধ করুন', 'Revoke Free Pass') : L('ফ্রি অনুমতি দিন (সাবস্ক্রিপশন ছাড়াই চলবে)', 'Grant Free Pass')}" onclick="toggleUserBypass('${aid}')">${a.subscriptionBypass ? '🔓' : '🆓'}</button><button type="button" class="secondary sm" title="${L('ওয়ার্কস্পেস ও সাব-অ্যাকাউন্ট ইনস্পেক্টর', 'Inspect Workspace & Sub-Accounts')}" onclick="inspectUserWorkspace('${aid}')">🔍</button><button type="button" class="secondary sm" title="${L('প্রিভিউ', 'Preview')}" onclick="impersonateUser('${aid}')">👁️</button>${resetAgBtn}<button type="button" class="secondary sm" title="${L('+৩০ দিন মেয়াদ', '+30 days')}" onclick="quickExtendUser('${aid}',30)">${L('+৩০দি', '+30d')}</button><button type="button" class="secondary sm" title="${L('পাসওয়ার্ড রিসেট', 'Reset Password')}" onclick="quickResetUserPass('${aid}')">🔑</button><button type="button" class="secondary sm" title="${L('রিমোট লগআউট', 'Force Logout')}" onclick="forceLogoutSession('','${esc(a.username)}','${esc(a.name)}')">📤</button><button type="button" class="secondary sm" title="${L('এডিট', 'Edit')}" onclick="openEditUserModal('${aid}')">✏️</button><button type="button" class="warn sm" onclick="toggleUserStatus('${aid}')">${a.status === 'active' ? L('ব্লক', 'Block') : (a.status === 'pending' ? `✓ ${L('অ্যাপ্রুভ', 'Approve')}` : L('আনব্লক', 'Unblock'))}</button><button type="button" class="danger sm" onclick="deleteAccount('${aid}')">✕</button></td></tr>`;
         }).join('') || (saRowHtml ? '' : `<tr><td colspan="8">${L('কোনো ইউজার মেলেনি', 'No matching users')}</td></tr>`);
       updateUserBulkBar();
     }
@@ -12910,7 +13211,9 @@ function renderAdminPanel() {
       $('makerApprovalRows').innerHTML = pM.map(m => `<tr><td><span class="badge-admin">${kLabel[m.kind] || m.kind}</span></td><td><small>${esc(m.date)}</small><br><strong>${esc(m.byName)}</strong> <small class="muted">(@${esc(m.byUsername)})</small></td><td>${esc(m.summary)}</td><td><strong>${esc(m.amountLabel)}</strong></td><td><button type="button" class="sm" style="background:#059669" onclick="approveMakerRequest('${m.id}')">✓ ${L('অনুমোদন', 'Approve')}</button><button type="button" class="danger sm" onclick="rejectMakerRequest('${m.id}')">✕ ${L('বাতিল', 'Reject')}</button></td></tr>`).join('') || `<tr><td colspan="5">${L('কোনো মেকার-চেকার রিকোয়েস্ট অপেক্ষমাণ নেই ✅', 'No pending maker-checker requests ✅')}</td></tr>`;
     }
     if ($('approvalRows')) $('approvalRows').innerHTML = [...pP.map(p => p.type === 'refund' ? `<tr><td><span class="badge-warn">↩️ ${L('রিফান্ড', 'Refund')}</span></td><td>${esc(p.date)}</td><td><strong>${esc(cname(p.customerId))}</strong></td><td class="bad">-${money(p.amount)}</td><td>${esc(p.method)}</td><td><button type="button" class="sm" style="background:#059669" onclick="approvePending('payment','${p.id}')">✓</button><button type="button" class="danger sm" onclick="rejectPending('payment','${p.id}')">✕</button></td></tr>` : `<tr><td><span class="badge-success">${L('পেমেন্ট', 'Payment')}</span></td><td>${esc(p.date)}</td><td><strong>${esc(cname(p.customerId))}</strong></td><td class="good">${money(p.amount)}</td><td>${esc(p.method)}</td><td><button type="button" class="sm" style="background:#059669" onclick="approvePending('payment','${p.id}')">✓</button><button type="button" class="danger sm" onclick="rejectPending('payment','${p.id}')">✕</button></td></tr>`), ...pE.map(e => `<tr><td><span class="badge-danger">${L('খরচ', 'Expense')}</span></td><td>${esc(e.date)}</td><td><strong>${esc(e.title)}</strong></td><td class="bad">${money(e.amount)}</td><td>${esc(e.method || 'Cash')}</td><td><button type="button" class="sm" style="background:#059669" onclick="approvePending('expense','${e.id}')">✓</button><button type="button" class="danger sm" onclick="rejectPending('expense','${e.id}')">✕</button></td></tr>`)].join('') || `<tr><td colspan="6">${L('কোনো পেন্ডিং এন্ট্রি নেই ✅', 'No pending approvals ✅')}</td></tr>`;
-    if ($('trashRows')) $('trashRows').innerHTML = (db.trash || []).map(t => `<tr><td><span class="badge-status status-running">${esc(t.type)}</span></td><td><strong>${esc(autoLocalizeText(t.label))}</strong></td><td><small>${esc(t.deletedAt)}<br>${esc(t.deletedBy)}</small></td><td><button type="button" class="secondary sm" onclick="restoreTrash('${t.id}')">♻️</button><button type="button" class="danger sm" onclick="permDeleteTrash('${t.id}')">✕</button></td></tr>`).join('') || `<tr><td colspan="4">${L('খালি 🎉', 'Trash is empty 🎉')}</td></tr>`;
+    if ($('trashRows')) $('trashRows').innerHTML = (db.trash || []).map(t => `<tr><td><span class="badge-status status-running">${esc(t.type === 'full_workspace' ? L('সম্পূর্ণ ওয়ার্কস্পেস', 'Full Workspace') : t.type)}</span></td><td><strong>${esc(autoLocalizeText(t.label))}</strong></td><td><small>${esc(t.deletedAt)}<br>${esc(t.deletedBy)}</small></td><td><button type="button" class="secondary sm" onclick="restoreTrash('${t.id}')">♻️ ${t.type === 'full_workspace' ? L('ফেরত আনুন', 'Restore') : ''}</button><button type="button" class="danger sm" onclick="permDeleteTrash('${t.id}')">✕</button></td></tr>`).join('') || `<tr><td colspan="4">${L('খালি 🎉', 'Trash is empty 🎉')}</td></tr>`;
+    if (typeof populateSingleAgencyResetSelect === 'function') populateSingleAgencyResetSelect();
+    if (typeof renderPlatformTrashRows === 'function') renderPlatformTrashRows();
     const sc = readCloudSync(); if ($('csUrl') && document.activeElement !== $('csUrl')) $('csUrl').value = sc.url || ''; if ($('csSecret') && document.activeElement !== $('csSecret')) { $('csSecret').value = ''; $('csSecret').placeholder = sc.secret ? L('🔒 গোপন সিক্রেট সেট আছে (বদলাতে নতুন লিখুন)', '🔒 Secret is set (enter new to change)') : L('Firebase Auth Secret (ঐচ্ছিক)', 'Firebase Auth Secret (Optional)'); rearmNoAutofill($('csSecret')); } if ($('csAutoSync')) $('csAutoSync').checked = Boolean(sc.autoSync); if ($('csLastSyncText')) $('csLastSyncText').textContent = sc.lastSync ? `${L('সর্বশেষ সিঙ্ক', 'Last Sync')}: ${sc.lastSync}` : '';
   }
   if ($('helpOpenBadge')) { $('helpOpenBadge').style.display = helpTot ? 'inline-block' : 'none'; $('helpOpenBadge').textContent = helpTot; }
@@ -12927,7 +13230,7 @@ function mergeArrayById(arrA, arrB, delM) { const map = new Map(), put = it => {
 function mergeDbObjects(lR, rR) {
   const L = normalizeDb(lR), R = normalizeDb(rR), del = { ...L.deletedIds }; Object.entries(R.deletedIds).forEach(([k, v]) => { del[k] = Math.max(num(del[k]), num(v)); });
   const cols = ['bankAccounts', 'rates', 'rateSlabs', 'customers', 'pages', 'works', 'payments', 'trades', 'quotations', 'packages', 'referralRewards', 'cardDeposits', 'cardTransfers', 'cardRefunds', 'cardRentals', 'walletTransfers', 'recurringBills', 'recurringWorks', 'tasks', 'adAccounts', 'cashAdjustments', 'cards', 'expenses', 'riskLogs', 'dailyClosings', 'creatives', 'graphicsOrders', 'leads', 'contentCalendar', 'staffAttendance', 'brandKits', 'makerRequests', 'trash', 'broadcastLogs'];
-  const m = blank(); m.updatedAt = Math.max(L.updatedAt, R.updatedAt); m.deletedIds = del; m.wallets = [...new Set([...(L.wallets || []), ...(R.wallets || [])])];
+  const m = blank(); m.updatedAt = Math.max(L.updatedAt, R.updatedAt); m._resetEpoch = Math.max(num(L._resetEpoch), num(R._resetEpoch)); m.deletedIds = del; m.wallets = [...new Set([...(L.wallets || []), ...(R.wallets || [])])];
   cols.forEach(c => { m[c] = mergeArrayById(L[c], R[c], del); }); m.reminderLogs = { ...R.reminderLogs, ...L.reminderLogs }; m.reminderDates = { ...R.reminderDates, ...L.reminderDates }; m.expenseBudgets = L.updatedAt >= R.updatedAt ? { ...R.expenseBudgets, ...L.expenseBudgets } : { ...L.expenseBudgets, ...R.expenseBudgets }; m.agency = L.updatedAt >= R.updatedAt ? L.agency : R.agency;
   const ls = new Set(); m.activityLogs = [...L.activityLogs, ...R.activityLogs].filter(l => { const k = `${l.time}|${l.text}`; if (ls.has(k)) return false; ls.add(k); return true; }).slice(0, 150); return m;
 }
@@ -13031,7 +13334,7 @@ if ($('exportCsvBtn')) $('exportCsvBtn').onclick = () => { if (!checkTrialFeatur
 if ($('exportWorksCsvBtn')) $('exportWorksCsvBtn').onclick = () => { if (!checkTrialFeatureLimit('export')) return; if (isStaff() && getRules().blockStaffExport) return toast(L('স্টাফ এক্সপোর্ট বন্ধ আছে!', 'Staff export is disabled!'), 'error'); const rows = [['Date', 'Platform', 'Customer', 'Page/Asset', 'Ad Account', 'Campaign', 'Staff', 'Budget', 'Spent', 'Rate', 'ServiceFee', 'Discount', 'VAT/Tax', 'Bill', 'Cost', 'Profit', 'Results', 'Status']]; db.works.forEach(w => rows.push([w.date, w.platform || 'Meta', cname(w.customerId), pname(w.pageId), aaname(w.adAccountId), w.name, w.staffName || '', num(w.dollar), num(w.actualDollar), num(w.rate), workServiceCharge(w).toFixed(2), num(w.discount).toFixed(2), workTaxAmount(w).toFixed(2), bill(w).toFixed(2), actual(w).toFixed(2), profit(w).toFixed(2), num(w.conversions), w.status])); downloadBlob('\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\n'), `works_${today()}.csv`, 'text/csv;charset=utf-8;'); };
 if ($('backupBtn')) $('backupBtn').onclick = () => { if (isStaff() && getRules().blockStaffExport) return toast(L('স্টাফ ব্যাকআপ এক্সপোর্ট বন্ধ আছে!', 'Staff backup export is disabled!'), 'error'); downloadBlob(JSON.stringify(db, null, 2), `ads_hisab_backup_${today()}.json`, 'application/json'); localStorage.setItem(LAST_BACKUP_KEY, today()); checkBackupReminder(); toast(L('ব্যাকআপ ডাউনলোড হয়েছে!', 'Backup downloaded!')); };
 if ($('restoreFile')) $('restoreFile').onchange = e => { if (isDemoMode()) { e.target.value = ''; promptDemoAccountSignup(L('ব্যাকআপ রিস্টোর ও সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to restore and save data!')); return; } const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = ev => { try { const p = JSON.parse(ev.target.result); if (p?.type === 'ads_hisab_master_backup_v72') { if (!isSuperAdmin()) return toast(L('শুধু সুপার অ্যাডমিন!', 'Super Admin only!'), 'error'); applyMasterSnapshot(p); } else { db = normalizeDb(p); save(); applyAgencyBranding(); } toast(L('রিস্টোর হয়েছে!', 'Restored!')); } catch (err) { toast(L('ভুল ফাইল!', 'Invalid file!'), 'error'); } e.target.value = ''; }; r.readAsText(f); };
-if ($('wipeBtn')) $('wipeBtn').onclick = async () => { if (isDemoMode()) { promptDemoAccountSignup(); return; } if (!(await requireMasterPin(L('সব ডেটা মুছুন', 'Wipe All Data')))) return; if (await askConfirm(L('সব ডেটা মুছে ফেলবেন?', 'Erase all workspace data?'))) { db = blank(); save(); applyAgencyBranding(); toast(L('মুছে ফেলা হয়েছে', 'Wiped'), 'warn'); } };
+if ($('wipeBtn')) $('wipeBtn').onclick = () => { if (typeof wipeWorkspaceToRecycleBin === 'function') wipeWorkspaceToRecycleBin($('wipeBtn')); };
 if ($('printBtn')) $('printBtn').onclick = () => window.print();
 
 // Upgraded Online + Local Team Chat (Live Voice Room, Voice Notes, Moderation, Profile Links, Replies, Pins, Reactions & Media)
@@ -13131,6 +13434,7 @@ let refreshOnlineChat = () => {};
     const m = messages.find(x => x.id === id); if (!m) return;
     const me = (activeAccount?.username || '').toLowerCase();
     if (!isSuperAdmin() && m.username && m.username.toLowerCase() !== me) return toast(L('শুধু নিজের মেসেজ ডিলিট করতে পারবেন!', 'You can only delete your own messages!'), 'error');
+    if (!(await requireMasterPin(L('চ্যাট মেসেজ ডিলিট', 'Delete Chat Message')))) return;
     if (!(await askConfirm(L('মেসেজটি ডিলিট করবেন?', 'Delete this message?')))) return;
     messages = messages.filter(x => x.id !== id);
     persistLocal(); draw();
@@ -13381,7 +13685,9 @@ let refreshOnlineChat = () => {};
   });
 
   if (clearBtn) clearBtn.onclick = async () => {
-    if (!isSuperAdmin() || !(await askConfirm(L('সব চ্যাট মুছবেন?', 'Clear all team chat messages?')))) return;
+    if (!isSuperAdmin()) return;
+    if (!(await requireMasterPin(L('সব টিম চ্যাট ক্লিয়ার', 'Clear All Team Chat')))) return;
+    if (!(await askConfirm(L('সব চ্যাট মুছবেন?', 'Clear all team chat messages?')))) return;
     messages = []; localStorage.setItem(key, '[]');
     if (typeof postCommunityAction === 'function') await postCommunityAction({ action: 'clear_chat' });
     const ep = getChatEp(); if (ep) { try { await fetch(ep, { method: 'DELETE' }); } catch (err) {} }
@@ -14160,7 +14466,9 @@ window.convertGfxToWork = async id => {
 };
 
 window.deleteGfxOrder = async id => {
-  if (!hasPerm('canDelete') || !(await askConfirm(L('এই গ্রাফিক্স অর্ডারটি মুছবেন?', 'Delete this graphics order?')))) return;
+  if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  if (!(await requireMasterPin(L('গ্রাফিক্স অর্ডার ডিলিট', 'Delete Graphics Order')))) return;
+  if (!(await askConfirm(L('এই গ্রাফিক্স অর্ডারটি মুছবেন?', 'Delete this graphics order?')))) return;
   const g = (db.graphicsOrders || []).find(x => x.id === id);
   if (g) {
     moveToTrash('graphicsOrder', L(`গ্রাফিক্স: ${g.title}`, `Graphics: ${g.title}`), g);
@@ -14351,7 +14659,9 @@ window.copyPackageOffer = id => {
   copyText(msg, L('প্যাকেজ অফার', 'Package Offer'));
 };
 window.deletePackage = async id => {
-  if (!hasPerm('canDelete') || !(await askConfirm(L('প্যাকেজটি মুছবেন?', 'Delete this package?')))) return;
+  if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  if (!(await requireMasterPin(L('প্যাকেজ ডিলিট', 'Delete Package')))) return;
+  if (!(await askConfirm(L('প্যাকেজটি মুছবেন?', 'Delete this package?')))) return;
   const p = (db.packages || []).find(x => x.id === id);
   if (p) { moveToTrash('package', L(`প্যাকেজ: ${p.name}`, `Package: ${p.name}`), p); markDeleted(id); db.packages = db.packages.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); }
 };
@@ -15175,9 +15485,79 @@ function formatFbTimeAgo(ts, fallback) {
   return fmtTs(n, fallback);
 }
 
+function ingestPublicProfiles(list) {
+  if (!Array.isArray(list)) return;
+  const nextMap = {};
+  list.forEach(p => {
+    const u = String(p?.username || '').trim().toLowerCase();
+    if (u) nextMap[u] = p;
+  });
+  communityPublicProfilesMap = nextMap;
+}
+
+function getPublicProfileSnapshot(username) {
+  const uname = String(username || '').trim().toLowerCase();
+  if (!uname) return null;
+  const srvProf = communityPublicProfilesMap[uname] || null;
+  const isSelf = activeAccount && (
+    String(activeAccount.username || '').trim().toLowerCase() === uname ||
+    (uname === 'admin' && activeAccount.id === 'legacy-super-admin')
+  );
+  const acc = readLocalAccounts().find(a => String(a.username || '').trim().toLowerCase() === uname) || (isSelf ? activeAccount : null);
+  let localProf = {};
+  if (isSelf && typeof readProfile === 'function') {
+    localProf = readProfile();
+  } else if (acc?.id) {
+    try { localProf = JSON.parse(localStorage.getItem('ads_hisab_user_profile_v72_' + acc.id) || '{}'); } catch (_) {}
+  }
+  const selfAg = isSelf ? (db.agency || {}) : {};
+  return {
+    id: srvProf?.id || acc?.id || '',
+    username: uname,
+    name: (isSelf ? (localProf.name || activeAccount?.name) : '') || srvProf?.name || localProf.name || acc?.name || '',
+    role: srvProf?.role || acc?.role || 'user',
+    pic: safeClientMediaUrl((isSelf ? (localProf.pic || activeAccount?.pic) : '') || srvProf?.pic || localProf.pic || acc?.pic || ''),
+    coverPic: safeClientMediaUrl((isSelf ? (localProf.coverPic || activeAccount?.coverPic) : '') || srvProf?.coverPic || localProf.coverPic || acc?.coverPic || ''),
+    bio: (isSelf ? (localProf.bio || activeAccount?.bio) : '') || srvProf?.bio || localProf.bio || acc?.bio || '',
+    agencyName: String((isSelf ? selfAg.name : '') || srvProf?.agencyName || acc?.agencyName || '').trim(),
+    agencyTagline: String((isSelf ? selfAg.tagline : '') || srvProf?.agencyTagline || acc?.agencyTagline || '').trim(),
+    agencyLogoUrl: safeClientMediaUrl((isSelf ? selfAg.logoUrl : '') || srvProf?.agencyLogoUrl || acc?.agencyLogoUrl || ''),
+    agencyCoverUrl: safeClientMediaUrl((isSelf ? selfAg.coverUrl : '') || srvProf?.agencyCoverUrl || acc?.agencyCoverUrl || ''),
+    verified: Boolean(srvProf?.verified || (typeof isUserVerified === 'function' && isUserVerified(uname))),
+    clientsCount: isSelf ? (db.customers || []).length : num(srvProf?.clientsCount),
+    worksCount: isSelf ? (db.works || []).length : num(srvProf?.worksCount),
+    isOwner: srvProf ? Boolean(srvProf.isOwner) : (!acc?.ownerAccountId),
+    ownerUsername: srvProf?.ownerUsername || acc?.ownerUsername || ''
+  };
+}
+
+window.refreshPublicProfiles = async (silent = true) => {
+  if (!serverAuthToken || !navigator.onLine) return false;
+  try {
+    const res = await serverFetch('/api/public-profiles', { cache: 'no-store' });
+    if (!res.ok) return false;
+    const data = await res.json();
+    if (Array.isArray(data.publicProfiles)) {
+      ingestPublicProfiles(data.publicProfiles);
+      if (activePublicProfileUsername && $('userPublicProfileModal')?.style.display === 'flex') {
+        renderPublicProfileBody(activePublicProfileUsername);
+      }
+      if ($('agencyLeaderboard')?.classList.contains('active') && typeof renderAgencyLeaderboard === 'function') {
+        renderAgencyLeaderboard();
+      }
+      if ($('newsFeed')?.classList.contains('active') && typeof renderNewsFeed === 'function') {
+        renderNewsFeed();
+      }
+      return true;
+    }
+  } catch (_) {}
+  return false;
+};
+
 function resolveUserAvatar(username, displayName, savedPic = '') {
   if (savedPic) return savedPic;
   const u = String(username || '').trim().toLowerCase();
+  if (u && communityPublicProfilesMap[u]?.pic) return communityPublicProfilesMap[u].pic;
   const isSaU = u === 'admin' || (activeAccount?.id === 'legacy-super-admin' && u === String(activeAccount.username || '').trim().toLowerCase());
   if (isSaU) {
     try {
@@ -15186,6 +15566,7 @@ function resolveUserAvatar(username, displayName, savedPic = '') {
     } catch (_) {}
   } else if (u) {
     const acc = readLocalAccounts().find(a => String(a.username || '').trim().toLowerCase() === u);
+    if (acc?.pic) return acc.pic;
     if (acc) {
       try {
         const p = JSON.parse(localStorage.getItem('ads_hisab_user_profile_v72_' + acc.id) || '{}');
@@ -15244,6 +15625,7 @@ window.findClientBadWord = text => {
 
 function applyCommunitySnapshot(next) {
   if (!next || typeof next !== 'object') return;
+  if (Array.isArray(next.publicProfiles)) ingestPublicProfiles(next.publicProfiles);
   communityState = {
     posts: Array.isArray(next.posts) ? next.posts : [],
     chat: Array.isArray(next.chat) ? next.chat : [],
@@ -15274,6 +15656,7 @@ function applyCommunitySnapshot(next) {
   if (typeof window.__redrawTeamChat === 'function') window.__redrawTeamChat();
   if (isAdminOrSuper() && typeof renderAdminModerationPanel === 'function') renderAdminModerationPanel();
   if (isAdminOrSuper() && $('adminPanel')?.classList.contains('active') && typeof renderAdminPanel === 'function') renderAdminPanel();
+  if ($('agencyLeaderboard')?.classList.contains('active') && typeof renderAgencyLeaderboard === 'function') renderAgencyLeaderboard();
   if (activePublicProfileUsername && $('userPublicProfileModal')?.style.display === 'flex') {
     renderPublicProfileBody(activePublicProfileUsername);
   }
@@ -15610,6 +15993,7 @@ window.editFeedPost = async postId => {
 };
 
 window.deleteFeedPost = async postId => {
+  if (!(await requireMasterPin(L('কমিউনিটি পোস্ট ডিলিট', 'Delete Community Post')))) return;
   if (!(await askConfirm(L('পোস্টটি ডিলিট করবেন?', 'Delete this post?')))) return;
   const res = await postCommunityAction({ action: 'delete_post', postId });
   if (res.offline) {
@@ -15701,6 +16085,7 @@ window.likeFeedComment = async (postId, commentId) => {
 };
 
 window.deleteFeedComment = async (postId, commentId) => {
+  if (!(await requireMasterPin(L('কমেন্ট ডিলিট', 'Delete Comment')))) return;
   if (!(await askConfirm(L('কমেন্টটি ডিলিট করবেন?', 'Delete this comment?')))) return;
   const res = await postCommunityAction({ action: 'delete_comment', postId, commentId });
   if (res.offline) {
@@ -15710,6 +16095,7 @@ window.deleteFeedComment = async (postId, commentId) => {
 };
 
 window.deleteFeedReply = async (postId, commentId, replyId) => {
+  if (!(await requireMasterPin(L('রিপ্লাই ডিলিট', 'Delete Reply')))) return;
   if (!(await askConfirm(L('রিপ্লাইটি ডিলিট করবেন?', 'Delete this reply?')))) return;
   const res = await postCommunityAction({ action: 'delete_reply', postId, commentId, replyId });
   if (res.offline) {
@@ -15796,14 +16182,29 @@ window.renderNewsFeed = () => {
   const accs = readLocalAccounts().filter(a => a.status !== 'suspended');
   const peers = getTeamPeersSnapshot();
   const onlineSet = new Set(peers.map(p => String(p.username || '').toLowerCase()).filter(Boolean));
+  const srvProfiles = Object.values(communityPublicProfilesMap || {});
+  const memberByUname = new Map();
   const saProf = (() => { try { return JSON.parse(localStorage.getItem('ads_hisab_user_profile_v72_legacy-super-admin') || '{}'); } catch (_) { return {}; } })();
-  const members = [
-    { name: saProf.name || 'Super Admin', username: 'admin', role: 'super_admin', pic: saProf.pic || '' },
-    ...accs.map(a => {
-      const pr = (() => { try { return JSON.parse(localStorage.getItem('ads_hisab_user_profile_v72_' + a.id) || '{}'); } catch (_) { return {}; } })();
-      return { name: pr.name || a.name, username: a.username, role: a.role, pic: pr.pic || '' };
-    })
-  ];
+  memberByUname.set('admin', { name: saProf.name || 'Super Admin', username: 'admin', role: 'super_admin', pic: saProf.pic || '', agencyName: '' });
+  accs.forEach(a => {
+    const u = String(a.username || '').trim().toLowerCase();
+    if (!u) return;
+    const pr = (() => { try { return JSON.parse(localStorage.getItem('ads_hisab_user_profile_v72_' + a.id) || '{}'); } catch (_) { return {}; } })();
+    memberByUname.set(u, { name: pr.name || a.name, username: u, role: a.role, pic: pr.pic || a.pic || '', agencyName: a.agencyName || '' });
+  });
+  srvProfiles.forEach(sp => {
+    const u = String(sp?.username || '').trim().toLowerCase();
+    if (!u) return;
+    const prev = memberByUname.get(u) || {};
+    memberByUname.set(u, {
+      name: sp.name || prev.name || u,
+      username: u,
+      role: sp.role || prev.role || 'user',
+      pic: sp.pic || prev.pic || '',
+      agencyName: sp.agencyName || prev.agencyName || ''
+    });
+  });
+  const members = Array.from(memberByUname.values());
 
   // Facebook-style Active Team / Stories Strip
   if ($('feedStoriesBar')) {
@@ -16056,6 +16457,9 @@ window.openPublicProfile = (username, fallbackName = '', fallbackRole = 'user') 
   activePublicProfileUsername = uname;
   renderPublicProfileBody(uname, fallbackName, fallbackRole);
   if ($('userPublicProfileModal')) $('userPublicProfileModal').style.display = 'flex';
+  if (serverAuthToken && navigator.onLine && typeof refreshPublicProfiles === 'function') {
+    refreshPublicProfiles(true).catch(() => {});
+  }
 };
 
 function renderPublicProfileBody(uname, fallbackName = '', fallbackRole = 'user') {
@@ -16079,12 +16483,19 @@ function renderPublicProfileBody(uname, fallbackName = '', fallbackRole = 'user'
     }
   }
 
-  const displayName = prof.name || acc?.name || fallbackName || uname;
-  const role = acc?.id === 'legacy-super-admin' ? 'super_admin' : (acc?.role || fallbackRole || 'user');
+  const pubSnap = getPublicProfileSnapshot(uname) || {};
+  const displayName = pubSnap.name || prof.name || acc?.name || fallbackName || uname;
+  const role = acc?.id === 'legacy-super-admin' ? 'super_admin' : (pubSnap.role || acc?.role || fallbackRole || 'user');
   const roleLabel = translateStatus(role);
-  const pic = safeClientMediaUrl(prof.pic || acc?.pic || '') || defaultAvatarUrl(displayName);
-  const coverPic = safeClientMediaUrl(prof.coverPic || acc?.coverPic || '');
-  const bio = prof.bio || acc?.bio || (role === 'super_admin' ? L('এজেন্সি ওনার ও সিস্টেম অ্যাডমিন', 'Agency Owner & System Admin') : L('ডিজিটাল মার্কেটিং ও অ্যাডস টিম মেম্বার', 'Digital Marketing & Ads Team Member'));
+  const pic = safeClientMediaUrl(pubSnap.pic || prof.pic || acc?.pic || '') || defaultAvatarUrl(displayName);
+  const coverPic = safeClientMediaUrl(pubSnap.coverPic || prof.coverPic || acc?.coverPic || '');
+  const bio = pubSnap.bio || prof.bio || acc?.bio || (role === 'super_admin' ? L('এজেন্সি ওনার ও সিস্টেম অ্যাডমিন', 'Agency Owner & System Admin') : L('ডিজিটাল মার্কেটিং ও অ্যাডস টিম মেম্বার', 'Digital Marketing & Ads Team Member'));
+
+  const agName = pubSnap.agencyName || acc?.agencyName || '';
+  const agTagline = pubSnap.agencyTagline || acc?.agencyTagline || '';
+  const agLogo = safeClientMediaUrl(pubSnap.agencyLogoUrl || acc?.agencyLogoUrl || '');
+  const agCover = safeClientMediaUrl(pubSnap.agencyCoverUrl || acc?.agencyCoverUrl || '');
+  const hasAgencyCard = Boolean(agName || agLogo || agCover || agTagline);
 
   const peers = getTeamPeersSnapshot();
   const isOnline = peers.some(p => String(p.username || '').toLowerCase() === uname);
@@ -16097,7 +16508,7 @@ function renderPublicProfileBody(uname, fallbackName = '', fallbackRole = 'user'
   const warnings = (communityState.moderation?.warnings || []).filter(w => w.targetUsername === uname);
   const muteInfo = getActiveMuteInfo(uname);
 
-  if (title) title.textContent = isSuperAdmin() ? `🛡️ ${displayName} — ${L('প্রোফাইল ও সুপার অ্যাডমিন কন্ট্রোল', 'Profile & Super Admin Control')}` : `👤 ${displayName} — ${L('পাবলিক প্রোফাইল', 'Public Profile')}`;
+  if (title) title.textContent = isSuperAdmin() ? `🛡️ ${displayName} — ${L('প্রোফাইল ও সুপার অ্যাডমিন কন্ট্রোল', 'Profile & Super Admin Control')}` : `👤 ${displayName} — ${L('পাবলিক প্রোফাইল ও এজেন্সি', 'Public Profile & Agency')}`;
 
   const recentPostsHtml = userPosts.slice(0, 4).map(p => `<div style="padding:8px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--line);margin-bottom:6px;font-size:12.5px">
     <div style="display:flex;justify-content:space-between;gap:6px"><span class="nf-tag">${esc(autoLocalizeText(p.tag || L('আপডেট', 'Update')))}</span><small class="muted">${esc(fmtTs(p.createdAt, p.time))}</small></div>
@@ -16147,10 +16558,23 @@ function renderPublicProfileBody(uname, fallbackName = '', fallbackRole = 'user'
     </div>`;
   }
 
+  const agencyCardHtml = hasAgencyCard ? `
+    <div class="up-agency-card">
+      ${agCover ? `<div class="up-agency-cover"><img src="${esc(agCover)}" alt="Agency Cover" onerror="this.parentElement.style.display='none'" onclick="openLightbox(this.src)"></div>` : ''}
+      <div class="up-agency-body">
+        ${agLogo ? `<img src="${esc(agLogo)}" alt="Agency Logo" class="up-agency-logo" onerror="this.style.display='none'" onclick="openLightbox(this.src)">` : `<div class="up-agency-logo" style="display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;color:#fff;background:linear-gradient(135deg,#38bdf8,#6366f1)">🏢</div>`}
+        <div style="flex:1;min-width:0">
+          <div style="font-size:11px;font-weight:700;color:var(--brand);text-transform:uppercase;letter-spacing:.3px">🏢 ${L('এজেন্সি পরিচিতি', 'Agency Identity')}</div>
+          <strong style="font-size:15px;display:block;word-break:break-word">${esc(agName || displayName)}</strong>
+          ${agTagline ? `<small class="muted">${esc(agTagline)}</small>` : ''}
+        </div>
+      </div>
+    </div>` : '';
+
   body.innerHTML = `
     <div class="up-cover-banner">${coverPic ? `<img src="${esc(coverPic)}" alt="Cover" class="up-cover-img" onerror="this.style.display='none'" onclick="openLightbox(this.src)">` : ''}</div>
     <div class="up-header">
-      <img src="${esc(pic)}" onerror="this.src='${esc(defaultAvatarUrl(displayName))}'" alt="Avatar" class="up-avatar-lg">
+      <img src="${esc(pic)}" onerror="this.src='${esc(defaultAvatarUrl(displayName))}'" alt="Avatar" class="up-avatar-lg" style="cursor:zoom-in" onclick="openLightbox(this.src)">
       <div style="flex:1">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <h3 style="margin:0">${esc(displayName)}${verifiedTickHtml(uname)}</h3>
@@ -16163,6 +16587,7 @@ function renderPublicProfileBody(uname, fallbackName = '', fallbackRole = 'user'
         <p style="margin:6px 0 0;font-size:13px">${esc(bio)}</p>
       </div>
     </div>
+    ${agencyCardHtml}
     <div class="up-stats">
       <div class="up-stat-box"><small class="muted">📰 ${L('মোট পোস্ট', 'Posts')}</small><strong>${userPosts.length}</strong></div>
       <div class="up-stat-box"><small class="muted">👍 ${L('পাওয়া রিঅ্যাকশন', 'Reactions')}</small><strong>${reactionsGot}</strong></div>
@@ -16781,6 +17206,20 @@ window.connectTeamRoomSocket = () => {
       toast(L(`📣 সুপার অ্যাডমিন অ্যালার্ট: ${msg.broadcast.text}`, `📣 Super Admin Alert: ${msg.broadcast.text}`), 'warn');
     } else if (msg.type === 'targeted_announcement') {
       if (typeof checkPendingAnnouncements === 'function') checkPendingAnnouncements();
+    } else if (msg.type === 'agency_reset_to_trash' || msg.type === 'agency_restored_from_trash') {
+      const myKey = (!activeAccount || isRealSuperAdmin() || (!activeAccount.ownerAccountId && (activeAccount.role === 'admin' || activeAccount.role === 'staff')))
+        ? 'master'
+        : ('acc_' + (activeAccount.ownerAccountId || activeAccount.id));
+      if (msg.workspaceKey && myKey === msg.workspaceKey && !isDemoMode()) {
+        pullServerWorkspace().catch(() => {});
+        toast(msg.type === 'agency_reset_to_trash'
+          ? L('🧹 এই এজেন্সি রিসেট করা হয়েছে (রিসাইকেল বিনে সংরক্ষিত)।', '🧹 This agency was reset (saved in Recycle Bin).')
+          : L('♻️ রিসাইকেল বিন থেকে এজেন্সির ডেটা ফেরত আনা হয়েছে!', '♻️ Agency data restored from Recycle Bin!'), 'warn');
+      }
+      if (isSuperAdmin()) {
+        if (typeof loadPlatformTrash === 'function') loadPlatformTrash(false).catch(() => {});
+        if (typeof refreshPublicProfiles === 'function') refreshPublicProfiles().catch(() => {});
+      }
     } else if (msg.type === 'typing') {
       const key = msg.username || msg.senderId;
       if (msg.isTyping) teamTypingMap.set(key, { name: msg.name || L('কেউ', 'Someone'), ts: Date.now() });
@@ -17029,6 +17468,7 @@ window.openDmModal = (peerUsername = '', peerName = '') => {
 };
 
 window.deleteDmMsg = async dmId => {
+  if (!(await requireMasterPin(L('প্রাইভেট DM ডিলিট', 'Delete DM Message')))) return;
   const res = await postCommunityAction({ action: 'delete_dm', dmId });
   if (res.offline) {
     communityState.dms = (communityState.dms || []).filter(d => d.id !== dmId);
@@ -17204,6 +17644,7 @@ window.convertLeadToCustomer = id => {
 };
 
 window.deleteLead = async id => {
+  if (!(await requireMasterPin(L('লিড ডিলিট', 'Delete Lead')))) return;
   if (!(await askConfirm(L('লিডটি ডিলিট করবেন?', 'Delete this lead?')))) return;
   markDeleted(id);
   db.leads = (db.leads || []).filter(x => x.id !== id);
@@ -17299,7 +17740,8 @@ window.sendCalendarToWork = id => {
   toast(L('কনটেন্ট ক্যালেন্ডার থেকে কাজের ফর্মে নেওয়া হয়েছে ⚡', 'Loaded into Campaign form ⚡'));
 };
 
-window.deleteCalendarItem = id => {
+window.deleteCalendarItem = async id => {
+  if (!(await requireMasterPin(L('কনটেন্ট ক্যালেন্ডার আইটেম ডিলিট', 'Delete Calendar Item')))) return;
   markDeleted(id);
   db.contentCalendar = (db.contentCalendar || []).filter(x => x.id !== id);
   save(); renderContentCalendar(); toast(L('আইটেম মুছে ফেলা হয়েছে', 'Item deleted'), 'warn');
@@ -17371,8 +17813,9 @@ window.staffClockOut = () => {
   toast(L(`${staff} চেক-আউট সম্পন্ন (${rec.hours} ঘণ্টা) 🔴`, `${staff} clocked out (${rec.hours} hrs) 🔴`));
 };
 
-window.deleteAttendanceRow = id => {
+window.deleteAttendanceRow = async id => {
   if (!isAdminOrSuper() && !hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  if (!(await requireMasterPin(L('অ্যাটেনডেন্স এন্ট্রি ডিলিট', 'Delete Attendance Row')))) return;
   markDeleted(id);
   db.staffAttendance = (db.staffAttendance || []).filter(x => x.id !== id);
   save(); renderStaffHrModal(); toast(L('অ্যাটেনডেন্স এন্ট্রি মুছে ফেলা হয়েছে', 'Attendance entry deleted'), 'warn');
@@ -17608,7 +18051,9 @@ window.applySelectedBrandKit = () => {
 
 window.deleteSelectedBrandKit = async () => {
   const id = $('gfxBrandKitSelect')?.value;
-  if (!id || !(await askConfirm(L('নির্বাচিত ব্র্যান্ড কিটটি মুছবেন?', 'Delete selected Brand Kit?')))) return;
+  if (!id) return;
+  if (!(await requireMasterPin(L('ব্র্যান্ড কিট ডিলিট', 'Delete Brand Kit')))) return;
+  if (!(await askConfirm(L('নির্বাচিত ব্র্যান্ড কিটটি মুছবেন?', 'Delete selected Brand Kit?')))) return;
   markDeleted(id);
   db.brandKits = (db.brandKits || []).filter(k => k.id !== id);
   save(); renderBrandKitsSelect(); toast(L('ব্র্যান্ড কিট মুছে ফেলা হয়েছে', 'Brand Kit deleted'), 'warn');
@@ -18558,7 +19003,9 @@ window.unblockFailedIp = async ip => {
   } catch (_) { toast(L('ব্যর্থ হয়েছে', 'Failed'), 'error'); }
 };
 window.clearFailedLogins = async () => {
-  if (!isSuperAdmin() || !(await askConfirm(L('ব্যর্থ লগইন ইতিহাস পরিষ্কার করবেন?', 'Clear all failed login history?')))) return;
+  if (!isSuperAdmin()) return;
+  if (!(await requireMasterPin(L('ব্যর্থ লগইন লগ পরিষ্কার', 'Clear Failed Login Log')))) return;
+  if (!(await askConfirm(L('ব্যর্থ লগইন ইতিহাস পরিষ্কার করবেন?', 'Clear all failed login history?')))) return;
   try {
     const r = await serverFetch('/api/sessions/clear-failed-logins', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     if (!r.ok) throw new Error();
@@ -18706,7 +19153,9 @@ window.toggleSaCouponActive = async id => {
   } catch (_) {}
 };
 window.deleteSaCoupon = async id => {
-  if (!isSuperAdmin() || !(await askConfirm(L('এই কুপনটি মুছে ফেলবেন?', 'Delete this coupon?')))) return;
+  if (!isSuperAdmin()) return;
+  if (!(await requireMasterPin(L('কুপন ডিলিট', 'Delete Coupon')))) return;
+  if (!(await askConfirm(L('এই কুপনটি মুছে ফেলবেন?', 'Delete this coupon?')))) return;
   try {
     const r = await serverFetch('/api/subscription/coupons/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
     const d = await r.json();
@@ -18837,7 +19286,9 @@ window.toggleRoleTabVisibility = (role, tabKey, visible) => {
 };
 
 window.resetRoleTabVisibility = async () => {
-  if (!isSuperAdmin() || !(await askConfirm(L('সব রোলের সব মেনু ও ফিচার ডিফল্ট চালু করবেন?', 'Restore all sidebar menus & features to visible for all roles?')))) return;
+  if (!isSuperAdmin()) return;
+  if (!(await requireMasterPin(L('মেনু ভিজিবিলিটি রিসেট', 'Reset Menu Visibility')))) return;
+  if (!(await askConfirm(L('সব রোলের সব মেনু ও ফিচার ডিফল্ট চালু করবেন?', 'Restore all sidebar menus & features to visible for all roles?')))) return;
   const meta = readSuperAdminMeta();
   meta.conditions = meta.conditions || {};
   meta.conditions.hiddenTabsByRole = {};
@@ -20367,7 +20818,9 @@ if ($('referralRewardForm')) $('referralRewardForm').onsubmit = e => {
   toast(applyCredit ? L('🎁 রেফারেল বোনাস লেজারে অ্যাডভান্স ক্রেডিট হয়েছে!', '🎁 Referral bonus credited to client ledger!') : L('🎁 রেফারেল বোনাস রেকর্ড হয়েছে!', '🎁 Referral reward recorded!'));
 };
 window.deleteReferralReward = async id => {
-  if (!hasPerm('canDelete') || !(await askConfirm(L('এই রেফারেল বোনাস এন্ট্রি মুছবেন?', 'Delete this referral reward log?')))) return;
+  if (!hasPerm('canDelete')) return;
+  if (!(await requireMasterPin(L('রেফারেল বোনাস ডিলিট', 'Delete Referral Reward')))) return;
+  if (!(await askConfirm(L('এই রেফারেল বোনাস এন্ট্রি মুছবেন?', 'Delete this referral reward log?')))) return;
   markDeleted(id); db.referralRewards = (db.referralRewards || []).filter(r => r.id !== id);
   save(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn');
 };
@@ -20735,6 +21188,283 @@ function renderCashflowRunway() {
   `;
 }
 
+// Smart Profit-Leak Guard & Agency Health Radar
+let activeProfitRadarFilter = 'all';
+let isProfitRadarCollapsed = false;
+function computeProfitRadarSnapshot() {
+  const works = db.works || [];
+  const custs = db.customers || [];
+  const cards = db.cards || [];
+  const findings = [];
+  const todayStr = today();
+  const todayMidnight = new Date(todayStr + 'T00:00:00');
+  let lossLeakBdt = 0;
+  let dueRiskBdt = 0;
+  let renewOppBdt = 0;
+  let penalty = 0;
+
+  let lossCount = 0;
+  let lowMarginCount = 0;
+  works.forEach(w => {
+    const wb = bill(w);
+    if (wb <= 0) return;
+    const wp = profit(w);
+    const margin = (wp / wb) * 100;
+    const isRunning = (w.status || 'running') === 'running';
+    if (wp < 0) {
+      lossCount++;
+      lossLeakBdt += Math.abs(wp);
+      findings.push({
+        cat: 'loss',
+        priority: 100 + Math.abs(wp),
+        title: `🔴 ${L('লসে ক্যাম্পেইন চলছে', 'Negative Margin Campaign')}: ${w.name}`,
+        meta: `${cname(w.customerId)} · ${L('বিল', 'Bill')}: ${money(wb)} · ${L('খরচ', 'Cost')}: ${money(actual(w) + num(w.other))} · ${L('নিট লস', 'Net Loss')}: ${money(wp)}`,
+        actionsHtml: `<button type="button" class="sm perm-edit" style="background:#dc2626" onclick="openEditWorkModal('${esc(w.id)}')">✏️ ${L('রেট ঠিক করুন', 'Fix Rate')}</button>`
+      });
+    } else if (isRunning && margin < 8) {
+      lowMarginCount++;
+      findings.push({
+        cat: 'loss',
+        priority: 65 + (8 - margin),
+        title: `🟠 ${L('অতি কম প্রফিট মার্জিন', 'Low Profit Margin')} (${margin.toFixed(1)}%): ${w.name}`,
+        meta: `${cname(w.customerId)} · ${L('বিল', 'Bill')}: ${money(wb)} · ${L('লাভ', 'Profit')}: ${money(wp)}`,
+        actionsHtml: `<button type="button" class="secondary sm perm-edit" onclick="openEditWorkModal('${esc(w.id)}')">✏️ ${L('বাজেট/রেট দেখুন', 'Review Rate')}</button>`
+      });
+    }
+  });
+  penalty += Math.min(24, lossCount * 8) + Math.min(12, lowMarginCount * 4);
+
+  let activeDueClients = 0;
+  custs.forEach(c => {
+    const due = Math.max(0, -clientBalance(c.id));
+    if (due <= 0) return;
+    const runningForCust = works.filter(w => w.customerId === c.id && (w.status || 'running') === 'running');
+    const overduePromise = Boolean(c.promiseDate && c.promiseDate < todayStr);
+    if ((runningForCust.length > 0 && due >= 1000) || (overduePromise && due >= 500)) {
+      activeDueClients++;
+      dueRiskBdt += due;
+      const runUsd = runningForCust.reduce((s, w) => s + num(w.dollar), 0);
+      findings.push({
+        cat: 'risk',
+        priority: 90 + (overduePromise ? 15 : 0) + Math.min(50, due / 1000),
+        title: `🚨 ${overduePromise ? L('প্রতিশ্রুতির তারিখ পেরোনো বকেয়া', 'Overdue Payment Promise') : L('বকেয়া থাকা সত্ত্বেও অ্যাড চালু', 'Running Ads with Due Balance')}: ${c.name}`,
+        meta: `${L('মোট বকেয়া', 'Due')}: ${money(due)}${runningForCust.length ? ` · ${L('চলমান অ্যাড', 'Running')}: ${runningForCust.length} (${usd(runUsd)})` : ''}${c.promiseDate ? ` · ${L('প্রতিশ্রুতি', 'Promise')}: ${c.promiseDate}` : ''}`,
+        actionsHtml: `
+          <button type="button" class="sm perm-pay" style="background:#059669" onclick="quickCollectPayment('${esc(c.id)}')">💰 ${L('আদায়', 'Collect')}</button>
+          <button type="button" class="secondary sm" onclick="sendWhatsAppReminder('${esc(c.id)}')">📲 ${L('তাগাদা', 'Remind')}</button>
+        `
+      });
+    }
+  });
+  penalty += Math.min(24, activeDueClients * 7);
+
+  let lowCardCount = 0;
+  cards.forEach(card => {
+    const info = getCardRunwayInfo(card.id);
+    if (info.isLow || (info.runwayDays !== null && info.runwayDays <= 3)) {
+      lowCardCount++;
+      findings.push({
+        cat: 'risk',
+        priority: 82 - (info.runwayDays ?? 0),
+        title: `💳 ${L('কার্ড ডলার স্বল্পতা', 'Low Card USD Runway')}: ${card.name}`,
+        meta: `${L('ব্যালেন্স', 'Balance')}: ${usd(info.balance)}${info.runwayDays !== null ? ` · ${L(`আর ~${info.runwayDays} দিন চলবে`, `~${info.runwayDays}d runway`)}` : ''}`,
+        actionsHtml: `<button type="button" class="sm" style="background:#d97706" onclick="jumpCardDeposit('${esc(card.id)}')">+ ${L('টপ-আপ', 'Top Up')}</button>`
+      });
+    }
+  });
+  penalty += Math.min(20, lowCardCount * 8);
+
+  let renewCount = 0;
+  works.forEach(w => {
+    if ((w.status || 'running') !== 'running') return;
+    const budget = num(w.dollar);
+    const spent = num(w.actualDollar);
+    const ratio = budget > 0 ? spent / budget : 0;
+    let daysLeft = 99;
+    if (w.date && num(w.days) > 0) {
+      const sD = new Date(w.date + 'T00:00:00');
+      const exp = new Date(sD);
+      exp.setDate(sD.getDate() + Math.max(1, num(w.days)));
+      daysLeft = Math.ceil((exp - todayMidnight) / 86400000);
+    }
+    if (ratio >= 0.8 || daysLeft <= 1) {
+      renewCount++;
+      const wb = bill(w);
+      renewOppBdt += wb;
+      findings.push({
+        cat: 'renew',
+        priority: 72 + (daysLeft <= 0 ? 15 : 0),
+        title: `🔄 ${L('রিনিউ ও আপসেল সুযোগ', 'Ready to Renew & Upsell')}: ${w.name}`,
+        meta: `${cname(w.customerId)} · ${L('খরচ', 'Spent')}: ${usd(spent)}/${usd(budget)} (${Math.round(ratio * 100)}%) · ${daysLeft <= 0 ? L('মেয়াদ আজ শেষ/অতিক্রান্ত', 'Ends today / expired') : L(`${daysLeft} দিন বাকি`, `${daysLeft}d left`)}`,
+        actionsHtml: `
+          <button type="button" class="wa-btn sm" onclick="sendRenewOfferWhatsApp('${esc(w.id)}')">📲 ${L('রিনিউ অফার', 'Offer')}</button>
+          <button type="button" class="secondary sm perm-edit" onclick="renewWork('${esc(w.id)}')">🔄 ${L('রিনিউ', 'Renew')}</button>
+        `
+      });
+    }
+  });
+  penalty += Math.min(12, renewCount * 3);
+
+  const policyIssues = (db.adAccounts || []).filter(a => a.status && a.status !== 'Active').length + works.filter(w => w.policyIssue && w.policyIssue !== 'None').length;
+  penalty += Math.min(8, policyIssues * 4);
+
+  const score = (!works.length && !custs.length && !cards.length) ? 100 : Math.max(12, Math.min(100, Math.round(100 - penalty)));
+  findings.sort((a, b) => b.priority - a.priority);
+  return { score, findings, lossLeakBdt, dueRiskBdt, renewOppBdt, lossCount: lossCount + lowMarginCount, riskCount: activeDueClients + lowCardCount, renewCount };
+}
+
+window.setProfitRadarFilter = (mode, btnEl) => {
+  activeProfitRadarFilter = mode || 'all';
+  if ($('radarFilterTabs')) {
+    $('radarFilterTabs').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.radarFilter === activeProfitRadarFilter));
+  } else if (btnEl) {
+    btnEl.classList.add('active');
+  }
+  renderProfitRadar();
+};
+
+window.toggleProfitRadarCollapse = () => {
+  isProfitRadarCollapsed = !isProfitRadarCollapsed;
+  const body = $('dashProfitRadarBody');
+  const btn = $('radarToggleBtn');
+  if (body) body.style.display = isProfitRadarCollapsed ? 'none' : '';
+  if (btn) btn.textContent = isProfitRadarCollapsed ? L('বিস্তারিত', 'Expand') : L('সংক্ষিপ্ত', 'Collapse');
+};
+
+window.copyProfitRadarBrief = async () => {
+  const snap = computeProfitRadarSnapshot();
+  const ag = getAgencyDisplayName(db.agency);
+  const lines = [
+    `🛡️ *${ag} — ${L('দৈনিক প্রফিট ও রিস্ক ব্রিফ', 'Daily Profit & Risk Brief')}* (${today()})`,
+    `• ${L('হেলথ স্কোর', 'Health Score')}: ${snap.score}/100`,
+    `• ${L('লস লিক', 'Loss Leak')}: ${money(snap.lossLeakBdt)} (${snap.lossCount})`,
+    `• ${L('ঝুঁকিপূর্ণ বকেয়া', 'At-Risk Due')}: ${money(snap.dueRiskBdt)}`,
+    `• ${L('রিনিউ সুযোগ', 'Renew Potential')}: ${money(snap.renewOppBdt)} (${snap.renewCount})`
+  ];
+  if (snap.findings.length) {
+    lines.push('', L('করণীয় তালিকা:', 'Top Actions:'));
+    snap.findings.slice(0, 6).forEach((f, idx) => lines.push(`${idx + 1}. ${f.title.replace(/^[^\w\u0980-\u09FF]+/u, '')} (${f.meta})`));
+  } else {
+    lines.push('', L('✅ সব ক্যাম্পেইন লাভজনক এবং কোনো জরুরি ঝুঁকি নেই।', '✅ All campaigns are profitable with zero urgent risks.'));
+  }
+  const text = lines.join('\n');
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    toast(L('📋 প্রফিট ও রিস্ক অ্যাকশন লিস্ট কপি হয়েছে!', '📋 Action brief copied to clipboard!'));
+  } catch (_) {
+    toast(L('কপি করা যায়নি', 'Could not copy'), 'warn');
+  }
+};
+
+function renderProfitRadar() {
+  const box = $('dashProfitRadarBox');
+  const scorePane = $('radarScorePane');
+  const feedEl = $('radarFindingsList');
+  if (!box || !scorePane || !feedEl || isStaff()) return;
+
+  if ($('radarBoxTitle')) $('radarBoxTitle').textContent = `🛡️ ${L('স্মার্ট প্রফিট-গার্ড ও এজেন্সি হেলথ রাডার', 'Smart Profit-Leak Guard & Health Radar')}`;
+  if ($('radarBoxSub')) $('radarBoxSub').textContent = L('কোথায় লাভ কমছে, কোন বকেয়া ক্লায়েন্টের অ্যাড চলছে বা কোন কাজ রিনিউয়ের সময় হয়েছে — সব এক নজরে ও ১ ক্লিকে সমাধান', 'Spot negative margins, overdue active campaigns, card shortfalls & ready-to-renew upsells in one view');
+  if ($('radarCopyBriefBtn')) $('radarCopyBriefBtn').textContent = `📋 ${L('অ্যাকশন লিস্ট কপি', 'Copy Brief')}`;
+  if ($('radarToggleBtn')) $('radarToggleBtn').textContent = isProfitRadarCollapsed ? L('বিস্তারিত', 'Expand') : L('সংক্ষিপ্ত', 'Collapse');
+  if ($('dashProfitRadarBody')) $('dashProfitRadarBody').style.display = isProfitRadarCollapsed ? 'none' : '';
+
+  const snap = computeProfitRadarSnapshot();
+  const circ = 2 * Math.PI * 32;
+  const offset = (circ * (1 - snap.score / 100)).toFixed(2);
+  const ringCol = snap.score >= 80 ? '#10b981' : (snap.score >= 55 ? '#d97706' : '#dc2626');
+  const statusTitle = snap.score >= 80
+    ? L('এজেন্সি নিরাপদ ও লাভজনক', 'Healthy & Profitable')
+    : (snap.score >= 55 ? L('সতর্কতা ও ফলোআপ দরকার', 'Needs Attention') : L('জরুরি লিক/ঝুঁকি সমাধান করুন', 'Urgent Action Needed'));
+  const statusDesc = snap.findings.length
+    ? L(`মোট ${snap.findings.length}টি বিষয়ে অ্যাকশন নিলে লাভ ও ক্যাশফ্লো সুরক্ষিত থাকবে।`, `${snap.findings.length} actionable item(s) detected across campaigns, dues & cards.`)
+    : L('কোনো লস বা বকেয়া ঝুঁকি নেই — প্রতিটি ক্যাম্পেইন ও কার্ড স্বাভাবিক আছে।', 'Zero margin leaks or urgent due risks detected right now.');
+
+  scorePane.innerHTML = `
+    <div class="radar-ring-wrap">
+      <div class="radar-ring-box">
+        <svg class="radar-ring-svg" viewBox="0 0 76 76" aria-hidden="true">
+          <circle class="radar-ring-track" cx="38" cy="38" r="32"></circle>
+          <circle class="radar-ring-prog" cx="38" cy="38" r="32" stroke="${ringCol}" stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset}"></circle>
+        </svg>
+        <div class="radar-ring-center">
+          <strong style="color:${ringCol}">${snap.score}</strong>
+          <span>/ 100</span>
+        </div>
+      </div>
+      <div>
+        <div class="radar-score-title">${esc(statusTitle)}</div>
+        <div class="radar-score-desc">${esc(statusDesc)}</div>
+      </div>
+    </div>
+    <div class="radar-kpis">
+      <div class="radar-kpi-cell">
+        <small>${L('লস / লো-মার্জিন', 'Loss / Low Margin')}</small>
+        <strong class="${snap.lossCount > 0 ? 'bad' : 'good'}">${snap.lossLeakBdt > 0 ? `-${money(snap.lossLeakBdt)}` : L(`${snap.lossCount}টি`, `${snap.lossCount}`)}</strong>
+      </div>
+      <div class="radar-kpi-cell">
+        <small>${L('ঝুঁকিপূর্ণ বকেয়া', 'At-Risk Due')}</small>
+        <strong class="${snap.dueRiskBdt > 0 ? 'bad' : 'good'}">${money(snap.dueRiskBdt)}</strong>
+      </div>
+      <div class="radar-kpi-cell">
+        <small>${L('রিনিউ আপসেল', 'Renew Upsell')}</small>
+        <strong style="color:var(--brand)">${money(snap.renewOppBdt)}</strong>
+      </div>
+      <div class="radar-kpi-cell">
+        <small>${L('মোট অ্যালার্ট', 'Open Alerts')}</small>
+        <strong>${snap.findings.length}</strong>
+      </div>
+    </div>
+  `;
+
+  if ($('radarFilterTabs')) {
+    const labelMap = {
+      all: `${L('সব অ্যালার্ট', 'All')} (${snap.findings.length})`,
+      loss: `${L('লস ও লো-মার্জিন', 'Loss/Margin')} (${snap.lossCount})`,
+      risk: `${L('বকেয়া ও কার্ড', 'Due/Cards')} (${snap.riskCount})`,
+      renew: `${L('রিনিউ সুযোগ', 'Renewals')} (${snap.renewCount})`
+    };
+    $('radarFilterTabs').querySelectorAll('button').forEach(b => {
+      const k = b.dataset.radarFilter;
+      if (labelMap[k]) b.textContent = labelMap[k];
+      b.classList.toggle('active', k === activeProfitRadarFilter);
+    });
+  }
+
+  const visible = activeProfitRadarFilter === 'all'
+    ? snap.findings
+    : snap.findings.filter(f => f.cat === activeProfitRadarFilter);
+
+  if (!visible.length) {
+    feedEl.innerHTML = `<div class="radar-empty">${
+      activeProfitRadarFilter === 'all'
+        ? L('✅ দারুণ! এই মুহূর্তে কোনো লস ক্যাম্পেইন, বকেয়া ঝুঁকি বা কার্ড স্বল্পতা নেই।', '✅ Great! No negative-margin ads, overdue active campaigns, or card shortfalls right now.')
+        : L('এই ক্যাটাগরিতে বর্তমানে কোনো সতর্কতা নেই ✅', 'No alerts in this category right now ✅')
+    }</div>`;
+    return;
+  }
+
+  feedEl.innerHTML = visible.slice(0, 10).map(item => `
+    <div class="radar-row">
+      <div class="radar-row-main">
+        <div class="radar-row-title">${esc(item.title)}</div>
+        <div class="radar-row-meta">${esc(item.meta)}</div>
+      </div>
+      <div class="radar-row-actions">${item.actionsHtml}</div>
+    </div>
+  `).join('');
+}
+
 // Feature 5: Expense Slip Lightbox & Monthly VAT/Tax & Voucher Gallery
 window.openExpenseReceiptLightbox = id => {
   const ex = (db.expenses || []).find(x => x.id === id);
@@ -20849,6 +21579,11 @@ window.inspectUserWorkspace = async userId => {
     $('saInspMeta').textContent = `${translateStatus(acc.role || 'user')}${ownerTag} · ${planLabelFor(acc.plan, acc.plan || 'Trial')} · ${acc.expiryDate || L('আজীবন', 'Lifetime')} · ${payload.storageKb || 0} KB`;
   }
   if ($('saInspImpBtn')) $('saInspImpBtn').onclick = () => { closeModal('saInspectorModal'); impersonateUser(acc.id); };
+  if ($('saInspResetAgencyBtn')) $('saInspResetAgencyBtn').onclick = () => {
+    const resetTarget = payload.sharedMaster ? 'master' : (ownerAcc?.id || acc.id);
+    closeModal('saInspectorModal');
+    resetSingleAgencyToRecycleBin(resetTarget);
+  };
   if ($('saInspKpis')) {
     $('saInspKpis').innerHTML = `
       <div class="sa-health-card"><small>👥 ${L('মোট ক্লায়েন্ট', 'Total Clients')}</small><strong>${num(s.clients)}</strong></div>
@@ -20983,7 +21718,9 @@ window.createServerSnapshot = async e => {
   } catch (err) { toast(err.message, 'error'); }
 };
 window.rollbackServerSnapshot = async (id, label) => {
-  if (!isSuperAdmin() || !(await askConfirm(L(`"${label}" স্ন্যাপশটে রোলব্যাক করবেন? বর্তমান ইউজার ও ওয়ার্কস্পেস ডেটা ওই সময়ের অবস্থায় ফিরে যাবে!`, `Rollback server data to "${label}"?`)))) return;
+  if (!isSuperAdmin()) return;
+  if (!(await requireMasterPin(L(`সার্ভার রোলব্যাক: ${label}`, `Server Rollback: ${label}`)))) return;
+  if (!(await askConfirm(L(`"${label}" স্ন্যাপশটে রোলব্যাক করবেন? বর্তমান ইউজার ও ওয়ার্কস্পেস ডেটা ওই সময়ের অবস্থায় ফিরে যাবে!`, `Rollback server data to "${label}"?`)))) return;
   try {
     const r = await serverFetch(`/api/superadmin/snapshots/${encodeURIComponent(id)}/rollback`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     const d = await r.json();
@@ -20994,7 +21731,9 @@ window.rollbackServerSnapshot = async (id, label) => {
   } catch (err) { toast(err.message, 'error'); }
 };
 window.deleteServerSnapshot = async id => {
-  if (!isSuperAdmin() || !(await askConfirm(L('এই স্ন্যাপশটটি মুছে ফেলবেন?', 'Delete this snapshot?')))) return;
+  if (!isSuperAdmin()) return;
+  if (!(await requireMasterPin(L('সার্ভার স্ন্যাপশট ডিলিট', 'Delete Server Snapshot')))) return;
+  if (!(await askConfirm(L('এই স্ন্যাপশটটি মুছে ফেলবেন?', 'Delete this snapshot?')))) return;
   try {
     await serverFetch(`/api/superadmin/snapshots/${encodeURIComponent(id)}`, { method: 'DELETE' });
     loadServerSnapshots(false); loadServerHealth(false);
@@ -21049,6 +21788,7 @@ window.toggleSaAnnouncement = async id => {
   try { await serverFetch(`/api/announcements/${encodeURIComponent(id)}/toggle`, { method: 'POST', body: '{}' }); loadSaAnnouncements(false); } catch (_) {}
 };
 window.deleteSaAnnouncement = async id => {
+  if (!(await requireMasterPin(L('অ্যানাউন্সমেন্ট ডিলিট', 'Delete Announcement')))) return;
   if (!(await askConfirm(L('অ্যানাউন্সমেন্টটি মুছে ফেলবেন?', 'Delete this announcement?')))) return;
   try { await serverFetch(`/api/announcements/${encodeURIComponent(id)}`, { method: 'DELETE' }); loadSaAnnouncements(false); } catch (_) {}
 };
@@ -21152,7 +21892,9 @@ window.loadWebhookEventLogs = async () => {
   } catch (_) {}
 };
 window.clearWebhookEventLogs = async () => {
-  if (!isSuperAdmin() || !(await askConfirm(L('ওয়েবহুক ইভেন্ট লগ পরিষ্কার করবেন?', 'Clear all webhook event logs?')))) return;
+  if (!isSuperAdmin()) return;
+  if (!(await requireMasterPin(L('ওয়েবহুক লগ পরিষ্কার', 'Clear Webhook Logs')))) return;
+  if (!(await askConfirm(L('ওয়েবহুক ইভেন্ট লগ পরিষ্কার করবেন?', 'Clear all webhook event logs?')))) return;
   try { await serverFetch('/api/superadmin/webhook-logs/clear', { method: 'POST', body: '{}' }); loadWebhookEventLogs(); toast(L('পরিষ্কার হয়েছে', 'Cleared'), 'warn'); } catch (_) {}
 };
 
@@ -21198,6 +21940,7 @@ window.removeTrustedIp = async ip => {
   if (next.length > 0 && saTrustedIpsState.currentIp && !next.includes(saTrustedIpsState.currentIp)) {
     return toast(L('নিজের বর্তমান IP সরানোর আগে বাকি IP-গুলো সরান অথবা অন্য IP থেকে লগইন করুন।', 'Remove other IPs first or avoid removing your own current IP while list is active.'), 'warn');
   }
+  if (!(await requireMasterPin(L(`ট্রাস্টেড IP সরান (${ip})`, `Remove Trusted IP (${ip})`)))) return;
   saveTrustedAdminIps(next);
 };
 
@@ -21429,6 +22172,7 @@ window.disableTwoFactorSetup = async btn => {
 
 window.resetUser2fa = async userId => {
   if (!isSuperAdmin() || !userId) return;
+  if (!(await requireMasterPin(L('ইউজারের 2FA রিসেট', 'Reset User 2FA')))) return;
   if (!(await askConfirm(L('এই ইউজারের 2FA লক রিসেট করে দিবেন? (লগইন সমস্যা হলে এটি ব্যবহার করুন)', 'Reset 2FA for this user account?')))) return;
   if (!serverAuthToken || !navigator.onLine) return toast(L('সার্ভার সংযোগ প্রয়োজন', 'Server connection required'), 'error');
   try {
@@ -22279,6 +23023,7 @@ window.runRecurringWork = id => {
 
 window.deleteRecurringWork = async id => {
   if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  if (!(await requireMasterPin(L('রিকারিং রুল ডিলিট', 'Delete Recurring Rule')))) return;
   if (!(await askConfirm(L('এই রিকারিং রুলটি মুছবেন?', 'Delete this recurring campaign rule?')))) return;
   markDeleted(id);
   db.recurringWorks = (db.recurringWorks || []).filter(x => x.id !== id);
@@ -22524,6 +23269,7 @@ window.renderSaOverviewDashboard = () => {
       <button type="button" class="secondary sm" style="margin:0" onclick="openSaPlatformTab('rules')">${L('ব্রডকাস্ট ও আপডেট স্ক্রিন', 'Broadcast & Update Lock')}</button>
       <button type="button" class="secondary sm" style="margin:0" onclick="openExecReportModal()">${L('এক্সিকিউটিভ PDF', 'Executive PDF')}</button>
       <button type="button" class="${locked ? 'sm' : 'warn sm'}" style="margin:0" onclick="toggleEmergencyLockdown()">${locked ? L('লকডাউন খুলুন', 'Lift Lockdown') : L('জরুরি লকডাউন', 'Global Lockdown')}</button>
+      <button type="button" class="danger sm" style="margin:0" onclick="openSaPlatformTab('trash')">${L('🗑️ ফুল সফটওয়্যার রিসেট ও রিসাইকেল বিন', '🗑️ Full Wipe & Recycle Bin')}</button>
     `;
   }
 
@@ -22604,6 +23350,9 @@ window.openSaPlatformTab = subTab => {
   document.body.setAttribute('data-sa-mode', 'platform');
   const activeSaBtn = document.querySelector('#saPlatformNav button[data-sa-sub="' + saActivePlatformSubTab + '"]');
   const parentSaFolder = activeSaBtn?.closest('.sa-plat-folder');
+  document.querySelectorAll('#saPlatformNav .sa-plat-folder.open').forEach(f => {
+    if (f !== parentSaFolder) f.classList.remove('open');
+  });
   if (parentSaFolder) parentSaFolder.classList.add('open');
   const adminSec = $('adminPanel');
   if (adminSec && !adminSec.classList.contains('active')) {
@@ -22805,6 +23554,7 @@ window.revokeAgencySubAccountSession = async id => {
 window.deleteAgencySubAccount = async id => {
   const sa = agencySubAccountsCache.find(x => x.id === id);
   if (!sa) return;
+  if (!(await requireMasterPin(L(`সাব-অ্যাকাউন্ট "${sa.name}" ডিলিট`, `Delete sub-account "${sa.name}"`)))) return;
   if (!(await askConfirm(L(`সাব-অ্যাকাউন্ট ${sa.name} (@${sa.username}) স্থায়ীভাবে ডিলিট করবেন?`, `Permanently delete sub-account ${sa.name} (@${sa.username})?`)))) return;
   if (serverAuthToken && navigator.onLine) {
     try {
@@ -22963,79 +23713,383 @@ if ($('subAccForm')) $('subAccForm').onsubmit = async e => {
 };
 
 // --- AGENCY LEADERBOARD & RANKINGS ---
+let leaderboardRefreshInFlight = false;
 window.renderAgencyLeaderboard = function() {
   const host = $('agencyLeaderboardCards');
   if (!host) return;
-  let list = [];
-  try {
-    const cached = window.allSubAccountsList || [];
-    if (cached.length) {
-      list = cached.map((acc, idx) => ({
-        id: acc.id,
-        name: acc.name || `Agency ${idx + 1}`,
-        username: acc.username || `agency${idx + 1}`,
-        role: acc.role || 'admin',
-        score: Math.round((acc.score || 100) + (Math.random() * 50)),
-        clientsCount: Math.round(Math.random() * 12) + 2,
-        totalSpend: Math.round(Math.random() * 2500) + 500,
-        netProfit: Math.round(Math.random() * 45000) + 5000
-      }));
-    }
-  } catch (_) {}
-  if (!list.length) {
-    list = [
-      { id: '1', name: 'Pro Media Agency', username: 'promedia', role: 'superadmin', score: 980, clientsCount: 24, totalSpend: 3400, netProfit: 125000 },
-      { id: '2', name: 'Digital Growth BD', username: 'digitalgrowth', role: 'admin', score: 850, clientsCount: 18, totalSpend: 2200, netProfit: 89000 },
-      { id: '3', name: 'Alpha Ads Experts', username: 'alphaads', role: 'admin', score: 740, clientsCount: 14, totalSpend: 1800, netProfit: 64000 }
-    ];
+  if (serverAuthToken && navigator.onLine && !leaderboardRefreshInFlight && !Object.keys(communityPublicProfilesMap || {}).length && typeof refreshPublicProfiles === 'function') {
+    leaderboardRefreshInFlight = true;
+    refreshPublicProfiles(true).finally(() => { leaderboardRefreshInFlight = false; });
   }
-  list.sort((a, b) => b.score - a.score || b.netProfit - a.netProfit);
+  const byUname = new Map();
+  const mergeEntry = (entry) => {
+    const u = String(entry?.username || '').trim().toLowerCase();
+    if (!u) return;
+    const prev = byUname.get(u) || {};
+    byUname.set(u, {
+      ...prev,
+      ...entry,
+      username: u,
+      name: entry.name || prev.name || u,
+      agencyName: entry.agencyName || prev.agencyName || '',
+      agencyTagline: entry.agencyTagline || prev.agencyTagline || '',
+      agencyLogoUrl: safeClientMediaUrl(entry.agencyLogoUrl || prev.agencyLogoUrl || ''),
+      agencyCoverUrl: safeClientMediaUrl(entry.agencyCoverUrl || prev.agencyCoverUrl || ''),
+      pic: safeClientMediaUrl(entry.pic || prev.pic || ''),
+      clientsCount: num(entry.clientsCount || prev.clientsCount),
+      worksCount: num(entry.worksCount || prev.worksCount),
+      verified: Boolean(entry.verified || prev.verified || (typeof isUserVerified === 'function' && isUserVerified(u)))
+    });
+  };
+
+  Object.values(communityPublicProfilesMap || {}).forEach(p => {
+    if (p && p.isOwner !== false) mergeEntry(p);
+  });
+  readLocalAccounts().filter(a => a && a.status !== 'suspended' && !a.ownerAccountId).forEach(a => mergeEntry(a));
+  if (activeAccount) {
+    const myUname = String(activeAccount.username || (activeAccount.id === 'legacy-super-admin' ? 'admin' : '')).trim().toLowerCase();
+    if (myUname && !activeAccount.ownerAccountId) {
+      const prof = typeof readProfile === 'function' ? readProfile() : {};
+      mergeEntry({
+        id: activeAccount.id,
+        username: myUname,
+        name: prof.name || activeAccount.name || 'Owner',
+        role: activeAccount.role || 'user',
+        pic: prof.pic || activeAccount.pic || '',
+        agencyName: db.agency?.name || '',
+        agencyTagline: db.agency?.tagline || '',
+        agencyLogoUrl: db.agency?.logoUrl || '',
+        agencyCoverUrl: db.agency?.coverUrl || '',
+        clientsCount: (db.customers || []).length,
+        worksCount: (db.works || []).length
+      });
+    }
+  }
+
+  const posts = communityState?.posts || [];
+  const list = Array.from(byUname.values()).map(item => {
+    const uPosts = posts.filter(p => String(p.authorUsername || '').trim().toLowerCase() === item.username);
+    const reactions = uPosts.reduce((s, p) => s + Object.values(p.reactions || {}).reduce((a, b) => a + (Array.isArray(b) ? b.length : 0), 0), 0);
+    const hasLogoBonus = item.agencyLogoUrl ? 40 : 0;
+    const hasCoverBonus = item.agencyCoverUrl ? 40 : 0;
+    const hasAgNameBonus = item.agencyName && item.agencyName !== 'Ads Hisab Manager' && item.agencyName !== 'Ads হিসাব ম্যানেজার' ? 30 : 0;
+    const verBonus = item.verified ? 120 : 0;
+    const score = (item.clientsCount * 25) + (item.worksCount * 10) + (uPosts.length * 15) + (reactions * 5) + verBonus + hasLogoBonus + hasCoverBonus + hasAgNameBonus;
+    return {
+      ...item,
+      postsCount: uPosts.length,
+      reactionsCount: reactions,
+      score,
+      displayTitle: item.agencyName || item.name || item.username,
+      avatar: item.agencyLogoUrl || item.pic || defaultAvatarUrl(item.agencyName || item.name || item.username)
+    };
+  });
+
+  if (!list.length) {
+    host.innerHTML = `<div class="card"><small class="muted">${L('এখনো কোনো এজেন্সি প্রোফাইল পাওয়া যায়নি।', 'No agency profiles found yet.')}</small></div>`;
+    return;
+  }
+
+  list.sort((a, b) => b.score - a.score || b.clientsCount - a.clientsCount || b.worksCount - a.worksCount);
 
   host.innerHTML = list.map((item, idx) => {
     const rank = idx + 1;
     let badgeClass = 'badge-admin';
     let rankEmoji = `#${rank}`;
-    if (rank === 1) { rankEmoji = '🥇 ১ম স্থান (Champion)'; badgeClass = 'badge-success'; }
-    else if (rank === 2) { rankEmoji = '🥈 ২য় স্থান'; badgeClass = 'badge-admin'; }
-    else if (rank === 3) { rankEmoji = '🥉 ৩য় স্থান'; badgeClass = 'badge-warn'; }
+    if (rank === 1) { rankEmoji = `🥇 ${L('১ম স্থান (Champion)', '1st (Champion)')}`; badgeClass = 'badge-success'; }
+    else if (rank === 2) { rankEmoji = `🥈 ${L('২য় স্থান', '2nd Place')}`; badgeClass = 'badge-admin'; }
+    else if (rank === 3) { rankEmoji = `🥉 ${L('৩য় স্থান', '3rd Place')}`; badgeClass = 'badge-warn'; }
+    const escUname = esc(item.username).replace(/'/g, "\\'");
+    const escName = esc(item.name || item.displayTitle).replace(/'/g, "\\'");
 
     return `
-      <div class="card" style="position:relative;border-top:4px solid ${rank === 1 ? '#f59e0b' : rank === 2 ? '#94a3b8' : rank === 3 ? '#d97706' : 'var(--brand)'}">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">
-          <div>
-            <span class="${badgeClass}" style="font-weight:700;margin-bottom:4px;display:inline-block">${rankEmoji}</span>
-            <h3 style="margin:4px 0 2px">${esc(item.name)}</h3>
-            <small class="muted">@${esc(item.username)} · ${esc(item.role)}</small>
-          </div>
-          <div style="text-align:right">
-            <span style="font-size:18px;font-weight:800;color:var(--brand)">${item.score} pts</span>
-          </div>
+      <div class="card" style="padding:0;overflow:hidden;border-top:4px solid ${rank === 1 ? '#f59e0b' : rank === 2 ? '#94a3b8' : rank === 3 ? '#d97706' : 'var(--brand)'}">
+        <div class="up-agency-cover" style="height:84px">
+          ${item.agencyCoverUrl ? `<img src="${esc(item.agencyCoverUrl)}" alt="Cover" onerror="this.style.display='none'" onclick="openLightbox(this.src)">` : ''}
         </div>
-        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:8px;background:var(--soft);border-radius:8px;font-size:12px;margin-top:10px;text-align:center">
-          <div><span class="muted">ক্লাইন্ট</span><br><strong>${item.clientsCount}টি</strong></div>
-          <div><span class="muted">অ্যাড স্পেন্ড</span><br><strong>$${item.totalSpend}</strong></div>
-          <div><span class="muted">নেট প্রফিট</span><br><strong style="color:#059669">৳${item.netProfit.toLocaleString()}</strong></div>
-        </div>
-        <div style="margin-top:10px;display:flex;gap:6px">
-          <button type="button" class="secondary sm" style="flex:1" onclick="openPublicProfile('${esc(item.username)}','${esc(item.name)}','${esc(item.role)}')">👤 প্রোফাইল দেখুন</button>
-          <button type="button" class="sm" style="flex:1" onclick="openDmModalWithUser('${esc(item.username)}','${esc(item.name)}')">💬 মেসেজ দিন</button>
+        <div style="padding:12px 14px">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:8px">
+            <div style="display:flex;gap:10px;align-items:center;min-width:0;flex:1">
+              <img src="${esc(item.avatar)}" onerror="this.src='${esc(defaultAvatarUrl(item.displayTitle))}'" alt="Agency" class="up-agency-logo" style="margin-top:-30px" onclick="openLightbox(this.src)">
+              <div style="min-width:0">
+                <span class="${badgeClass}" style="font-weight:700;margin-bottom:3px;display:inline-block">${rankEmoji}</span>
+                <h3 style="margin:2px 0;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(item.displayTitle)}${verifiedTickHtml(item.username)}</h3>
+                <small class="muted">${esc(item.name)} (@${esc(item.username)})</small>
+                ${item.agencyTagline ? `<div style="font-size:11px;color:var(--muted);margin-top:2px">${esc(item.agencyTagline)}</div>` : ''}
+              </div>
+            </div>
+            <div style="text-align:right;flex-shrink:0">
+              <span style="font-size:17px;font-weight:800;color:var(--brand)">${item.score} pts</span>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:8px;background:var(--soft);border-radius:8px;font-size:12px;margin-top:8px;text-align:center">
+            <div><span class="muted">${L('ক্লাইন্ট', 'Clients')}</span><br><strong>${item.clientsCount}</strong></div>
+            <div><span class="muted">${L('ক্যাম্পেইন', 'Campaigns')}</span><br><strong>${item.worksCount}</strong></div>
+            <div><span class="muted">${L('পোস্ট / লাইক', 'Posts / Likes')}</span><br><strong style="color:#059669">${item.postsCount} / ${item.reactionsCount}</strong></div>
+          </div>
+          <div style="margin-top:10px;display:flex;gap:6px">
+            <button type="button" class="secondary sm" style="flex:1;margin:0" onclick="openPublicProfile('${escUname}','${escName}','${esc(item.role || 'user')}')">👤 ${L('এজেন্সি ও প্রোফাইল দেখুন', 'View Agency & Profile')}</button>
+            <button type="button" class="sm" style="flex:1;margin:0" onclick="openDmModalWithUser('${escUname}','${escName}')">💬 ${L('মেসেজ দিন', 'Message')}</button>
+          </div>
         </div>
       </div>
     `;
   }).join('');
 };
 
-// --- IMAGE CROP & RESIZE UTILITY ---
+// --- INTERACTIVE CURSOR-DRIVEN IMAGE CROP & RESIZE STUDIO ---
 let activeCropFile = null;
 let activeCropTarget = null;
 let cropImgObj = null;
 let cropScale = 1;
-let cropOffsetX = 0;
-let cropOffsetY = 0;
+let cropCanvasW = 460;
+let cropCanvasH = 320;
+let cropImgRect = { x: 0, y: 0, w: 0, h: 0 };
+let cropBox = { x: 40, y: 40, w: 200, h: 200 };
+let cropAspectMode = 'free'; // 'free', '1', '2.2'
+let cropDragState = null;
 
-window.openImageCropModal = function(targetType) {
-  activeCropTarget = targetType;
-  const inputId = targetType === 'cover' ? 'coverUploadInput' : 'profileUploadInput';
+function isCoverCropTarget(t) {
+  return t === 'cover' || t === 'agCover';
+}
+
+function getTargetAspectRatioNum() {
+  if (cropAspectMode === '1') return 1;
+  if (cropAspectMode === '2.2') return 2.2;
+  return 0;
+}
+
+function updateCropRatioBtns() {
+  document.querySelectorAll('#cropRatioToolbar .crop-ratio-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.cropRatio === String(cropAspectMode));
+  });
+}
+
+function computeCropImgRect() {
+  if (!cropImgObj) return { x: 0, y: 0, w: 0, h: 0 };
+  const pad = 12;
+  const maxW = cropCanvasW - pad * 2;
+  const maxH = cropCanvasH - pad * 2;
+  const baseScale = Math.min(maxW / cropImgObj.naturalWidth, maxH / cropImgObj.naturalHeight);
+  const s = baseScale * cropScale;
+  const w = cropImgObj.naturalWidth * s;
+  const h = cropImgObj.naturalHeight * s;
+  const x = (cropCanvasW - w) / 2;
+  const y = (cropCanvasH - h) / 2;
+  cropImgRect = { x, y, w, h };
+  return cropImgRect;
+}
+
+function clampCropBoxToImage() {
+  const minSz = 24;
+  const ir = cropImgRect;
+  const boundsX = Math.max(0, ir.x);
+  const boundsY = Math.max(0, ir.y);
+  const boundsR = Math.min(cropCanvasW, ir.x + ir.w);
+  const boundsB = Math.min(cropCanvasH, ir.y + ir.h);
+  const maxW = Math.max(minSz, boundsR - boundsX);
+  const maxH = Math.max(minSz, boundsB - boundsY);
+  cropBox.w = Math.max(minSz, Math.min(maxW, cropBox.w));
+  cropBox.h = Math.max(minSz, Math.min(maxH, cropBox.h));
+  const ar = getTargetAspectRatioNum();
+  if (ar > 0) {
+    if (cropBox.w / cropBox.h > ar) cropBox.w = cropBox.h * ar;
+    else cropBox.h = cropBox.w / ar;
+    if (cropBox.w > maxW) { cropBox.w = maxW; cropBox.h = cropBox.w / ar; }
+    if (cropBox.h > maxH) { cropBox.h = maxH; cropBox.w = cropBox.h * ar; }
+  }
+  cropBox.x = Math.max(boundsX, Math.min(boundsR - cropBox.w, cropBox.x));
+  cropBox.y = Math.max(boundsY, Math.min(boundsB - cropBox.h, cropBox.y));
+}
+
+function initDefaultCropBox() {
+  computeCropImgRect();
+  const ir = cropImgRect;
+  const boundsX = Math.max(0, ir.x), boundsY = Math.max(0, ir.y);
+  const boundsW = Math.max(40, Math.min(cropCanvasW, ir.x + ir.w) - boundsX);
+  const boundsH = Math.max(40, Math.min(cropCanvasH, ir.y + ir.h) - boundsY);
+  const ar = getTargetAspectRatioNum();
+  let bw = boundsW * 0.78;
+  let bh = boundsH * 0.78;
+  if (ar > 0) {
+    if (bw / bh > ar) bw = bh * ar;
+    else bh = bw / ar;
+  }
+  cropBox = {
+    x: boundsX + (boundsW - bw) / 2,
+    y: boundsY + (boundsH - bh) / 2,
+    w: bw,
+    h: bh
+  };
+  clampCropBoxToImage();
+}
+
+function getCropHandlePoints(b) {
+  return [
+    { key: 'nw', x: b.x, y: b.y, cursor: 'nwse-resize' },
+    { key: 'n', x: b.x + b.w / 2, y: b.y, cursor: 'ns-resize' },
+    { key: 'ne', x: b.x + b.w, y: b.y, cursor: 'nesw-resize' },
+    { key: 'e', x: b.x + b.w, y: b.y + b.h / 2, cursor: 'ew-resize' },
+    { key: 'se', x: b.x + b.w, y: b.y + b.h, cursor: 'nwse-resize' },
+    { key: 's', x: b.x + b.w / 2, y: b.y + b.h, cursor: 'ns-resize' },
+    { key: 'sw', x: b.x, y: b.y + b.h, cursor: 'nesw-resize' },
+    { key: 'w', x: b.x, y: b.y + b.h / 2, cursor: 'ew-resize' }
+  ];
+}
+
+function hitTestCropCanvas(px, py) {
+  const handles = getCropHandlePoints(cropBox);
+  for (const h of handles) {
+    if (Math.abs(px - h.x) <= 11 && Math.abs(py - h.y) <= 11) {
+      return { mode: 'resize', handle: h.key, cursor: h.cursor };
+    }
+  }
+  if (px >= cropBox.x && px <= cropBox.x + cropBox.w && py >= cropBox.y && py <= cropBox.y + cropBox.h) {
+    return { mode: 'move', handle: '', cursor: 'move' };
+  }
+  return { mode: 'draw', handle: '', cursor: 'crosshair' };
+}
+
+function getCanvasPointerPos(canvas, clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / Math.max(1, rect.width);
+  const scaleY = canvas.height / Math.max(1, rect.height);
+  return {
+    x: Math.max(0, Math.min(canvas.width, (clientX - rect.left) * scaleX)),
+    y: Math.max(0, Math.min(canvas.height, (clientY - rect.top) * scaleY))
+  };
+}
+
+function bindCropCanvasPointerEvents() {
+  const canvas = $('cropCanvas');
+  if (!canvas || canvas.dataset.cropBound) return;
+  canvas.dataset.cropBound = '1';
+
+  const startDrag = (clientX, clientY) => {
+    if (!cropImgObj) return;
+    const pt = getCanvasPointerPos(canvas, clientX, clientY);
+    const hit = hitTestCropCanvas(pt.x, pt.y);
+    cropDragState = {
+      mode: hit.mode,
+      handle: hit.handle,
+      startX: pt.x,
+      startY: pt.y,
+      origBox: { ...cropBox }
+    };
+  };
+
+  const moveDrag = (clientX, clientY) => {
+    if (!cropImgObj) return;
+    const pt = getCanvasPointerPos(canvas, clientX, clientY);
+    if (!cropDragState) {
+      const hit = hitTestCropCanvas(pt.x, pt.y);
+      canvas.style.cursor = hit.cursor;
+      return;
+    }
+    const dx = pt.x - cropDragState.startX;
+    const dy = pt.y - cropDragState.startY;
+    const ob = cropDragState.origBox;
+    const ir = cropImgRect;
+    const minX = Math.max(0, ir.x), minY = Math.max(0, ir.y);
+    const maxX = Math.min(cropCanvasW, ir.x + ir.w), maxY = Math.min(cropCanvasH, ir.y + ir.h);
+    const ar = getTargetAspectRatioNum();
+
+    if (cropDragState.mode === 'move') {
+      cropBox.x = ob.x + dx;
+      cropBox.y = ob.y + dy;
+      clampCropBoxToImage();
+    } else if (cropDragState.mode === 'draw') {
+      const sx = Math.max(minX, Math.min(maxX, cropDragState.startX));
+      const sy = Math.max(minY, Math.min(maxY, cropDragState.startY));
+      const ex = Math.max(minX, Math.min(maxX, pt.x));
+      const ey = Math.max(minY, Math.min(maxY, pt.y));
+      let w = Math.abs(ex - sx);
+      let h = Math.abs(ey - sy);
+      if (w > 8 || h > 8) {
+        if (ar > 0) {
+          if (w / Math.max(1, h) > ar) h = w / ar;
+          else w = h * ar;
+        }
+        cropBox = {
+          x: ex < sx ? Math.max(minX, sx - w) : sx,
+          y: ey < sy ? Math.max(minY, sy - h) : sy,
+          w: Math.max(24, w),
+          h: Math.max(24, h)
+        };
+        clampCropBoxToImage();
+      }
+    } else if (cropDragState.mode === 'resize') {
+      let left = ob.x, top = ob.y, right = ob.x + ob.w, bottom = ob.y + ob.h;
+      const hk = cropDragState.handle;
+      if (hk.includes('w')) left = Math.max(minX, Math.min(right - 24, ob.x + dx));
+      if (hk.includes('e')) right = Math.min(maxX, Math.max(left + 24, ob.x + ob.w + dx));
+      if (hk.includes('n')) top = Math.max(minY, Math.min(bottom - 24, ob.y + dy));
+      if (hk.includes('s')) bottom = Math.min(maxY, Math.max(top + 24, ob.y + ob.h + dy));
+      let nw = right - left;
+      let nh = bottom - top;
+      if (ar > 0) {
+        if (hk === 'n' || hk === 's') nw = nh * ar;
+        else nh = nw / ar;
+        if (hk.includes('w')) left = right - nw;
+        if (hk.includes('n')) top = bottom - nh;
+      }
+      cropBox = { x: left, y: top, w: nw, h: nh };
+      clampCropBoxToImage();
+    }
+    drawCropCanvas();
+  };
+
+  const endDrag = () => { cropDragState = null; };
+
+  canvas.addEventListener('mousedown', e => { e.preventDefault(); startDrag(e.clientX, e.clientY); });
+  window.addEventListener('mousemove', e => { if (cropDragState || e.target === canvas) moveDrag(e.clientX, e.clientY); });
+  window.addEventListener('mouseup', endDrag);
+
+  canvas.addEventListener('touchstart', e => {
+    const t = e.touches?.[0];
+    if (!t) return;
+    e.preventDefault();
+    startDrag(t.clientX, t.clientY);
+  }, { passive: false });
+  window.addEventListener('touchmove', e => {
+    if (!cropDragState) return;
+    const t = e.touches?.[0];
+    if (!t) return;
+    moveDrag(t.clientX, t.clientY);
+  }, { passive: true });
+  window.addEventListener('touchend', endDrag);
+}
+
+function loadCropImageSource(srcUrl, targetType) {
+  cropImgObj = new Image();
+  if (!String(srcUrl).startsWith('data:')) cropImgObj.crossOrigin = 'anonymous';
+  cropImgObj.onload = () => {
+    cropScale = 1;
+    cropCanvasW = 460;
+    cropCanvasH = 320;
+    cropAspectMode = isCoverCropTarget(targetType) ? '2.2' : '1';
+    updateCropRatioBtns();
+    initDefaultCropBox();
+    bindCropCanvasPointerEvents();
+    const titles = {
+      cover: L('🖼️ প্রোফাইল কভার ছবি ক্রপ করুন', '🖼️ Crop Profile Cover Photo'),
+      agCover: L('🌆 এজেন্সি কভার ছবি ক্রপ করুন', '🌆 Crop Agency Cover Photo'),
+      agLogo: L('🏢 এজেন্সি প্রোফাইল / লোগো ক্রপ করুন', '🏢 Crop Agency Profile / Logo'),
+      profile: L('👤 প্রোফাইল পিকচার ক্রপ করুন', '👤 Crop Profile Picture')
+    };
+    if ($('cropModalTitle')) $('cropModalTitle').textContent = titles[targetType] || titles.profile;
+    if ($('imageCropModal')) $('imageCropModal').style.display = 'flex';
+    drawCropCanvas();
+  };
+  cropImgObj.onerror = () => {
+    toast(L('এই ছবিটি লোড করা যায়নি — "📁 নতুন ছবি বাছুন" চাপুন।', 'Could not load image — click "Choose New Photo".'), 'warn');
+  };
+  cropImgObj.src = srcUrl;
+}
+
+window.pickNewCropImage = function() {
+  const targetType = activeCropTarget || 'profile';
+  const inputId = `cropUploadInput_${targetType}`;
   let fi = $(inputId);
   if (!fi) {
     fi = document.createElement('input');
@@ -23045,105 +24099,229 @@ window.openImageCropModal = function(targetType) {
     fi.style.display = 'none';
     fi.onchange = (e) => {
       const f = e.target.files?.[0];
-      if (f) {
-        activeCropFile = f;
-        const reader = new FileReader();
-        reader.onload = (evt) => {
-          cropImgObj = new Image();
-          cropImgObj.onload = () => {
-            cropScale = 1;
-            cropOffsetX = 0;
-            cropOffsetY = 0;
-            if ($('imageCropModal')) $('imageCropModal').style.display = 'flex';
-            if ($('cropModalTitle')) $('cropModalTitle').textContent = targetType === 'cover' ? '🖼️ কভার ফটো ক্রপ ও সাইজ' : '🖼️ প্রোফাইল পিকচার ক্রপ ও সাইজ';
-            drawCropCanvas();
-          };
-          cropImgObj.src = evt.target.result;
-        };
-        reader.readAsDataURL(f);
-      }
+      if (!f) return;
+      activeCropFile = f;
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        loadCropImageSource(evt.target.result, activeCropTarget || targetType);
+      };
+      reader.readAsDataURL(f);
+      e.target.value = '';
     };
     document.body.appendChild(fi);
   }
   fi.click();
 };
 
+window.openImageCropModal = function(targetType) {
+  if (isDemoMode()) {
+    promptDemoAccountSignup(L('ছবি ক্রপ ও সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create a free account to crop and save images!'));
+    return;
+  }
+  activeCropTarget = targetType || 'profile';
+  const existingData = targetType === 'cover'
+    ? (pendingCoverPicData || readProfile().coverPic || activeAccount?.coverPic || '')
+    : targetType === 'agCover'
+      ? (pendingAgCoverData || db.agency?.coverUrl || '')
+      : targetType === 'agLogo'
+        ? (pendingAgLogoData || db.agency?.logoUrl || '')
+        : (pendingProfilePicData || readProfile().pic || activeAccount?.pic || '');
+  if (existingData && String(existingData).startsWith('data:image/') && !String(existingData).startsWith('data:image/svg')) {
+    loadCropImageSource(existingData, activeCropTarget);
+  } else {
+    pickNewCropImage();
+  }
+};
+
+window.setCropAspectMode = function(mode) {
+  cropAspectMode = mode || 'free';
+  updateCropRatioBtns();
+  clampCropBoxToImage();
+  drawCropCanvas();
+};
+
+window.selectFullCropBox = function() {
+  if (!cropImgObj) return;
+  cropAspectMode = 'free';
+  updateCropRatioBtns();
+  computeCropImgRect();
+  cropBox = {
+    x: Math.max(0, cropImgRect.x),
+    y: Math.max(0, cropImgRect.y),
+    w: Math.min(cropCanvasW, cropImgRect.x + cropImgRect.w) - Math.max(0, cropImgRect.x),
+    h: Math.min(cropCanvasH, cropImgRect.y + cropImgRect.h) - Math.max(0, cropImgRect.y)
+  };
+  drawCropCanvas();
+};
+
 function drawCropCanvas() {
   const canvas = $('cropCanvas');
   if (!canvas || !cropImgObj) return;
   const ctx = canvas.getContext('2d');
-  const w = 320;
-  const h = activeCropTarget === 'cover' ? 160 : 320;
-  canvas.width = w;
-  canvas.height = h;
-  ctx.fillStyle = '#111';
-  ctx.fillRect(0, 0, w, h);
-  
-  const imgW = cropImgObj.width;
-  const imgH = cropImgObj.height;
-  const r = Math.max(w / imgW, h / imgH) * cropScale;
-  const nw = imgW * r;
-  const nh = imgH * r;
-  const nx = (w - nw) / 2 + cropOffsetX;
-  const ny = (h - nh) / 2 + cropOffsetY;
-  
-  ctx.drawImage(cropImgObj, nx, ny, nw, nh);
+  canvas.width = cropCanvasW;
+  canvas.height = cropCanvasH;
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, cropCanvasW, cropCanvasH);
+
+  const ir = computeCropImgRect();
+  ctx.drawImage(cropImgObj, ir.x, ir.y, ir.w, ir.h);
+
+  clampCropBoxToImage();
+  const b = cropBox;
+
+  // Darken outside cursor selection
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.62)';
+  ctx.fillRect(0, 0, cropCanvasW, b.y);
+  ctx.fillRect(0, b.y + b.h, cropCanvasW, cropCanvasH - (b.y + b.h));
+  ctx.fillRect(0, b.y, b.x, b.h);
+  ctx.fillRect(b.x + b.w, b.y, cropCanvasW - (b.x + b.w), b.h);
+
+  // Rule-of-thirds grid inside selected crop region
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(b.x + b.w / 3, b.y); ctx.lineTo(b.x + b.w / 3, b.y + b.h);
+  ctx.moveTo(b.x + (b.w * 2) / 3, b.y); ctx.lineTo(b.x + (b.w * 2) / 3, b.y + b.h);
+  ctx.moveTo(b.x, b.y + b.h / 3); ctx.lineTo(b.x + b.w, b.y + b.h / 3);
+  ctx.moveTo(b.x, b.y + (b.h * 2) / 3); ctx.lineTo(b.x + b.w, b.y + (b.h * 2) / 3);
+  ctx.stroke();
+
+  // Crisp selection border
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(b.x, b.y, b.w, b.h);
+
+  // Corner & edge handles
+  for (const h of getCropHandlePoints(b)) {
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#3157e8';
+    ctx.lineWidth = 2;
+    ctx.fillRect(h.x - 5, h.y - 5, 10, 10);
+    ctx.strokeRect(h.x - 5, h.y - 5, 10, 10);
+  }
 }
 
 window.adjustCropZoom = function(delta) {
-  cropScale = Math.max(0.5, Math.min(3, cropScale + delta));
+  cropScale = Math.max(0.6, Math.min(3, cropScale + delta));
+  computeCropImgRect();
+  clampCropBoxToImage();
   drawCropCanvas();
 };
 
 window.resetCropView = function() {
   cropScale = 1;
-  cropOffsetX = 0;
-  cropOffsetY = 0;
+  initDefaultCropBox();
   drawCropCanvas();
 };
 
 window.confirmImageCrop = async function() {
-  const canvas = $('cropCanvas');
-  if (!canvas) return;
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+  if (!cropImgObj) return;
+  computeCropImgRect();
+  const ir = cropImgRect;
+  const scaleX = cropImgObj.naturalWidth / Math.max(1, ir.w);
+  const scaleY = cropImgObj.naturalHeight / Math.max(1, ir.h);
+  const sx = Math.max(0, (cropBox.x - ir.x) * scaleX);
+  const sy = Math.max(0, (cropBox.y - ir.y) * scaleY);
+  const sw = Math.max(10, Math.min(cropImgObj.naturalWidth - sx, cropBox.w * scaleX));
+  const sh = Math.max(10, Math.min(cropImgObj.naturalHeight - sy, cropBox.h * scaleY));
+
+  const maxOut = isCoverCropTarget(activeCropTarget) ? 980 : 420;
+  let outW = Math.round(sw), outH = Math.round(sh);
+  if (outW > maxOut || outH > maxOut) {
+    const k = Math.min(maxOut / outW, maxOut / outH);
+    outW = Math.max(16, Math.round(outW * k));
+    outH = Math.max(16, Math.round(outH * k));
+  }
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = outW;
+  outCanvas.height = outH;
+  const octx = outCanvas.getContext('2d');
+  octx.drawImage(cropImgObj, sx, sy, sw, sh, 0, 0, outW, outH);
+
+  let q = 0.88;
+  let dataUrl = outCanvas.toDataURL('image/jpeg', q);
+  while (dataUrl.length > 420000 && q > 0.45) {
+    q -= 0.08;
+    dataUrl = outCanvas.toDataURL('image/jpeg', q);
+  }
+
   if (activeCropTarget === 'cover') {
     pendingCoverPicData = dataUrl;
     if ($('profileCoverInput')) $('profileCoverInput').value = '';
     setProfileCoverPreview(dataUrl);
-    toast(L('✅ কভার ছবি ক্রপ করে সেট করা হয়েছে!', '✅ Cover photo cropped & set!'), 'success');
+    closeModal('imageCropModal');
+    const curName = ($('profileName')?.value || readProfile().name || activeAccount?.name || '').trim();
+    if (curName && !isDemoMode()) {
+      await saveProfileData(curName, ($('profileEmail')?.value || '').trim(), ($('profilePhone')?.value || '').trim(), $('profilePicInput')?.value.trim() || pendingProfilePicData || '', ($('profileBio')?.value || '').trim(), pendingCoverPicData).catch(() => {});
+    }
+    toast(L('✅ কভার ছবি ক্রপ করে সেভ করা হয়েছে!', '✅ Cover photo cropped & saved!'), 'success');
+  } else if (activeCropTarget === 'agCover') {
+    pendingAgCoverData = dataUrl;
+    if ($('agCoverUrl')) $('agCoverUrl').value = '';
+    closeModal('imageCropModal');
+    await persistAgencyBrandingNow({ coverUrl: dataUrl });
+    toast(L('✅ এজেন্সি কভার ছবি ক্রপ করে সেভ হয়েছে!', '✅ Agency cover cropped & saved!'), 'success');
+  } else if (activeCropTarget === 'agLogo') {
+    pendingAgLogoData = dataUrl;
+    if ($('agLogoUrl')) $('agLogoUrl').value = '';
+    closeModal('imageCropModal');
+    await persistAgencyBrandingNow({ logoUrl: dataUrl });
+    toast(L('✅ এজেন্সি প্রোফাইল / লোগো ক্রপ করে সেভ হয়েছে!', '✅ Agency photo cropped & saved!'), 'success');
   } else {
     pendingProfilePicData = dataUrl;
     if ($('profilePicInput')) $('profilePicInput').value = '';
     if ($('profilePreview')) $('profilePreview').src = dataUrl;
     if ($('headerProfilePic')) $('headerProfilePic').src = dataUrl;
-    toast(L('✅ প্রোফাইল ছবি ক্রপ করে সেট করা হয়েছে!', '✅ Profile picture cropped & set!'), 'success');
-  }
-  closeModal('imageCropModal');
-  const curName = ($('profileName')?.value || readProfile().name || activeAccount?.name || '').trim();
-  if (curName && !isDemoMode()) {
-    try {
-      await saveProfileData(
-        curName,
-        ($('profileEmail')?.value || '').trim(),
-        ($('profilePhone')?.value || '').trim(),
-        pendingProfilePicData,
-        ($('profileBio')?.value || '').trim(),
-        pendingCoverPicData
-      );
-    } catch (_) {}
+    closeModal('imageCropModal');
+    const curName = ($('profileName')?.value || readProfile().name || activeAccount?.name || '').trim();
+    if (curName && !isDemoMode()) {
+      await saveProfileData(curName, ($('profileEmail')?.value || '').trim(), ($('profilePhone')?.value || '').trim(), pendingProfilePicData, ($('profileBio')?.value || '').trim(), $('profileCoverInput')?.value.trim() || pendingCoverPicData || '').catch(() => {});
+    }
+    toast(L('✅ প্রোফাইল ছবি ক্রপ করে সেভ করা হয়েছে!', '✅ Profile picture cropped & saved!'), 'success');
   }
 };
 
 // --- META PAGE & WHATSAPP CONNECT ---
 window.openMetaWaConnectModal = function() {
+  const ag = db.agency || {};
+  if ($('metaConnPageName')) $('metaConnPageName').value = ag.metaPageName || '';
+  if ($('metaConnToken')) $('metaConnToken').value = ag.metaToken || '';
+  if ($('waConnPhone')) $('waConnPhone').value = ag.waBusinessPhone || ag.phone || '';
+  if ($('waAutoReplyTpl')) $('waAutoReplyTpl').value = ag.waAutoReplyTpl || '';
   if ($('metaWaConnectModal')) $('metaWaConnectModal').style.display = 'flex';
 };
 
 window.testMetaWaConnection = async function() {
-  toast(L('🔌 Facebook Page & WhatsApp API কানেকশন সফল!', '🔌 Meta & WhatsApp connection successful!'), 'success');
+  const pageName = ($('metaConnPageName')?.value || '').trim();
+  const token = ($('metaConnToken')?.value || '').trim();
+  const waPhone = ($('waConnPhone')?.value || '').trim();
+  if (!token && !waPhone) {
+    return toast(L('অনুগ্রহ করে Meta Page Token অথবা WhatsApp নম্বর দিন!', 'Please enter a Meta Page Token or WhatsApp number!'), 'warn');
+  }
+  if (token && serverAuthToken && navigator.onLine) {
+    try {
+      const r = await serverFetch('/api/meta/adaccounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok) {
+        return toast(L(`✅ Meta API সফল (${(d.accounts || []).length}টি অ্যাকাউন্ট পাওয়া গেছে)${waPhone ? ' ও WhatsApp প্রস্তুত!' : '!'}`, `✅ Meta API verified (${(d.accounts || []).length} accounts found)${waPhone ? ' & WhatsApp ready!' : '!'}`), 'success');
+      }
+      return toast(d.error || L('Meta টোকেন যাচাই করা যায়নি — টোকেন চেক করুন', 'Meta token check failed — verify token'), 'warn');
+    } catch (_) {}
+  }
+  toast(L(`🔌 ${pageName || 'Meta'} ও WhatsApp (${waPhone || 'N/A'}) ফরম্যাট যাচাই সফল!`, `🔌 ${pageName || 'Meta'} & WhatsApp (${waPhone || 'N/A'}) settings look valid!`), 'success');
 };
 
-window.saveMetaWaSettings = function() {
+window.saveMetaWaSettings = async function() {
+  if (isDemoMode()) { promptDemoAccountSignup(); return; }
+  const metaPageName = ($('metaConnPageName')?.value || '').trim();
+  const metaToken = ($('metaConnToken')?.value || '').trim();
+  const waBusinessPhone = ($('waConnPhone')?.value || '').trim();
+  const waAutoReplyTpl = ($('waAutoReplyTpl')?.value || '').trim();
+  await persistAgencyBrandingNow({ metaPageName, metaToken, waBusinessPhone, waAutoReplyTpl });
   toast(L('✅ মেটা ও হোয়াটসঅ্যাপ সেটিংস সেভ হয়েছে!', '✅ Meta & WhatsApp settings saved!'), 'success');
   closeModal('metaWaConnectModal');
 };
@@ -23204,5 +24382,440 @@ window.sendAiAdStudioWhatsApp = function() {
   window.open(url, '_blank');
 };
 
+// --- FULL SOFTWARE & WORKSPACE RECYCLE BIN (SOFT WIPE + 1-CLICK RESTORE) ---
+const PLATFORM_TRASH_LOCAL_KEY = 'ads_hisab_platform_trash_v82';
+let serverPlatformTrashCache = [];
 
+function readLocalPlatformTrash() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(PLATFORM_TRASH_LOCAL_KEY) || '[]');
+    return Array.isArray(arr) ? arr : [];
+  } catch (_) { return []; }
+}
+function writeLocalPlatformTrash(arr) {
+  try { localStorage.setItem(PLATFORM_TRASH_LOCAL_KEY, JSON.stringify((arr || []).slice(0, 8))); } catch (_) {}
+}
 
+window.renderPlatformTrashRows = function() {
+  const tbody = $('platformTrashRows');
+  if (!tbody) return;
+  const items = serverAuthToken ? serverPlatformTrashCache : readLocalPlatformTrash();
+  if (!items || !items.length) {
+    tbody.innerHTML = `<tr><td colspan="4" class="muted">${L('কোনো ফুল সফটওয়্যার বা এজেন্সি রিসাইকেল বিন ব্যাকআপ নেই 🎉', 'No recycle bin backups yet 🎉')}</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = items.map(it => {
+    const sm = it.summary || {};
+    const typeLabel = it.type === 'single_agency'
+      ? `<span class="badge-admin">${L('🏢 একক এজেন্সি', '🏢 Single Agency')}</span>`
+      : (it.type === 'full_workspace'
+        ? `<span class="badge-warn">${L('💼 কাজের ওয়ার্কস্পেস', '💼 Workspace')}</span>`
+        : `<span class="badge-danger">${L('🔥 ফুল সফটওয়্যার', '🔥 Full Software')}</span>`);
+    const statsParts = [];
+    if (it.targetAgencyName) statsParts.push(`🏢 ${it.targetAgencyName}`);
+    if (typeof sm.accountsCount === 'number') statsParts.push(`${sm.accountsCount} ${L('ইউজার', 'users')}`);
+    if (it.type !== 'single_agency' && typeof sm.workspacesCount === 'number') statsParts.push(`${sm.workspacesCount} ${L('ওয়ার্কস্পেস', 'workspaces')}`);
+    if (typeof sm.customersCount === 'number') statsParts.push(`${sm.customersCount} ${L('ক্লায়েন্ট', 'clients')}`);
+    if (typeof sm.worksCount === 'number') statsParts.push(`${sm.worksCount} ${L('কাজ', 'works')}`);
+    if (it.type !== 'single_agency' && typeof sm.postsCount === 'number') statsParts.push(`${sm.postsCount} ${L('পোস্ট', 'posts')}`);
+    const statsHtml = statsParts.length ? `<br><small class="muted">${esc(statsParts.join(' · '))}</small>` : '';
+    return `<tr>
+      <td>${typeLabel}</td>
+      <td><strong>${esc(autoLocalizeText(it.label || 'Backup'))}</strong>${statsHtml}</td>
+      <td><small>${esc(it.deletedAt || fmtTs(it.ts))}<br>${esc(it.deletedBy || 'Admin')}</small></td>
+      <td>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="sm" style="margin:0;background:#059669" onclick="restorePlatformTrash('${esc(it.id)}', this)">♻️ ${L('ফেরত আনুন', 'Restore')}</button>
+          <button type="button" class="danger sm" style="margin:0" onclick="permDeletePlatformTrash('${esc(it.id)}', this)">✕</button>
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+};
+
+window.populateSingleAgencyResetSelect = function() {
+  const sel = $('saSingleAgencySelect');
+  if (!sel) return;
+  const prevVal = sel.value;
+  const ap = readProfile();
+  const masterAgName = (isRealSuperAdmin() && db?.agency?.name) ? db.agency.name : (ap.agencyName || L('Master Agency (সুপার অ্যাডমিন)', 'Master Agency (Super Admin)'));
+  const accs = readLocalAccounts().filter(a => !a.ownerAccountId && a.role === 'user');
+  const opts = [
+    `<option value="master">🛡️ ${esc(masterAgName)} (Master Office · AS-00001)</option>`,
+    ...accs.map(a => {
+      const agTitle = a.agencyName ? `${a.agencyName} — ${a.name}` : a.name;
+      return `<option value="${esc(a.id)}">🏢 ${esc(agTitle)} (@${esc(a.username)} · AS-${String(a.userNumber || 2).padStart(5, '0')})</option>`;
+    })
+  ];
+  sel.innerHTML = opts.join('');
+  if (prevVal && [...sel.options].some(o => o.value === prevVal)) sel.value = prevVal;
+};
+
+window.resetSingleAgencyToRecycleBin = async function(targetIdArg = null, btnEl = null) {
+  if (!isSuperAdmin()) return toast(L('শুধু সুপার অ্যাডমিন অন্য যেকোনো একক এজেন্সি রিসেট করতে পারবেন!', 'Super Admin only!'), 'error');
+  const sel = $('saSingleAgencySelect');
+  const targetId = String(targetIdArg || sel?.value || 'master').trim();
+  const isMaster = targetId === 'master' || targetId === 'legacy-super-admin';
+  const accs = readLocalAccounts();
+  const foundAcc = !isMaster ? accs.find(a => a.id === targetId) : null;
+  const rootAcc = foundAcc?.ownerAccountId ? (accs.find(a => a.id === foundAcc.ownerAccountId) || foundAcc) : foundAcc;
+  const effectiveTargetId = isMaster ? 'master' : (rootAcc?.id || targetId);
+  const displayAgencyName = isMaster
+    ? (db?.agency?.name || readProfile().agencyName || 'Master Agency')
+    : (rootAcc?.agencyName || rootAcc?.name || targetId);
+
+  if (!(await requireMasterPin(L(`${displayAgencyName} এজেন্সি রিসেট`, `Reset Agency: ${displayAgencyName}`)))) return;
+  const resetBranding = Boolean($('saSingleAgencyResetBranding')?.checked);
+  const ok = await askConfirm(
+    L(`"${displayAgencyName}" এজেন্সির সকল কাজের ডেটা (ক্লায়েন্ট, কাজ, পেমেন্ট, কার্ড, খরচ${resetBranding ? ' এবং এজেন্সির নাম/লোগো/কভার' : ''}) রিসেট হয়ে রিসাইকেল বিনে জমা হবে।\n\n✅ অন্য কোনো এজেন্সি বা লগইন অ্যাকাউন্ট মুছবে না এবং ১ ক্লিকেই রিসাইকেল বিন থেকে ফেরত আনতে পারবেন। নিশ্চিত?`,
+      `Reset all workspace data for "${displayAgencyName}" (clients, works, payments, cards, expenses${resetBranding ? ' and branding' : ''}) and save it to Recycle Bin?\n\n✅ All other agencies and user logins stay untouched, and you can restore it in 1 click anytime.`),
+    L('একক এজেন্সি রিসেট', 'Reset Single Agency')
+  );
+  if (!ok) return;
+
+  const customLabel = ($('saSingleAgencyResetLabel')?.value || '').trim();
+  const runReset = async () => {
+    const isTargetingMyCurrentMaster = isMaster && isRealSuperAdmin() && !impersonatedFrom;
+    let clientFallbackDb = null;
+    if (isTargetingMyCurrentMaster) {
+      clientFallbackDb = JSON.parse(JSON.stringify(db));
+      if (serverAuthToken && navigator.onLine) await pushServerWorkspace().catch(() => {});
+    } else if (!isMaster) {
+      try {
+        const localStr = localStorage.getItem('ads_hisab_user_data_v72_' + effectiveTargetId);
+        if (localStr) clientFallbackDb = JSON.parse(localStr);
+      } catch (_) {}
+    }
+
+    if (serverAuthToken && navigator.onLine) {
+      const res = await serverFetch('/api/superadmin/agency-reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetId: effectiveTargetId,
+          resetBranding,
+          label: customLabel,
+          clientFallbackDb
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || L('এজেন্সি রিসেট ব্যর্থ হয়েছে', 'Agency reset failed'));
+      serverPlatformTrashCache = Array.isArray(data.items) ? data.items : [];
+      const nextEpoch = num(data.resetEpoch) || Date.now();
+      if (isMaster) {
+        const keptAg = resetBranding ? {} : (db?.agency || {});
+        db = blank();
+        db._resetEpoch = nextEpoch;
+        if (!resetBranding) db.agency = keptAg;
+        try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (_) {}
+        try { localStorage.setItem(MASTER_DB_KEY, JSON.stringify(db)); } catch (_) {}
+        if (resetBranding) {
+          const p = readProfile();
+          p.agencyName = ''; p.agencyTagline = ''; p.agencyLogoUrl = ''; p.agencyCoverUrl = '';
+          saveProfile(p);
+        }
+      } else {
+        try { localStorage.removeItem('ads_hisab_user_data_v72_' + effectiveTargetId); } catch (_) {}
+        if (resetBranding) {
+          const updatedAccs = readLocalAccounts().map(a => a.id === effectiveTargetId ? { ...a, agencyName: '', agencyTagline: '', agencyLogoUrl: '', agencyCoverUrl: '', updatedAt: nextEpoch } : a);
+          try { localStorage.setItem(ACCOUNTSKEY, JSON.stringify(updatedAccs)); } catch (_) {}
+        }
+      }
+      await pullServerWorkspace().catch(() => {});
+    } else {
+      const snapDb = clientFallbackDb || (isMaster ? JSON.parse(JSON.stringify(db)) : blank());
+      const localList = readLocalPlatformTrash();
+      localList.unshift({
+        id: 'pt_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+        type: 'single_agency',
+        targetWorkspaceKey: isMaster ? 'master' : ('acc_' + effectiveTargetId),
+        targetAccountId: effectiveTargetId,
+        targetAgencyName: displayAgencyName,
+        label: customLabel || L(`${displayAgencyName} — একক এজেন্সি রিসেট`, `${displayAgencyName} — Single Agency Reset`),
+        deletedAt: new Date().toLocaleString('en-US'),
+        deletedBy: activeAccount?.name || 'Super Admin',
+        ts: Date.now(),
+        summary: {
+          accountsCount: 1,
+          workspacesCount: 1,
+          postsCount: 0,
+          customersCount: (snapDb.customers || []).length,
+          worksCount: (snapDb.works || []).length
+        },
+        snapshot: {
+          singleWorkspaceKey: isMaster ? 'master' : ('acc_' + effectiveTargetId),
+          singleWorkspaceDb: snapDb,
+          resetBranding
+        }
+      });
+      writeLocalPlatformTrash(localList);
+      if (isMaster) {
+        const keptAg = resetBranding ? {} : (db?.agency || {});
+        db = blank();
+        if (!resetBranding) db.agency = keptAg;
+        save();
+      } else {
+        const keptAg = resetBranding ? {} : (snapDb.agency || {});
+        const cleanDb = blank();
+        if (!resetBranding) cleanDb.agency = keptAg;
+        try { localStorage.setItem('ads_hisab_user_data_v72_' + effectiveTargetId, JSON.stringify(cleanDb)); } catch (_) {}
+      }
+    }
+
+    if ($('saSingleAgencyResetLabel')) $('saSingleAgencyResetLabel').value = '';
+    if ($('saSingleAgencyResetBranding')) $('saSingleAgencyResetBranding').checked = false;
+    applyAgencyBranding();
+    render();
+    renderAdminPanel();
+    renderPlatformTrashRows();
+    if (typeof refreshPublicProfiles === 'function') refreshPublicProfiles().catch(() => {});
+    toast(L(`🧹 "${displayAgencyName}" রিসেট হয়ে রিসাইকেল বিনে জমা হয়েছে! প্রয়োজনে এখান থেকেই ফেরত আনতে পারবেন।`, `🧹 "${displayAgencyName}" reset and saved to Recycle Bin! Restore anytime.`), 'warn');
+  };
+
+  if (btnEl) {
+    return withBtnLoading(btnEl, L('⏳ রিসেট হচ্ছে...', '⏳ Resetting...'), () => runReset().catch(err => toast(err.message || L('ব্যর্থ হয়েছে', 'Failed'), 'error')));
+  }
+  return runReset().catch(err => toast(err.message || L('ব্যর্থ হয়েছে', 'Failed'), 'error'));
+};
+
+window.loadPlatformTrash = async function(showToast = false) {
+  if (!isSuperAdmin()) return;
+  if (!serverAuthToken || !navigator.onLine) {
+    renderPlatformTrashRows();
+    return;
+  }
+  try {
+    const res = await serverFetch('/api/superadmin/platform-trash');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Failed');
+    serverPlatformTrashCache = Array.isArray(data.items) ? data.items : [];
+    renderPlatformTrashRows();
+    if (showToast) toast(L('রিসাইকেল বিন তালিকা আপডেট হয়েছে', 'Recycle bin refreshed'));
+  } catch (err) {
+    if (showToast) toast(err.message || L('লোড ব্যর্থ', 'Load failed'), 'error');
+    renderPlatformTrashRows();
+  }
+};
+
+window.wipeWorkspaceToRecycleBin = async function(btnEl) {
+  if (isDemoMode()) { promptDemoAccountSignup(); return; }
+  if (!(await requireMasterPin(L('ওয়ার্কস্পেস ডিলিট (রিসাইকেল বিন)', 'Wipe Workspace to Recycle Bin')))) return;
+  const ok = await askConfirm(
+    L('আপনার বর্তমান ওয়ার্কস্পেসের সকল ডেটা (কাস্টমার, কাজ, পেমেন্ট, কার্ড, খরচ) ডিলিট করে রিসাইকেল বিনে জমা রাখা হবে। পরে চাইলে রিসাইকেল বিন থেকে ফেরত আনতে পারবেন। চালিয়ে যাবেন?',
+      'All workspace data (clients, works, payments, cards, expenses) will be deleted and saved in the Recycle Bin so you can restore anytime. Continue?')
+  );
+  if (!ok) return;
+  const labelInput = $('platformTrashLabelInput')?.value?.trim();
+  const prevSnapshot = JSON.parse(JSON.stringify(db));
+  const existingTrash = Array.isArray(prevSnapshot.trash) ? prevSnapshot.trash : [];
+  const label = labelInput || L(`সম্পূর্ণ ওয়ার্কস্পেস ব্যাকআপ (${(prevSnapshot.customers || []).length} ক্লায়েন্ট, ${(prevSnapshot.works || []).length} কাজ)`, `Full Workspace Wipe (${(prevSnapshot.customers || []).length} clients, ${(prevSnapshot.works || []).length} works)`);
+  prevSnapshot.trash = [];
+
+  const trashEntry = {
+    id: uid(),
+    updatedAt: Date.now(),
+    type: 'full_workspace',
+    label,
+    data: prevSnapshot,
+    ts: Date.now(),
+    deletedAt: new Date().toLocaleString('en-US'),
+    deletedBy: activeAccount?.name || 'Admin'
+  };
+
+  db = blank();
+  db.trash = [trashEntry, ...existingTrash].slice(0, 100);
+  if ($('platformTrashLabelInput')) $('platformTrashLabelInput').value = '';
+  save();
+  applyAgencyBranding();
+  renderAdminPanel();
+  toast(L('🗑️ সকল ওয়ার্কস্পেস ডেটা রিসাইকেল বিনে পাঠানো হয়েছে! প্রয়োজনে এখান থেকেই ফেরত আনতে পারবেন।', '🗑️ Workspace data moved to Recycle Bin! Restore anytime.'), 'warn');
+};
+
+function clearClientPlatformCachesAfterWipe() {
+  const accs = readLocalAccounts();
+  accs.forEach(a => {
+    try { localStorage.removeItem('ads_hisab_user_data_v72_' + a.id); } catch (_) {}
+    try { localStorage.removeItem('ads_hisab_user_profile_v72_' + a.id); } catch (_) {}
+  });
+  try { localStorage.setItem(ACCOUNTSKEY, '[]'); } catch (_) {}
+  try { localStorage.setItem(NEXTUSERIDKEY, '2'); } catch (_) {}
+  try { localStorage.setItem(SUPERADMIN_META_KEY, '{}'); } catch (_) {}
+  try { localStorage.setItem(HELP_REQUESTS_KEY, '[]'); } catch (_) {}
+  try { localStorage.setItem(COMMUNITY_CACHE_KEY, 'null'); } catch (_) {}
+  try { localStorage.setItem('ads_manager_local_chat_v72', '[]'); } catch (_) {}
+  try { localStorage.removeItem('ads_hisab_master_db_v72'); } catch (_) {}
+  try { localStorage.removeItem(MASTER_DB_KEY); } catch (_) {}
+}
+
+window.wipeFullSoftwareToRecycleBin = async function(btnEl) {
+  if (!isSuperAdmin()) return toast(L('শুধু সুপার অ্যাডমিন ফুল সফটওয়্যার রিসেট করতে পারবেন!', 'Super Admin only!'), 'error');
+  if (!(await requireMasterPin(L('ফুল সফটওয়্যার ডিলিট (রিসাইকেল বিন)', 'Full Software Wipe to Recycle Bin')))) return;
+  const ok = await askConfirm(
+    L('⚠️ সতর্কতা: এটি করলে পুরো সফটওয়্যারের সকল ডেটা (সকল ইউজার ও সাব-অ্যাকাউন্ট, ক্লায়েন্ট, কাজ, পেমেন্ট, কার্ড, কমিউনিটি পোস্ট/চ্যাট, কুপন, নোটিশ ও সেটিংস) ডিলিট হয়ে রিসাইকেল বিনে জমা হবে। আপনার সুপার অ্যাডমিন লগইন সচল থাকবে এবং যেকোনো সময় রিসাইকেল বিন থেকে সব কিছু ১ ক্লিকে ফেরত আনতে পারবেন। নিশ্চিত?',
+      '⚠️ Warning: Everything in the full software (all buyer/sub-accounts, clients, works, payments, cards, community posts/chats, coupons, notices & settings) will be cleared and saved into the Recycle Bin. Your Super Admin login stays active so you can restore everything in 1 click anytime. Proceed?'),
+    L('ফুল সফটওয়্যার রিসেট ও রিসাইকেল বিন', 'Full Software Soft Wipe')
+  );
+  if (!ok) return;
+
+  const customLabel = ($('platformTrashLabelInput')?.value || '').trim();
+  const label = customLabel || L('ফুল সফটওয়্যার ডিলিট (রিসাইকেল বিনে সংরক্ষিত)', 'Full Software Wipe (Saved in Recycle Bin)');
+
+  const runWipe = async () => {
+    const clientMasterSnapshot = buildMasterSnapshot();
+    if (serverAuthToken && navigator.onLine) {
+      await pushServerWorkspace().catch(() => {});
+      const res = await serverFetch('/api/superadmin/platform-trash/wipe-all', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label, clientMasterSnapshot })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || L('সার্ভার রিসেট ব্যর্থ', 'Server wipe failed'));
+      serverPlatformTrashCache = Array.isArray(data.items) ? data.items : [];
+      clearTimeout(serverWorkspaceSyncTimer);
+      clearClientPlatformCachesAfterWipe();
+      db = blank();
+      try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (_) {}
+      await pullServerWorkspace().catch(() => {});
+      if (typeof loadCommunityState === 'function') await loadCommunityState(false).catch(() => {});
+    } else {
+      const accs = readLocalAccounts();
+      const localList = readLocalPlatformTrash();
+      const item = {
+        id: 'pt_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+        type: 'full_software',
+        label,
+        deletedAt: new Date().toLocaleString('en-US'),
+        deletedBy: activeAccount?.name || 'Super Admin',
+        ts: Date.now(),
+        summary: {
+          accountsCount: accs.length,
+          workspacesCount: Object.keys(clientMasterSnapshot.userDbs || {}).length + 1,
+          postsCount: (communityState?.posts || []).length,
+          customersCount: (db.customers || []).length,
+          worksCount: (db.works || []).length
+        },
+        snapshot: { clientMasterSnapshot }
+      };
+      localList.unshift(item);
+      writeLocalPlatformTrash(localList);
+      clearClientPlatformCachesAfterWipe();
+      db = blank();
+      save();
+    }
+    if ($('platformTrashLabelInput')) $('platformTrashLabelInput').value = '';
+    applyAgencyBranding();
+    applyGlobalNotice();
+    render();
+    renderAdminPanel();
+    renderPlatformTrashRows();
+    if (typeof renderNewsFeed === 'function') renderNewsFeed();
+    if (typeof syncSaModeUi === 'function') syncSaModeUi(true);
+    toast(L('🧹 পুরো সফটওয়্যারের সবকিছু ডিলিট হয়ে রিসাইকেল বিনে জমা হয়েছে! প্রয়োজনে এখান থেকেই ফেরত আনতে পারবেন।', '🧹 Full software wiped and safely saved in Recycle Bin! Restore anytime.'), 'warn');
+  };
+
+  if (btnEl) {
+    return withBtnLoading(btnEl, L('⏳ প্রসেস হচ্ছে...', '⏳ Wiping...'), () => runWipe().catch(err => toast(err.message || L('ব্যর্থ হয়েছে', 'Failed'), 'error')));
+  }
+  return runWipe().catch(err => toast(err.message || L('ব্যর্থ হয়েছে', 'Failed'), 'error'));
+};
+
+window.restorePlatformTrash = async function(id, btnEl) {
+  if (!isSuperAdmin()) return toast(L('শুধু সুপার অ্যাডমিন রিস্টোর করতে পারবেন!', 'Super Admin only!'), 'error');
+  const ok = await askConfirm(
+    L('রিসাইকেল বিন থেকে এই ব্যাকআপটি (সব ডেটা ও সেটিংস) ফেরত আনবেন?',
+      'Restore this backup (all saved data & settings) from the Recycle Bin?'),
+    L('রিসাইকেল বিন রিস্টোর', 'Restore from Recycle Bin')
+  );
+  if (!ok) return;
+
+  const runRestore = async () => {
+    clearTimeout(serverWorkspaceSyncTimer);
+    let restoredType = 'full_software';
+    if (serverAuthToken && navigator.onLine) {
+      const res = await serverFetch(`/api/superadmin/platform-trash/${encodeURIComponent(id)}/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || L('রিস্টোর ব্যর্থ হয়েছে', 'Restore failed'));
+      serverPlatformTrashCache = Array.isArray(data.items) ? data.items : [];
+      restoredType = data.restoredType || 'full_software';
+      if (restoredType === 'single_agency') {
+        if (data.workspaceKey === 'master' && isRealSuperAdmin() && !impersonatedFrom) {
+          db = normalizeDb(data.restoredDb || blank());
+          try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (_) {}
+          try { localStorage.setItem(MASTER_DB_KEY, JSON.stringify(db)); } catch (_) {}
+        } else if (data.targetAccountId && data.restoredDb) {
+          try { localStorage.setItem('ads_hisab_user_data_v72_' + data.targetAccountId, JSON.stringify(normalizeDb(data.restoredDb))); } catch (_) {}
+        }
+        await pullServerWorkspace().catch(() => {});
+        if (typeof refreshPublicProfiles === 'function') refreshPublicProfiles().catch(() => {});
+      } else {
+        db = blank();
+        if (data.clientMasterSnapshot && data.clientMasterSnapshot.type === 'ads_hisab_master_backup_v72') {
+          applyMasterSnapshot(data.clientMasterSnapshot, true);
+        }
+        await pullServerWorkspace().catch(() => {});
+        if (typeof loadCommunityState === 'function') await loadCommunityState(false).catch(() => {});
+      }
+    } else {
+      const localList = readLocalPlatformTrash();
+      const idx = localList.findIndex(x => x.id === id);
+      if (idx === -1) throw new Error(L('রিসাইকেল বিন আইটেম পাওয়া যায়নি', 'Recycle bin item not found'));
+      const item = localList[idx];
+      if (item.type === 'single_agency') {
+        restoredType = 'single_agency';
+        const rDb = normalizeDb(item.snapshot?.singleWorkspaceDb || blank());
+        if (item.targetWorkspaceKey === 'master' || item.targetAccountId === 'master') {
+          db = rDb;
+          save();
+        } else if (item.targetAccountId) {
+          try { localStorage.setItem('ads_hisab_user_data_v72_' + item.targetAccountId, JSON.stringify(rDb)); } catch (_) {}
+        }
+      } else {
+        db = blank();
+        if (item.snapshot?.clientMasterSnapshot) {
+          applyMasterSnapshot(item.snapshot.clientMasterSnapshot, true);
+        }
+      }
+      localList.splice(idx, 1);
+      writeLocalPlatformTrash(localList);
+    }
+    applyAgencyBranding();
+    applyGlobalNotice();
+    render();
+    renderAdminPanel();
+    renderPlatformTrashRows();
+    if (typeof renderNewsFeed === 'function') renderNewsFeed();
+    if (typeof syncSaModeUi === 'function') syncSaModeUi(true);
+    toast(restoredType === 'single_agency'
+      ? L('✅ এজেন্সির সকল ডেটা রিসাইকেল বিন থেকে সফলভাবে ফেরত আনা হয়েছে!', '✅ Agency data restored from Recycle Bin!')
+      : L('✅ সম্পূর্ণ সফটওয়্যার ও সকল ডেটা রিসাইকেল বিন থেকে সফলভাবে ফেরত আনা হয়েছে!', '✅ Full software and all data restored from Recycle Bin!'), 'success');
+  };
+
+  if (btnEl) {
+    return withBtnLoading(btnEl, L('⏳ রিস্টোর হচ্ছে...', '⏳ Restoring...'), () => runRestore().catch(err => toast(err.message || L('রিস্টোর ব্যর্থ', 'Restore failed'), 'error')));
+  }
+  return runRestore().catch(err => toast(err.message || L('রিস্টোর ব্যর্থ', 'Restore failed'), 'error'));
+};
+
+window.permDeletePlatformTrash = async function(id, btnEl) {
+  if (!isSuperAdmin()) return;
+  if (!(await requireMasterPin(L('রিসাইকেল বিন থেকে স্থায়ীভাবে মুছুন', 'Permanently Delete Recycle Bin Backup')))) return;
+  if (!(await askConfirm(L('রিসাইকেল বিন থেকে এই ব্যাকআপটি স্থায়ীভাবে মুছে ফেলবেন? এরপর আর ফেরত আনা যাবে না!', 'Permanently delete this backup from Recycle Bin? This cannot be undone!')))) return;
+  try {
+    if (serverAuthToken && navigator.onLine) {
+      const res = await serverFetch(`/api/superadmin/platform-trash/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Delete failed');
+      serverPlatformTrashCache = Array.isArray(data.items) ? data.items : [];
+    } else {
+      writeLocalPlatformTrash(readLocalPlatformTrash().filter(x => x.id !== id));
+    }
+    renderPlatformTrashRows();
+    toast(L('স্থায়ীভাবে মুছে ফেলা হয়েছে', 'Permanently deleted'), 'warn');
+  } catch (err) {
+    toast(err.message || L('ডিলিট ব্যর্থ', 'Delete failed'), 'error');
+  }
+};

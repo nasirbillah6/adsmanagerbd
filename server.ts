@@ -448,6 +448,10 @@ interface ServerAccount {
   pic?: string;
   coverPic?: string;
   bio?: string;
+  agencyName?: string;
+  agencyTagline?: string;
+  agencyLogoUrl?: string;
+  agencyCoverUrl?: string;
   twoFactor?: TwoFactorConfig;
 }
 
@@ -555,6 +559,52 @@ interface WorkspaceStore {
   lastDeployedBuildHash: string;
   webhookSecret: string;
   sessionSigningSecret: string;
+  platformTrash?: PlatformTrashItem[];
+}
+
+interface PlatformTrashItem {
+  id: string;
+  type: "full_software" | "full_workspace" | "single_agency";
+  label: string;
+  deletedAt: string;
+  deletedBy: string;
+  ts: number;
+  targetWorkspaceKey?: string;
+  targetAccountId?: string;
+  targetAgencyName?: string;
+  summary: {
+    accountsCount: number;
+    workspacesCount: number;
+    postsCount: number;
+    customersCount: number;
+    worksCount: number;
+  };
+  snapshot: {
+    accounts?: ServerAccount[];
+    workspaces?: Record<string, Record<string, unknown>>;
+    superAdminMeta?: Record<string, unknown>;
+    globalRules?: Record<string, unknown>;
+    subscriptionConfig?: SubscriptionConfig;
+    subscriptionRequests?: SubscriptionRequest[];
+    coupons?: CouponItem[];
+    saasReferrals?: SaasReferralLog[];
+    announcements?: TargetedAnnouncement[];
+    webhookPayments?: WebhookPaymentItem[];
+    webhookLogs?: WebhookEventLog[];
+    nextUserId?: number;
+    community?: CommunityStore;
+    clientMasterSnapshot?: Record<string, unknown> | null;
+    singleWorkspaceKey?: string;
+    singleWorkspaceDb?: Record<string, unknown> | null;
+    singleAccountBranding?: {
+      accountId?: string;
+      isMaster?: boolean;
+      agencyName?: string;
+      agencyTagline?: string;
+      agencyLogoUrl?: string;
+      agencyCoverUrl?: string;
+    } | null;
+  };
 }
 
 const SUB_PLAN_KEYS: SubscriptionPlanKey[] = ["daily", "weekly", "monthly", "yearly", "lifetime"];
@@ -781,6 +831,7 @@ function createEmptyWorkspaceStore(): WorkspaceStore {
     lastDeployedBuildHash: "",
     webhookSecret: crypto.randomBytes(24).toString("hex"),
     sessionSigningSecret: crypto.randomBytes(32).toString("hex"),
+    platformTrash: [],
   };
 }
 
@@ -837,6 +888,7 @@ function normalizeWorkspaceStore(raw?: Partial<WorkspaceStore> | null): { loaded
     lastDeployedBuildHash: typeof raw.lastDeployedBuildHash === "string" ? raw.lastDeployedBuildHash : "",
     webhookSecret: typeof raw.webhookSecret === "string" && raw.webhookSecret.length >= 16 ? raw.webhookSecret : base.webhookSecret,
     sessionSigningSecret: hasSessionSecret ? String(raw.sessionSigningSecret) : base.sessionSigningSecret,
+    platformTrash: Array.isArray(raw.platformTrash) ? raw.platformTrash.slice(0, 25) : [],
   };
   return { loaded, hadSessionSecret: hasSessionSecret };
 }
@@ -1399,7 +1451,7 @@ function sanitizeProfileMediaUrl(raw: unknown): string {
   if (typeof raw !== "string") return "";
   const val = raw.trim();
   if (!val) return "";
-  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(val) && val.length <= 360000) {
+  if (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(val) && val.length <= 450000) {
     return val;
   }
   if (/^https?:\/\/\S+$/i.test(val) && val.length <= 1024) {
@@ -1429,6 +1481,10 @@ function sanitizeAccountForClient(acc: ServerAccount): Record<string, unknown> {
     pic: String(acc.pic || ""),
     coverPic: String(acc.coverPic || ""),
     bio: String(acc.bio || ""),
+    agencyName: String(acc.agencyName || owner?.agencyName || ""),
+    agencyTagline: String(acc.agencyTagline || owner?.agencyTagline || ""),
+    agencyLogoUrl: String(acc.agencyLogoUrl || owner?.agencyLogoUrl || ""),
+    agencyCoverUrl: String(acc.agencyCoverUrl || owner?.agencyCoverUrl || ""),
     referralCode: acc.referralCode || generateReferralCode(acc.userNumber || 2, acc.username),
     emailVerified: Boolean(acc.emailVerified),
     emailVerifiedAt: Number(acc.emailVerifiedAt || 0),
@@ -1593,6 +1649,7 @@ function verifySuperAdminPassword(plain: string): { valid: boolean; envOverrideS
 }
 
 function buildSuperAdminAccountPayload() {
+  const masterAg = (workspaceStore.workspaces?.master as Record<string, unknown> | undefined)?.agency as Record<string, unknown> | undefined;
   return {
     id: "legacy-super-admin",
     username: getSuperAdminUsername(),
@@ -1602,6 +1659,10 @@ function buildSuperAdminAccountPayload() {
     pic: String(workspaceStore.adminProfile?.pic || ""),
     coverPic: String(workspaceStore.adminProfile?.coverPic || ""),
     bio: String(workspaceStore.adminProfile?.bio || ""),
+    agencyName: String(workspaceStore.adminProfile?.agencyName || masterAg?.name || ""),
+    agencyTagline: String(workspaceStore.adminProfile?.agencyTagline || masterAg?.tagline || ""),
+    agencyLogoUrl: sanitizeProfileMediaUrl(workspaceStore.adminProfile?.agencyLogoUrl || masterAg?.logoUrl || ""),
+    agencyCoverUrl: sanitizeProfileMediaUrl(workspaceStore.adminProfile?.agencyCoverUrl || masterAg?.coverUrl || ""),
     role: "super_admin",
     userNumber: 1,
     status: "active",
@@ -1615,6 +1676,70 @@ function buildSuperAdminAccountPayload() {
       ? workspaceStore.adminTwoFactor.recoveryHashes.length
       : 0,
   };
+}
+
+function buildPublicProfilesList() {
+  const verifiedSet = new Set((communityStore.moderation?.verifiedUsers || []).map((u) => String(u || "").trim().toLowerCase()));
+  const list: Array<Record<string, unknown>> = [];
+  const sa = buildSuperAdminAccountPayload();
+  const masterWs = workspaceStore.workspaces?.master as Record<string, unknown> | undefined;
+  const masterClients = Array.isArray(masterWs?.customers) ? masterWs!.customers.length : 0;
+  const masterWorks = Array.isArray(masterWs?.works) ? masterWs!.works.length : 0;
+  list.push({
+    id: sa.id,
+    username: String(sa.username || "admin").toLowerCase(),
+    name: sa.name,
+    role: "super_admin",
+    pic: sa.pic,
+    coverPic: sa.coverPic,
+    bio: sa.bio,
+    agencyName: sa.agencyName,
+    agencyTagline: sa.agencyTagline,
+    agencyLogoUrl: sa.agencyLogoUrl,
+    agencyCoverUrl: sa.agencyCoverUrl,
+    verified: verifiedSet.has(String(sa.username || "admin").toLowerCase()) || verifiedSet.has("admin"),
+    clientsCount: masterClients,
+    worksCount: masterWorks,
+    isOwner: true,
+    ownerUsername: "",
+  });
+
+  for (const acc of workspaceStore.accounts || []) {
+    if (!acc || acc.status === "suspended") continue;
+    const uname = String(acc.username || "").trim().toLowerCase();
+    if (!uname) continue;
+    const owner = acc.ownerAccountId ? workspaceStore.accounts.find((a) => a.id === acc.ownerAccountId) : undefined;
+    const wKey = acc.ownerAccountId
+      ? `acc_${acc.ownerAccountId}`
+      : (acc.role === "staff" || acc.role === "admin" ? "master" : `acc_${acc.id}`);
+    const ws = workspaceStore.workspaces?.[wKey] as Record<string, unknown> | undefined;
+    const wsAg = ws?.agency as Record<string, unknown> | undefined;
+    const agName = String(acc.agencyName || owner?.agencyName || wsAg?.name || "").trim();
+    const agTagline = String(acc.agencyTagline || owner?.agencyTagline || wsAg?.tagline || "").trim();
+    const agLogoUrl = sanitizeProfileMediaUrl(acc.agencyLogoUrl || owner?.agencyLogoUrl || wsAg?.logoUrl || "");
+    const agCoverUrl = sanitizeProfileMediaUrl(acc.agencyCoverUrl || owner?.agencyCoverUrl || wsAg?.coverUrl || "");
+    const clientsCount = Array.isArray(ws?.customers) ? ws!.customers.length : 0;
+    const worksCount = Array.isArray(ws?.works) ? ws!.works.length : 0;
+    list.push({
+      id: acc.id,
+      username: uname,
+      name: String(acc.name || uname),
+      role: String(acc.role || "user"),
+      pic: sanitizeProfileMediaUrl(acc.pic || ""),
+      coverPic: sanitizeProfileMediaUrl(acc.coverPic || ""),
+      bio: String(acc.bio || ""),
+      agencyName: agName,
+      agencyTagline: agTagline,
+      agencyLogoUrl: agLogoUrl,
+      agencyCoverUrl: agCoverUrl,
+      verified: verifiedSet.has(uname),
+      clientsCount,
+      worksCount,
+      isOwner: !acc.ownerAccountId && (acc.role === "user" || acc.role === "admin"),
+      ownerUsername: owner?.username ? String(owner.username).toLowerCase() : "",
+    });
+  }
+  return list;
 }
 
 function isEmailVerificationConfigured(): boolean {
@@ -3556,6 +3681,34 @@ async function startServer() {
         _serverUpdatedAt: Date.now(),
         _updatedBy: claims.username,
       };
+      const incAg = (incomingDb as Record<string, unknown>).agency as Record<string, unknown> | undefined;
+      if (incAg && typeof incAg === "object") {
+        const agName = typeof incAg.name === "string" ? incAg.name.trim().slice(0, 90) : "";
+        const agTagline = typeof incAg.tagline === "string" ? incAg.tagline.trim().slice(0, 140) : "";
+        const agLogoUrl = sanitizeProfileMediaUrl(incAg.logoUrl);
+        const agCoverUrl = sanitizeProfileMediaUrl(incAg.coverUrl);
+        if (claims.id === "legacy-super-admin" || claims.role === "super_admin") {
+          workspaceStore.adminProfile = {
+            ...workspaceStore.adminProfile,
+            agencyName: agName,
+            agencyTagline: agTagline,
+            agencyLogoUrl: agLogoUrl,
+            agencyCoverUrl: agCoverUrl,
+          };
+        } else {
+          const selfAcc = activeCheck.acc;
+          const ownerAcc = selfAcc?.ownerAccountId
+            ? workspaceStore.accounts.find((a) => a.id === selfAcc.ownerAccountId)
+            : selfAcc;
+          if (ownerAcc && (!selfAcc?.ownerAccountId || selfAcc.role === "admin")) {
+            ownerAcc.agencyName = agName;
+            ownerAcc.agencyTagline = agTagline;
+            ownerAcc.agencyLogoUrl = agLogoUrl;
+            ownerAcc.agencyCoverUrl = agCoverUrl;
+            ownerAcc.updatedAt = Date.now();
+          }
+        }
+      }
     }
     if (claims.role === "super_admin") {
       if (req.body?.globalRules && typeof req.body.globalRules === "object") {
@@ -5597,6 +5750,410 @@ async function startServer() {
     res.json({ ok: true, snapshots: listSnapshotMeta() });
   });
 
+  // 2B) Full Software Wipe -> Recycle Bin & Restore
+  function listPlatformTrashMeta() {
+    const items = Array.isArray(workspaceStore.platformTrash) ? workspaceStore.platformTrash : [];
+    return items.map((it) => ({
+      id: it.id,
+      type: it.type,
+      label: it.label,
+      deletedAt: it.deletedAt,
+      deletedBy: it.deletedBy,
+      ts: it.ts,
+      targetWorkspaceKey: it.targetWorkspaceKey || "",
+      targetAccountId: it.targetAccountId || "",
+      targetAgencyName: it.targetAgencyName || "",
+      summary: it.summary,
+    }));
+  }
+
+  app.get("/api/superadmin/platform-trash", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims || claims.role !== "super_admin") {
+      res.status(403).json({ error: tSrv(lang, "অনুমতি নেই।", "Forbidden.") });
+      return;
+    }
+    res.json({ ok: true, items: listPlatformTrashMeta() });
+  });
+
+  app.post("/api/superadmin/platform-trash/wipe-all", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims || claims.role !== "super_admin") {
+      res.status(403).json({ error: tSrv(lang, "অনুমতি নেই।", "Forbidden.") });
+      return;
+    }
+    const label = String(req.body?.label || "").trim().slice(0, 120) ||
+      tSrv(lang, "ফুল সফটওয়্যার ডিলিট (রিসাইকেল বিনে সংরক্ষিত)", "Full Software Wipe (Saved in Recycle Bin)");
+    const clientMasterSnapshot =
+      req.body?.clientMasterSnapshot && typeof req.body.clientMasterSnapshot === "object"
+        ? (req.body.clientMasterSnapshot as Record<string, unknown>)
+        : null;
+
+    let customersCount = 0;
+    let worksCount = 0;
+    Object.values(workspaceStore.workspaces || {}).forEach((wObj) => {
+      if (wObj && typeof wObj === "object") {
+        if (Array.isArray((wObj as Record<string, unknown>).customers)) {
+          customersCount += ((wObj as Record<string, unknown>).customers as unknown[]).length;
+        }
+        if (Array.isArray((wObj as Record<string, unknown>).works)) {
+          worksCount += ((wObj as Record<string, unknown>).works as unknown[]).length;
+        }
+      }
+    });
+
+    const deepClone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+    const trashItem: PlatformTrashItem = {
+      id: `pt_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`,
+      type: "full_software",
+      label,
+      deletedAt: fmtSrvTime(lang),
+      deletedBy: claims.username || "admin",
+      ts: Date.now(),
+      summary: {
+        accountsCount: workspaceStore.accounts.length,
+        workspacesCount: Object.keys(workspaceStore.workspaces || {}).length,
+        postsCount: communityStore.posts.length,
+        customersCount,
+        worksCount,
+      },
+      snapshot: {
+        accounts: deepClone(workspaceStore.accounts || []),
+        workspaces: deepClone(workspaceStore.workspaces || {}),
+        superAdminMeta: deepClone(workspaceStore.superAdminMeta || {}),
+        globalRules: deepClone(workspaceStore.globalRules || {}),
+        subscriptionConfig: deepClone(workspaceStore.subscriptionConfig),
+        subscriptionRequests: deepClone(workspaceStore.subscriptionRequests || []),
+        coupons: deepClone(workspaceStore.coupons || []),
+        saasReferrals: deepClone(workspaceStore.saasReferrals || []),
+        announcements: deepClone(workspaceStore.announcements || []),
+        webhookPayments: deepClone(workspaceStore.webhookPayments || []),
+        webhookLogs: deepClone(workspaceStore.webhookLogs || []),
+        nextUserId: Number(workspaceStore.nextUserId) || 2,
+        community: deepClone(communityStore),
+        clientMasterSnapshot: clientMasterSnapshot ? deepClone(clientMasterSnapshot) : null,
+      },
+    };
+
+    if (!Array.isArray(workspaceStore.platformTrash)) workspaceStore.platformTrash = [];
+    workspaceStore.platformTrash.unshift(trashItem);
+    if (workspaceStore.platformTrash.length > 25) workspaceStore.platformTrash = workspaceStore.platformTrash.slice(0, 25);
+
+    // Wipe live software data (keep Super Admin auth, profile, session, trusted IPs & platformTrash intact)
+    workspaceStore.accounts = [];
+    workspaceStore.workspaces = {};
+    workspaceStore.superAdminMeta = {};
+    workspaceStore.globalRules = { signupPolicy: "trial7", maintenanceMode: false };
+    workspaceStore.subscriptionConfig = createDefaultSubscriptionConfig();
+    workspaceStore.subscriptionRequests = [];
+    workspaceStore.coupons = [];
+    workspaceStore.saasReferrals = [];
+    workspaceStore.announcements = [];
+    workspaceStore.webhookPayments = [];
+    workspaceStore.webhookLogs = [];
+    workspaceStore.nextUserId = 2;
+
+    const freshComm = createEmptyCommunity();
+    communityStore.posts = freshComm.posts;
+    communityStore.chat = freshComm.chat;
+    communityStore.dms = freshComm.dms;
+    communityStore.notifications = freshComm.notifications;
+    communityStore.moderation = freshComm.moderation;
+
+    persistWorkspaceStore();
+    persistCommunityStore();
+    broadcastCommunity();
+    broadcastTeamEvent({ type: "platform_wiped_to_trash", by: claims.username, ts: Date.now() });
+
+    res.json({ ok: true, trashId: trashItem.id, items: listPlatformTrashMeta() });
+  });
+
+  app.post("/api/superadmin/platform-trash/:id/restore", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims || claims.role !== "super_admin") {
+      res.status(403).json({ error: tSrv(lang, "অনুমতি নেই।", "Forbidden.") });
+      return;
+    }
+    const id = String(req.params.id || "").trim();
+    const list = Array.isArray(workspaceStore.platformTrash) ? workspaceStore.platformTrash : [];
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx === -1) {
+      res.status(404).json({ error: tSrv(lang, "রিসাইকেল বিনে এই ব্যাকআপটি পাওয়া যায়নি।", "Recycle bin item not found.") });
+      return;
+    }
+    const item = list[idx];
+    const snap = item.snapshot;
+    if (!snap || typeof snap !== "object") {
+      res.status(400).json({ error: tSrv(lang, "রিসাইকেল বিন ডেটা ক্ষতিগ্রস্ত।", "Corrupt recycle bin snapshot.") });
+      return;
+    }
+
+    const deepClone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+    if (item.type === "single_agency") {
+      const wKey = String(snap.singleWorkspaceKey || item.targetWorkspaceKey || "").trim();
+      if (!wKey) {
+        res.status(400).json({ error: tSrv(lang, "এজেন্সি কী পাওয়া যায়নি।", "Agency workspace key missing.") });
+        return;
+      }
+      const nowEpoch = Date.now();
+      const restoredRaw = snap.singleWorkspaceDb && typeof snap.singleWorkspaceDb === "object" ? deepClone(snap.singleWorkspaceDb) : {};
+      workspaceStore.workspaces[wKey] = {
+        ...restoredRaw,
+        _resetEpoch: nowEpoch,
+        _serverUpdatedAt: nowEpoch,
+        _updatedBy: `agency_restore:${claims.username}`,
+      };
+      const br = snap.singleAccountBranding;
+      if (br && typeof br === "object") {
+        if (br.isMaster || wKey === "master") {
+          workspaceStore.adminProfile = {
+            ...workspaceStore.adminProfile,
+            agencyName: String(br.agencyName || ""),
+            agencyTagline: String(br.agencyTagline || ""),
+            agencyLogoUrl: sanitizeProfileMediaUrl(br.agencyLogoUrl),
+            agencyCoverUrl: sanitizeProfileMediaUrl(br.agencyCoverUrl),
+          };
+        } else if (br.accountId) {
+          const ownerAcc = workspaceStore.accounts.find((a) => a.id === br.accountId);
+          if (ownerAcc) {
+            ownerAcc.agencyName = String(br.agencyName || "");
+            ownerAcc.agencyTagline = String(br.agencyTagline || "");
+            ownerAcc.agencyLogoUrl = sanitizeProfileMediaUrl(br.agencyLogoUrl);
+            ownerAcc.agencyCoverUrl = sanitizeProfileMediaUrl(br.agencyCoverUrl);
+            ownerAcc.updatedAt = nowEpoch;
+          }
+        }
+      }
+      workspaceStore.platformTrash = list.filter((x) => x.id !== id);
+      persistWorkspaceStore();
+      broadcastTeamEvent({
+        type: "agency_restored_from_trash",
+        workspaceKey: wKey,
+        targetAccountId: item.targetAccountId || "",
+        agencyName: item.targetAgencyName || "",
+        resetEpoch: nowEpoch,
+        by: claims.username,
+        ts: nowEpoch,
+      });
+      res.json({
+        ok: true,
+        restoredType: "single_agency",
+        workspaceKey: wKey,
+        targetAccountId: item.targetAccountId || "",
+        resetEpoch: nowEpoch,
+        restoredLabel: item.label,
+        restoredDb: workspaceStore.workspaces[wKey],
+        items: listPlatformTrashMeta(),
+      });
+      return;
+    }
+
+    workspaceStore.accounts = Array.isArray(snap.accounts) ? deepClone(snap.accounts) : [];
+    workspaceStore.workspaces = snap.workspaces && typeof snap.workspaces === "object" ? deepClone(snap.workspaces) : {};
+    workspaceStore.superAdminMeta = snap.superAdminMeta && typeof snap.superAdminMeta === "object" ? deepClone(snap.superAdminMeta) : {};
+    workspaceStore.globalRules = snap.globalRules && typeof snap.globalRules === "object" ? deepClone(snap.globalRules) : { signupPolicy: "trial7", maintenanceMode: false };
+    workspaceStore.subscriptionConfig = normalizeSubscriptionConfig(snap.subscriptionConfig);
+    workspaceStore.subscriptionRequests = Array.isArray(snap.subscriptionRequests) ? deepClone(snap.subscriptionRequests) : [];
+    workspaceStore.coupons = Array.isArray(snap.coupons) ? deepClone(snap.coupons) : [];
+    workspaceStore.saasReferrals = Array.isArray(snap.saasReferrals) ? deepClone(snap.saasReferrals) : [];
+    workspaceStore.announcements = Array.isArray(snap.announcements) ? deepClone(snap.announcements) : [];
+    workspaceStore.webhookPayments = Array.isArray(snap.webhookPayments) ? deepClone(snap.webhookPayments) : [];
+    workspaceStore.webhookLogs = Array.isArray(snap.webhookLogs) ? deepClone(snap.webhookLogs) : [];
+    workspaceStore.nextUserId = Number(snap.nextUserId) || 2;
+
+    if (snap.community && typeof snap.community === "object") {
+      const nc = normalizeCommunityStore(deepClone(snap.community));
+      communityStore.posts = nc.posts;
+      communityStore.chat = nc.chat;
+      communityStore.dms = nc.dms;
+      communityStore.notifications = nc.notifications;
+      communityStore.moderation = nc.moderation;
+    }
+
+    workspaceStore.platformTrash = list.filter((x) => x.id !== id);
+    persistWorkspaceStore();
+    persistCommunityStore();
+    broadcastCommunity();
+    broadcastTeamEvent({ type: "platform_restored_from_trash", by: claims.username, ts: Date.now() });
+
+    res.json({
+      ok: true,
+      restoredType: "full_software",
+      restoredLabel: item.label,
+      clientMasterSnapshot: snap.clientMasterSnapshot || null,
+      items: listPlatformTrashMeta(),
+    });
+  });
+
+  app.post("/api/superadmin/agency-reset", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims || claims.role !== "super_admin") {
+      res.status(403).json({ error: tSrv(lang, "অনুমতি নেই।", "Forbidden.") });
+      return;
+    }
+    const targetId = String(req.body?.targetId || "").trim();
+    const resetBranding = Boolean(req.body?.resetBranding);
+    const customLabel = String(req.body?.label || "").trim().slice(0, 120);
+    const clientFallbackDb =
+      req.body?.clientFallbackDb && typeof req.body.clientFallbackDb === "object"
+        ? (req.body.clientFallbackDb as Record<string, unknown>)
+        : null;
+
+    let isMaster = targetId === "master" || targetId === "legacy-super-admin";
+    let rootId = "master";
+    let ownerAcc: ServerAccount | undefined;
+
+    if (!isMaster) {
+      const found = workspaceStore.accounts.find((a) => a.id === targetId);
+      if (!found) {
+        res.status(404).json({ error: tSrv(lang, "এজেন্সি বা ইউজার পাওয়া যায়নি।", "Agency or user not found.") });
+        return;
+      }
+      if (!found.ownerAccountId && (found.role === "staff" || found.role === "admin" || found.role === "super_admin")) {
+        isMaster = true;
+        rootId = "master";
+      } else {
+        rootId = found.ownerAccountId || found.id;
+        ownerAcc = workspaceStore.accounts.find((a) => a.id === rootId) || found;
+      }
+    }
+
+    const wKey = isMaster ? "master" : `acc_${rootId}`;
+    const serverWs = workspaceStore.workspaces?.[wKey] as Record<string, unknown> | undefined;
+    const rawSourceWs =
+      serverWs && typeof serverWs === "object" && Object.keys(serverWs).length > 0
+        ? serverWs
+        : (clientFallbackDb || {});
+    const deepClone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+    const snapWs = deepClone(rawSourceWs);
+    const prevAg = (snapWs.agency && typeof snapWs.agency === "object") ? (snapWs.agency as Record<string, unknown>) : {};
+
+    const brandingBefore = isMaster
+      ? {
+          isMaster: true,
+          agencyName: String(workspaceStore.adminProfile?.agencyName || prevAg.name || ""),
+          agencyTagline: String(workspaceStore.adminProfile?.agencyTagline || prevAg.tagline || ""),
+          agencyLogoUrl: sanitizeProfileMediaUrl(workspaceStore.adminProfile?.agencyLogoUrl || prevAg.logoUrl || ""),
+          agencyCoverUrl: sanitizeProfileMediaUrl(workspaceStore.adminProfile?.agencyCoverUrl || prevAg.coverUrl || ""),
+        }
+      : {
+          accountId: ownerAcc!.id,
+          isMaster: false,
+          agencyName: String(ownerAcc!.agencyName || prevAg.name || ""),
+          agencyTagline: String(ownerAcc!.agencyTagline || prevAg.tagline || ""),
+          agencyLogoUrl: sanitizeProfileMediaUrl(ownerAcc!.agencyLogoUrl || prevAg.logoUrl || ""),
+          agencyCoverUrl: sanitizeProfileMediaUrl(ownerAcc!.agencyCoverUrl || prevAg.coverUrl || ""),
+        };
+
+    const displayAgencyName =
+      brandingBefore.agencyName ||
+      (isMaster ? "Master Agency" : `${ownerAcc?.name || ownerAcc?.username || "Agency"}`) ||
+      wKey;
+
+    const customersCount = Array.isArray(snapWs.customers) ? snapWs.customers.length : 0;
+    const worksCount = Array.isArray(snapWs.works) ? snapWs.works.length : 0;
+    const teamAccountsCount = isMaster
+      ? 1 + workspaceStore.accounts.filter((a) => !a.ownerAccountId && (a.role === "admin" || a.role === "staff")).length
+      : 1 + workspaceStore.accounts.filter((a) => a.ownerAccountId === rootId).length;
+
+    const nowEpoch = Date.now();
+    const trashItem: PlatformTrashItem = {
+      id: `pt_${nowEpoch.toString(36)}_${crypto.randomBytes(3).toString("hex")}`,
+      type: "single_agency",
+      label: customLabel || tSrv(lang, `${displayAgencyName} — একক এজেন্সি রিসেট`, `${displayAgencyName} — Single Agency Reset`),
+      deletedAt: fmtSrvTime(lang),
+      deletedBy: claims.username || "admin",
+      ts: nowEpoch,
+      targetWorkspaceKey: wKey,
+      targetAccountId: isMaster ? "master" : rootId,
+      targetAgencyName: displayAgencyName,
+      summary: {
+        accountsCount: teamAccountsCount,
+        workspacesCount: 1,
+        postsCount: 0,
+        customersCount,
+        worksCount,
+      },
+      snapshot: {
+        singleWorkspaceKey: wKey,
+        singleWorkspaceDb: snapWs,
+        singleAccountBranding: brandingBefore,
+      },
+    };
+
+    if (!Array.isArray(workspaceStore.platformTrash)) workspaceStore.platformTrash = [];
+    workspaceStore.platformTrash.unshift(trashItem);
+    if (workspaceStore.platformTrash.length > 25) workspaceStore.platformTrash = workspaceStore.platformTrash.slice(0, 25);
+
+    workspaceStore.workspaces[wKey] = {
+      updatedAt: nowEpoch,
+      _resetEpoch: nowEpoch,
+      _serverUpdatedAt: nowEpoch,
+      _updatedBy: `agency_reset:${claims.username}`,
+      agency: resetBranding ? {} : deepClone(prevAg),
+    };
+
+    if (resetBranding) {
+      if (isMaster) {
+        workspaceStore.adminProfile = {
+          ...workspaceStore.adminProfile,
+          agencyName: "",
+          agencyTagline: "",
+          agencyLogoUrl: "",
+          agencyCoverUrl: "",
+        };
+      } else if (ownerAcc) {
+        ownerAcc.agencyName = "";
+        ownerAcc.agencyTagline = "";
+        ownerAcc.agencyLogoUrl = "";
+        ownerAcc.agencyCoverUrl = "";
+        ownerAcc.updatedAt = nowEpoch;
+      }
+    }
+
+    persistWorkspaceStore();
+    broadcastTeamEvent({
+      type: "agency_reset_to_trash",
+      workspaceKey: wKey,
+      targetAccountId: isMaster ? "master" : rootId,
+      agencyName: displayAgencyName,
+      resetBranding,
+      resetEpoch: nowEpoch,
+      by: claims.username,
+      ts: nowEpoch,
+    });
+
+    res.json({
+      ok: true,
+      trashId: trashItem.id,
+      workspaceKey: wKey,
+      targetAccountId: isMaster ? "master" : rootId,
+      targetAgencyName: displayAgencyName,
+      resetBranding,
+      resetEpoch: nowEpoch,
+      items: listPlatformTrashMeta(),
+    });
+  });
+
+  app.delete("/api/superadmin/platform-trash/:id", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims || claims.role !== "super_admin") {
+      res.status(403).json({ error: tSrv(lang, "অনুমতি নেই।", "Forbidden.") });
+      return;
+    }
+    const id = String(req.params.id || "").trim();
+    workspaceStore.platformTrash = (workspaceStore.platformTrash || []).filter((x) => x.id !== id);
+    persistWorkspaceStore();
+    res.json({ ok: true, items: listPlatformTrashMeta() });
+  });
+
   // 3) Targeted Popup Announcements & Read-Receipts
   function sanitizeAnnouncementUrl(raw: unknown): string {
     const s = String(raw || "").trim().slice(0, 300);
@@ -6000,9 +6557,17 @@ async function startServer() {
     const hasPic = typeof req.body?.pic === "string";
     const hasCoverPic = typeof req.body?.coverPic === "string";
     const hasBio = typeof req.body?.bio === "string";
+    const hasAgencyName = typeof req.body?.agencyName === "string";
+    const hasAgencyTagline = typeof req.body?.agencyTagline === "string";
+    const hasAgencyLogo = typeof req.body?.agencyLogoUrl === "string";
+    const hasAgencyCover = typeof req.body?.agencyCoverUrl === "string";
     const nextPic = hasPic ? sanitizeProfileMediaUrl(req.body.pic) : undefined;
     const nextCoverPic = hasCoverPic ? sanitizeProfileMediaUrl(req.body.coverPic) : undefined;
     const nextBio = hasBio ? String(req.body.bio).trim().slice(0, 240) : undefined;
+    const nextAgencyName = hasAgencyName ? String(req.body.agencyName).trim().slice(0, 90) : undefined;
+    const nextAgencyTagline = hasAgencyTagline ? String(req.body.agencyTagline).trim().slice(0, 140) : undefined;
+    const nextAgencyLogo = hasAgencyLogo ? sanitizeProfileMediaUrl(req.body.agencyLogoUrl) : undefined;
+    const nextAgencyCover = hasAgencyCover ? sanitizeProfileMediaUrl(req.body.agencyCoverUrl) : undefined;
     if (!name) {
       res.status(400).json({ error: tSrv(lang, "নাম লিখুন।", "Name is required.") });
       return;
@@ -6018,6 +6583,10 @@ async function startServer() {
         ...(hasPic ? { pic: nextPic } : {}),
         ...(hasCoverPic ? { coverPic: nextCoverPic } : {}),
         ...(hasBio ? { bio: nextBio } : {}),
+        ...(hasAgencyName ? { agencyName: nextAgencyName } : {}),
+        ...(hasAgencyTagline ? { agencyTagline: nextAgencyTagline } : {}),
+        ...(hasAgencyLogo ? { agencyLogoUrl: nextAgencyLogo } : {}),
+        ...(hasAgencyCover ? { agencyCoverUrl: nextAgencyCover } : {}),
       };
       if (email && email !== prevEmail) {
         workspaceStore.adminEmailVerified = false;
@@ -6056,6 +6625,10 @@ async function startServer() {
     if (hasPic) acc.pic = nextPic;
     if (hasCoverPic) acc.coverPic = nextCoverPic;
     if (hasBio) acc.bio = nextBio;
+    if (hasAgencyName) acc.agencyName = nextAgencyName;
+    if (hasAgencyTagline) acc.agencyTagline = nextAgencyTagline;
+    if (hasAgencyLogo) acc.agencyLogoUrl = nextAgencyLogo;
+    if (hasAgencyCover) acc.agencyCoverUrl = nextAgencyCover;
     acc.updatedAt = Date.now();
     persistWorkspaceStore();
     res.json({ ok: true, account: sanitizeAccountForClient(acc) });
@@ -7155,7 +7728,22 @@ async function startServer() {
       return;
     }
     recordActiveHttpSession(req, claims);
-    res.json(communityStore);
+    res.json({ ...communityStore, publicProfiles: buildPublicProfilesList() });
+  });
+
+  app.get("/api/public-profiles", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "সেশন অনুমোদিত নয়।", "Session unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    res.json({ ok: true, publicProfiles: buildPublicProfilesList() });
   });
 
   app.post("/api/tts", async (req, res) => {

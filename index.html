@@ -10,7 +10,7 @@
 <meta property="og:title" content="Ads হিসাব ম্যানেজার Pro">
 <meta property="og:description" content="Manage Meta, Google, YouTube & TikTok Ads clients, USD cards, billing, P&L, and 1-click WhatsApp broadcasts.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="./style.css?v=82-86" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-86';}">
+<link rel="stylesheet" href="./style.css?v=82-91" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-91';}">
 <script>if(location.protocol!=='file:'){var _m=document.createElement('link');_m.rel='manifest';_m.href='./manifest.json';document.head.appendChild(_m);}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%233157e8'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial' font-size='24' font-weight='bold'%3EAds%3C/text%3E%3C/svg%3E">
 <style>
@@ -145,25 +145,34 @@
 
 <!-- MODAL: IMAGE CROP & RESIZE -->
 <div id="imageCropModal" class="modal-overlay">
-  <div class="modal-box" style="width:min(500px,100%)">
-    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px">
+  <div class="modal-box" style="width:min(580px,100%)">
+    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:10px;gap:8px;flex-wrap:wrap">
       <h3 id="cropModalTitle" style="margin:0">🖼️ ছবি ক্রপ ও সাইজ অ্যাডজাস্ট করুন</h3>
-      <button type="button" class="secondary sm" onclick="closeModal('imageCropModal')">✕</button>
-    </div>
-    <div style="text-align:center;margin-bottom:12px">
-      <div style="max-height:300px;overflow:hidden;border-radius:12px;border:1px solid var(--line);display:inline-block;background:#000">
-        <canvas id="cropCanvas" style="max-width:100%;display:block;cursor:crosshair"></canvas>
+      <div style="display:flex;gap:6px;align-items:center">
+        <button type="button" class="secondary sm" style="margin:0" onclick="pickNewCropImage()">📁 নতুন ছবি বাছুন</button>
+        <button type="button" class="secondary sm" style="margin:0" onclick="closeModal('imageCropModal')">✕</button>
       </div>
-      <small class="muted" style="display:block;margin-top:6px">মাউস দিয়ে ড্র্যাগ করে ছবির সঠিক অংশ সিলেক্ট করুন</small>
     </div>
-    <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px;justify-content:center">
-      <button type="button" class="secondary sm" onclick="adjustCropZoom(-0.1)">🔍 জুম মাইনাস (-)</button>
-      <button type="button" class="secondary sm" onclick="adjustCropZoom(0.1)">🔍 জুম প্লাস (+)</button>
-      <button type="button" class="secondary sm" onclick="resetCropView()">↺ রিসেট</button>
+    <div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-bottom:10px" id="cropRatioToolbar">
+      <button type="button" class="secondary sm crop-ratio-btn" data-crop-ratio="free" onclick="setCropAspectMode('free')" style="margin:0">✂️ ফ্রি (কার্সার)</button>
+      <button type="button" class="secondary sm crop-ratio-btn" data-crop-ratio="1" onclick="setCropAspectMode('1')" style="margin:0">⬜ ১:১ (প্রোফাইল)</button>
+      <button type="button" class="secondary sm crop-ratio-btn" data-crop-ratio="2.2" onclick="setCropAspectMode('2.2')" style="margin:0">🖼️ কভার (ওয়াইড)</button>
+    </div>
+    <div style="text-align:center;margin-bottom:10px">
+      <div style="display:inline-flex;align-items:center;justify-content:center;max-width:100%;border-radius:12px;border:1px solid var(--line);background:#0f172a;padding:6px">
+        <canvas id="cropCanvas" style="max-width:100%;display:block;cursor:crosshair;touch-action:none"></canvas>
+      </div>
+      <small class="muted" style="display:block;margin-top:6px">কার্সার দিয়ে নতুন ঘর আঁকুন, বক্সের ভেতরে ধরে সরান অথবা কোণা/পাশ টেনে যতটুকু চান সেট করুন</small>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;justify-content:center;flex-wrap:wrap">
+      <button type="button" class="secondary sm" style="margin:0" onclick="adjustCropZoom(-0.15)">🔍 জুম মাইনাস (-)</button>
+      <button type="button" class="secondary sm" style="margin:0" onclick="adjustCropZoom(0.15)">🔍 জুম প্লাস (+)</button>
+      <button type="button" class="secondary sm" style="margin:0" onclick="selectFullCropBox()">⛶ পুরো ছবি</button>
+      <button type="button" class="secondary sm" style="margin:0" onclick="resetCropView()">↺ রিসেট</button>
     </div>
     <div style="display:flex;gap:8px;justify-content:flex-end">
       <button type="button" class="secondary" onclick="closeModal('imageCropModal')">বাতিল</button>
-      <button type="button" onclick="confirmImageCrop()">✅ ক্রপ করে সেভ করুন</button>
+      <button type="button" onclick="confirmImageCrop()">✅ এই অংশটুকু ক্রপ করে সেভ করুন</button>
     </div>
   </div>
 </div>
@@ -1713,26 +1722,26 @@
   </div>
 </div>
 
-<!-- MODAL: MASTER SECURITY PIN -->
+<!-- MODAL: MASTER SECRET DELETE / RESET PASSWORD -->
 <div class="modal-overlay" id="masterPinModal" style="z-index:10050">
-  <div class="modal-box" style="width:min(410px,96vw)">
+  <div class="modal-box" style="width:min(430px,96vw)">
     <div class="modal-head">
-      <h3 id="masterPinModalTitle">🛡️ মাস্টার সিকিউরিটি PIN</h3>
+      <h3 id="masterPinModalTitle">🔐 ডিলিট ও রিসেট সিক্রেট পাসওয়ার্ড</h3>
       <button type="button" class="modal-close" id="masterPinCancelX">✕</button>
     </div>
-    <p id="masterPinModalLabel" class="muted" style="margin:0 0 12px;font-size:13px">এই কাজটি সম্পন্ন করতে আপনার মাস্টার PIN দিন।</p>
+    <p id="masterPinModalLabel" class="muted" style="margin:0 0 12px;font-size:13px">এই কাজটি সম্পন্ন করতে আপনার সিক্রেট পাসওয়ার্ড / PIN দিন।</p>
     <div class="field" style="margin-bottom:8px">
-      <label for="masterPinModalInput">সিকিউরিটি PIN *</label>
+      <label id="masterPinInputLabel" for="masterPinModalInput">সিক্রেট পাসওয়ার্ড / PIN *</label>
       <div style="display:flex;gap:6px;align-items:center">
-        <input id="masterPinModalInput" type="password" inputmode="numeric" autocomplete="off" maxlength="16" placeholder="মাস্টার PIN লিখুন..." style="flex:1">
-        <button type="button" class="secondary sm" id="masterPinToggleEye" style="margin:0;white-space:nowrap" title="PIN দেখুন/লুকান">👁️</button>
+        <input id="masterPinModalInput" type="password" autocomplete="off" maxlength="32" placeholder="সিক্রেট পাসওয়ার্ড লিখুন..." style="flex:1">
+        <button type="button" class="secondary sm" id="masterPinToggleEye" style="margin:0;white-space:nowrap" title="দেখুন/লুকান">👁️</button>
       </div>
     </div>
     <div id="masterPinModalErr" style="display:none;color:#dc2626;font-size:12.5px;font-weight:600;margin:6px 0 8px"></div>
     <div id="masterPinAdminHelper" style="display:none;margin:8px 0 12px;padding:9px 11px;border-radius:8px;background:rgba(37,99,235,.08);border:1px solid rgba(37,99,235,.22);font-size:12px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-        <span class="muted">PIN ভুলে গেছেন বা বন্ধ করতে চান?</span>
-        <button type="button" class="secondary sm" id="masterPinGoRulesBtn" style="margin:0">⚙️ রুলস থেকে পরিবর্তন</button>
+        <span class="muted">সিক্রেট পাসওয়ার্ড পরিবর্তন বা বন্ধ করতে চান?</span>
+        <button type="button" class="secondary sm" id="masterPinGoRulesBtn" style="margin:0">⚙️ সেটিংস থেকে পরিবর্তন</button>
       </div>
     </div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
@@ -1812,6 +1821,7 @@
         <button type="button" class="secondary sm" style="margin:0" onclick="downloadInspectedUserJson()">📥 JSON ব্যাকআপ</button>
         <label class="secondary sm" style="margin:0;padding:6px 10px;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;background:#e2e8f0;color:#1e293b;font-weight:600;font-size:12px"><input type="file" id="saInspRestoreFile" accept=".json" style="display:none" onchange="restoreInspectedUserJson(event)"><span>📂 JSON রিস্টোর</span></label>
         <button type="button" class="sm" style="margin:0" id="saInspImpBtn">👁️ ইমপারসনেট</button>
+        <button type="button" class="warn sm" style="margin:0" id="saInspResetAgencyBtn">🧹 এজেন্সি রিসেট</button>
         <button type="button" class="modal-close" onclick="closeModal('saInspectorModal')">✕</button>
       </div>
     </div>
@@ -2034,7 +2044,7 @@
 <!-- SIDEBAR -->
 <aside id="appSidebar">
   <div style="display:flex;flex-direction:column;flex:1;min-height:0">
-    <div class="brand" style="cursor:pointer" onclick="if(isSuperAdmin()&&saWorkspaceMode==='platform'){openSaPlatformTab('overview');}else{goToSection('dash');}" title="ড্যাশবোর্ডে ফিরে যান"><div class="logo-badge">Ads</div><div><h1 id="sideBrandTitle">Ads হিসাব ম্যানেজার</h1><small id="sideBrandSub">Agency OS · Pro</small></div></div>
+    <div class="brand" style="cursor:pointer" onclick="if(isSuperAdmin()&&saWorkspaceMode==='platform'){openSaPlatformTab('overview');}else{goToSection('dash');}" title="ড্যাশবোর্ডে ফিরে যান"><div id="sideBrandLogoBadge" class="logo-badge"><span id="sideBrandLogoTxt">Ads</span><img id="sideBrandLogoImg" alt="Logo" style="display:none"></div><div><h1 id="sideBrandTitle">Ads হিসাব ম্যানেজার</h1><small id="sideBrandSub">Agency OS · Pro</small></div></div>
     <div id="saSideModeSwitch" class="sa-mode-switch side superadmin-only" role="tablist" aria-label="Super Admin Workspace Mode">
       <button type="button" class="sa-mode-btn active" data-sa-mode-btn="platform" onclick="setSaWorkspaceMode('platform')">🛡️ সফটওয়্যার</button>
       <button type="button" class="sa-mode-btn" data-sa-mode-btn="work" onclick="setSaWorkspaceMode('work')">💼 কাজের পার্ট</button>
@@ -2344,6 +2354,31 @@
         </div>
         <div class="prog-wrap" style="margin-top:8px;height:9px"><div id="dashGoalBar" class="prog-bar" style="width:0%;background:#10b981"></div></div>
         <div id="dashMultiGoalGrid" class="goal-grid priv-blur"></div>
+      </div>
+
+      <div class="radar-box staff-hide noprint" id="dashProfitRadarBox">
+        <div class="radar-head">
+          <div>
+            <h3 id="radarBoxTitle" style="margin:0;font-size:15px">🛡️ স্মার্ট প্রফিট-গার্ড ও এজেন্সি হেলথ রাডার</h3>
+            <small id="radarBoxSub" class="muted">কোথায় লাভ কমছে, কোন বকেয়া ক্লায়েন্টের অ্যাড চলছে বা কোন কাজ রিনিউয়ের সময় হয়েছে — সব এক নজরে ও ১ ক্লিকে সমাধান</small>
+          </div>
+          <div class="radar-head-actions">
+            <button type="button" class="secondary sm" id="radarCopyBriefBtn" style="margin:0" onclick="copyProfitRadarBrief()">📋 অ্যাকশন লিস্ট কপি</button>
+            <button type="button" class="secondary sm" id="radarToggleBtn" style="margin:0" onclick="toggleProfitRadarCollapse()">সংক্ষিপ্ত</button>
+          </div>
+        </div>
+        <div id="dashProfitRadarBody" class="radar-grid priv-blur">
+          <div class="radar-score-pane" id="radarScorePane"></div>
+          <div class="radar-feed-pane">
+            <div class="radar-tabs" id="radarFilterTabs" role="tablist">
+              <button type="button" class="active" data-radar-filter="all" onclick="setProfitRadarFilter('all', this)">সব অ্যালার্ট</button>
+              <button type="button" data-radar-filter="loss" onclick="setProfitRadarFilter('loss', this)">লস ও লো-মার্জিন</button>
+              <button type="button" data-radar-filter="risk" onclick="setProfitRadarFilter('risk', this)">বকেয়া ও কার্ড ঝুঁকি</button>
+              <button type="button" data-radar-filter="renew" onclick="setProfitRadarFilter('renew', this)">রিনিউ সুযোগ</button>
+            </div>
+            <div id="radarFindingsList" class="radar-findings"></div>
+          </div>
+        </div>
       </div>
 
       <div class="card-add-box staff-hide" id="dashRunwayBox" style="margin-bottom:16px">
@@ -3070,7 +3105,7 @@
     <!-- 13: REPORTS -->
     <section id="reports">
       <h2>📂 সার্বিক রিপোর্ট, লাভ-ক্ষতি (P&L), কমিশন ও ব্যাকআপ</h2>
-      <div class="noprint" style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap"><button type="button" class="sm staff-hide" style="background:linear-gradient(135deg,#0ea5e9,#6366f1)" onclick="runAiFullBusinessAudit()">🤖 AI পূর্ণাঙ্গ অডিট</button><button type="button" class="superadmin-only" onclick="openExecReportModal()">📊 এক্সিকিউটিভ প্রফিট ও স্টাফ সামারি (PDF)</button><button type="button" onclick="openDayClosingModal()">🧾 আজকের ডে-এন্ড ক্লোজিং</button><button type="button" class="secondary" onclick="openReportDeliveryModal()">📬 রিপোর্ট ট্র্যাকার</button><button type="button" class="secondary" onclick="openTaxVoucherModal()">🧾 VAT ও ভাউচার গ্যালারি</button><button type="button" class="secondary" onclick="openStaffHrModal()">🧑‍💼 অ্যাটেনডেন্স ও পেস্লিপ</button><button type="button" class="secondary" onclick="openClientSummaryReportModal()">📊 ক্লায়েন্ট রিপোর্ট কার্ড</button><button type="button" class="secondary" onclick="sendOwnerNightlyBrief()">🌙 ওনার নাইটলি ব্রিফ</button><button type="button" id="printBtn" class="secondary">🖨️ প্রিন্ট / PDF</button><button type="button" id="exportCsvBtn" class="secondary">📥 কাস্টমার CSV</button><button type="button" id="exportWorksCsvBtn" class="secondary">📥 কাজ CSV</button><button type="button" onclick="exportPnlCsv()" class="secondary">📥 P&amp;L CSV</button><button type="button" id="backupBtn" class="secondary">💾 JSON ব্যাকআপ</button><label class="secondary" style="padding:10px 16px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;margin:0;background:#e2e8f0;color:#1e293b;font-weight:600;font-size:13px"><input type="file" id="restoreFile" accept=".json" style="display:none"><span>📂 রিস্টোর</span></label><button type="button" id="wipeBtn" class="danger">⚠️ সব মুছুন</button></div>
+      <div class="noprint" style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap"><button type="button" class="sm staff-hide" style="background:linear-gradient(135deg,#0ea5e9,#6366f1)" onclick="runAiFullBusinessAudit()">🤖 AI পূর্ণাঙ্গ অডিট</button><button type="button" class="superadmin-only" onclick="openExecReportModal()">📊 এক্সিকিউটিভ প্রফিট ও স্টাফ সামারি (PDF)</button><button type="button" onclick="openDayClosingModal()">🧾 আজকের ডে-এন্ড ক্লোজিং</button><button type="button" class="secondary" onclick="openReportDeliveryModal()">📬 রিপোর্ট ট্র্যাকার</button><button type="button" class="secondary" onclick="openTaxVoucherModal()">🧾 VAT ও ভাউচার গ্যালারি</button><button type="button" class="secondary" onclick="openStaffHrModal()">🧑‍💼 অ্যাটেনডেন্স ও পেস্লিপ</button><button type="button" class="secondary" onclick="openClientSummaryReportModal()">📊 ক্লায়েন্ট রিপোর্ট কার্ড</button><button type="button" class="secondary" onclick="sendOwnerNightlyBrief()">🌙 ওনার নাইটলি ব্রিফ</button><button type="button" id="printBtn" class="secondary">🖨️ প্রিন্ট / PDF</button><button type="button" id="exportCsvBtn" class="secondary">📥 কাস্টমার CSV</button><button type="button" id="exportWorksCsvBtn" class="secondary">📥 কাজ CSV</button><button type="button" onclick="exportPnlCsv()" class="secondary">📥 P&amp;L CSV</button><button type="button" id="backupBtn" class="secondary">💾 JSON ব্যাকআপ</button><label class="secondary" style="padding:10px 16px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;margin:0;background:#e2e8f0;color:#1e293b;font-weight:600;font-size:13px"><input type="file" id="restoreFile" accept=".json" style="display:none"><span>📂 রিস্টোর</span></label><button type="button" id="wipeBtn" class="danger">🗑️ সব ডিলিট (রিসাইকেল বিন)</button></div>
       <div class="card-add-box noprint" id="backupHubBox" style="margin-bottom:18px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
           <div><h3 style="margin:0;font-size:14.5px">🛡️ স্মার্ট দৈনিক ব্যাকআপ রিমাইন্ডার ও অটো-স্ন্যাপশট</h3><small class="muted">প্রতিদিন অটো লোকাল রিকভারি স্ন্যাপশট ও নির্ধারিত সময়ে JSON ব্যাকআপ সতর্কতা</small></div>
@@ -3223,14 +3258,38 @@
           </div>
           <div id="agencyPanel" class="settings-panel">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:10px">
-              <h3 style="margin:0">🏢 এজেন্সি পরিচিতি (নাম, ঠিকানা, QR, Meta ও WhatsApp API)</h3>
+              <h3 style="margin:0">🏢 এজেন্সি পরিচিতি (নাম, প্রোফাইল ও কভার ছবি, QR, Meta ও WhatsApp API)</h3>
               <button type="button" class="secondary sm" onclick="openMetaWaConnectModal()">🌐 Facebook Page & WhatsApp কানেক্ট</button>
+            </div>
+            <div class="profile-hero-card">
+              <div id="agCoverBox" class="profile-cover-box">
+                <img id="agCoverHeroPreview" class="profile-cover-img" alt="Agency Cover Photo" style="display:none" onclick="if(this.src) openLightbox(this.src)">
+                <div id="agCoverPlaceholder" class="profile-cover-placeholder">🏢 এজেন্সি কভার ফটো যোগ করুন</div>
+                <div class="profile-cover-actions">
+                  <button type="button" class="secondary sm" onclick="$('agCoverFile')?.click()">📷 কভার পরিবর্তন</button>
+                  <button type="button" class="secondary sm" onclick="openImageCropModal('agCover')">🖼️ কভার ক্রপ</button>
+                  <button type="button" class="danger sm" id="removeAgCoverBtn" style="display:none">🗑️ কভার সরান</button>
+                </div>
+              </div>
+              <div class="profile-hero-body">
+                <img id="agHeroLogoPreview" class="profile-hero-avatar agency-hero-avatar" alt="Agency Logo" onclick="if(this.src) openLightbox(this.src)">
+                <div style="flex:1;min-width:180px;padding-top:38px">
+                  <strong id="agHeroDisplayName" style="font-size:17px;display:block">Ads হিসাব ম্যানেজার</strong>
+                  <small id="agHeroTagline" class="muted" style="display:block;margin-top:2px">Agency OS · Pro</small>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:38px">
+                  <button type="button" class="secondary sm" onclick="$('agLogoFile')?.click()">📷 প্রোফাইল / লোগো</button>
+                  <button type="button" class="secondary sm" onclick="openImageCropModal('agLogo')">🖼️ ছবি ক্রপ</button>
+                  <button type="button" class="danger sm" id="removeAgHeroLogoBtn">🗑️ সরান</button>
+                </div>
+              </div>
             </div>
             <form id="agencyForm">
               <div class="grid"><div class="field"><label>এজেন্সির নাম *</label><input id="agName"></div><div class="field"><label>ট্যাগলাইন</label><input id="agTagline"></div><div class="field"><label>মোবাইল / WhatsApp</label><input id="agPhone"></div><div class="field"><label>অফিস ইমেইল</label><input id="agEmail" type="email"></div><div class="field" style="grid-column:span 2"><label>অফিসের ঠিকানা (Address)</label><input id="agAddress"></div><div class="field"><label>ডিফল্ট বিল রেট (৳/$)</label><input id="agDefaultRate" type="number" step=".01" min="1" value="125"></div><div class="field"><label>ডিফল্ট Meta/Tax VAT (%)</label><input id="agDefaultFee" type="number" step=".1" min="0" value="0"></div><div class="field"><label>মাসিক প্রফিট টার্গেট (৳)</label><input id="agMonthlyGoal" type="number" min="0" step="100" value="100000"></div><div class="field"><label>মাসিক বিলিং টার্গেট (৳)</label><input id="agMonthlyBillGoal" type="number" min="0" step="500" value="500000"></div><div class="field"><label>মাসিক ডলার স্পেন্ড টার্গেট ($)</label><input id="agMonthlyUsdGoal" type="number" min="0" step="10" value="4000"></div></div>
-              <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-                <div class="card-add-box" style="margin:0"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><strong style="font-size:12.5px">🖼️ এজেন্সি লোগো</strong><div style="display:flex;align-items:center;gap:6px"><img id="agLogoPreview" class="thumb-preview" alt="Logo"><button type="button" class="danger sm" id="removeAgLogoBtn" style="margin:0">সরান</button></div></div><div class="field"><label>গ্যালারি থেকে আপলোড</label><input id="agLogoFile" type="file" accept="image/*" style="padding:5px"></div><div class="field" style="margin:0"><label>অথবা লিংক</label><input id="agLogoUrl" type="url"></div></div>
-                <div class="card-add-box" style="margin:0"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><strong style="font-size:12.5px">📱 পেমেন্ট QR</strong><div style="display:flex;align-items:center;gap:6px"><img id="agQrPreview" class="thumb-preview" alt="QR"><button type="button" class="danger sm" id="removeAgQrBtn" style="margin:0">সরান</button></div></div><div class="field"><label>গ্যালারি থেকে আপলোড</label><input id="agQrFile" type="file" accept="image/*" style="padding:5px"></div><div class="field" style="margin:0"><label>অথবা লিংক</label><input id="agQrUrl" type="url"></div></div>
+              <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(215px,1fr))">
+                <div class="card-add-box" style="margin:0"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><strong style="font-size:12.5px">🖼️ এজেন্সি প্রোফাইল / লোগো</strong><div style="display:flex;align-items:center;gap:6px"><img id="agLogoPreview" class="thumb-preview" alt="Logo"><button type="button" class="secondary sm" style="margin:0" onclick="openImageCropModal('agLogo')">✂️ ক্রপ</button><button type="button" class="danger sm" id="removeAgLogoBtn" style="margin:0">সরান</button></div></div><div class="field"><label>গ্যালারি থেকে আপলোড</label><input id="agLogoFile" type="file" accept="image/*" style="padding:5px"></div><div class="field" style="margin:0"><label>অথবা লিংক</label><input id="agLogoUrl" type="url" placeholder="https://..."></div></div>
+                <div class="card-add-box" style="margin:0"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><strong style="font-size:12.5px">🌆 এজেন্সি কভার ফটো</strong><div style="display:flex;align-items:center;gap:6px"><img id="agCoverPreview" class="thumb-preview" alt="Cover"><button type="button" class="secondary sm" style="margin:0" onclick="openImageCropModal('agCover')">✂️ ক্রপ</button><button type="button" class="danger sm" id="removeAgCoverThumbBtn" style="margin:0">সরান</button></div></div><div class="field"><label>গ্যালারি থেকে আপলোড</label><input id="agCoverFile" type="file" accept="image/*" style="padding:5px"></div><div class="field" style="margin:0"><label>অথবা লিংক</label><input id="agCoverUrl" type="url" placeholder="https://..."></div></div>
+                <div class="card-add-box" style="margin:0"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><strong style="font-size:12.5px">📱 পেমেন্ট QR</strong><div style="display:flex;align-items:center;gap:6px"><img id="agQrPreview" class="thumb-preview" alt="QR"><button type="button" class="danger sm" id="removeAgQrBtn" style="margin:0">সরান</button></div></div><div class="field"><label>গ্যালারি থেকে আপলোড</label><input id="agQrFile" type="file" accept="image/*" style="padding:5px"></div><div class="field" style="margin:0"><label>অথবা লিংক</label><input id="agQrUrl" type="url" placeholder="https://..."></div></div>
               </div>
               <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px"><div class="field"><label>ইনভয়েস স্বাক্ষর</label><input id="agSignText"></div><div class="field"><label>ইনভয়েস শর্তাবলি</label><input id="agTermsText"></div></div>
               <div class="card-add-box" style="margin:10px 0">
@@ -3275,7 +3334,10 @@
                   <div class="field"><label>🎉 রিনিউ / বিশেষ অফার টেমপ্লেট</label><textarea id="agBcOfferTpl" rows="3" placeholder="খালি রাখলে ডিফল্ট ব্যবহার হবে ({name}, {rate})"></textarea></div>
                 </div>
               </details>
-              <button type="submit">এজেন্সি তথ্য সেভ</button>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <button type="submit">এজেন্সি তথ্য সেভ</button>
+                <button type="button" class="warn sm" style="margin:0" onclick="wipeWorkspaceToRecycleBin(this)">🧹 এই এজেন্সি রিসেট করুন (রিসাইকেল বিনে জমা)</button>
+              </div>
             </form>
           </div>
           <div id="usernamePanel" class="settings-panel"><h3>ইউজারনেম পরিবর্তন</h3><form id="usernameForm" autocomplete="off"><div class="field"><label>বর্তমান পাসওয়ার্ড</label><div class="password-container"><input id="userChangePass" name="ads_chg_u_pass" type="password" autocomplete="new-password" required readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('userChangePass', this)">👁</button></div></div><div class="field"><label>নতুন ইউজারনেম</label><input id="newUsername" name="ads_chg_u_name" autocomplete="off" required minlength="3" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"></div><button type="submit">সেভ</button></form><p id="usernameMsg" class="muted" style="margin-top:8px;font-weight:600;color:var(--brand)"></p></div>
@@ -3336,6 +3398,30 @@
                 </div>
               </div>
               <p id="sec2faMsg" class="muted" style="margin:8px 0 0;font-size:12px;font-weight:600;line-height:1.45"></p>
+            </div>
+            <div class="twofa-box" id="secDeleteSecretBox" style="margin-top:16px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+                <div>
+                  <strong style="font-size:14.5px">🔐 ডিলিট ও রিসেট সিক্রেট পাসওয়ার্ড (১টি পাসওয়ার্ডেই সব লক)</strong><br>
+                  <small class="muted" id="secDeletePinStatusText">যেকোনো রেকর্ড ডিলিট, বাল্ক ডিলিট বা এজেন্সি/সফটওয়্যার রিসেট করার আগে এই সিক্রেট পাসওয়ার্ড চাইবে</small>
+                </div>
+                <span id="secDeletePinBadge" class="badge-success">🔒 চালু আছে</span>
+              </div>
+              <label class="perm-item" style="margin-bottom:10px">
+                <input type="checkbox" id="secDeletePinEnabled" checked> যেকোনো কিছু ডিলিট বা রিসেট করার আগে সিক্রেট পাসওয়ার্ড চাইবে (সক্রিয় রাখুন)
+              </label>
+              <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-bottom:8px">
+                <div class="field" style="margin:0">
+                  <label>সিক্রেট ডিলিট ও রিসেট পাসওয়ার্ড (সংখ্যা বা অক্ষর, কমপক্ষে ৪ অক্ষর)</label>
+                  <div class="password-container">
+                    <input id="secDeleteSecretPin" name="ads_del_secret_pin" type="password" autocomplete="new-password" maxlength="32" placeholder="নতুন সিক্রেট পাসওয়ার্ড লিখুন (খালি রাখলে আগেরটি থাকবে)" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')">
+                    <button type="button" class="toggle-password" onclick="togglePasswordVisibility('secDeleteSecretPin', this)">👁</button>
+                  </div>
+                </div>
+                <button type="button" class="sm" style="margin:0;min-height:40px" onclick="saveDeleteSecretSettings(this)">🔐 সেভ করুন</button>
+              </div>
+              <label class="perm-item" style="font-size:12px;margin:0"><input type="checkbox" id="secClearDeleteSecretPin"> পুরোনো সিক্রেট পাসওয়ার্ড মুছে ফেলুন</label>
+              <p id="secDeletePinMsg" class="muted" style="margin:8px 0 0;font-size:12px;font-weight:600"></p>
             </div>
           </div>
           <div id="languagePanel" class="settings-panel"><h3>ভাষা সেটিংস</h3><div class="field"><label>ভাষা</label><select id="languageSelect"><option value="bn">বাংলা</option><option value="en">English</option></select></div><button type="button" id="applyLanguageBtn">পরিবর্তন করুন</button></div>
@@ -3758,9 +3844,10 @@
               <div class="field"><label>মিনিমাম বিলিং রেট (৳/$)</label><input id="condMinRate" type="number" min="0" step=".5" value="0"></div>
               <div class="field"><label>ডিফল্ট বকেয়া লিমিট (৳)</label><input id="condDueLimit" type="number" min="0" step="500" value="0"></div>
               <div class="field"><label>অটো আইডল লক (মিনিট)</label><select id="condIdleMinutes"><option value="0">বন্ধ (Off)</option><option value="5">৫ মিনিট</option><option value="15">১৫ মিনিট</option><option value="30">৩০ মিনিট</option><option value="60">৬০ মিনিট</option></select></div>
-              <div class="field"><label>মাস্টার সিকিউরিটি PIN (ডিলিটের আগে চাইবে)</label><input id="condMasterPin" type="password" autocomplete="new-password" maxlength="16" placeholder="নতুন PIN লিখুন (খালি রাখলে আগেরটি থাকবে)" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><small id="condMasterPinStatus" class="muted" style="display:block;margin-top:3px"></small><label class="perm-item" style="margin-top:4px;font-size:11.5px"><input type="checkbox" id="condClearMasterPin"> মাস্টার PIN বন্ধ / মুছুন</label></div>
+              <div class="field"><label>মাস্টার সিক্রেট পাসওয়ার্ড / PIN (সব ডিলিট ও রিসেটে চাইবে)</label><div class="password-container"><input id="condMasterPin" type="password" autocomplete="new-password" maxlength="32" placeholder="সিক্রেট পাসওয়ার্ড লিখুন (খালি রাখলে আগেরটি থাকবে)" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('condMasterPin', this)">👁</button></div><small id="condMasterPinStatus" class="muted" style="display:block;margin-top:3px"></small><label class="perm-item" style="margin-top:4px;font-size:11.5px"><input type="checkbox" id="condClearMasterPin"> সিক্রেট পাসওয়ার্ড মুছুন</label></div>
             </div>
             <div class="perm-grid" style="margin-bottom:14px">
+              <label class="perm-item"><input type="checkbox" id="condRequireDeletePin" checked> 🔐 ডিলিট বা রিসেট করার আগে সিক্রেট পাসওয়ার্ড / PIN চাইবে (চালু রাখুন)</label>
               <label class="perm-item"><input type="checkbox" id="cond24hLock"> ২৪ ঘণ্টার পর Staff পুরোনো কাজ/পেমেন্ট এডিট করতে পারবে না</label>
               <label class="perm-item"><input type="checkbox" id="condBlockLoss"> লসে Staff কাজ সেভ করতে পারবে না</label>
               <label class="perm-item"><input type="checkbox" id="condRequireApproval"> Staff পেমেন্ট/খরচ দিলে Admin অ্যাপ্রুভাল লাগবে</label>
@@ -3828,7 +3915,69 @@
         <div id="adminRoleMatrixGrid" class="role-cap-grid"></div>
         <div class="card-add-box" id="adminTeamSummaryBox"></div>
       </div>
-      <div id="adminTrashSubPanel" style="display:none"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h3 style="margin:0">🗑️ রিসাইকেল বিন</h3><button type="button" class="danger sm" onclick="emptyTrash()">খালি করুন</button></div><div class="tablewrap" style="max-height:450px"><table><thead><tr><th>ধরণ</th><th>বিবরণ</th><th>সময় ও ব্যক্তি</th><th>অ্যাকশন</th></tr></thead><tbody id="trashRows"></tbody></table></div></div>
+      <div id="adminTrashSubPanel" style="display:none">
+        <div class="card-add-box" style="margin-bottom:16px;border:1px solid rgba(220,38,38,.28);background:linear-gradient(135deg,rgba(220,38,38,.05),rgba(245,158,11,.04))">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+            <div>
+              <h3 style="margin:0;color:#dc2626">🧹 ফুল সফটওয়্যার ডিলিট ও রিসাইকেল বিন কন্ট্রোল</h3>
+              <small class="muted">এক ক্লিকে পুরো সফটওয়্যারের সকল ডেটা (কাস্টমার, কাজ, পেমেন্ট, কার্ড, ইউজার, পোস্ট, সেটিংস) রিসেট করে রিসাইকেল বিনে জমা রাখুন — প্রয়োজন হলে ১ ক্লিকেই সম্পূর্ণ ফেরত আনতে পারবেন।</small>
+            </div>
+            <button type="button" class="secondary sm" style="margin:0" onclick="loadPlatformTrash(true)">🔄 রিফ্রেশ</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <input id="platformTrashLabelInput" type="text" placeholder="ঐচ্ছিক নাম/নোট লিখুন (যেমন: নতুন শুরু / মাসিক রিসেট)..." style="flex:1;min-width:210px;margin:0">
+            <button type="button" class="danger sm" style="margin:0" onclick="wipeFullSoftwareToRecycleBin(this)">🗑️ ফুল সফটওয়্যার ডিলিট (রিসাইকেল বিনে জমা)</button>
+            <button type="button" class="warn sm" style="margin:0" onclick="wipeWorkspaceToRecycleBin(this)">💼 শুধু নিজের কাজের ডেটা রিসাইকেল বিনে পাঠান</button>
+          </div>
+        </div>
+        <div class="card-add-box superadmin-only" style="margin-bottom:16px;border:1px solid rgba(217,119,6,.32);background:linear-gradient(135deg,rgba(245,158,11,.06),rgba(49,87,232,.04))">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+            <div>
+              <h3 style="margin:0;color:#b45309">🏢 একক এজেন্সি রিসেট (একটা একটা করে এজেন্সি রিসেট)</h3>
+              <small class="muted">অন্য সব এজেন্সি ও লগইন অ্যাকাউন্ট ঠিক রেখে যেকোনো একটি নির্দিষ্ট এজেন্সি রিসেট করুন — আগের সকল ডেটা রিসাইকেল বিনে জমা থাকবে ও ১ ক্লিকেই ফেরত আনতে পারবেন।</small>
+            </div>
+            <button type="button" class="secondary sm" style="margin:0" onclick="populateSingleAgencyResetSelect()">🔄 তালিকা রিফ্রেশ</button>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-bottom:8px">
+            <div class="field" style="margin:0">
+              <label>কোন এজেন্সি রিসেট করবেন?</label>
+              <select id="saSingleAgencySelect"></select>
+            </div>
+            <div class="field" style="margin:0">
+              <label>রিসাইকেল বিন নোট (ঐচ্ছিক)</label>
+              <input id="saSingleAgencyResetLabel" type="text" placeholder="যেমন: ক্লায়েন্টের মাসিক ক্লিন রিসেট">
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <label class="perm-item" style="margin:0"><input type="checkbox" id="saSingleAgencyResetBranding"> এজেন্সির নাম, লোগো ও কভার ছবিও রিসেট করুন (না দিলে শুধু হিসাব/ক্লায়েন্ট ডেটা রিসেট হবে)</label>
+            <button type="button" class="warn sm" style="margin:0" onclick="resetSingleAgencyToRecycleBin(null, this)">🏢 নির্বাচিত এজেন্সি রিসেট করুন (রিসাইকেল বিনে জমা)</button>
+          </div>
+        </div>
+        <div class="card-add-box" style="margin-bottom:16px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
+            <div>
+              <h3 style="margin:0">📦 ফুল সফটওয়্যার ও ওয়ার্কস্পেস রিসাইকেল বিন (১-ক্লিক রিস্টোর)</h3>
+              <small class="muted">ডিলিট করা পুরো সফটওয়্যার বা ওয়ার্কস্পেসের ব্যাকআপ এখান থেকে যেকোনো সময় ফেরত আনুন</small>
+            </div>
+          </div>
+          <div class="tablewrap" style="max-height:280px;margin:0">
+            <table>
+              <thead><tr><th>ধরণ</th><th>নাম ও সারসংক্ষেপ</th><th>সময় ও ডিলিটকারী</th><th>অ্যাকশন</th></tr></thead>
+              <tbody id="platformTrashRows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <h3 style="margin:0">🗑️ একক রেকর্ড রিসাইকেল বিন (কাস্টমার / কাজ / পেমেন্ট / খরচ)</h3>
+          <button type="button" class="danger sm" onclick="emptyTrash()">খালি করুন</button>
+        </div>
+        <div class="tablewrap" style="max-height:420px">
+          <table>
+            <thead><tr><th>ধরণ</th><th>বিবরণ</th><th>সময় ও ব্যক্তি</th><th>অ্যাকশন</th></tr></thead>
+            <tbody id="trashRows"></tbody>
+          </table>
+        </div>
+      </div>
       <div id="adminCloudSubPanel" style="display:none">
         <div class="card-add-box">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
@@ -4242,7 +4391,7 @@ document.addEventListener('click', function(e) {
   if (btn) window.openVideoStudio(e);
 }, true);
 </script>
-<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-86';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-86';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-86" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-86';document.body.appendChild(_s);}"></script>
+<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-91';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-91';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
+<script src="./app.js?v=82-91" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-91';document.body.appendChild(_s);}"></script>
 </body>
 </html>
