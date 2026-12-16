@@ -6479,6 +6479,29 @@ if ($('removeAgLogoBtn')) $('removeAgLogoBtn').onclick = removeAgencyLogoHandler
 if ($('removeAgHeroLogoBtn')) $('removeAgHeroLogoBtn').onclick = removeAgencyLogoHandler;
 if ($('removeAgCoverBtn')) $('removeAgCoverBtn').onclick = removeAgencyCoverHandler;
 if ($('removeAgCoverThumbBtn')) $('removeAgCoverThumbBtn').onclick = removeAgencyCoverHandler;
+window.autoGeneratePaymentQr = () => {
+  const bk = $('agBkash')?.value.trim() || '';
+  const ng = $('agNagad')?.value.trim() || '';
+  const rk = $('agRocket')?.value.trim() || '';
+  const ph = $('agPhone')?.value.trim() || '';
+  const name = $('agName')?.value.trim() || 'Ads Agency';
+  if (!bk && !ng && !rk && !ph) {
+    toast(L('আগে অন্তত একটি bKash, Nagad বা মোবাইল নম্বর লিখুন!', 'Enter at least one bKash, Nagad or mobile number first!'), 'warn');
+    return;
+  }
+  const parts = [
+    `Agency: ${name}`,
+    bk ? `bKash: ${bk}` : '',
+    ng ? `Nagad: ${ng}` : '',
+    rk ? `Rocket: ${rk}` : '',
+    ph ? `Phone: ${ph}` : ''
+  ].filter(Boolean).join('\n');
+  const qrApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(parts)}`;
+  pendingAgQrData = qrApiUrl;
+  if ($('agQrUrl')) $('agQrUrl').value = '';
+  updateAgencyThumbs(pendingAgLogoData, pendingAgQrData, pendingAgCoverData);
+  toast(L('✅ পেমেন্ট নম্বর থেকে অটো QR কোড তৈরি হয়েছে! নিচে সেভ করুন।', '✅ Auto-generated QR code from payment numbers! Click Save below.'));
+};
 if ($('removeAgQrBtn')) $('removeAgQrBtn').onclick = () => { if (isDemoMode()) { promptDemoAccountSignup(); return; } pendingAgQrData = ''; if ($('agQrUrl')) $('agQrUrl').value = ''; db.agency.qrUrl = ''; save(); applyAgencyBranding(); toast(L('QR সরানো হয়েছে', 'QR removed'), 'warn'); };
 if ($('agLogoUrl')) $('agLogoUrl').oninput = e => updateAgencyThumbs(e.target.value.trim() || pendingAgLogoData, $('agQrUrl')?.value.trim() || pendingAgQrData, $('agCoverUrl')?.value.trim() || pendingAgCoverData);
 if ($('agCoverUrl')) $('agCoverUrl').oninput = e => updateAgencyThumbs($('agLogoUrl')?.value.trim() || pendingAgLogoData, $('agQrUrl')?.value.trim() || pendingAgQrData, e.target.value.trim() || pendingAgCoverData);

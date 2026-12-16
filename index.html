@@ -10,7 +10,7 @@
 <meta property="og:title" content="Ads হিসাব ম্যানেজার Pro">
 <meta property="og:description" content="Manage Meta, Google, YouTube & TikTok Ads clients, USD cards, billing, P&L, and 1-click WhatsApp broadcasts.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="./style.css?v=82-91" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-91';}">
+<link rel="stylesheet" href="./style.css?v=82-92" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-92';}">
 <script>if(location.protocol!=='file:'){var _m=document.createElement('link');_m.rel='manifest';_m.href='./manifest.json';document.head.appendChild(_m);}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%233157e8'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial' font-size='24' font-weight='bold'%3EAds%3C/text%3E%3C/svg%3E">
 <style>
@@ -3289,7 +3289,7 @@
               <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(215px,1fr))">
                 <div class="card-add-box" style="margin:0"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><strong style="font-size:12.5px">🖼️ এজেন্সি প্রোফাইল / লোগো</strong><div style="display:flex;align-items:center;gap:6px"><img id="agLogoPreview" class="thumb-preview" alt="Logo"><button type="button" class="secondary sm" style="margin:0" onclick="openImageCropModal('agLogo')">✂️ ক্রপ</button><button type="button" class="danger sm" id="removeAgLogoBtn" style="margin:0">সরান</button></div></div><div class="field"><label>গ্যালারি থেকে আপলোড</label><input id="agLogoFile" type="file" accept="image/*" style="padding:5px"></div><div class="field" style="margin:0"><label>অথবা লিংক</label><input id="agLogoUrl" type="url" placeholder="https://..."></div></div>
                 <div class="card-add-box" style="margin:0"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><strong style="font-size:12.5px">🌆 এজেন্সি কভার ফটো</strong><div style="display:flex;align-items:center;gap:6px"><img id="agCoverPreview" class="thumb-preview" alt="Cover"><button type="button" class="secondary sm" style="margin:0" onclick="openImageCropModal('agCover')">✂️ ক্রপ</button><button type="button" class="danger sm" id="removeAgCoverThumbBtn" style="margin:0">সরান</button></div></div><div class="field"><label>গ্যালারি থেকে আপলোড</label><input id="agCoverFile" type="file" accept="image/*" style="padding:5px"></div><div class="field" style="margin:0"><label>অথবা লিংক</label><input id="agCoverUrl" type="url" placeholder="https://..."></div></div>
-                <div class="card-add-box" style="margin:0"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><strong style="font-size:12.5px">📱 পেমেন্ট QR</strong><div style="display:flex;align-items:center;gap:6px"><img id="agQrPreview" class="thumb-preview" alt="QR"><button type="button" class="danger sm" id="removeAgQrBtn" style="margin:0">সরান</button></div></div><div class="field"><label>গ্যালারি থেকে আপলোড</label><input id="agQrFile" type="file" accept="image/*" style="padding:5px"></div><div class="field" style="margin:0"><label>অথবা লিংক</label><input id="agQrUrl" type="url" placeholder="https://..."></div></div>
+                <div class="card-add-box" style="margin:0"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><strong style="font-size:12.5px">📱 পেমেন্ট QR</strong><div style="display:flex;align-items:center;gap:6px"><img id="agQrPreview" class="thumb-preview" alt="QR"><button type="button" class="sm" style="margin:0;background:#059669;color:#fff;padding:3px 8px;font-size:11px" onclick="autoGeneratePaymentQr()" title="নম্বর থেকে অটো QR তৈরি করুন">⚡ অটো QR</button><button type="button" class="danger sm" id="removeAgQrBtn" style="margin:0">সরান</button></div></div><div class="field"><label>গ্যালারি থেকে আপলোড</label><input id="agQrFile" type="file" accept="image/*" style="padding:5px"></div><div class="field" style="margin:0"><label>অথবা লিংক</label><input id="agQrUrl" type="url" placeholder="https://..."></div></div>
               </div>
               <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px"><div class="field"><label>ইনভয়েস স্বাক্ষর</label><input id="agSignText"></div><div class="field"><label>ইনভয়েস শর্তাবলি</label><input id="agTermsText"></div></div>
               <div class="card-add-box" style="margin:10px 0">
@@ -3945,7 +3945,7 @@
             </div>
             <div class="field" style="margin:0">
               <label>রিসাইকেল বিন নোট (ঐচ্ছিক)</label>
-              <input id="saSingleAgencyResetLabel" type="text" placeholder="যেমন: ক্লায়েন্টের মাসিক ক্লিন রিসেট">
+              <input id="saSingleAgencyResetLabel" type="text" placeholder="যেমন: মাসিক হিসাব রিসেট বা নতুন শুরু">
             </div>
           </div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
