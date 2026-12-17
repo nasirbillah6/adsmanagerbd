@@ -312,40 +312,113 @@ function hashPass(str) {
 }
 function checkPass(input, stored) { return stored ? (String(stored).startsWith('h1_') ? hashPass(input) === stored : input === stored) : false; }
 
+const USER_DEL_SECRET_PREFIX = 'ads_hisab_del_secret_v1_';
+let demoDeleteSecret = { pin: '', enabled: true };
+function readUserDeleteSecret(accId) {
+  const id = String(accId || '').trim();
+  if (!id || id === 'demo-guest' || id === 'legacy-super-admin') return null;
+  try {
+    const raw = localStorage.getItem(USER_DEL_SECRET_PREFIX + id);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (e) { return null; }
+}
+function writeUserDeleteSecret(accId, payload) {
+  const id = String(accId || '').trim();
+  if (!id || id === 'demo-guest' || id === 'legacy-super-admin') return;
+  try {
+    localStorage.setItem(USER_DEL_SECRET_PREFIX + id, JSON.stringify({
+      pin: String(payload?.pin || '').trim(),
+      enabled: payload?.enabled !== false,
+      updatedAt: Date.now()
+    }));
+  } catch (e) {}
+}
 function readSuperAdminMeta() { try { return JSON.parse(localStorage.getItem(SUPERADMIN_META_KEY) || '{}'); } catch (e) { return {}; } }
 function writeSuperAdminMeta(m) { try { localStorage.setItem(SUPERADMIN_META_KEY, JSON.stringify(m)); } catch (e) {} }
-function getRules() { return { enable24hLock: false, minBillRate: 0, blockLoss: false, defaultDueLimit: 0, requireApproval: false, makerChecker: false, hiddenTabsByRole: {}, blockStaffExport: false, maintenanceMode: false, idleLockMinutes: 0, requireDeletePin: true, masterPin: '', signupPolicy: 'trial7', ...(readSuperAdminMeta().conditions || {}) }; }
-function getDeleteSecretGuardState() {
-  const rules = getRules();
-  const globalEnabled = rules.requireDeletePin !== false;
-  const globalPin = String(rules.masterPin || '').trim();
-  const isMasterScope = !activeAccount || isRealSuperAdmin() || (!activeAccount.ownerAccountId && (activeAccount.role === 'admin' || activeAccount.role === 'staff'));
-  if (isMasterScope) {
-    return { enabled: globalEnabled, pin: globalPin, scope: 'global', canConfigure: isSuperAdmin() };
+function getRules() {
+  const cond = { ...(readSuperAdminMeta().conditions || {}) };
+  if (!isSuperAdmin()) {
+    delete cond.masterPin;
+    delete cond.requireDeletePin;
   }
-  const agPin = String(db?.agency?.deleteSecretPin || '').trim();
-  const agHasToggle = db?.agency && db.agency.requireDeletePin !== undefined;
-  const enabled = agHasToggle ? Boolean(db.agency.requireDeletePin) : globalEnabled;
+  return { enable24hLock: false, minBillRate: 0, blockLoss: false, defaultDueLimit: 0, requireApproval: false, makerChecker: false, hiddenTabsByRole: {}, blockStaffExport: false, maintenanceMode: false, idleLockMinutes: 0, requireDeletePin: true, masterPin: '', signupPolicy: 'trial7', ...cond };
+}
+function getDeleteSecretGuardState() {
+  if (isDemoMode()) {
+    return {
+      enabled: demoDeleteSecret.enabled !== false,
+      pin: String(demoDeleteSecret.pin || '').trim(),
+      scope: 'demo',
+      canConfigure: true
+    };
+  }
+  if (!activeAccount) {
+    return { enabled: true, pin: '', scope: 'none', canConfigure: false };
+  }
+  if (isSuperAdmin()) {
+    const cond = readSuperAdminMeta().conditions || {};
+    return {
+      enabled: cond.requireDeletePin !== false,
+      pin: String(cond.masterPin || '').trim(),
+      scope: 'superadmin',
+      canConfigure: true
+    };
+  }
+  const own = readUserDeleteSecret(activeAccount.id);
+  if (own) {
+    return {
+      enabled: own.enabled !== false,
+      pin: String(own.pin || '').trim(),
+      scope: 'user',
+      canConfigure: true
+    };
+  }
+  const isOwnerUser = !activeAccount.ownerAccountId && activeAccount.role === 'user';
+  const legacyAgPin = isOwnerUser ? String(db?.agency?.deleteSecretPin || '').trim() : '';
+  const legacyAgEnabled = (isOwnerUser && db?.agency && db.agency.requireDeletePin !== undefined)
+    ? Boolean(db.agency.requireDeletePin)
+    : true;
   return {
-    enabled,
-    pin: agPin || globalPin,
-    scope: 'agency',
-    canConfigure: !isStaff()
+    enabled: legacyAgEnabled,
+    pin: legacyAgPin,
+    scope: 'user',
+    canConfigure: true
   };
 }
-function persistNewDeleteSecretPin(newPin, enabled = true) {
+function syncOwnDeleteSecretToServer(pin, enabled) {
+  if (isDemoMode() || !serverAuthToken || !activeAccount || !navigator.onLine) return;
+  const clean = String(pin || '').trim();
+  serverFetch('/api/account/delete-secret', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      enabled: Boolean(enabled),
+      pin: clean,
+      clearPin: !clean
+    })
+  }).catch(() => {});
+}
+function persistNewDeleteSecretPin(newPin, enabled = true, opts = {}) {
   const clean = String(newPin || '').trim();
-  const guard = getDeleteSecretGuardState();
-  if (guard.scope === 'global' || isSuperAdmin()) {
+  const nextEnabled = Boolean(enabled);
+  if (isDemoMode()) {
+    demoDeleteSecret = { pin: clean, enabled: nextEnabled };
+  } else if (isSuperAdmin()) {
     const meta = readSuperAdminMeta();
-    meta.conditions = { ...(meta.conditions || {}), requireDeletePin: enabled, masterPin: clean };
+    meta.conditions = { ...(meta.conditions || {}), requireDeletePin: nextEnabled, masterPin: clean };
     writeSuperAdminMeta(meta);
+    if (!opts.skipServer) syncOwnDeleteSecretToServer(clean, nextEnabled);
     triggerAccountCloudSync();
-  } else {
-    if (!db.agency || typeof db.agency !== 'object') db.agency = {};
-    db.agency.deleteSecretPin = clean;
-    db.agency.requireDeletePin = enabled;
-    save();
+  } else if (activeAccount?.id) {
+    writeUserDeleteSecret(activeAccount.id, { pin: clean, enabled: nextEnabled });
+    if (!activeAccount.ownerAccountId && db?.agency && ('deleteSecretPin' in db.agency || 'requireDeletePin' in db.agency)) {
+      delete db.agency.deleteSecretPin;
+      delete db.agency.requireDeletePin;
+      save();
+    }
+    if (!opts.skipServer) syncOwnDeleteSecretToServer(clean, nextEnabled);
   }
   if (typeof refreshDeleteSecretUi === 'function') refreshDeleteSecretUi();
 }
@@ -353,7 +426,8 @@ window.refreshDeleteSecretUi = function() {
   const box = $('secDeleteSecretBox');
   const guard = getDeleteSecretGuardState();
   if (box) {
-    box.style.display = (activeAccount && !isStaff()) ? 'block' : 'none';
+    box.style.display = activeAccount ? 'block' : 'none';
+    const who = activeAccount ? `@${activeAccount.username || activeAccount.name || 'user'}` : '';
     if ($('secDeletePinBadge')) {
       $('secDeletePinBadge').className = guard.enabled ? (guard.pin ? 'badge-success' : 'badge-warn') : 'badge-danger';
       $('secDeletePinBadge').textContent = !guard.enabled
@@ -362,10 +436,10 @@ window.refreshDeleteSecretUi = function() {
     }
     if ($('secDeletePinStatusText')) {
       $('secDeletePinStatusText').textContent = !guard.enabled
-        ? L('ডিলিট ও রিসেট পাসওয়ার্ড লক বর্তমানে বন্ধ আছে', 'Delete & reset secret password lock is currently OFF')
+        ? L(`ডিলিট ও রিসেট পাসওয়ার্ড লক বর্তমানে বন্ধ আছে (${who} — শুধু আপনার অ্যাকাউন্ট)`, `Delete & reset secret password lock is OFF (${who} — your account only)`)
         : (guard.pin
-          ? L('সক্রিয় আছে — যেকোনো ডিলিট বা রিসেট করার আগে এই সিক্রেট পাসওয়ার্ডটি চাইবে', 'Active — this secret password is required before any delete or reset')
-          : L('লক চালু আছে — আপনার পছন্দের সিক্রেট পাসওয়ার্ডটি নিচে লিখে সেভ করুন', 'Lock is ON — enter and save your secret password below'));
+          ? L(`সক্রিয় আছে (${who}) — শুধু আপনার নিজের ডিলিট/রিসেটে এই সিক্রেট পাসওয়ার্ড চাইবে (অন্যদের সাথে মিশবে না)`, `Active (${who}) — strictly isolated to your own deletes/resets`)
+          : L(`লক চালু আছে (${who}) — শুধু আপনার অ্যাকাউন্টের জন্য নিচে একটি সিক্রেট পাসওয়ার্ড সেভ করুন`, `Lock is ON (${who}) — set your own separate secret password below`));
     }
     if ($('secDeletePinEnabled') && document.activeElement !== $('secDeletePinEnabled')) {
       $('secDeletePinEnabled').checked = guard.enabled;
@@ -379,7 +453,7 @@ window.refreshDeleteSecretUi = function() {
 };
 window.saveDeleteSecretSettings = async function(btnEl) {
   if (isDemoMode()) { promptDemoAccountSignup(L('সিক্রেট পাসওয়ার্ড সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to save a secret password!')); return; }
-  if (isStaff()) return toast(L('শুধু অ্যাডমিন বা এজেন্সি মালিক এটি পরিবর্তন করতে পারবেন!', 'Only Admin or Agency Owner can update this!'), 'error');
+  if (!activeAccount) return toast(L('আগে লগইন করুন!', 'Please sign in first!'), 'error');
   const guard = getDeleteSecretGuardState();
   const nextEnabled = Boolean($('secDeletePinEnabled')?.checked);
   const clearOld = Boolean($('secClearDeleteSecretPin')?.checked);
@@ -390,7 +464,7 @@ window.saveDeleteSecretSettings = async function(btnEl) {
     return toast(L('কমপক্ষে ৪ অক্ষরের সিক্রেট পাসওয়ার্ড দিন!', 'Enter at least 4 characters!'), 'error');
   }
   if (guard.pin && (clearOld || newPin || nextEnabled !== guard.enabled)) {
-    const ok = await requireMasterPin(L('সিক্রেট পাসওয়ার্ড পরিবর্তন', 'Update Secret Password'));
+    const ok = await requireMasterPin(L('আপনার সিক্রেট পাসওয়ার্ড পরিবর্তন', 'Update Your Secret Password'));
     if (!ok) return;
   }
   const resolvedPin = clearOld ? '' : (newPin || guard.pin || '');
@@ -399,9 +473,9 @@ window.saveDeleteSecretSettings = async function(btnEl) {
   if ($('secClearDeleteSecretPin')) $('secClearDeleteSecretPin').checked = false;
   if (typeof renderAdminPanel === 'function' && isSuperAdmin()) renderAdminPanel();
   if (msgEl) msgEl.textContent = nextEnabled
-    ? (resolvedPin ? L('✅ সিক্রেট ডিলিট/রিসেট পাসওয়ার্ড সেভ ও চালু করা হয়েছে!', '✅ Secret delete/reset password saved & active!') : L('✅ ডিলিট/রিসেট লক চালু আছে (প্রথমবার ডিলিট করলেই পাসওয়ার্ড সেট করতে পারবেন)', '✅ Lock enabled (you can set password on first delete)'))
-    : L('🔓 ডিলিট/রিসেট পাসওয়ার্ড লক বন্ধ করা হয়েছে।', '🔓 Delete/reset password lock turned off.');
-  toast(L('✅ ডিলিট ও রিসেট সিকিউরিটি সেটিংস সেভ হয়েছে!', '✅ Delete & reset security settings saved!'));
+    ? (resolvedPin ? L('✅ আপনার নিজস্ব সিক্রেট ডিলিট/রিসেট পাসওয়ার্ড সেভ ও চালু হয়েছে!', '✅ Your personal secret delete/reset password is saved & active!') : L('✅ ডিলিট/রিসেট লক চালু আছে (প্রথমবার ডিলিট করলেই পাসওয়ার্ড সেট করতে পারবেন)', '✅ Lock enabled (you can set password on first delete)'))
+    : L('🔓 আপনার ডিলিট/রিসেট পাসওয়ার্ড লক বন্ধ করা হয়েছে।', '🔓 Your delete/reset password lock turned off.');
+  toast(L('✅ আপনার নিজস্ব সিক্রেট পাসওয়ার্ড সেটিংস সেভ হয়েছে!', '✅ Your personal secret password settings saved!'));
   if (btnEl && typeof btnEl.blur === 'function') btnEl.blur();
 };
 function askConfirm(message, title) {
@@ -1378,12 +1452,22 @@ async function serverFetch(url, opts = {}) {
 async function pushServerWorkspace() {
   if (isDemoMode() || !serverAuthToken || !activeAccount || !navigator.onLine) return false;
   try {
+    const safeRules = (() => {
+      const r = { ...(readSuperAdminMeta().conditions || {}) };
+      delete r.masterPin;
+      delete r.requireDeletePin;
+      delete r.deleteSecretPin;
+      return r;
+    })();
+    const pushDb = db?.agency && ('deleteSecretPin' in db.agency || 'requireDeletePin' in db.agency)
+      ? { ...db, agency: (() => { const a = { ...db.agency }; delete a.deleteSecretPin; delete a.requireDeletePin; return a; })() }
+      : db;
     const res = await serverFetch('/api/workspace', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        db,
-        globalRules: isSuperAdmin() ? getRules() : undefined,
+        db: pushDb,
+        globalRules: isSuperAdmin() ? safeRules : undefined,
         superAdminMeta: isSuperAdmin() ? readSuperAdminMeta() : undefined
       })
     });
@@ -1419,10 +1503,26 @@ async function pullServerWorkspace() {
     if (data.subscriptionConfig) writeSubscriptionConfig(data.subscriptionConfig);
     if (Array.isArray(data.subscriptionRequests)) writeSubscriptionRequests(data.subscriptionRequests);
     if (data.globalRules && typeof data.globalRules === 'object') {
+      const safeIncoming = { ...data.globalRules };
+      delete safeIncoming.masterPin;
+      delete safeIncoming.requireDeletePin;
+      delete safeIncoming.deleteSecretPin;
       const meta = readSuperAdminMeta();
-      meta.conditions = { ...(meta.conditions || {}), ...data.globalRules };
+      const nextCond = { ...(meta.conditions || {}), ...safeIncoming };
+      if (!isSuperAdmin()) {
+        delete nextCond.masterPin;
+        delete nextCond.requireDeletePin;
+      }
+      meta.conditions = nextCond;
       writeSuperAdminMeta(meta);
       applyGlobalNotice();
+    } else if (!isSuperAdmin()) {
+      const meta = readSuperAdminMeta();
+      if (meta.conditions && ('masterPin' in meta.conditions || 'requireDeletePin' in meta.conditions)) {
+        delete meta.conditions.masterPin;
+        delete meta.conditions.requireDeletePin;
+        writeSuperAdminMeta(meta);
+      }
     }
     if (Array.isArray(data.accounts) && data.accounts.length && isAdminOrSuper()) {
       const localAccs = readLocalAccounts();
@@ -1459,6 +1559,37 @@ async function pullServerWorkspace() {
       try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {}
       applyAgencyBranding();
       render();
+    }
+    if (data.selfDeleteSecret && typeof data.selfDeleteSecret === 'object' && activeAccount) {
+      const srvPin = String(data.selfDeleteSecret.pin || '').trim();
+      const srvEnabled = data.selfDeleteSecret.enabled !== false;
+      if (isSuperAdmin() && data.selfDeleteSecret.scope === 'superadmin') {
+        const meta = readSuperAdminMeta();
+        const localSaPin = String(meta.conditions?.masterPin || '').trim();
+        if (srvPin) {
+          meta.conditions = { ...(meta.conditions || {}), masterPin: srvPin, requireDeletePin: srvEnabled };
+          writeSuperAdminMeta(meta);
+        } else if (localSaPin) {
+          syncOwnDeleteSecretToServer(localSaPin, meta.conditions?.requireDeletePin !== false);
+        } else {
+          meta.conditions = { ...(meta.conditions || {}), requireDeletePin: srvEnabled };
+          writeSuperAdminMeta(meta);
+        }
+      } else if (!isSuperAdmin() && !realSuperAdmin && data.selfDeleteSecret.scope === 'user') {
+        const existingLocal = readUserDeleteSecret(activeAccount.id);
+        const isOwnerUser = !activeAccount.ownerAccountId && activeAccount.role === 'user';
+        const legacyLocalPin = (!existingLocal && isOwnerUser) ? String(db?.agency?.deleteSecretPin || '').trim() : '';
+        const localPin = String(existingLocal?.pin || legacyLocalPin || '').trim();
+        if (srvPin) {
+          writeUserDeleteSecret(activeAccount.id, { pin: srvPin, enabled: srvEnabled });
+        } else if (localPin) {
+          const localEnabled = existingLocal ? existingLocal.enabled !== false : (db?.agency?.requireDeletePin !== undefined ? Boolean(db.agency.requireDeletePin) : true);
+          writeUserDeleteSecret(activeAccount.id, { pin: localPin, enabled: localEnabled });
+          syncOwnDeleteSecretToServer(localPin, localEnabled);
+        } else {
+          writeUserDeleteSecret(activeAccount.id, { pin: '', enabled: srvEnabled });
+        }
+      }
     }
     updateHeaderAndProfile();
     updateNotifications();
@@ -5522,6 +5653,7 @@ window.promptDemoAccountSignup = reasonMsg => {
 window.enterDemoMode = () => {
   serverAuthToken = '';
   pendingExpiredSubCreds = null;
+  demoDeleteSecret = { pin: '', enabled: true };
   const demoAcc = {
     id: 'demo-guest',
     username: 'demo',
@@ -5632,12 +5764,14 @@ function enterLoggedInUI(account, skipLog = false) {
   if (typeof checkMyWarnings === 'function') checkMyWarnings();
   if (typeof checkPendingAnnouncements === 'function') setTimeout(() => checkPendingAnnouncements(), 900);
   if (typeof refreshMySecurity2faUi === 'function') refreshMySecurity2faUi();
+  if (typeof refreshDeleteSecretUi === 'function') refreshDeleteSecretUi();
   if (typeof refreshContactVerifyUi === 'function') refreshContactVerifyUi();
   if (typeof loadMySaasReferrals === 'function') loadMySaasReferrals();
 }
 window.performLocalLogout = reasonMsg => {
   if (isDemoMode() && !reasonMsg) { exitDemoToAuth('register'); return; }
   serverAuthToken = '';
+  demoDeleteSecret = { pin: '', enabled: true };
   pendingExpiredSubCreds = null;
   fetch('/api/auth/logout', { method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-App-Lang': isEn() ? 'en' : 'bn' }, credentials: 'same-origin' }).catch(() => {});
   if (typeof disconnectTeamRoomSocket === 'function') disconnectTeamRoomSocket();
@@ -12950,6 +13084,7 @@ if ($('saveRulesForm')) $('saveRulesForm').onsubmit = e => {
     signupPolicy: $('condSignupPolicy')?.value || 'open'
   };
   writeSuperAdminMeta(meta);
+  syncOwnDeleteSecretToServer(resolvedPin, requireDeletePin);
   if ($('condMasterPin')) { $('condMasterPin').value = ''; rearmNoAutofill($('condMasterPin')); }
   if ($('condClearMasterPin')) $('condClearMasterPin').checked = false;
   if (typeof refreshDeleteSecretUi === 'function') refreshDeleteSecretUi();
@@ -12966,6 +13101,7 @@ window.impersonateUser = id => {
   if ($('impersonateBanner')) $('impersonateBanner').style.display = 'flex';
   if ($('impersonateName')) $('impersonateName').textContent = `${a.name} (@${a.username} · ${a.role})`;
   updateHeaderAndProfile(); goToSection('dash');
+  if (typeof refreshDeleteSecretUi === 'function') refreshDeleteSecretUi();
   if (canManageAgencyTeam() && typeof loadAgencySubAccounts === 'function') loadAgencySubAccounts(false);
   if (typeof syncTeamRoomHello === 'function') syncTeamRoomHello();
   if (typeof checkMyWarnings === 'function') checkMyWarnings();
@@ -12977,6 +13113,7 @@ if ($('exitImpersonateBtn')) $('exitImpersonateBtn').onclick = () => {
   if ($('adminTab')) $('adminTab').style.display = 'none';
   applyPermissionClasses(); activateAccountData(activeAccount);
   updateHeaderAndProfile();
+  if (typeof refreshDeleteSecretUi === 'function') refreshDeleteSecretUi();
   if (typeof setSaWorkspaceMode === 'function') { saActivePlatformSubTab = 'overview'; setSaWorkspaceMode('platform', true); }
   else { goToSection('adminPanel'); switchAdminSubTab('overview'); }
   if (canManageAgencyTeam() && typeof loadAgencySubAccounts === 'function') loadAgencySubAccounts(false);
@@ -13035,7 +13172,7 @@ window.toggleUserStatus = id => {
   if (typeof refreshOpenSaOnlineModal === 'function') refreshOpenSaOnlineModal();
   toast(L('স্ট্যাটাস আপডেট!', 'Status updated!'));
 };
-window.deleteAccount = async id => { if (!isSuperAdmin()) return; const target = readLocalAccounts().find(a => a.id === id); if (!(await requireMasterPin(L(`ইউজার অ্যাকাউন্ট "${target?.name || id}" ডিলিট`, `Delete account "${target?.name || id}"`)))) return; if (!(await askConfirm(L('অ্যাকাউন্ট ডিলিট করবেন?', 'Delete this account?')))) return; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(readLocalAccounts().filter(a => a.id !== id))); localStorage.removeItem('ads_hisab_user_data_v72_' + id); localStorage.removeItem('ads_hisab_user_profile_v72_' + id); if (serverAuthToken) serverFetch('/api/accounts/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }).catch(() => {}); if (target) logActivity(L(`অ্যাকাউন্ট ডিলিট: ${target.name}`, `Deleted account: ${target.name}`)); closeModal('saOnlineUserModal'); triggerAccountCloudSync(); renderAdminPanel(); toast(L('ডিলিট হয়েছে!', 'Deleted!'), 'warn'); };
+window.deleteAccount = async id => { if (!isSuperAdmin()) return; const target = readLocalAccounts().find(a => a.id === id); if (!(await requireMasterPin(L(`ইউজার অ্যাকাউন্ট "${target?.name || id}" ডিলিট`, `Delete account "${target?.name || id}"`)))) return; if (!(await askConfirm(L('অ্যাকাউন্ট ডিলিট করবেন?', 'Delete this account?')))) return; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(readLocalAccounts().filter(a => a.id !== id))); localStorage.removeItem('ads_hisab_user_data_v72_' + id); localStorage.removeItem('ads_hisab_user_profile_v72_' + id); localStorage.removeItem(USER_DEL_SECRET_PREFIX + id); if (serverAuthToken) serverFetch('/api/accounts/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }).catch(() => {}); if (target) logActivity(L(`অ্যাকাউন্ট ডিলিট: ${target.name}`, `Deleted account: ${target.name}`)); closeModal('saOnlineUserModal'); triggerAccountCloudSync(); renderAdminPanel(); toast(L('ডিলিট হয়েছে!', 'Deleted!'), 'warn'); };
 
 function renderRoleMatrixAndTeam() {
   const mat = $('adminRoleMatrixGrid'), teamBox = $('adminTeamSummaryBox');

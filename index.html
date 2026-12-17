@@ -10,7 +10,7 @@
 <meta property="og:title" content="Ads হিসাব ম্যানেজার Pro">
 <meta property="og:description" content="Manage Meta, Google, YouTube & TikTok Ads clients, USD cards, billing, P&L, and 1-click WhatsApp broadcasts.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="./style.css?v=82-92" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-92';}">
+<link rel="stylesheet" href="./style.css?v=82-93" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-93';}">
 <script>if(location.protocol!=='file:'){var _m=document.createElement('link');_m.rel='manifest';_m.href='./manifest.json';document.head.appendChild(_m);}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%233157e8'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial' font-size='24' font-weight='bold'%3EAds%3C/text%3E%3C/svg%3E">
 <style>
@@ -3402,13 +3402,13 @@
             <div class="twofa-box" id="secDeleteSecretBox" style="margin-top:16px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
                 <div>
-                  <strong style="font-size:14.5px">🔐 ডিলিট ও রিসেট সিক্রেট পাসওয়ার্ড (১টি পাসওয়ার্ডেই সব লক)</strong><br>
-                  <small class="muted" id="secDeletePinStatusText">যেকোনো রেকর্ড ডিলিট, বাল্ক ডিলিট বা এজেন্সি/সফটওয়্যার রিসেট করার আগে এই সিক্রেট পাসওয়ার্ড চাইবে</small>
+                  <strong style="font-size:14.5px">🔐 আপনার নিজস্ব ডিলিট ও রিসেট সিক্রেট পাসওয়ার্ড (শুধু আপনার অ্যাকাউন্টের জন্য)</strong><br>
+                  <small class="muted" id="secDeletePinStatusText">অন্যান্য ইউজারের সাথে এটি মিশবে না — আপনার ডিলিট ও রিসেট পাসওয়ার্ড সম্পূর্ণ আলাদা থাকবে</small>
                 </div>
                 <span id="secDeletePinBadge" class="badge-success">🔒 চালু আছে</span>
               </div>
               <label class="perm-item" style="margin-bottom:10px">
-                <input type="checkbox" id="secDeletePinEnabled" checked> যেকোনো কিছু ডিলিট বা রিসেট করার আগে সিক্রেট পাসওয়ার্ড চাইবে (সক্রিয় রাখুন)
+                <input type="checkbox" id="secDeletePinEnabled" checked> আমার নিজের অ্যাকাউন্টে ডিলিট বা রিসেট করার আগে সিক্রেট পাসওয়ার্ড চাইবে (সক্রিয় রাখুন)
               </label>
               <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-bottom:8px">
                 <div class="field" style="margin:0">
@@ -3844,10 +3844,10 @@
               <div class="field"><label>মিনিমাম বিলিং রেট (৳/$)</label><input id="condMinRate" type="number" min="0" step=".5" value="0"></div>
               <div class="field"><label>ডিফল্ট বকেয়া লিমিট (৳)</label><input id="condDueLimit" type="number" min="0" step="500" value="0"></div>
               <div class="field"><label>অটো আইডল লক (মিনিট)</label><select id="condIdleMinutes"><option value="0">বন্ধ (Off)</option><option value="5">৫ মিনিট</option><option value="15">১৫ মিনিট</option><option value="30">৩০ মিনিট</option><option value="60">৬০ মিনিট</option></select></div>
-              <div class="field"><label>মাস্টার সিক্রেট পাসওয়ার্ড / PIN (সব ডিলিট ও রিসেটে চাইবে)</label><div class="password-container"><input id="condMasterPin" type="password" autocomplete="new-password" maxlength="32" placeholder="সিক্রেট পাসওয়ার্ড লিখুন (খালি রাখলে আগেরটি থাকবে)" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('condMasterPin', this)">👁</button></div><small id="condMasterPinStatus" class="muted" style="display:block;margin-top:3px"></small><label class="perm-item" style="margin-top:4px;font-size:11.5px"><input type="checkbox" id="condClearMasterPin"> সিক্রেট পাসওয়ার্ড মুছুন</label></div>
+              <div class="field"><label>সুপার অ্যাডমিন সিক্রেট পাসওয়ার্ড / PIN (শুধু আপনার ডিলিট ও রিসেটে চাইবে)</label><div class="password-container"><input id="condMasterPin" type="password" autocomplete="new-password" maxlength="32" placeholder="আপনার সিক্রেট পাসওয়ার্ড লিখুন (খালি রাখলে আগেরটি থাকবে)" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('condMasterPin', this)">👁</button></div><small id="condMasterPinStatus" class="muted" style="display:block;margin-top:3px"></small><label class="perm-item" style="margin-top:4px;font-size:11.5px"><input type="checkbox" id="condClearMasterPin"> সিক্রেট পাসওয়ার্ড মুছুন</label></div>
             </div>
             <div class="perm-grid" style="margin-bottom:14px">
-              <label class="perm-item"><input type="checkbox" id="condRequireDeletePin" checked> 🔐 ডিলিট বা রিসেট করার আগে সিক্রেট পাসওয়ার্ড / PIN চাইবে (চালু রাখুন)</label>
+              <label class="perm-item"><input type="checkbox" id="condRequireDeletePin" checked> 🔐 শুধু সুপার অ্যাডমিনের ডিলিট বা রিসেট করার আগে সিক্রেট পাসওয়ার্ড চাইবে (সবার সাথে আলাদা)</label>
               <label class="perm-item"><input type="checkbox" id="cond24hLock"> ২৪ ঘণ্টার পর Staff পুরোনো কাজ/পেমেন্ট এডিট করতে পারবে না</label>
               <label class="perm-item"><input type="checkbox" id="condBlockLoss"> লসে Staff কাজ সেভ করতে পারবে না</label>
               <label class="perm-item"><input type="checkbox" id="condRequireApproval"> Staff পেমেন্ট/খরচ দিলে Admin অ্যাপ্রুভাল লাগবে</label>
@@ -4391,7 +4391,7 @@ document.addEventListener('click', function(e) {
   if (btn) window.openVideoStudio(e);
 }, true);
 </script>
-<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-91';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-91';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-91" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-91';document.body.appendChild(_s);}"></script>
+<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-93';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-93';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
+<script src="./app.js?v=82-93" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-93';document.body.appendChild(_s);}"></script>
 </body>
 </html>

@@ -453,6 +453,8 @@ interface ServerAccount {
   agencyLogoUrl?: string;
   agencyCoverUrl?: string;
   twoFactor?: TwoFactorConfig;
+  deleteSecretPin?: string;
+  requireDeletePin?: boolean;
 }
 
 interface WebhookPaymentItem {
@@ -842,9 +844,21 @@ function normalizeWorkspaceStore(raw?: Partial<WorkspaceStore> | null): { loaded
   }
   const hasSubCfg = Boolean(raw.subscriptionConfig && typeof raw.subscriptionConfig === "object");
   const rawRules = raw.globalRules && typeof raw.globalRules === "object" ? { ...raw.globalRules } : { ...base.globalRules };
+  const legacyMasterPin = typeof rawRules.masterPin === "string" ? rawRules.masterPin.trim() : "";
+  const legacyReqPin = rawRules.requireDeletePin;
+  delete rawRules.masterPin;
+  delete rawRules.requireDeletePin;
+  delete rawRules.deleteSecretPin;
   if (!hasSubCfg && (!rawRules.signupPolicy || rawRules.signupPolicy === "open")) {
     rawRules.signupPolicy = "trial7";
   }
+  const rawSaMeta = raw.superAdminMeta && typeof raw.superAdminMeta === "object" ? { ...raw.superAdminMeta } : {};
+  const saCond = rawSaMeta.conditions && typeof rawSaMeta.conditions === "object"
+    ? { ...(rawSaMeta.conditions as Record<string, unknown>) }
+    : {};
+  if (legacyMasterPin && !saCond.masterPin) saCond.masterPin = legacyMasterPin;
+  if (legacyReqPin !== undefined && saCond.requireDeletePin === undefined) saCond.requireDeletePin = Boolean(legacyReqPin);
+  if (Object.keys(saCond).length) rawSaMeta.conditions = saCond;
   const now = Date.now();
   const validSessions = Array.isArray(raw.rememberSessions)
     ? raw.rememberSessions.filter((s) => s && typeof s.tokenHash === "string" && Number(s.exp) > now).slice(0, 150)
@@ -873,7 +887,7 @@ function normalizeWorkspaceStore(raw?: Partial<WorkspaceStore> | null): { loaded
     nextUserId: Number(raw.nextUserId) || 2,
     accounts,
     workspaces: raw.workspaces && typeof raw.workspaces === "object" ? raw.workspaces : {},
-    superAdminMeta: raw.superAdminMeta && typeof raw.superAdminMeta === "object" ? raw.superAdminMeta : {},
+    superAdminMeta: rawSaMeta,
     globalRules: rawRules,
     webhookPayments: Array.isArray(raw.webhookPayments) ? raw.webhookPayments : [],
     webhookLogs: Array.isArray(raw.webhookLogs) ? raw.webhookLogs.slice(0, 120) : [],
@@ -1460,8 +1474,16 @@ function sanitizeProfileMediaUrl(raw: unknown): string {
   return "";
 }
 
+function stripSecretFieldsFromGlobalRules(rules?: Record<string, unknown> | null): Record<string, unknown> {
+  const copy = rules && typeof rules === "object" ? { ...rules } : {};
+  delete copy.masterPin;
+  delete copy.requireDeletePin;
+  delete copy.deleteSecretPin;
+  return copy;
+}
+
 function sanitizeAccountForClient(acc: ServerAccount): Record<string, unknown> {
-  const { passwordHash: _omit, twoFactor, ...safe } = acc;
+  const { passwordHash: _omit, twoFactor, deleteSecretPin: _delSecret, requireDeletePin: _reqDelSecret, ...safe } = acc;
   const owner = acc.ownerAccountId ? workspaceStore.accounts.find((a) => a.id === acc.ownerAccountId) : undefined;
   const subCount = !acc.ownerAccountId && acc.role === "user"
     ? workspaceStore.accounts.filter((a) => a.ownerAccountId === acc.id).length
@@ -2647,7 +2669,7 @@ let cachedAiClient: GoogleGenAI | null = null;
 let cachedAiBetaClient: GoogleGenAI | null = null;
 
 function ensureAiClients() {
-  const apiKey = String(process.env.GEMINI_API_KEY || "").trim();
+  const apiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "").trim();
   if (!apiKey) {
     cachedAiKey = "";
     cachedAiClient = null;
@@ -2700,7 +2722,7 @@ async function startServer() {
   app.get("/api/health", (_req, res) => {
     res.json({
       ok: true,
-      aiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      aiConfigured: Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY),
       workspaceReady: true,
       adminClaimed: Boolean(workspaceStore.adminPassHash || process.env.ADMIN_PASSCODE),
       envAdminSet: Boolean(process.env.ADMIN_PASSCODE),
@@ -3639,19 +3661,97 @@ async function startServer() {
         : (isTenantManager && rootTenantId
           ? workspaceStore.accounts.filter((a) => a.id === rootTenantId || a.ownerAccountId === rootTenantId).map(sanitizeAccountForClient)
           : []));
+    const saCond = workspaceStore.superAdminMeta?.conditions && typeof workspaceStore.superAdminMeta.conditions === "object"
+      ? (workspaceStore.superAdminMeta.conditions as Record<string, unknown>)
+      : {};
+    const wsObj = workspaceStore.workspaces[wKey] as Record<string, unknown> | undefined;
+    const wsAgency = wsObj?.agency && typeof wsObj.agency === "object" ? (wsObj.agency as Record<string, unknown>) : null;
+    if (selfAcc && !selfAcc.ownerAccountId && selfAcc.role === "user" && !selfAcc.deleteSecretPin && wsAgency && typeof wsAgency.deleteSecretPin === "string" && wsAgency.deleteSecretPin.trim()) {
+      selfAcc.deleteSecretPin = wsAgency.deleteSecretPin.trim();
+      if (wsAgency.requireDeletePin !== undefined) selfAcc.requireDeletePin = Boolean(wsAgency.requireDeletePin);
+      persistWorkspaceStore();
+    }
+    const selfDeleteSecret = isSuper
+      ? {
+          pin: String(saCond.masterPin || "").trim(),
+          enabled: saCond.requireDeletePin !== false,
+          scope: "superadmin",
+        }
+      : {
+          pin: String(selfAcc?.deleteSecretPin || "").trim(),
+          enabled: selfAcc?.requireDeletePin !== false,
+          scope: "user",
+        };
     res.json({
       ok: true,
       workspaceKey: wKey,
       db: workspaceStore.workspaces[wKey] || null,
       superAdminMeta: isSuper ? workspaceStore.superAdminMeta : (isMasterAdmin ? { globalNotice: workspaceStore.superAdminMeta?.globalNotice, globalNoticeType: workspaceStore.superAdminMeta?.globalNoticeType, globalNoticeSpeed: workspaceStore.superAdminMeta?.globalNoticeSpeed } : {}),
-      globalRules: workspaceStore.globalRules,
+      globalRules: stripSecretFieldsFromGlobalRules(workspaceStore.globalRules),
       subscriptionConfig: workspaceStore.subscriptionConfig,
       subscriptionRequests: isSuper
         ? workspaceStore.subscriptionRequests
         : workspaceStore.subscriptionRequests.filter((r) => r.userId === (selfAcc?.ownerAccountId || claims.id)),
       selfAccount: selfAcc ? sanitizeAccountForClient(selfAcc) : undefined,
+      selfDeleteSecret,
       accounts: visibleAccounts,
     });
+  });
+
+  app.post("/api/account/delete-secret", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "সেশন অনুমোদিত নয়।", "Session unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json({ error: activeCheck.error, forceLogout: true });
+      return;
+    }
+    const clearPin = Boolean(req.body?.clearPin);
+    const rawPin = typeof req.body?.pin === "string" ? req.body.pin.trim() : undefined;
+    if (!clearPin && rawPin !== undefined && rawPin.length > 0 && rawPin.length < 4) {
+      res.status(400).json({ error: tSrv(lang, "সিক্রেট পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।", "Secret password must be at least 4 characters.") });
+      return;
+    }
+    if (rawPin && rawPin.length > 64) {
+      res.status(400).json({ error: tSrv(lang, "সিক্রেট পাসওয়ার্ড সর্বোচ্চ ৬৪ অক্ষরের হতে পারবে।", "Secret password cannot exceed 64 characters.") });
+      return;
+    }
+    const isSuper = claims.id === "legacy-super-admin" || claims.role === "super_admin";
+    if (isSuper) {
+      const meta = workspaceStore.superAdminMeta && typeof workspaceStore.superAdminMeta === "object"
+        ? { ...workspaceStore.superAdminMeta }
+        : {};
+      const cond = meta.conditions && typeof meta.conditions === "object"
+        ? { ...(meta.conditions as Record<string, unknown>) }
+        : {};
+      const prevPin = String(cond.masterPin || "").trim();
+      const nextPin = clearPin ? "" : (rawPin !== undefined ? rawPin : prevPin);
+      const nextEnabled = req.body?.enabled !== undefined ? Boolean(req.body.enabled) : (cond.requireDeletePin !== false);
+      cond.masterPin = nextPin;
+      cond.requireDeletePin = nextEnabled;
+      meta.conditions = cond;
+      workspaceStore.superAdminMeta = meta;
+      persistWorkspaceStore();
+      res.json({ ok: true, selfDeleteSecret: { pin: nextPin, enabled: nextEnabled, scope: "superadmin" } });
+      return;
+    }
+    const acc = activeCheck.acc;
+    if (!acc) {
+      res.status(404).json({ error: tSrv(lang, "অ্যাকাউন্ট পাওয়া যায়নি।", "Account not found.") });
+      return;
+    }
+    const prevPin = String(acc.deleteSecretPin || "").trim();
+    const nextPin = clearPin ? "" : (rawPin !== undefined ? rawPin : prevPin);
+    const nextEnabled = req.body?.enabled !== undefined ? Boolean(req.body.enabled) : (acc.requireDeletePin !== false);
+    acc.deleteSecretPin = nextPin;
+    acc.requireDeletePin = nextEnabled;
+    acc.updatedAt = Date.now();
+    persistWorkspaceStore();
+    res.json({ ok: true, selfDeleteSecret: { pin: nextPin, enabled: nextEnabled, scope: "user" } });
   });
 
   app.post("/api/workspace", (req, res) => {
@@ -3676,8 +3776,15 @@ async function startServer() {
     const wKey = workspaceKeyForClaims(claims);
     const incomingDb = req.body?.db;
     if (incomingDb && typeof incomingDb === "object") {
+      const sanitizedDb = { ...(incomingDb as Record<string, unknown>) };
+      if (sanitizedDb.agency && typeof sanitizedDb.agency === "object") {
+        const cleanAg = { ...(sanitizedDb.agency as Record<string, unknown>) };
+        delete cleanAg.deleteSecretPin;
+        delete cleanAg.requireDeletePin;
+        sanitizedDb.agency = cleanAg;
+      }
       workspaceStore.workspaces[wKey] = {
-        ...incomingDb,
+        ...sanitizedDb,
         _serverUpdatedAt: Date.now(),
         _updatedBy: claims.username,
       };
@@ -3712,7 +3819,7 @@ async function startServer() {
     }
     if (claims.role === "super_admin") {
       if (req.body?.globalRules && typeof req.body.globalRules === "object") {
-        workspaceStore.globalRules = { ...workspaceStore.globalRules, ...req.body.globalRules };
+        workspaceStore.globalRules = stripSecretFieldsFromGlobalRules({ ...workspaceStore.globalRules, ...req.body.globalRules });
       }
       if (req.body?.superAdminMeta && typeof req.body.superAdminMeta === "object") {
         workspaceStore.superAdminMeta = { ...workspaceStore.superAdminMeta, ...req.body.superAdminMeta };
@@ -4783,6 +4890,8 @@ async function startServer() {
       referredByCode: existing?.referredByCode,
       referralRewarded: existing?.referralRewarded,
       twoFactor: existing?.twoFactor,
+      deleteSecretPin: existing?.deleteSecretPin,
+      requireDeletePin: existing?.requireDeletePin,
     };
     if (existing) {
       Object.assign(existing, updated);
@@ -5716,7 +5825,7 @@ async function startServer() {
       if (Array.isArray(ws.accounts)) workspaceStore.accounts = ws.accounts;
       if (ws.workspaces && typeof ws.workspaces === "object") workspaceStore.workspaces = ws.workspaces;
       if (ws.superAdminMeta && typeof ws.superAdminMeta === "object") workspaceStore.superAdminMeta = ws.superAdminMeta;
-      if (ws.globalRules && typeof ws.globalRules === "object") workspaceStore.globalRules = ws.globalRules;
+      if (ws.globalRules && typeof ws.globalRules === "object") workspaceStore.globalRules = stripSecretFieldsFromGlobalRules(ws.globalRules);
       if (ws.subscriptionConfig) workspaceStore.subscriptionConfig = normalizeSubscriptionConfig(ws.subscriptionConfig);
       if (Array.isArray(ws.subscriptionRequests)) workspaceStore.subscriptionRequests = ws.subscriptionRequests;
       if (Array.isArray(ws.coupons)) workspaceStore.coupons = ws.coupons;
@@ -5956,7 +6065,7 @@ async function startServer() {
     workspaceStore.accounts = Array.isArray(snap.accounts) ? deepClone(snap.accounts) : [];
     workspaceStore.workspaces = snap.workspaces && typeof snap.workspaces === "object" ? deepClone(snap.workspaces) : {};
     workspaceStore.superAdminMeta = snap.superAdminMeta && typeof snap.superAdminMeta === "object" ? deepClone(snap.superAdminMeta) : {};
-    workspaceStore.globalRules = snap.globalRules && typeof snap.globalRules === "object" ? deepClone(snap.globalRules) : { signupPolicy: "trial7", maintenanceMode: false };
+    workspaceStore.globalRules = snap.globalRules && typeof snap.globalRules === "object" ? stripSecretFieldsFromGlobalRules(deepClone(snap.globalRules)) : { signupPolicy: "trial7", maintenanceMode: false };
     workspaceStore.subscriptionConfig = normalizeSubscriptionConfig(snap.subscriptionConfig);
     workspaceStore.subscriptionRequests = Array.isArray(snap.subscriptionRequests) ? deepClone(snap.subscriptionRequests) : [];
     workspaceStore.coupons = Array.isArray(snap.coupons) ? deepClone(snap.coupons) : [];
@@ -7957,8 +8066,8 @@ async function startServer() {
         res.status(503).json({
           error: tSrv(
             lang,
-            "AI গাইড চ্যাট এখন কনফিগার করা নেই (সার্ভারে GEMINI_API_KEY সেট নেই)।",
-            "AI Guide Chat is not configured yet (GEMINI_API_KEY missing on server)."
+            "AI গাইড চ্যাট এখন কনফিগার করা নেই (সার্ভারে GEMINI_API_KEY বা GOOGLE_API_KEY সেট নেই)।",
+            "AI Guide Chat is not configured yet (GEMINI_API_KEY or GOOGLE_API_KEY missing on server)."
           ),
         });
         return;
@@ -9657,8 +9766,8 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
             type: "error",
             error: tSrv(
               clientLang,
-              "লাইভ AI ভয়েস সার্ভিস এখন কনফিগার করা নেই (GEMINI_API_KEY সেট করুন)।",
-              "Live AI Voice service is not configured yet (set GEMINI_API_KEY on server)."
+              "লাইভ AI ভয়েস সার্ভিস এখন কনফিগার করা নেই (GEMINI_API_KEY বা GOOGLE_API_KEY সেট করুন)।",
+              "Live AI Voice service is not configured yet (set GEMINI_API_KEY or GOOGLE_API_KEY on server)."
             ),
           });
           return;
