@@ -26,6 +26,12 @@ let pendingProfilePicData = '', pendingCoverPicData = '', pendingAgLogoData = ''
 let communityPublicProfilesMap = {};
 let pendingWorkProof = '', pendingEditWorkProof = '', pendingChatAttach = null, pendingCreativeThumb = '';
 let portalOrders = [], portalPayments = [], pendingCsvRows = [], trackingPlatform = 'Meta';
+let refreshOnlineChat = () => {};
+const SA_MODE_STORAGE_KEY = 'sa_workspace_mode_v1';
+let saWorkspaceMode = (() => { try { return localStorage.getItem(SA_MODE_STORAGE_KEY) === 'work' ? 'work' : 'platform'; } catch { return 'platform'; } })();
+let saActivePlatformSubTab = 'overview';
+let agencySubAccountsCache = [];
+let selectedAuditActorFilter = 'all';
 let custPage = 1, workPage = 1, payPage = 1;
 const PAGE_SIZE = 25, selectedWorkIds = new Set();
 let lvWs = null, lvInputCtx = null, lvOutputCtx = null, lvMicStream = null, lvSourceNode = null, lvProcessorNode = null, lvSilentGain = null;
@@ -96,6 +102,7 @@ const COUNTRY_PHONE_LIST = [
 const COUNTRY_PHONE_MAP = Object.fromEntries(COUNTRY_PHONE_LIST.map(c => [c.code, c]));
 const DIAL_SORTED_COUNTRIES = [...COUNTRY_PHONE_LIST].sort((a, b) => b.dial.length - a.dial.length);
 let regGoogleVerifyState = { email: '', canonical: '', idToken: '', name: '' };
+let regGoogleDirectFallbackAllowed = false;
 
 // Live App Update & Deploy Broadcast state (initialized at top before applyLanguage runs)
 const ACK_RELOAD_EPOCH_KEY = 'ads_hisab_ack_reload_epoch_v82';
@@ -6129,6 +6136,7 @@ window.login = async () => {
   // 1) Try central server authentication first
   let serverReachable = false;
   let serverTempFail = false;
+  let loginSuccessData = null;
   try {
     const fetchOpts = {
       method: 'POST',
@@ -6146,39 +6154,29 @@ window.login = async () => {
       const data = await res.json();
       if (data.subscriptionConfig) writeSubscriptionConfig(data.subscriptionConfig);
       if (res.ok && data.ok && data.account && data.token) {
-        pendingExpiredSubCreds = null;
-        serverAuthToken = data.token;
-        if ($('login2faBox')) $('login2faBox').style.display = 'none';
-        if ($('login2faCode')) $('login2faCode').value = '';
-        if ($('claimAdminPanel')) $('claimAdminPanel').style.display = 'none';
-        localStorage.removeItem(REMEMBER_LOGIN_KEY);
-        lastActivityTs = Date.now();
-        enterLoggedInUI(data.account, false);
-        toast(L(`স্বাগতম, ${readProfile().name || data.account.name}!`, `Welcome, ${readProfile().name || data.account.name}!`) + (rememberMe ? L(' (লগইন মনে রাখা হয়েছে)', ' (Remembered)') : ''));
-        return;
-      }
-      if (data.require2fa) {
+        loginSuccessData = data;
+      } else if (data.require2fa) {
         if ($('login2faBox')) $('login2faBox').style.display = 'block';
         if ($('authMsg')) $('authMsg').textContent = data.error || L('Authenticator অ্যাপ থেকে ৬ সংখ্যার 2FA কোড দিন 🔐', 'Enter your 6-digit 2FA code 🔐');
         setTimeout(() => $('login2faCode')?.focus(), 50);
         return;
-      }
-      if (res.status === 403 && data.subscriptionExpired) {
+      } else if (res.status === 403 && data.subscriptionExpired) {
         pendingExpiredSubCreds = { identity, password: pass };
         if ($('loginPass')) { $('loginPass').value = ''; rearmNoAutofill($('loginPass')); }
         if ($('authMsg')) $('authMsg').textContent = data.error || L('সাবস্ক্রিপশন মেয়াদ শেষ — অ্যাকাউন্ট লক!', 'Subscription expired — Account locked!');
         openSubscriptionModal({ expiredLock: true, lockMessage: data.error, lockedAccount: data.account });
         return;
-      }
-      if (res.status === 409 && data.needsAdminClaim) {
+      } else if (res.status === 409 && data.needsAdminClaim) {
         if ($('claimAdminPanel')) $('claimAdminPanel').style.display = 'block';
         if ($('authMsg')) $('authMsg').textContent = data.error || L('প্রথমবার সুপার অ্যাডমিন পাসওয়ার্ড সেট করুন।', 'Set Super Admin password for first-time setup.');
         return;
+      } else {
+        if ($('authMsg')) $('authMsg').textContent = data.error || L('লগইন তথ্য সঠিক নয়।', 'Invalid login credentials.');
+        return;
       }
-      if ($('authMsg')) $('authMsg').textContent = data.error || L('লগইন তথ্য সঠিক নয়।', 'Invalid login credentials.');
-      return;
+    } else if (res.status >= 500) {
+      serverTempFail = true;
     }
-    if (res.status >= 500) serverTempFail = true;
   } catch (_) {
     if (navigator.onLine) serverTempFail = true;
   } finally {
@@ -6187,6 +6185,18 @@ window.login = async () => {
       btn.disabled = false;
       btn.textContent = (translations[localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'bn']?.loginBtnText) || prevBtnTxt || L('লগইন করুন', 'Login');
     }
+  }
+  if (loginSuccessData) {
+    pendingExpiredSubCreds = null;
+    serverAuthToken = loginSuccessData.token;
+    if ($('login2faBox')) $('login2faBox').style.display = 'none';
+    if ($('login2faCode')) $('login2faCode').value = '';
+    if ($('claimAdminPanel')) $('claimAdminPanel').style.display = 'none';
+    localStorage.removeItem(REMEMBER_LOGIN_KEY);
+    lastActivityTs = Date.now();
+    enterLoggedInUI(loginSuccessData.account, false);
+    toast(L(`স্বাগতম, ${readProfile().name || loginSuccessData.account.name}!`, `Welcome, ${readProfile().name || loginSuccessData.account.name}!`) + (rememberMe ? L(' (লগইন মনে রাখা হয়েছে)', ' (Remembered)') : ''));
+    return;
   }
 
   // 2) Offline/Static Fallback or legacy local account check (only if central server unreachable)
@@ -6387,7 +6397,6 @@ function hasVerifiedRegGoogleEmail() {
   const curEmail = ($('regEmail')?.value || '').trim().toLowerCase();
   return Boolean(regGoogleVerifyState.idToken && curEmail && canonicalEmailKeyClient(curEmail) === regGoogleVerifyState.canonical);
 }
-let regGoogleDirectFallbackAllowed = false;
 function isNonGmailSignupEmail(email) {
   const e = String(email || '').trim().toLowerCase();
   const at = e.lastIndexOf('@');
@@ -14359,7 +14368,6 @@ if ($('wipeBtn')) $('wipeBtn').onclick = () => { if (typeof wipeWorkspaceToRecyc
 if ($('printBtn')) $('printBtn').onclick = () => window.print();
 
 // Upgraded Online + Local Team Chat (Live Voice Room, Voice Notes, Moderation, Profile Links, Replies, Pins, Reactions & Media)
-let refreshOnlineChat = () => {};
 (function initOnlineChat() {
   const key = 'ads_manager_local_chat_v72', seenKey = 'ads_hisab_chat_seen_ts_v81';
   const list = $('chatMessages'), form = $('chatForm'), input = $('chatInput'), clearBtn = $('clearChatBtn');
@@ -18187,7 +18195,7 @@ window.renderTeamVoicePeers = () => {
 };
 
 window.connectTeamRoomSocket = () => {
-  if (!activeAccount || !/^https?:$/.test(location.protocol)) return;
+  if (!activeAccount || !/^https?:$/.test(location.protocol) || typeof WebSocket === 'undefined') return;
   if (teamWs && (teamWs.readyState === WebSocket.OPEN || teamWs.readyState === WebSocket.CONNECTING)) return;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const ws = new WebSocket(`${proto}//${location.host}/api/team-room`);
@@ -24178,11 +24186,6 @@ function renderRecurringWorks() {
 }
 
 // === 2-PART SUPER ADMIN MODE SWITCHER & MULTI-TENANT SUB-ACCOUNT TEAM HUB ===
-const SA_MODE_STORAGE_KEY = 'sa_workspace_mode_v1';
-let saWorkspaceMode = (() => { try { return localStorage.getItem(SA_MODE_STORAGE_KEY) === 'work' ? 'work' : 'platform'; } catch { return 'platform'; } })();
-let saActivePlatformSubTab = 'overview';
-let agencySubAccountsCache = [];
-let selectedAuditActorFilter = 'all';
 window.selectedSaOwnerFilterId = '';
 
 window.filterSaByOwner = ownerId => {

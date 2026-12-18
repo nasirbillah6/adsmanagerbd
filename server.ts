@@ -3575,7 +3575,9 @@ async function startServer() {
       && identPhoneForSa === saPhoneKey
       && !workspaceStore.accounts.some((a) => normalizePhoneMatchKey(a.phone) === saPhoneKey)
     );
-    if (identity === currentSuperAdminUsername || saEmailMatches || saPhoneMatches) {
+    const saUsernameMatches = identity === currentSuperAdminUsername
+      || (identity === "admin" && !workspaceStore.accounts.some((a) => String(a.username || "").trim().toLowerCase() === "admin"));
+    if (saUsernameMatches || saEmailMatches || saPhoneMatches) {
       const trustedList = Array.isArray(workspaceStore.trustedAdminIps) ? workspaceStore.trustedAdminIps.filter(Boolean) : [];
       if (trustedList.length > 0 && process.env.ADMIN_BYPASS_IP_GUARD !== "true") {
         const callerIp = extractClientIp(req);
@@ -3622,6 +3624,7 @@ async function startServer() {
         }
       }
 
+      ipFailTracker.delete(ipStatus.ip);
       const nowStr = fmtSrvTime("en");
       workspaceStore.superAdminMeta = {
         ...workspaceStore.superAdminMeta,
