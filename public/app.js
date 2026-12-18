@@ -1449,8 +1449,16 @@ async function serverFetch(url, opts = {}) {
   }
   return res;
 }
+let serverSyncHealthy = false;
+let rtdbAuthBlockedKey = '';
+let rtdbAuthErrorMsg = '';
 async function pushServerWorkspace() {
-  if (isDemoMode() || !serverAuthToken || !activeAccount || !navigator.onLine) return false;
+  if (isDemoMode() || !serverAuthToken || !activeAccount) return false;
+  if (!navigator.onLine) {
+    serverSyncHealthy = false;
+    setSyncUi('err', L('অফলাইন (বাকি)', 'Offline (Pending)'));
+    return false;
+  }
   try {
     const safeRules = (() => {
       const r = { ...(readSuperAdminMeta().conditions || {}) };
@@ -1472,11 +1480,22 @@ async function pushServerWorkspace() {
       })
     });
     if (res.ok) {
+      serverSyncHealthy = true;
       const cfg = readCloudSync();
-      if (!cfg.url) setSyncUi('ok', 'Server Synced');
+      const rtdbUrlKey = `${cfg.url || ''}|${cfg.secret || ''}`;
+      const isRtdbAutoForSa = isSuperAdmin() && Boolean(cfg.url && cfg.autoSync && rtdbAuthBlockedKey !== rtdbUrlKey);
+      if (!isRtdbAutoForSa) {
+        localStorage.removeItem(LOCAL_DIRTY_KEY);
+        setSyncUi('ok', L('সার্ভার সিঙ্কড', 'Server Synced'));
+      }
       return true;
     }
-  } catch (e) {}
+    serverSyncHealthy = false;
+    setSyncUi('err', L('সার্ভার সিঙ্ক ব্যর্থ', 'Server Sync Failed'));
+  } catch (e) {
+    serverSyncHealthy = false;
+    setSyncUi('err', navigator.onLine ? L('সার্ভার সিঙ্ক ব্যর্থ', 'Server Sync Failed') : L('অফলাইন (বাকি)', 'Offline (Pending)'));
+  }
   return false;
 }
 function scheduleServerWorkspacePush() {
@@ -1532,6 +1551,7 @@ async function pullServerWorkspace() {
   try {
     const res = await serverFetch('/api/workspace');
     if (!res.ok) {
+      serverSyncHealthy = false;
       let errData = null;
       try { errData = await res.json(); } catch (_) {}
       if (errData?.subscriptionConfig) writeSubscriptionConfig(errData.subscriptionConfig);
@@ -1539,6 +1559,8 @@ async function pullServerWorkspace() {
         const msg = errData?.error || L('আপনার সেশন বা সাবস্ক্রিপশন মেয়াদ শেষ হয়েছে।', 'Your session or subscription has expired.');
         performLocalLogout(msg);
         if (errData?.subscriptionExpired) openSubscriptionModal({ expiredLock: true, lockMessage: msg, lockedAccount: errData.account, previewOnly: true });
+      } else {
+        setSyncUi('err', navigator.onLine ? L('সার্ভার সিঙ্ক ব্যর্থ', 'Server Sync Failed') : L('অফলাইন', 'Offline'));
       }
       return false;
     }
@@ -1675,9 +1697,17 @@ async function pullServerWorkspace() {
     updateNotifications();
     if (typeof refreshMySecurity2faUi === 'function') refreshMySecurity2faUi();
     if (typeof refreshDeleteSecretUi === 'function') refreshDeleteSecretUi();
+    serverSyncHealthy = true;
+    const srvPullCfg = readCloudSync();
+    if (!isSuperAdmin() || !srvPullCfg.url || !srvPullCfg.autoSync || rtdbAuthBlockedKey === `${srvPullCfg.url}|${srvPullCfg.secret || ''}`) {
+      localStorage.removeItem(LOCAL_DIRTY_KEY);
+    }
     setSyncUi('ok', L('সার্ভার সিঙ্কড', 'Server Synced'));
     return true;
-  } catch (e) {}
+  } catch (e) {
+    serverSyncHealthy = false;
+    setSyncUi('err', navigator.onLine ? L('সার্ভার সিঙ্ক ব্যর্থ', 'Server Sync Failed') : L('অফলাইন', 'Offline'));
+  }
   return false;
 }
 
@@ -1700,11 +1730,21 @@ function triggerAccountCloudSync() {
   }
   scheduleServerWorkspacePush();
   const syncCfg = readCloudSync();
-  if (syncCfg.autoSync && syncCfg.url) {
+  const rtdbUrlKey = `${syncCfg.url || ''}|${syncCfg.secret || ''}`;
+  const canUseClientRtdb = (!serverAuthToken || isSuperAdmin()) && Boolean(syncCfg.autoSync && syncCfg.url && rtdbAuthBlockedKey !== rtdbUrlKey);
+  if (!navigator.onLine) {
     localStorage.setItem(LOCAL_DIRTY_KEY, '1');
-    if (!navigator.onLine) setSyncUi('err', L('অফলাইন (বাকি)', 'Offline (Pending)'));
-    else { setSyncUi('busy', L('সিঙ্ক হচ্ছে...', 'Syncing...')); clearTimeout(autoSyncTimer); autoSyncTimer = setTimeout(() => pushToCloud(true), 1200); }
-  } else setSyncUi(serverAuthToken ? 'ok' : '', serverAuthToken ? L('সার্ভার সিঙ্কড', 'Server Synced') : L('লোকাল', 'Local'));
+    setSyncUi('err', L('অফলাইন (বাকি)', 'Offline (Pending)'));
+  } else if (canUseClientRtdb) {
+    localStorage.setItem(LOCAL_DIRTY_KEY, '1');
+    setSyncUi('busy', L('সিঙ্ক হচ্ছে...', 'Syncing...'));
+    clearTimeout(autoSyncTimer);
+    autoSyncTimer = setTimeout(() => pushToCloud(true), 1200);
+  } else if (serverAuthToken) {
+    setSyncUi('busy', L('সার্ভার সিঙ্ক...', 'Syncing...'));
+  } else {
+    setSyncUi('', L('লোকাল', 'Local'));
+  }
   updateStorageMeter();
 }
 function save() {
@@ -1724,9 +1764,53 @@ function save() {
   if (typeof maybeCaptureDailySnapshot === 'function') maybeCaptureDailySnapshot();
   triggerAccountCloudSync(); render();
 }
-if ($('syncStatusBtn')) $('syncStatusBtn').onclick = () => { if (isDemoMode()) { promptDemoAccountSignup(L('ক্লাউড সিঙ্ক ব্যবহার করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create a free account to enable cloud sync!')); return; } const cfg = readCloudSync(); if (!cfg.url) { goToSection('adminPanel'); switchAdminSubTab('cloud'); return toast(L('Firebase URL দিন', 'Enter Firebase URL'), 'warn'); } if (!navigator.onLine) return toast(L('ইন্টারনেট নেই!', 'No internet connection!'), 'error'); pushToCloud(false); };
-window.addEventListener('online', () => { const cfg = readCloudSync(); if (cfg.url && (localStorage.getItem(LOCAL_DIRTY_KEY) === '1' || cfg.autoSync)) { setSyncUi('busy', L('পুনরায় সংযোগ...', 'Reconnecting...')); pushToCloud(true); } });
-window.addEventListener('offline', () => { if (readCloudSync().url) setSyncUi('err', L('অফলাইন', 'Offline')); });
+if ($('syncStatusBtn')) $('syncStatusBtn').onclick = async () => {
+  if (isDemoMode()) { promptDemoAccountSignup(L('ক্লাউড সিঙ্ক ব্যবহার করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create a free account to enable cloud sync!')); return; }
+  if (!navigator.onLine) {
+    setSyncUi('err', L('অফলাইন', 'Offline'));
+    return toast(L('ইন্টারনেট নেই!', 'No internet connection!'), 'error');
+  }
+  const cfg = readCloudSync();
+  if (serverAuthToken && activeAccount) {
+    setSyncUi('busy', L('সার্ভার সিঙ্ক হচ্ছে...', 'Syncing...'));
+    clearTimeout(serverWorkspaceSyncTimer);
+    const pushed = await pushServerWorkspace();
+    const pulled = await pullServerWorkspace();
+    if (isSuperAdmin() && cfg.url && (cfg.secret || rtdbAuthBlockedKey !== `${cfg.url}|${cfg.secret || ''}`)) {
+      await pushToCloud(false);
+      return;
+    }
+    if (pushed || pulled) {
+      toast(L('✅ সার্ভারের সাথে সিঙ্ক সম্পন্ন হয়েছে!', '✅ Synced with server!'));
+    } else {
+      toast(L('সার্ভার সিঙ্ক সমস্যা হয়েছে!', 'Server sync failed!'), 'error');
+    }
+    return;
+  }
+  if (!cfg.url) { goToSection('adminPanel'); switchAdminSubTab('cloud'); return toast(L('Firebase URL দিন', 'Enter Firebase URL'), 'warn'); }
+  rtdbAuthBlockedKey = '';
+  rtdbAuthErrorMsg = '';
+  pushToCloud(false);
+};
+window.addEventListener('online', () => {
+  if (serverAuthToken && activeAccount) {
+    setSyncUi('busy', L('পুনরায় সংযোগ...', 'Reconnecting...'));
+    pushServerWorkspace().then(ok => {
+      if (ok) pullServerWorkspace();
+      const cfg = readCloudSync();
+      if (isSuperAdmin() && cfg.url && (localStorage.getItem(LOCAL_DIRTY_KEY) === '1' || cfg.autoSync) && rtdbAuthBlockedKey !== `${cfg.url}|${cfg.secret || ''}`) {
+        pushToCloud(true);
+      }
+    });
+    return;
+  }
+  const cfg = readCloudSync();
+  if (cfg.url && (localStorage.getItem(LOCAL_DIRTY_KEY) === '1' || cfg.autoSync) && rtdbAuthBlockedKey !== `${cfg.url}|${cfg.secret || ''}`) {
+    setSyncUi('busy', L('পুনরায় সংযোগ...', 'Reconnecting...'));
+    pushToCloud(true);
+  }
+});
+window.addEventListener('offline', () => { setSyncUi('err', L('অফলাইন', 'Offline')); });
 
 const defaultAvatarUrl = name => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#3157e8"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-family="Arial,sans-serif" font-size="38" font-weight="bold">${String(name || 'U').trim().slice(0, 2).toUpperCase()}</text></svg>`);
 function compressImageFile(file, maxSize = 240, quality = 0.82) {
@@ -5615,12 +5699,21 @@ let portalPollInitialized = false;
 window.loadPortalOrders = async (manual = false) => {
   const cfg = readCloudSync(), clean = String(cfg.url || '').trim().replace(/\/+$/, '');
   if (!clean || !navigator.onLine) return;
+  const rtdbUrlKey = `${cfg.url || ''}|${cfg.secret || ''}`;
+  if (!manual && rtdbAuthBlockedKey === rtdbUrlKey) return;
   const authQ = cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '';
   try {
     const [rOrd, rPay] = await Promise.all([
       fetch(`${clean}/ads_hisab_portal_orders.json${authQ}`).catch(() => null),
       fetch(`${clean}/ads_hisab_portal_payments.json${authQ}`).catch(() => null)
     ]);
+    if (rOrd?.status === 401 || rOrd?.status === 403 || rPay?.status === 401 || rPay?.status === 403) {
+      const code = rOrd?.status === 401 || rOrd?.status === 403 ? rOrd.status : rPay.status;
+      rtdbAuthBlockedKey = rtdbUrlKey;
+      rtdbAuthErrorMsg = L(`Firebase RTDB অনুমতি নেই (HTTP ${code}) — Secret/Rules সেট করুন`, `Firebase RTDB permission denied (HTTP ${code}) — set Secret/Rules`);
+      if (manual) toast(rtdbAuthErrorMsg, 'warn');
+      return;
+    }
     if (rOrd?.ok) { const dO = await rOrd.json(); portalOrders = dO && typeof dO === 'object' ? Object.entries(dO).map(([k, v]) => ({ key: k, ...v })).reverse() : []; }
     if (rPay?.ok) { const dP = await rPay.json(); portalPayments = dP && typeof dP === 'object' ? Object.entries(dP).map(([k, v]) => ({ key: k, ...v })).reverse() : []; }
     if (!portalPollInitialized) {
@@ -5857,9 +5950,13 @@ function enterLoggedInUI(account, skipLog = false) {
     return;
   }
   const cfg = readCloudSync();
-  setSyncUi(!cfg.url ? '' : (localStorage.getItem(LOCAL_DIRTY_KEY) === '1' ? 'err' : 'ok'), !cfg.url ? L('লোকাল', 'Local') : (localStorage.getItem(LOCAL_DIRTY_KEY) === '1' ? L('সিঙ্ক বাকি', 'Pending Sync') : L('সিঙ্কড', 'Synced')));
+  if (serverAuthToken) {
+    setSyncUi(navigator.onLine ? 'busy' : 'err', navigator.onLine ? L('সার্ভার সিঙ্ক হচ্ছে...', 'Syncing...') : L('অফলাইন', 'Offline'));
+    pullServerWorkspace();
+  } else {
+    setSyncUi(!cfg.url ? '' : (localStorage.getItem(LOCAL_DIRTY_KEY) === '1' ? 'err' : 'ok'), !cfg.url ? L('লোকাল', 'Local') : (localStorage.getItem(LOCAL_DIRTY_KEY) === '1' ? L('সিঙ্ক বাকি', 'Pending Sync') : L('সিঙ্কড', 'Synced')));
+  }
   updateStorageMeter(); loadPortalOrders(false);
-  if (serverAuthToken) pullServerWorkspace();
   if (canManageAgencyTeam() && typeof loadAgencySubAccounts === 'function') loadAgencySubAccounts(false);
   if (typeof connectTeamRoomSocket === 'function') connectTeamRoomSocket();
   if (typeof emitActiveTabSync === 'function') setTimeout(() => emitActiveTabSync(), 350);
@@ -13847,7 +13944,7 @@ function renderAdminPanel() {
     if ($('trashRows')) $('trashRows').innerHTML = (db.trash || []).map(t => `<tr><td><span class="badge-status status-running">${esc(t.type === 'full_workspace' ? L('সম্পূর্ণ ওয়ার্কস্পেস', 'Full Workspace') : t.type)}</span></td><td><strong>${esc(autoLocalizeText(t.label))}</strong></td><td><small>${esc(t.deletedAt)}<br>${esc(t.deletedBy)}</small></td><td><button type="button" class="secondary sm" onclick="restoreTrash('${t.id}')">♻️ ${t.type === 'full_workspace' ? L('ফেরত আনুন', 'Restore') : ''}</button><button type="button" class="danger sm" onclick="permDeleteTrash('${t.id}')">✕</button></td></tr>`).join('') || `<tr><td colspan="4">${L('খালি 🎉', 'Trash is empty 🎉')}</td></tr>`;
     if (typeof populateSingleAgencyResetSelect === 'function') populateSingleAgencyResetSelect();
     if (typeof renderPlatformTrashRows === 'function') renderPlatformTrashRows();
-    const sc = readCloudSync(); if ($('csUrl') && document.activeElement !== $('csUrl')) $('csUrl').value = sc.url || ''; if ($('csSecret') && document.activeElement !== $('csSecret')) { $('csSecret').value = ''; $('csSecret').placeholder = sc.secret ? L('🔒 গোপন সিক্রেট সেট আছে (বদলাতে নতুন লিখুন)', '🔒 Secret is set (enter new to change)') : L('Firebase Auth Secret (ঐচ্ছিক)', 'Firebase Auth Secret (Optional)'); rearmNoAutofill($('csSecret')); } if ($('csAutoSync')) $('csAutoSync').checked = Boolean(sc.autoSync); if ($('csLastSyncText')) { const localSyncTxt = sc.lastSync ? `${L('সর্বশেষ সিঙ্ক', 'Last Sync')}: ${sc.lastSync}` : ''; $('csLastSyncText').textContent = lastServerCloudSyncWarning ? `${localSyncTxt ? localSyncTxt + ' · ' : ''}⚠️ ${L('সার্ভার ক্লাউড ব্যাকআপ ব্যর্থ', 'Server Cloud Sync Failed')}: ${lastServerCloudSyncWarning}` : localSyncTxt; }
+    const sc = readCloudSync(); if ($('csUrl') && document.activeElement !== $('csUrl')) $('csUrl').value = sc.url || ''; if ($('csSecret') && document.activeElement !== $('csSecret')) { $('csSecret').value = ''; $('csSecret').placeholder = sc.secret ? L('🔒 গোপন সিক্রেট সেট আছে (বদলাতে নতুন লিখুন)', '🔒 Secret is set (enter new to change)') : L('Firebase Auth Secret (ঐচ্ছিক)', 'Firebase Auth Secret (Optional)'); rearmNoAutofill($('csSecret')); } if ($('csAutoSync')) $('csAutoSync').checked = Boolean(sc.autoSync); if ($('csLastSyncText')) { const localSyncTxt = sc.lastSync ? `${L('সর্বশেষ সিঙ্ক', 'Last Sync')}: ${sc.lastSync}` : ''; const warnParts = [lastServerCloudSyncWarning ? `${L('সার্ভার ক্লাউড ব্যাকআপ ব্যর্থ', 'Server Cloud Sync Failed')}: ${lastServerCloudSyncWarning}` : '', rtdbAuthErrorMsg].filter(Boolean); $('csLastSyncText').textContent = warnParts.length ? `${localSyncTxt ? localSyncTxt + ' · ' : ''}⚠️ ${warnParts.join(' · ')}` : localSyncTxt; }
   }
   if ($('helpOpenBadge')) { $('helpOpenBadge').style.display = helpTot ? 'inline-block' : 'none'; $('helpOpenBadge').textContent = helpTot; }
   if ($('saSideHelpBadge')) { $('saSideHelpBadge').style.display = helpTot ? 'inline-block' : 'none'; $('saSideHelpBadge').textContent = helpTot; }
@@ -13919,38 +14016,114 @@ function buildCloudEndpoint(u, s) { const cl = String(u || '').trim().replace(/\
 
 async function pushToCloud(silent = false) {
   if (isDemoMode()) return false;
+  if (serverAuthToken && !isSuperAdmin()) return pushServerWorkspace();
   const cfg = readCloudSync(), ep = buildCloudEndpoint(cfg.url, cfg.secret); if (!ep) return !silent && toast(L('Firebase URL দিন!', 'Enter Firebase URL!'), 'error');
-  setSyncUi('busy', 'Syncing...');
+  const rtdbUrlKey = `${cfg.url || ''}|${cfg.secret || ''}`;
+  if (silent && rtdbAuthBlockedKey === rtdbUrlKey) {
+    if (serverAuthToken && serverSyncHealthy) setSyncUi('ok', L('সার্ভার সিঙ্কড', 'Server Synced'));
+    return false;
+  }
+  setSyncUi('busy', L('সিঙ্ক হচ্ছে...', 'Syncing...'));
   try {
     let snap = buildMasterSnapshot(); const lts = num(localStorage.getItem(LAST_CLOUD_TS_KEY));
     try { const cr = await fetch(ep); if (cr.ok) { const rm = await cr.json(); if (rm?.type === 'ads_hisab_master_backup_v72' && num(rm.snapshotTs) > lts) { snap = mergeMasterSnapshots(snap, rm); applyMasterSnapshot(snap); } } } catch (e) {}
     const res = await fetch(ep, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(snap) });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        rtdbAuthBlockedKey = rtdbUrlKey;
+        rtdbAuthErrorMsg = L(`Firebase RTDB অনুমতি নেই (HTTP ${res.status}) — Secret/Rules সেট করুন`, `Firebase RTDB permission denied (HTTP ${res.status}) — set Secret/Rules`);
+      }
+      const err = new Error('HTTP ' + res.status);
+      err.httpStatus = res.status;
+      throw err;
+    }
+    rtdbAuthBlockedKey = '';
+    rtdbAuthErrorMsg = '';
     localStorage.setItem(LAST_CLOUD_TS_KEY, String(snap.snapshotTs)); localStorage.removeItem(LOCAL_DIRTY_KEY);
     cfg.lastSync = new Date().toLocaleString('en-US'); writeCloudSync(cfg); if ($('csLastSyncText')) $('csLastSyncText').textContent = `${L('সিঙ্ক', 'Synced')}: ${cfg.lastSync}`;
-    setSyncUi('ok', 'Synced'); if (!silent) toast(L('ক্লাউডে মার্জ ও সেভ হয়েছে!', 'Merged & saved to cloud!'));
-  } catch (err) { setSyncUi('err', 'Sync Failed'); if (!silent) toast(L('সিঙ্ক সমস্যা!', 'Sync failed!'), 'error'); }
+    setSyncUi('ok', L('সিঙ্কড', 'Synced')); if (!silent) toast(L('ক্লাউডে মার্জ ও সেভ হয়েছে!', 'Merged & saved to cloud!'));
+    return true;
+  } catch (err) {
+    const isAuthDenied = err?.httpStatus === 401 || err?.httpStatus === 403;
+    if (serverAuthToken && serverSyncHealthy) {
+      setSyncUi('ok', L('সার্ভার সিঙ্কড', 'Server Synced'));
+      if (!silent) {
+        toast(isAuthDenied
+          ? L(`সার্ভার সিঙ্ক চালু আছে, তবে Firebase RTDB-তে অনুমতি নেই (HTTP ${err.httpStatus}) — Secret/Rules চেক করুন`, `Server Sync active, but Firebase RTDB denied access (HTTP ${err.httpStatus}) — check Secret/Rules`)
+          : L('সার্ভার সিঙ্ক চালু আছে (RTDB ব্যাকআপ সমস্যা)', 'Server Sync active (RTDB backup issue)'), 'warn');
+      }
+    } else {
+      const label = !navigator.onLine ? L('অফলাইন', 'Offline') : (isAuthDenied ? L('RTDB অনুমতি নেই', 'RTDB Auth Needed') : L('সিঙ্ক সমস্যা', 'Sync Failed'));
+      setSyncUi('err', label);
+      if (!silent) toast(isAuthDenied ? L(`Firebase RTDB অনুমতি নেই (HTTP ${err.httpStatus}) — Secret/Rules দিন`, `Firebase RTDB denied access (HTTP ${err.httpStatus})`) : L('সিঙ্ক সমস্যা!', 'Sync failed!'), 'error');
+    }
+    return false;
+  }
 }
 async function pullFromCloud(silent = false, cu = '', cs = '') {
   if (isDemoMode()) return false;
+  if (serverAuthToken && !isSuperAdmin()) return false;
   const cfg = readCloudSync(), url = cu || cfg.url, sec = cs !== '' ? cs : cfg.secret, ep = buildCloudEndpoint(url, sec);
-  if (!ep) return false; if (!silent) setSyncUi('busy', 'Pulling...');
+  if (!ep) return false;
+  const rtdbUrlKey = `${url || ''}|${sec || ''}`;
+  if (silent && rtdbAuthBlockedKey === rtdbUrlKey) {
+    if (serverAuthToken && serverSyncHealthy) setSyncUi('ok', L('সার্ভার সিঙ্কড', 'Server Synced'));
+    return false;
+  }
+  if (!silent) setSyncUi('busy', L('সিঙ্ক হচ্ছে...', 'Pulling...'));
   try {
-    const res = await fetch(ep); if (!res.ok) throw new Error('HTTP ' + res.status); const data = await res.json();
-    if (!data || data.type !== 'ads_hisab_master_backup_v72') { setSyncUi('ok', 'Connected'); return false; }
-    const lts = num(localStorage.getItem(LAST_CLOUD_TS_KEY)); if (silent && num(data.snapshotTs) <= lts) { setSyncUi('ok', 'Synced'); return false; }
+    const res = await fetch(ep);
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        rtdbAuthBlockedKey = rtdbUrlKey;
+        rtdbAuthErrorMsg = L(`Firebase RTDB অনুমতি নেই (HTTP ${res.status}) — Secret/Rules সেট করুন`, `Firebase RTDB permission denied (HTTP ${res.status}) — set Secret/Rules`);
+      }
+      const err = new Error('HTTP ' + res.status);
+      err.httpStatus = res.status;
+      throw err;
+    }
+    rtdbAuthBlockedKey = '';
+    rtdbAuthErrorMsg = '';
+    const data = await res.json();
+    if (!data || data.type !== 'ads_hisab_master_backup_v72') { setSyncUi('ok', serverAuthToken && serverSyncHealthy ? L('সার্ভার সিঙ্কড', 'Server Synced') : L('সংযুক্ত', 'Connected')); return false; }
+    const lts = num(localStorage.getItem(LAST_CLOUD_TS_KEY)); if (silent && num(data.snapshotTs) <= lts) { setSyncUi('ok', serverAuthToken && serverSyncHealthy ? L('সার্ভার সিঙ্কড', 'Server Synced') : L('সিঙ্কড', 'Synced')); return false; }
     const dirty = localStorage.getItem(LOCAL_DIRTY_KEY) === '1', fin = dirty ? mergeMasterSnapshots(buildMasterSnapshot(), data) : data;
     applyMasterSnapshot(fin, silent && Boolean(serverAuthToken)); writeCloudSync({ ...cfg, url, secret: sec, lastSync: new Date().toLocaleString('en-US') });
     if (dirty) { await fetch(ep, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fin) }); localStorage.removeItem(LOCAL_DIRTY_KEY); }
-    setSyncUi('ok', 'Synced'); if (!silent) toast(L('ক্লাউড থেকে সিঙ্ক হয়েছে!', 'Synced from cloud!')); return true;
-  } catch (err) { setSyncUi('err', 'Offline'); if (!silent) toast(L('ক্লাউড এরর!', 'Cloud error!'), 'error'); return false; }
+    setSyncUi('ok', L('সিঙ্কড', 'Synced')); if (!silent) toast(L('ক্লাউড থেকে সিঙ্ক হয়েছে!', 'Synced from cloud!')); return true;
+  } catch (err) {
+    const isAuthDenied = err?.httpStatus === 401 || err?.httpStatus === 403;
+    const isNetworkFail = !navigator.onLine || (err && !err.httpStatus);
+    if (silent && serverAuthToken && serverSyncHealthy) {
+      setSyncUi('ok', L('সার্ভার সিঙ্কড', 'Server Synced'));
+      return false;
+    }
+    if (isAuthDenied) {
+      setSyncUi('err', L('RTDB অনুমতি নেই', 'RTDB Auth Needed'));
+      if (!silent) toast(L(`Firebase RTDB অনুমতি নেই (HTTP ${err.httpStatus}) — Secret/Rules দিন`, `Firebase RTDB permission denied (HTTP ${err.httpStatus})`), 'error');
+    } else {
+      setSyncUi('err', isNetworkFail ? L('অফলাইন', 'Offline') : L('সিঙ্ক সমস্যা', 'Sync Failed'));
+      if (!silent) toast(L('ক্লাউড এরর!', 'Cloud error!'), 'error');
+    }
+    return false;
+  }
 }
-setInterval(() => { if (!activeAccount || isDemoMode() || !navigator.onLine) return; const cfg = readCloudSync(); if (cfg.autoSync && cfg.url && localStorage.getItem(LOCAL_DIRTY_KEY) !== '1') pullFromCloud(true, cfg.url, cfg.secret || ''); loadPortalOrders(false); }, 30000);
-if ($('cloudSyncForm')) $('cloudSyncForm').onsubmit = e => { e.preventDefault(); if (!isSuperAdmin()) return; const cfg = readCloudSync(); const nextSec = $('csSecret')?.value.trim() || cfg.secret || ''; writeCloudSync({ ...cfg, url: $('csUrl').value.trim(), secret: nextSec, autoSync: $('csAutoSync').checked }); if ($('csSecret')) { $('csSecret').value = ''; $('csSecret').placeholder = nextSec ? L('🔒 গোপন সিক্রেট সেট আছে (বদলাতে নতুন লিখুন)', '🔒 Secret is set (enter new to change)') : L('Firebase Auth Secret (ঐচ্ছিক)', 'Firebase Auth Secret (Optional)'); rearmNoAutofill($('csSecret')); } toast(L('সেভ হয়েছে!', 'Saved!')); };
-if ($('csPushBtn')) $('csPushBtn').onclick = () => { if (isSuperAdmin()) withBtnLoading($('csPushBtn'), '⏳...', () => pushToCloud(false)); };
-if ($('csPullBtn')) $('csPullBtn').onclick = async () => { if (isSuperAdmin() && (await askConfirm(L('ক্লাউড থেকে আনবেন?', 'Pull latest snapshot from cloud?')))) withBtnLoading($('csPullBtn'), '⏳...', () => pullFromCloud(false)); };
+setInterval(() => {
+  if (!activeAccount || isDemoMode() || !navigator.onLine) return;
+  const cfg = readCloudSync();
+  const rtdbUrlKey = `${cfg.url || ''}|${cfg.secret || ''}`;
+  if ((!serverAuthToken || isSuperAdmin()) && cfg.autoSync && cfg.url && rtdbAuthBlockedKey !== rtdbUrlKey && localStorage.getItem(LOCAL_DIRTY_KEY) !== '1') {
+    pullFromCloud(true, cfg.url, cfg.secret || '');
+  }
+  loadPortalOrders(false);
+}, 30000);
+if ($('cloudSyncForm')) $('cloudSyncForm').onsubmit = e => { e.preventDefault(); if (!isSuperAdmin()) return; rtdbAuthBlockedKey = ''; rtdbAuthErrorMsg = ''; const cfg = readCloudSync(); const nextSec = $('csSecret')?.value.trim() || cfg.secret || ''; writeCloudSync({ ...cfg, url: $('csUrl').value.trim(), secret: nextSec, autoSync: $('csAutoSync').checked }); if ($('csSecret')) { $('csSecret').value = ''; $('csSecret').placeholder = nextSec ? L('🔒 গোপন সিক্রেট সেট আছে (বদলাতে নতুন লিখুন)', '🔒 Secret is set (enter new to change)') : L('Firebase Auth Secret (ঐচ্ছিক)', 'Firebase Auth Secret (Optional)'); rearmNoAutofill($('csSecret')); } toast(L('সেভ হয়েছে!', 'Saved!')); };
+if ($('csPushBtn')) $('csPushBtn').onclick = () => { if (isSuperAdmin()) { rtdbAuthBlockedKey = ''; rtdbAuthErrorMsg = ''; withBtnLoading($('csPushBtn'), '⏳...', () => pushToCloud(false)); } };
+if ($('csPullBtn')) $('csPullBtn').onclick = async () => { if (isSuperAdmin() && (await askConfirm(L('ক্লাউড থেকে আনবেন?', 'Pull latest snapshot from cloud?')))) { rtdbAuthBlockedKey = ''; rtdbAuthErrorMsg = ''; withBtnLoading($('csPullBtn'), '⏳...', () => pullFromCloud(false)); } };
 if ($('csTestBtn')) $('csTestBtn').onclick = () => {
   if (!isSuperAdmin()) return;
+  rtdbAuthBlockedKey = '';
+  rtdbAuthErrorMsg = '';
   const u = $('csUrl')?.value.trim() || readCloudSync().url, s = $('csSecret')?.value.trim() || readCloudSync().secret || '';
   const ep = buildCloudEndpoint(u, s); if (!ep) return toast(L('Firebase URL দিন!', 'Enter Firebase URL!'), 'error');
   withBtnLoading($('csTestBtn'), '⏳...', async () => {
@@ -19150,7 +19323,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
   }
 
   const cfg = readCloudSync();
-  if (cfg.url && navigator.onLine) await pullFromCloud(true, cfg.url, cfg.secret || '');
+  if (cfg.url && navigator.onLine && (!activeAccount || !serverAuthToken || isSuperAdmin())) await pullFromCloud(true, cfg.url, cfg.secret || '');
   if (!activeAccount) {
     let wantDemo = false;
     try { wantDemo = ['1', 'true', 'yes'].includes((new URLSearchParams(location.search).get('demo') || '').toLowerCase()); } catch (_) {}
