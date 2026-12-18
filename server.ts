@@ -804,10 +804,14 @@ function generateReferralCode(seedNum: number, username = ""): string {
   return `ADS${numPart}${cleanUser}${rand}`.slice(0, 14);
 }
 
-function getEnvAdminProfileDefaults(): { email: string; phone: string } {
+function getEnvAdminProfileDefaults(): { username: string; name: string; email: string; phone: string } {
+  const envUname = String(process.env.ADMIN_USERNAME || "").trim().toLowerCase();
+  const envName = String(process.env.ADMIN_NAME || "").trim().slice(0, 80);
   const envEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
   const envPhone = String(process.env.ADMIN_PHONE || "").trim();
   return {
+    username: /^[a-z0-9._-]{3,40}$/.test(envUname) ? envUname : "admin",
+    name: envName || "Super Admin",
     email: envEmail && envEmail !== "admin@example.com" && envEmail.includes("@") ? envEmail : "admin@example.com",
     phone: envPhone && envPhone !== "01700000000" ? envPhone : "01700000000",
   };
@@ -816,11 +820,11 @@ function getEnvAdminProfileDefaults(): { email: string; phone: string } {
 function createEmptyWorkspaceStore(): WorkspaceStore {
   const saEnv = getEnvAdminProfileDefaults();
   return {
-    adminUsername: "admin",
+    adminUsername: saEnv.username,
     adminPassHash: "",
     adminPassEnvDigest: "",
     adminTwoFactor: undefined,
-    adminProfile: { name: "Super Admin", email: saEnv.email, phone: saEnv.phone, pic: "" },
+    adminProfile: { name: saEnv.name, email: saEnv.email, phone: saEnv.phone, pic: "" },
     adminEmailVerified: false,
     adminEmailVerifiedAt: 0,
     adminPhoneVerified: false,
@@ -883,15 +887,19 @@ function normalizeWorkspaceStore(raw?: Partial<WorkspaceStore> | null): { loaded
           : generateReferralCode(Number(a.userNumber) || 2, a.username || ""),
       }))
     : [];
+  const saEnv = getEnvAdminProfileDefaults();
   const cleanAdminUname = typeof raw.adminUsername === "string" ? raw.adminUsername.trim().toLowerCase() : "admin";
+  const resolvedAdminUname = /^[a-z0-9._-]{3,40}$/.test(cleanAdminUname) ? cleanAdminUname : "admin";
   const loaded: WorkspaceStore = {
-    adminUsername: /^[a-z0-9._-]{3,40}$/.test(cleanAdminUname) ? cleanAdminUname : "admin",
+    adminUsername: resolvedAdminUname === "admin" && saEnv.username !== "admin" ? saEnv.username : resolvedAdminUname,
     adminPassHash: typeof raw.adminPassHash === "string" ? raw.adminPassHash : "",
     adminPassEnvDigest: typeof raw.adminPassEnvDigest === "string" ? raw.adminPassEnvDigest : "",
     adminTwoFactor: raw.adminTwoFactor && typeof raw.adminTwoFactor === "object" ? raw.adminTwoFactor : undefined,
     adminProfile: (() => {
       const p = raw.adminProfile && typeof raw.adminProfile === "object" ? { ...raw.adminProfile } : { ...base.adminProfile };
-      const saEnv = getEnvAdminProfileDefaults();
+      if ((!p.name || String(p.name).trim() === "Super Admin") && saEnv.name !== "Super Admin") {
+        p.name = saEnv.name;
+      }
       if ((!p.email || String(p.email).trim().toLowerCase() === "admin@example.com") && saEnv.email !== "admin@example.com") {
         p.email = saEnv.email;
       }
@@ -4025,6 +4033,7 @@ async function startServer() {
       }
       const oldSuperAdminUsername = getSuperAdminUsername();
       workspaceStore.adminUsername = newUsername;
+      httpActiveSessions.delete(oldSuperAdminUsername);
       const verifiedSet = new Set(
         (communityStore.moderation.verifiedUsers || ["admin"])
           .map((u) => String(u || "").trim().toLowerCase())
@@ -4038,8 +4047,12 @@ async function startServer() {
       });
       const updatedAccount = buildSuperAdminAccountPayload();
       const curRaw = parseCookieHeader(req, REMEMBER_COOKIE_NAME);
-      const curRec = curRaw ? (workspaceStore.rememberSessions || []).find((s) => s.tokenHash === hashRememberToken(curRaw)) : undefined;
-      if (curRec) issueRememberCookie(req, res, updatedAccount, curRec.rememberMe);
+      const curHash = curRaw ? hashRememberToken(curRaw) : "";
+      const curRec = curHash ? (workspaceStore.rememberSessions || []).find((s) => s.tokenHash === curHash) : undefined;
+      if (curRec) {
+        workspaceStore.rememberSessions = (workspaceStore.rememberSessions || []).filter((s) => s.tokenHash !== curHash);
+        issueRememberCookie(req, res, updatedAccount, curRec.rememberMe);
+      }
       persistWorkspaceStore();
       persistCommunityStore();
       broadcastCommunity();
@@ -4049,6 +4062,7 @@ async function startServer() {
         role: updatedAccount.role,
         name: updatedAccount.name,
       });
+      recordActiveHttpSession(req, { id: updatedAccount.id, username: updatedAccount.username, role: updatedAccount.role, name: updatedAccount.name, iat: Date.now(), exp: Date.now() + 7 * 24 * 60 * 60 * 1000 });
       res.json({ ok: true, token, account: updatedAccount });
       return;
     }
@@ -4065,13 +4079,29 @@ async function startServer() {
       res.status(409).json({ error: tSrv(lang, "এই ইউজারনেম আগেই নেওয়া হয়েছে!", "This username is already taken!") });
       return;
     }
+    const oldAccUsername = String(acc.username || "").trim().toLowerCase();
     acc.username = newUsername;
     acc.updatedAt = Date.now();
+    httpActiveSessions.delete(oldAccUsername);
+    let verifiedChanged = false;
+    const curVerified = Array.isArray(communityStore.moderation.verifiedUsers) ? communityStore.moderation.verifiedUsers : [];
+    if (oldAccUsername && curVerified.some((u) => String(u || "").trim().toLowerCase() === oldAccUsername)) {
+      communityStore.moderation.verifiedUsers = Array.from(new Set(
+        curVerified.map((u) => (String(u || "").trim().toLowerCase() === oldAccUsername ? newUsername : String(u || "").trim().toLowerCase())).filter(Boolean)
+      ));
+      verifiedChanged = true;
+    }
     (workspaceStore.rememberSessions || []).forEach((s) => {
       if (s.userId === acc.id) s.username = newUsername;
     });
     persistWorkspaceStore();
-    const token = signAuthToken({ id: acc.id, username: acc.username, role: acc.role, name: acc.name });
+    if (verifiedChanged) {
+      persistCommunityStore();
+      broadcastCommunity();
+    }
+    const nextClaims = { id: acc.id, username: acc.username, role: acc.role, name: acc.name };
+    const token = signAuthToken(nextClaims);
+    recordActiveHttpSession(req, { ...nextClaims, iat: Date.now(), exp: Date.now() + 7 * 24 * 60 * 60 * 1000 });
     res.json({ ok: true, token, account: sanitizeAccountForClient(acc) });
   });
 
@@ -4138,10 +4168,10 @@ async function startServer() {
       subscriptionRequests: isSuper
         ? workspaceStore.subscriptionRequests
         : workspaceStore.subscriptionRequests.filter((r) => r.userId === (selfAcc?.ownerAccountId || claims.id)),
-      selfAccount: selfAcc ? sanitizeAccountForClient(selfAcc) : undefined,
+      selfAccount: isSuper ? buildSuperAdminAccountPayload() : (selfAcc ? sanitizeAccountForClient(selfAcc) : undefined),
       selfDeleteSecret,
       accounts: visibleAccounts,
-      serverAdminProfile: isSuper ? workspaceStore.adminProfile : undefined,
+      serverAdminProfile: isSuper ? { ...workspaceStore.adminProfile, username: getSuperAdminUsername() } : undefined,
       cloudSyncWarning: isSuper && cloudSyncState.enabled && cloudSyncState.lastError ? cloudSyncState.lastError : "",
     });
   });
@@ -5455,6 +5485,16 @@ async function startServer() {
     }
 
     if (incomingAdminProf) {
+      const incUname = String(incomingAdminProf.username || "").trim().toLowerCase();
+      if (
+        getSuperAdminUsername() === "admin"
+        && /^[a-z0-9._-]{3,40}$/.test(incUname)
+        && incUname !== "admin"
+        && !workspaceStore.accounts.some((a) => a.username === incUname)
+      ) {
+        workspaceStore.adminUsername = incUname;
+        updatedAdminProfile = true;
+      }
       const incEmail = String(incomingAdminProf.email || "").trim().toLowerCase();
       const incPhone = String(incomingAdminProf.phone || "").trim();
       const incName = String(incomingAdminProf.name || "").trim().slice(0, 80);

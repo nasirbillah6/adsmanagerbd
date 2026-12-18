@@ -15,6 +15,10 @@ services:
         generateValue: true
       - key: ADMIN_PASSCODE
         sync: false
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_NAME
+        sync: false
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PHONE

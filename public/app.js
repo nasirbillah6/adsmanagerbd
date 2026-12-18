@@ -1594,13 +1594,23 @@ async function pullServerWorkspace() {
       sessionStorage.setItem('ads_cloud_warn_shown', '1');
       toast(L(`⚠️ সার্ভার ক্লাউড ব্যাকআপ ব্যর্থ (${lastServerCloudSyncWarning}) — Render-এ FIREBASE_DB_SECRET / RTDB Rules চেক করুন`, `⚠️ Server cloud backup failed (${lastServerCloudSyncWarning}) — check FIREBASE_DB_SECRET / RTDB Rules in Render`), 'warn');
     }
+    let pendingSaProfileRecover = false;
     if (isSuperAdmin() && data.serverAdminProfile) {
       const srvEm = String(data.serverAdminProfile.email || '').trim().toLowerCase();
+      const srvPh = String(data.serverAdminProfile.phone || '').trim();
+      const srvNm = String(data.serverAdminProfile.name || '').trim();
+      const srvUn = String(data.serverAdminProfile.username || 'admin').trim().toLowerCase();
       const localSaProf = readProfile();
       const locEm = String(localSaProf.email || '').trim().toLowerCase();
       const locPh = String(localSaProf.phone || '').trim();
-      if ((!srvEm || srvEm === 'admin@example.com') && ((locEm && locEm !== 'admin@example.com' && locEm.includes('@')) || (locPh && locPh !== '01700000000'))) {
-        syncRestoredAccountsToServer([], {}, localSaProf, true);
+      const locNm = String(localSaProf.name || '').trim();
+      const locUn = String(localSaProf.username || activeAccount?.username || '').trim().toLowerCase();
+      if (((!srvEm || srvEm === 'admin@example.com') && locEm && locEm !== 'admin@example.com' && locEm.includes('@'))
+        || ((!srvPh || srvPh === '01700000000') && locPh && locPh !== '01700000000')
+        || ((!srvNm || srvNm === 'Super Admin') && locNm && locNm !== 'Super Admin')
+        || (srvUn === 'admin' && locUn && locUn !== 'admin' && /^[a-z0-9._-]{3,40}$/.test(locUn))) {
+        pendingSaProfileRecover = true;
+        syncRestoredAccountsToServer([], {}, { ...localSaProf, username: locUn }, true);
       }
     }
     if (Array.isArray(data.accounts) && data.accounts.length && isAdminOrSuper()) {
@@ -1637,12 +1647,17 @@ async function pullServerWorkspace() {
         }, 350);
       }
     }
-    if (data.selfAccount && activeAccount && activeAccount.id !== 'legacy-super-admin') {
+    if (data.selfAccount && activeAccount && !pendingSaProfileRecover) {
       activeAccount = { ...activeAccount, ...data.selfAccount };
       try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (e) {}
-      const accs = readLocalAccounts(), idx = accs.findIndex(a => a.id === activeAccount.id);
-      if (idx !== -1) { accs[idx] = { ...accs[idx], ...data.selfAccount }; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs)); }
-      if (!isRealSuperAdmin() && isAccountExpired(activeAccount)) {
+      if (activeAccount.id !== 'legacy-super-admin') {
+        const accs = readLocalAccounts(), idx = accs.findIndex(a => a.id === activeAccount.id);
+        if (idx !== -1) { accs[idx] = { ...accs[idx], ...data.selfAccount }; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs)); }
+      }
+      if (typeof syncAccountIntoLocalProfileCache === 'function') {
+        syncAccountIntoLocalProfileCache(activeAccount);
+      }
+      if (activeAccount.id !== 'legacy-super-admin' && !isRealSuperAdmin() && isAccountExpired(activeAccount)) {
         const expiredAcc = { ...activeAccount };
         const msg = L(`আপনার ফ্রি ট্রায়াল / সাবস্ক্রিপশন মেয়াদ (${expiredAcc.expiryDate}) শেষ হওয়ায় অ্যাকাউন্ট অটো-লক হয়েছে 🔒`, `Your free trial / subscription (${expiredAcc.expiryDate}) expired, so your account was locked 🔒`);
         performLocalLogout(msg);
@@ -5047,7 +5062,7 @@ if ($('sideMenuFilter')) {
     if (e.key === 'Escape') { $('sideMenuFilter').value = ''; filterSideMenu(); $('sideMenuFilter').blur(); }
   });
 }
-const NO_AUTOFILL_CRED_IDS = ['claimAdminEmail', 'claimAdminPass', 'claimAdminPass2', 'regUsername', 'regPass', 'regPass2', 'recNewPass', 'euNewPass', 'userChangePass', 'newUsername', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2', 'auUsername', 'auPass', 'condMasterPin', 'secDeleteSecretPin', 'csSecret', 'sec2faStartPass', 'sec2faDisablePass'];
+const NO_AUTOFILL_CRED_IDS = ['claimAdminEmail', 'claimAdminPass', 'claimAdminPass2', 'regUsername', 'regPass', 'regPass2', 'recNewPass', 'euNewPass', 'userChangePass', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2', 'auUsername', 'auPass', 'condMasterPin', 'secDeleteSecretPin', 'csSecret', 'sec2faStartPass', 'sec2faDisablePass'];
 function rearmNoAutofill(el) {
   if (!el) return;
   if (NO_AUTOFILL_CRED_IDS.includes(el.id) && document.activeElement !== el) el.setAttribute('readonly', 'readonly');
@@ -5284,10 +5299,11 @@ document.querySelectorAll('[data-settings-panel]').forEach(b => b.addEventListen
   if ($('settingsPasswordForm')) $('settingsPasswordForm').reset();
   if ($('usernameMsg')) $('usernameMsg').textContent = '';
   if ($('settingsPasswordMsg')) $('settingsPasswordMsg').textContent = '';
-  ['userChangePass', 'newUsername', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2', 'secDeleteSecretPin'].forEach(id => {
+  ['userChangePass', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2', 'secDeleteSecretPin'].forEach(id => {
     if ($(id)) { $(id).value = ''; rearmNoAutofill($(id)); }
   });
-  if (activeAccount && (b.dataset.settingsPanel === 'profilePanel' || b.dataset.settingsPanel === 'agencyPanel')) {
+  if ($('newUsername')) $('newUsername').value = '';
+  if (activeAccount && (b.dataset.settingsPanel === 'profilePanel' || b.dataset.settingsPanel === 'usernamePanel' || b.dataset.settingsPanel === 'agencyPanel')) {
     updateHeaderAndProfile();
   }
   if (activeAccount && b.dataset.settingsPanel === 'profilePanel' && typeof loadMySaasReferrals === 'function') {
@@ -7282,15 +7298,40 @@ window.testTelegramAlert = async () => {
   if (ok) toast(L('✈️ Telegram টেস্ট মেসেজ পাঠানো হয়েছে!', '✈️ Telegram test message sent!'));
 };
 
+function syncAccountIntoLocalProfileCache(acc) {
+  if (!acc || !acc.id || acc.isDemo) return;
+  const pKey = 'ads_hisab_user_profile_v72_' + acc.id;
+  let prev = {};
+  try { prev = JSON.parse(localStorage.getItem(pKey) || '{}'); } catch (_) { prev = {}; }
+  const next = {
+    ...prev,
+    ...(acc.username ? { username: String(acc.username).trim().toLowerCase() } : {}),
+    ...(acc.name ? { name: String(acc.name).trim() } : {}),
+    ...(acc.email !== undefined && acc.email !== '' ? { email: String(acc.email).trim() } : {}),
+    ...(acc.phone !== undefined && acc.phone !== '' ? { phone: String(acc.phone).trim() } : {}),
+    ...(typeof acc.pic === 'string' && acc.pic !== '' ? { pic: acc.pic } : {}),
+    ...(typeof acc.coverPic === 'string' && acc.coverPic !== '' ? { coverPic: acc.coverPic } : {}),
+    ...(typeof acc.bio === 'string' ? { bio: acc.bio } : {})
+  };
+  try { localStorage.setItem(pKey, JSON.stringify(next)); } catch (_) {}
+}
+
 function refreshHeaderProfileIdentity() {
   const p = activeAccount ? readProfile() : {};
   const currentName = activeAccount ? (p.name || activeAccount?.name || L('ইউজার', 'User')) : L('ইউজার', 'User');
-  const currentUname = String(activeAccount?.username || (activeAccount?.id === 'legacy-super-admin' ? 'admin' : '')).trim().toLowerCase();
+  const currentUname = String(activeAccount?.username || p.username || (activeAccount?.id === 'legacy-super-admin' ? 'admin' : '')).trim().toLowerCase();
   const isCurVerified = Boolean(activeAccount && typeof isUserVerified === 'function' && isUserVerified(currentUname));
   const curTick = isCurVerified ? (typeof verifiedTickHtml === 'function' ? verifiedTickHtml(currentUname) : `<span class="verified-tick" title="${L('ভেরিফাইড মেম্বার', 'Verified Member')}">✓</span>`) : '';
   if ($('headerProfileName')) $('headerProfileName').innerHTML = `${esc(currentName)}${curTick}`;
   if ($('profileDisplayName')) $('profileDisplayName').innerHTML = `${esc(currentName)}${curTick}`;
   if ($('profileVerifiedBadge')) $('profileVerifiedBadge').style.display = isCurVerified ? 'inline-flex' : 'none';
+  if ($('profileUsernameBadge')) {
+    $('profileUsernameBadge').style.display = activeAccount && currentUname ? 'inline-flex' : 'none';
+    if (activeAccount && currentUname) $('profileUsernameBadge').textContent = '@' + currentUname;
+  }
+  if ($('currentUsernameBadge')) {
+    $('currentUsernameBadge').textContent = activeAccount && currentUname ? ('@' + currentUname) : '—';
+  }
 }
 
 function updateHeaderAndProfile() {
@@ -7493,36 +7534,41 @@ async function saveProfileData(name, email, phone, pic, bio, coverPic) {
   const nextBio = typeof bio === 'string' ? bio : (prev.bio || '');
   const nextPic = safeClientMediaUrl(pic);
   const nextCoverPic = safeClientMediaUrl(typeof coverPic === 'string' ? coverPic : (prev.coverPic || pendingCoverPicData || ''));
-  try { localStorage.setItem(PROFILEKEY, JSON.stringify({ name, email, phone, pic: nextPic, coverPic: nextCoverPic, bio: nextBio })); } catch (e) { return toast(L('ছবি বড় হওয়ায় সেভ হয়নি!', 'Image too large to save!'), 'error'); }
+  const curUname = String(activeAccount?.username || prev.username || '').trim().toLowerCase();
+  if (activeAccount && serverAuthToken && navigator.onLine) {
+    try {
+      const sr = await serverFetch('/api/auth/update-profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, phone, pic: nextPic, coverPic: nextCoverPic, bio: nextBio })
+      });
+      const sd = await sr.json().catch(() => null);
+      if (!sr.ok || !sd?.ok) {
+        return toast(sd?.error || L('সার্ভারে প্রোফাইল সেভ হয়নি!', 'Failed to update profile on server!'), 'error');
+      }
+      if (sd.account) {
+        activeAccount = { ...activeAccount, ...sd.account, pic: sd.account.pic ?? nextPic, coverPic: sd.account.coverPic ?? nextCoverPic, bio: sd.account.bio ?? nextBio };
+        try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (_) {}
+      }
+    } catch (_) {
+      return toast(L('সার্ভার সংযোগ পাওয়া যায়নি—প্রোফাইল আপডেট হয়নি!', 'Server unreachable — profile not updated!'), 'error');
+    }
+  }
+  try { localStorage.setItem(PROFILEKEY, JSON.stringify({ ...(curUname ? { username: curUname } : {}), name, email, phone, pic: nextPic, coverPic: nextCoverPic, bio: nextBio })); } catch (e) { return toast(L('ছবি বড় হওয়ায় সেভ হয়নি!', 'Image too large to save!'), 'error'); }
   if (activeAccount) {
     const emailChanged = email && email.toLowerCase() !== String(activeAccount.email || '').trim().toLowerCase();
     const phoneChanged = phone && phone !== String(activeAccount.phone || '').trim();
     activeAccount.name = name; activeAccount.email = email; activeAccount.phone = phone; activeAccount.pic = nextPic; activeAccount.coverPic = nextCoverPic; activeAccount.bio = nextBio;
-    if (emailChanged) { activeAccount.emailVerified = false; activeAccount.emailVerifiedAt = 0; }
-    if (phoneChanged) { activeAccount.phoneVerified = false; activeAccount.phoneVerifiedAt = 0; }
+    if (emailChanged && !serverAuthToken) { activeAccount.emailVerified = false; activeAccount.emailVerifiedAt = 0; }
+    if (phoneChanged && !serverAuthToken) { activeAccount.phoneVerified = false; activeAccount.phoneVerifiedAt = 0; }
     try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (e) {}
     if (activeAccount.id !== 'legacy-super-admin') {
       const accs = readLocalAccounts(), idx = accs.findIndex(a => a.id === activeAccount.id);
       if (idx !== -1) {
-        accs[idx].name = name; accs[idx].email = email; accs[idx].phone = phone; accs[idx].pic = nextPic; accs[idx].coverPic = nextCoverPic; accs[idx].bio = nextBio;
-        if (emailChanged) { accs[idx].emailVerified = false; accs[idx].emailVerifiedAt = 0; }
-        if (phoneChanged) { accs[idx].phoneVerified = false; accs[idx].phoneVerifiedAt = 0; }
-        accs[idx].updatedAt = Date.now(); localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs));
+        accs[idx] = { ...accs[idx], ...activeAccount };
+        accs[idx].updatedAt = Date.now();
+        localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs));
       }
-    }
-    if (serverAuthToken && navigator.onLine) {
-      try {
-        const sr = await serverFetch('/api/auth/update-profile', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, email, phone, pic: nextPic, coverPic: nextCoverPic, bio: nextBio })
-        });
-        const sd = await sr.json().catch(() => null);
-        if (sr.ok && sd?.ok && sd.account && activeAccount) {
-          activeAccount = { ...activeAccount, ...sd.account, pic: sd.account.pic ?? nextPic, coverPic: sd.account.coverPic ?? nextCoverPic, bio: sd.account.bio ?? nextBio };
-          try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (_) {}
-        }
-      } catch (_) {}
     }
   }
   if ($('profileEmail')) delete $('profileEmail').dataset.userEdited;
@@ -7571,19 +7617,24 @@ if ($('usernameForm')) $('usernameForm').onsubmit = async e => {
       if (data.token) serverAuthToken = data.token;
       if (data.account) {
         activeAccount = { ...activeAccount, ...data.account };
-        try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (err) {}
-        if (activeAccount.id !== 'legacy-super-admin') {
-          const accs = readLocalAccounts(), idx = accs.findIndex(a => a.id === activeAccount.id);
-          if (idx !== -1) { accs[idx] = { ...accs[idx], ...data.account }; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs)); }
-        }
+      } else {
+        activeAccount.username = newU;
+      }
+      try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (err) {}
+      if (typeof syncAccountIntoLocalProfileCache === 'function') syncAccountIntoLocalProfileCache(activeAccount);
+      if (activeAccount.id !== 'legacy-super-admin') {
+        const accs = readLocalAccounts(), idx = accs.findIndex(a => a.id === activeAccount.id);
+        if (idx !== -1) { accs[idx] = { ...accs[idx], ...(data.account || {}), username: activeAccount.username }; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs)); }
       }
       localStorage.removeItem(REMEMBER_LOGIN_KEY);
-      m.textContent = L(`ইউজারনেম আপডেট হয়েছে (@${newU})!`, `Username updated (@${newU})!`);
+      m.textContent = L(`ইউজারনেম আপডেট হয়েছে (@${activeAccount.username})!`, `Username updated (@${activeAccount.username})!`);
       e.target.reset();
-      ['userChangePass', 'newUsername'].forEach(id => { if ($(id)) { $(id).value = ''; rearmNoAutofill($(id)); } });
+      if ($('userChangePass')) { $('userChangePass').value = ''; rearmNoAutofill($('userChangePass')); }
+      if ($('newUsername')) $('newUsername').value = '';
       updateHeaderAndProfile();
+      triggerAccountCloudSync();
       if (typeof syncTeamRoomHello === 'function') syncTeamRoomHello();
-      toast(L(`ইউজারনেম আপডেট হয়েছে (@${newU})!`, `Username updated (@${newU})!`));
+      toast(L(`ইউজারনেম আপডেট হয়েছে (@${activeAccount.username})!`, `Username updated (@${activeAccount.username})!`));
       return;
     } catch (_) {
       return (m.textContent = L('সার্ভার সংযোগ পাওয়া যায়নি—ইউজারনেম আপডেট হয়নি!', 'Server unreachable — username not updated!'));
@@ -7598,13 +7649,15 @@ if ($('usernameForm')) $('usernameForm').onsubmit = async e => {
   const idx = accs.findIndex(a => a.id === activeAccount.id);
   if (idx !== -1) { accs[idx] = activeAccount; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs)); }
   try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (err) {}
+  if (typeof syncAccountIntoLocalProfileCache === 'function') syncAccountIntoLocalProfileCache(activeAccount);
   localStorage.removeItem(REMEMBER_LOGIN_KEY);
   m.textContent = L(`ইউজারনেম আপডেট হয়েছে (@${newU})!`, `Username updated (@${newU})!`);
   triggerAccountCloudSync();
   e.target.reset();
-  ['userChangePass', 'newUsername'].forEach(id => { if ($(id)) { $(id).value = ''; rearmNoAutofill($(id)); } });
+  if ($('userChangePass')) { $('userChangePass').value = ''; rearmNoAutofill($('userChangePass')); }
+  if ($('newUsername')) $('newUsername').value = '';
   updateHeaderAndProfile();
-  toast(L('ইউজারনেম আপডেট হয়েছে!', 'Username updated!'));
+  toast(L(`ইউজারনেম আপডেট হয়েছে (@${newU})!`, `Username updated (@${newU})!`));
 };
 
 // Client Message Templates Hub
@@ -13595,13 +13648,14 @@ window.openEditUserModal = id => {
   syncAdminUserOwnerSelects();
   $('editUserModal').style.display = 'flex';
 };
-if ($('editUserForm')) $('editUserForm').onsubmit = e => {
+if ($('editUserForm')) $('editUserForm').onsubmit = async e => {
   e.preventDefault(); if (!isSuperAdmin()) return; const id = $('euId').value, accs = readLocalAccounts(), idx = accs.findIndex(a => a.id === id); if (idx === -1) return;
-  const nu = $('euUsername').value.trim().toLowerCase(); if (nu === 'admin' || accs.some(a => a.id !== id && a.username === nu)) return toast(L('ইউজারনেম ভুল বা আগেই নেওয়া!', 'Invalid or duplicate username!'), 'error');
+  const nu = $('euUsername').value.trim().toLowerCase(); if (!/^[a-z0-9._-]{3,40}$/.test(nu) || nu === 'admin' || accs.some(a => a.id !== id && a.username === nu)) return toast(L('ইউজারনেম ভুল বা আগেই নেওয়া!', 'Invalid or duplicate username!'), 'error');
   const np = $('euNewPass').value.trim(); if (np && np.length < 6) return toast(L('৬+ অক্ষর দিন!', 'Min 6 chars required!'), 'error');
   const nextRole = $('euRole').value;
   const rawOwnerId = (nextRole === 'staff' || nextRole === 'admin') ? String($('euOwnerAccount')?.value || '').trim() : '';
   const ownerAcc = rawOwnerId ? accs.find(a => a.id === rawOwnerId && a.id !== id && a.role === 'user' && !a.ownerAccountId) : null;
+  const prevSnap = { ...accs[idx] };
   accs[idx].name = $('euName').value.trim(); accs[idx].username = nu; accs[idx].email = $('euEmail').value.trim().toLowerCase(); accs[idx].phone = $('euPhone').value.trim();
   accs[idx].role = nextRole; accs[idx].explicitAdminRole = nextRole === 'admin'; accs[idx].status = $('euStatus').value;
   accs[idx].ownerAccountId = ownerAcc?.id || undefined;
@@ -13615,8 +13669,21 @@ if ($('editUserForm')) $('editUserForm').onsubmit = e => {
   if (np) accs[idx].password = hashPass(np);
   if (accs[idx].role === 'staff' || (accs[idx].role === 'admin' && ownerAcc)) accs[idx].perms = { ...(accs[idx].perms || {}), canDelete: $('euPermDel').checked, canEdit: $('euPermEdit').checked, canPayments: $('euPermPay').checked, canExpenses: $('euPermExp').checked };
   else accs[idx].perms = null;
+  if (serverAuthToken && navigator.onLine) {
+    try {
+      const r = await serverFetch('/api/accounts/upsert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account: { ...accs[idx], ...(np ? { plainPassword: np } : {}) } }) });
+      const d = await r.json().catch(() => null);
+      if (!r.ok || !d?.ok) {
+        accs[idx] = prevSnap;
+        return toast(d?.error || L('সার্ভারে ইউজার আপডেট ব্যর্থ হয়েছে!', 'Failed to update user on server!'), 'error');
+      }
+      if (d.account) accs[idx] = { ...accs[idx], ...d.account };
+    } catch (_) {
+      toast(L('সার্ভার কানেকশন না থাকায় শুধু ব্রাউজারে আপডেট হয়েছে', 'Server unreachable — updated locally only'), 'warn');
+    }
+  }
   localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs));
-  if (serverAuthToken) serverFetch('/api/accounts/upsert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account: { ...accs[idx], ...(np ? { plainPassword: np } : {}) } }) }).then(async r => { if (!r.ok) { let d = null; try { d = await r.json(); } catch (_) {} toast(d?.error || L('সার্ভারে ইউজার আপডেট ব্যর্থ হয়েছে!', 'Failed to update user on server!'), 'warn'); } }).catch(() => toast(L('সার্ভার কানেকশন না থাকায় শুধু ব্রাউজারে আপডেট হয়েছে', 'Server unreachable — updated locally only'), 'warn'));
+  if (typeof syncAccountIntoLocalProfileCache === 'function') syncAccountIntoLocalProfileCache(accs[idx]);
   if ($('euNewPass')) { $('euNewPass').value = ''; rearmNoAutofill($('euNewPass')); }
   closeModal('editUserModal'); logActivity(L(`ইউজার এডিট: ${accs[idx].name}`, `Edited user: ${accs[idx].name}`)); renderAdminPanel(); triggerAccountCloudSync(); toast(L('আপডেট হয়েছে!', 'Updated!'));
 };
@@ -19294,6 +19361,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
           if (idx !== -1) { accs[idx] = { ...accs[idx], ...sessData.account }; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs)); }
           else { accs.push(sessData.account); localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs)); }
         }
+        if (typeof syncAccountIntoLocalProfileCache === 'function') syncAccountIntoLocalProfileCache(sessData.account);
         enterLoggedInUI(sessData.account, true);
       } else if (sessData?.subscriptionExpired) {
         const msg = sessData.error || L('সাবস্ক্রিপশন মেয়াদ শেষ — অ্যাকাউন্ট লক!', 'Subscription expired — Account locked!');
