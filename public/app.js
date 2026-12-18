@@ -4883,11 +4883,20 @@ if ($('sideMenuFilter')) {
     if (e.key === 'Escape') { $('sideMenuFilter').value = ''; filterSideMenu(); $('sideMenuFilter').blur(); }
   });
 }
-const NO_AUTOFILL_CRED_IDS = ['loginUser', 'loginPass', 'claimAdminEmail', 'claimAdminPass', 'claimAdminPass2', 'regUsername', 'regPass', 'regPass2', 'recNewPass', 'euNewPass', 'userChangePass', 'newUsername', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2', 'auUsername', 'auPass', 'condMasterPin', 'secDeleteSecretPin', 'csSecret', 'sec2faStartPass', 'sec2faDisablePass'];
+const NO_AUTOFILL_CRED_IDS = ['claimAdminEmail', 'claimAdminPass', 'claimAdminPass2', 'regUsername', 'regPass', 'regPass2', 'recNewPass', 'euNewPass', 'userChangePass', 'newUsername', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2', 'auUsername', 'auPass', 'condMasterPin', 'secDeleteSecretPin', 'csSecret', 'sec2faStartPass', 'sec2faDisablePass'];
 function rearmNoAutofill(el) {
   if (!el) return;
   if (NO_AUTOFILL_CRED_IDS.includes(el.id) && document.activeElement !== el) el.setAttribute('readonly', 'readonly');
 }
+function unlockNoAutofillTarget(ev) {
+  const el = ev?.target;
+  if (el && el.id && NO_AUTOFILL_CRED_IDS.includes(el.id) && el.hasAttribute('readonly')) {
+    el.removeAttribute('readonly');
+  }
+}
+document.addEventListener('focusin', unlockNoAutofillTarget, true);
+document.addEventListener('mousedown', unlockNoAutofillTarget, true);
+document.addEventListener('touchstart', unlockNoAutofillTarget, { capture: true, passive: true });
 function getPendingUrlReferralCode() {
   try {
     const q = String(new URLSearchParams(location.search).get('ref') || '').trim().toUpperCase().slice(0, 24);
@@ -4895,9 +4904,23 @@ function getPendingUrlReferralCode() {
     return String(sessionStorage.getItem('ads_hisab_url_ref') || '').trim().toUpperCase();
   } catch (_) { return ''; }
 }
-function clearAuthForms() {
+function clearAuthForms(opts = {}) {
+  const onlyIfPristine = Boolean(opts && opts.onlyIfPristine);
+  const authIds = ['loginUser', 'loginPass', 'login2faCode', 'regName', 'regUsername', 'regEmail', 'regEmailOtp', 'regPhone', 'regPass', 'regPass2', 'regReferralCode', 'claimAdminEmail', 'claimAdminPass', 'claimAdminPass2', 'recEmail', 'recEmailOtp', 'recPhone', 'recNewPass', 'rec2faCode'];
+  if (onlyIfPristine) {
+    const activeEl = document.activeElement;
+    const isAuthBusy = authIds.some(id => {
+      const el = $(id);
+      if (!el) return false;
+      if (el === activeEl) return true;
+      if (id === 'regReferralCode') return false;
+      return Boolean(String(el.value || '').trim());
+    });
+    const regOpen = $('registerPanel') && $('registerPanel').style.display !== 'none';
+    if (isAuthBusy || regOpen) return;
+  }
   if ($('rememberMeChk')) $('rememberMeChk').checked = false;
-  ['loginUser', 'loginPass', 'login2faCode', 'regName', 'regUsername', 'regEmail', 'regEmailOtp', 'regPhone', 'regPass', 'regPass2', 'regReferralCode', 'claimAdminEmail', 'claimAdminPass', 'claimAdminPass2', 'recEmail', 'recPhone', 'recNewPass'].forEach(id => {
+  authIds.forEach(id => {
     const el = $(id);
     if (el) {
       el.value = '';
@@ -4916,7 +4939,7 @@ function clearAuthForms() {
   if ($('login2faBox')) $('login2faBox').style.display = 'none';
   const refUrl = getPendingUrlReferralCode();
   if ($('regReferralCode') && refUrl) $('regReferralCode').value = refUrl;
-  if ($('authMsg')) $('authMsg').textContent = '';
+  if ($('authMsg') && !onlyIfPristine) $('authMsg').textContent = '';
 }
 function resetSectionForms(secId) {
   const sec = $(secId);
@@ -5818,21 +5841,34 @@ setInterval(() => {
   }
 }, 20000);
 
+let loginInFlight = false;
 window.login = async () => {
+  if (loginInFlight) return;
   const identity = ($('loginUser')?.value || '').trim().toLowerCase(), pass = $('loginPass')?.value || '';
   const totpCode = ($('login2faCode')?.value || '').trim();
   const rememberMe = Boolean($('rememberMeChk')?.checked);
   if (!identity || !pass) return ($('authMsg') && ($('authMsg').textContent = L('ইউজারনেম ও পাসওয়ার্ড দিন।', 'Enter username and password.')));
 
+  const btn = $('loginBtn');
+  const prevBtnTxt = btn ? btn.textContent : '';
+  loginInFlight = true;
+  if (btn) { btn.disabled = true; btn.textContent = L('⏳ লগইন হচ্ছে...', '⏳ Signing in...'); }
+  if ($('authMsg')) $('authMsg').textContent = '';
+
   // 1) Try central server authentication first
   let serverReachable = false;
+  let serverTempFail = false;
   try {
-    const res = await fetch('/api/auth/login', {
+    const fetchOpts = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-App-Lang': isEn() ? 'en' : 'bn' },
       credentials: 'same-origin',
       body: JSON.stringify({ identity, password: pass, rememberMe, totpCode })
-    });
+    };
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      fetchOpts.signal = AbortSignal.timeout(22000);
+    }
+    const res = await fetch('/api/auth/login', fetchOpts);
     const cType = res.headers.get('content-type') || '';
     if (cType.includes('application/json')) {
       serverReachable = true;
@@ -5871,7 +5907,16 @@ window.login = async () => {
       if ($('authMsg')) $('authMsg').textContent = data.error || L('লগইন তথ্য সঠিক নয়।', 'Invalid login credentials.');
       return;
     }
-  } catch (_) {}
+    if (res.status >= 500) serverTempFail = true;
+  } catch (_) {
+    if (navigator.onLine) serverTempFail = true;
+  } finally {
+    loginInFlight = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = (translations[localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'bn']?.loginBtnText) || prevBtnTxt || L('লগইন করুন', 'Login');
+    }
+  }
 
   // 2) Offline/Static Fallback or legacy local account check (only if central server unreachable)
   const accounts = readLocalAccounts();
@@ -5883,6 +5928,10 @@ window.login = async () => {
     account = { id: 'legacy-super-admin', username: 'admin', name: 'Super Admin', email: 'admin@example.com', phone: '01700000000', role: 'super_admin', userNumber: 1, status: 'active' };
   }
   if (!account) {
+    if (serverTempFail) {
+      if ($('authMsg')) $('authMsg').textContent = L('⏳ সার্ভার সংযোগ হচ্ছে বা সাময়িক ব্যস্ত — কয়েক সেকেন্ড পর আবার লগইন করুন।', '⏳ Server is waking up or temporarily busy — please retry in a few seconds.');
+      return;
+    }
     try {
       const mLogs = JSON.parse(localStorage.getItem(MASTER_DB_KEY) || '{}');
       mLogs.activityLogs = Array.isArray(mLogs.activityLogs) ? mLogs.activityLogs : [];
@@ -5914,12 +5963,18 @@ window.login = async () => {
   lastActivityTs = Date.now();
   enterLoggedInUI(account, false); toast(L(`স্বাগতম, ${readProfile().name || account.name}!`, `Welcome, ${readProfile().name || account.name}!`));
 };
+let claimAdminInFlight = false;
 if ($('claimAdminBtn')) $('claimAdminBtn').onclick = async () => {
+  if (claimAdminInFlight) return;
   const email = ($('claimAdminEmail')?.value || '').trim().toLowerCase() || 'admin@example.com';
   const pass = $('claimAdminPass')?.value || '', pass2 = $('claimAdminPass2')?.value || '';
   const rememberMe = Boolean($('rememberMeChk')?.checked);
   if (pass.length < 6) return ($('authMsg') && ($('authMsg').textContent = L('কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন।', 'Password must be at least 6 characters.')));
   if (pass !== pass2) return ($('authMsg') && ($('authMsg').textContent = L('পাসওয়ার্ড দুটি মিলছে না।', 'Passwords do not match.')));
+  const btn = $('claimAdminBtn');
+  const prevTxt = btn ? btn.textContent : '';
+  claimAdminInFlight = true;
+  if (btn) { btn.disabled = true; btn.textContent = L('⏳ সেটআপ হচ্ছে...', '⏳ Setting up...'); }
   try {
     const res = await fetch('/api/auth/claim-admin', {
       method: 'POST',
@@ -5935,6 +5990,9 @@ if ($('claimAdminBtn')) $('claimAdminBtn').onclick = async () => {
     toast(L('🛡️ সুপার অ্যাডমিন পাসওয়ার্ড সুরক্ষিতভাবে সেট ও লগইন হয়েছে!', '🛡️ Super Admin password set and signed in!'));
   } catch (e) {
     if ($('authMsg')) $('authMsg').textContent = L('সার্ভার সংযোগ পাওয়া যায়নি।', 'Server connection failed.');
+  } finally {
+    claimAdminInFlight = false;
+    if (btn) { btn.disabled = false; btn.textContent = prevTxt || L('✅ সুপার অ্যাডমিন চালু ও লগইন করুন', '✅ Enable & Sign In Super Admin'); }
   }
 };
 window.cancelLogin2faPrompt = () => {
@@ -6310,7 +6368,9 @@ if ($('backToLoginBtn')) $('backToLoginBtn').onclick = () => {
   clearAuthForms();
   setTimeout(clearAuthForms, 60);
 };
+let registerInFlight = false;
 if ($('registerBtn')) $('registerBtn').onclick = async () => {
+  if (registerInFlight) return;
   const policy = getRules().signupPolicy || 'trial7';
   if (policy === 'closed') return ($('authMsg').textContent = L('নতুন সেলফ-সাইনআপ বর্তমানে বন্ধ আছে — অ্যাডমিনের সাথে যোগাযোগ করুন।', 'Self-signup is currently closed — contact Admin.'));
   const name = $('regName')?.value.trim(), username = ($('regUsername')?.value || '').trim().toLowerCase(), email = ($('regEmail')?.value || '').trim().toLowerCase(), rawPhone = ($('regPhone')?.value || '').trim(), phoneCountry = ($('regPhoneCountry')?.value || 'BD').toUpperCase(), emailOtp = ($('regEmailOtp')?.value || '').replace(/\s+/g, ''), pass = $('regPass')?.value || '', pass2 = $('regPass2')?.value || '';
@@ -6334,8 +6394,13 @@ if ($('registerBtn')) $('registerBtn').onclick = async () => {
   const phone = phoneCheck.e164;
   if (pass.length < 6) return ($('authMsg').textContent = L('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।', 'Password must be at least 6 characters.'));
   if (pass !== pass2) return ($('authMsg').textContent = L('পাসওয়ার্ড মিলছে না।', 'Passwords do not match.'));
+  const regBtn = $('registerBtn');
+  const prevRegTxt = regBtn ? regBtn.textContent : '';
+  registerInFlight = true;
+  if (regBtn) { regBtn.disabled = true; regBtn.textContent = L('⏳ অ্যাকাউন্ট তৈরি হচ্ছে...', '⏳ Creating account...'); }
+  let regServerTempFail = false;
   try {
-    const res = await fetch('/api/auth/register', {
+    const regFetchOpts = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-App-Lang': isEn() ? 'en' : 'bn' },
       body: JSON.stringify({
@@ -6349,7 +6414,11 @@ if ($('registerBtn')) $('registerBtn').onclick = async () => {
         password: pass,
         referralCode
       })
-    });
+    };
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      regFetchOpts.signal = AbortSignal.timeout(22000);
+    }
+    const res = await fetch('/api/auth/register', regFetchOpts);
     const cType = res.headers.get('content-type') || '';
     if (cType.includes('application/json')) {
       const data = await res.json();
@@ -6369,9 +6438,17 @@ if ($('registerBtn')) $('registerBtn').onclick = async () => {
       toast(data.account.plan === 'Trial' ? L(`৭ দিনের ফ্রি ট্রায়াল অ্যাকাউন্ট তৈরি হয়েছে (${data.account.expiryDate} পর্যন্ত)!`, `7-day free trial created (valid until ${data.account.expiryDate})!`) : L('নতুন অ্যাকাউন্ট তৈরি হয়েছে!', 'New account created!'));
       return;
     }
-  } catch (_) {}
-  if (googleActive || otpActive) {
-    return ($('authMsg').textContent = L('সার্ভারের সাথে সংযোগ হয়নি — অনলাইন হয়ে আবার চেষ্টা করুন।', 'Server unreachable — please connect online and try again.'));
+    if (res.status >= 500) regServerTempFail = true;
+  } catch (_) {
+    if (navigator.onLine) regServerTempFail = true;
+  } finally {
+    registerInFlight = false;
+    if (regBtn) { regBtn.disabled = false; regBtn.textContent = prevRegTxt || L('অ্যাকাউন্ট তৈরি করুন', 'Create Account'); }
+  }
+  if (googleActive || otpActive || regServerTempFail) {
+    return ($('authMsg').textContent = regServerTempFail
+      ? L('⏳ সার্ভার সংযোগ হচ্ছে বা সাময়িক ব্যস্ত — কয়েক সেকেন্ড পর আবার চেষ্টা করুন।', '⏳ Server is waking up or temporarily busy — please retry shortly.')
+      : L('সার্ভারের সাথে সংযোগ হয়নি — অনলাইন হয়ে আবার চেষ্টা করুন।', 'Server unreachable — please connect online and try again.'));
   }
   const accounts = readLocalAccounts(); if (accounts.some(a => a.username === username || a.email === email || canonicalEmailKeyClient(a.email) === emailCheck.canonical)) return ($('authMsg').textContent = L('ইউজারনেম বা ইমেইল আগেই আছে।', 'Username or email already exists.'));
   const trialDays = readSubscriptionConfig().trialDays || 7;
@@ -6394,24 +6471,340 @@ if ($('registerBtn')) $('registerBtn').onclick = async () => {
 };
 
 // Recovery
-if ($('forgotBtn')) $('forgotBtn').onclick = () => { $('recoveryMode').value = 'password'; $('recoveryTitle').textContent = L('পাসওয়ার্ড রিসেট', 'Reset Password'); $('recNewPassWrap').style.display = 'block'; $('recNewPass').required = true; $('recoveryForm').reset(); ['recEmail','recPhone','recNewPass'].forEach(id => { if ($(id)) { $(id).value = ''; rearmNoAutofill($(id)); } }); $('recoveryModal').style.display = 'flex'; };
-if ($('forgotUserBtn')) $('forgotUserBtn').onclick = () => { $('recoveryMode').value = 'username'; $('recoveryTitle').textContent = L('ইউজারনেম খুঁজুন', 'Find Username'); $('recNewPassWrap').style.display = 'none'; $('recNewPass').required = false; $('recoveryForm').reset(); ['recEmail','recPhone','recNewPass'].forEach(id => { if ($(id)) { $(id).value = ''; rearmNoAutofill($(id)); } }); $('recoveryModal').style.display = 'flex'; };
-if ($('recoveryForm')) $('recoveryForm').onsubmit = e => {
-  e.preventDefault(); const mode = $('recoveryMode').value, email = $('recEmail').value.trim().toLowerCase(), phone = $('recPhone').value.trim(), accounts = readLocalAccounts();
+let recGoogleVerifyState = { email: '', canonical: '', idToken: '' };
+let recOtpCooldownTimer = null;
+
+function hasVerifiedRecGoogleEmail() {
+  const curEmail = ($('recEmail')?.value || '').trim().toLowerCase();
+  return Boolean(recGoogleVerifyState.idToken && curEmail && canonicalEmailKeyClient(curEmail) === recGoogleVerifyState.canonical);
+}
+function stopRecOtpCooldown() {
+  if (recOtpCooldownTimer) {
+    clearInterval(recOtpCooldownTimer);
+    recOtpCooldownTimer = null;
+  }
+  const btn = $('recSendOtpBtn');
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = L('📩 কোড পাঠান', '📩 Send Code');
+  }
+}
+function startRecOtpCooldown(seconds = 45) {
+  stopRecOtpCooldown();
+  let left = Math.max(1, Number(seconds) || 45);
+  const btn = $('recSendOtpBtn');
+  if (!btn) return;
+  btn.disabled = true;
+  btn.textContent = L(`আবার (${left}s)`, `Resend (${left}s)`);
+  recOtpCooldownTimer = setInterval(() => {
+    left -= 1;
+    if (left <= 0 || !$('recoveryModal') || $('recoveryModal').style.display === 'none') {
+      stopRecOtpCooldown();
+      return;
+    }
+    btn.textContent = L(`আবার (${left}s)`, `Resend (${left}s)`);
+  }, 1000);
+}
+window.resetRecoveryGoogleVerify = function(silent) {
+  recGoogleVerifyState = { email: '', canonical: '', idToken: '' };
+  if ($('recEmail')) $('recEmail').readOnly = false;
+  if ($('recGoogleVerifyBtn')) {
+    $('recGoogleVerifyBtn').classList.remove('verified');
+    $('recGoogleVerifyBtn').disabled = false;
+    $('recGoogleVerifyBtn').innerHTML = `<span class="g-dot">G</span> ${L('কোড না এলে Google দিয়ে Gmail যাচাই করুন', 'Or verify Gmail with Google')}`;
+  }
+  if ($('recGoogleClearBtn')) $('recGoogleClearBtn').style.display = 'none';
+  if (!silent && typeof window.__clearFirebaseVerifySession === 'function') void window.__clearFirebaseVerifySession();
+  syncRecoveryMethodUI();
+};
+window.verifyRecoveryWithGoogle = async () => {
+  const btn = $('recGoogleVerifyBtn');
+  if (typeof window.__verifyGoogleGmailPopup !== 'function') {
+    setRecStatusMsg(L('Google যাচাই সেবা লোড হচ্ছে — ১ সেকেন্ড পর আবার চাপুন।', 'Google verification is loading — try again in a second.'));
+    return;
+  }
+  if (btn) btn.disabled = true;
+  setRecStatusMsg('');
+  try {
+    const res = await window.__verifyGoogleGmailPopup();
+    const verifiedEmail = String(res.email || '').trim().toLowerCase();
+    recGoogleVerifyState = {
+      email: verifiedEmail,
+      canonical: canonicalEmailKeyClient(verifiedEmail),
+      idToken: res.idToken
+    };
+    if ($('recEmail')) {
+      $('recEmail').value = verifiedEmail;
+      $('recEmail').readOnly = true;
+    }
+    if (btn) {
+      btn.classList.add('verified');
+      btn.textContent = L(`✅ ভেরিফাইড: ${verifiedEmail}`, `✅ Verified: ${verifiedEmail}`);
+    }
+    if ($('recGoogleClearBtn')) $('recGoogleClearBtn').style.display = 'inline-flex';
+    if ($('recOtpHint')) {
+      $('recOtpHint').style.display = 'block';
+      $('recOtpHint').className = 'auth-field-hint ok';
+      $('recOtpHint').textContent = L('✅ Google দিয়ে Gmail যাচাই হয়েছে — এখন নতুন পাসওয়ার্ড দিন।', '✅ Gmail verified with Google — enter your new password below.');
+    }
+    syncRecoveryMethodUI();
+    if ($('recoveryMode')?.value !== 'username') setTimeout(() => $('recNewPass')?.focus(), 50);
+  } catch (err) {
+    const combo = `${String(err?.code || '')} ${String(err?.message || '')}`;
+    const cancelled = /popup-closed-by-user|cancelled-popup-request/i.test(combo);
+    const blocked = /popup-blocked/i.test(combo);
+    const unauthDomain = /unauthorized-domain/i.test(combo);
+    setRecStatusMsg(
+      cancelled ? L('Google যাচাই বাতিল করা হয়েছে।', 'Google verification cancelled.') :
+      blocked ? L('ব্রাউজারে Pop-up ব্লক আছে — Allow করে আবার চাপুন।', 'Pop-up blocked — allow pop-ups and retry.') :
+      unauthDomain ? L('এই ডোমেইনে Google পপআপ অনুমতি নেই — Gmail কোড বা মোবাইল নম্বর ব্যবহার করুন।', 'Google popup is not authorized on this domain — use Gmail code or Mobile instead.') :
+      L('Google যাচাই করা যায়নি — Gmail কোড বা মোবাইল নম্বর দিয়ে চেষ্টা করুন।', 'Google verification failed — try Gmail code or Mobile instead.')
+    );
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
+function syncRecoveryMethodUI() {
+  const method = $('recVerifyMethod')?.value === 'phone' ? 'phone' : 'email_otp';
+  const gOk = hasVerifiedRecGoogleEmail();
+  if ($('recTabGmail')) {
+    $('recTabGmail').className = method === 'email_otp' ? 'sm' : 'secondary sm';
+    $('recTabGmail').textContent = L('📧 Gmail কোড দিয়ে', '📧 Gmail Code');
+  }
+  if ($('recTabPhone')) {
+    $('recTabPhone').className = method === 'phone' ? 'sm' : 'secondary sm';
+    $('recTabPhone').textContent = L('📱 মোবাইল নম্বর দিয়ে', '📱 Mobile Number');
+  }
+  if ($('recEmailLabel')) {
+    $('recEmailLabel').textContent = method === 'email_otp' ? L('রেজিস্টার্ড Gmail / ইমেইল', 'Registered Gmail / Email') : L('রেজিস্টার্ড ইমেইল', 'Registered Email');
+  }
+  if ($('recSendOtpBtn')) $('recSendOtpBtn').style.display = (method === 'email_otp' && !gOk) ? 'inline-flex' : 'none';
+  if ($('recEmailOtpWrap')) $('recEmailOtpWrap').style.display = method === 'email_otp' ? 'block' : 'none';
+  if ($('recPhoneWrap')) $('recPhoneWrap').style.display = method === 'phone' ? 'block' : 'none';
+  if ($('recEmailOtp')) {
+    $('recEmailOtp').closest('.field').style.display = (method === 'email_otp' && !gOk) ? 'block' : 'none';
+    $('recEmailOtp').required = method === 'email_otp' && !gOk;
+  }
+  if ($('recPhone')) $('recPhone').required = method === 'phone';
+  if ($('recGoogleVerifyWrap')) {
+    $('recGoogleVerifyWrap').style.display = (method === 'email_otp' && window.__googleVerifyConfigured !== false) ? 'flex' : 'none';
+  }
+  if ($('recOtpHint') && method === 'phone') {
+    $('recOtpHint').style.display = 'none';
+  } else if ($('recOtpHint') && method === 'email_otp' && !gOk && !$('recOtpHint').dataset.sent) {
+    if (window.__emailVerifyConfigured) {
+      $('recOtpHint').style.display = 'block';
+      $('recOtpHint').className = 'auth-field-hint';
+      $('recOtpHint').textContent = L('📧 আপনার রেজিস্টার্ড Gmail লিখে "কোড পাঠান" চাপুন', '📧 Enter your registered Gmail and click "Send Code"');
+    } else {
+      $('recOtpHint').style.display = 'block';
+      $('recOtpHint').className = 'auth-field-hint warn';
+      $('recOtpHint').textContent = L('ℹ️ এই সার্ভারে Gmail কোড পাঠানো সেটআপ না থাকলে নিচে Google দিয়ে যাচাই বা মোবাইল নম্বর ব্যবহার করুন', 'ℹ️ If email sending is not set up on this server, verify via Google below or use Mobile');
+    }
+  }
+}
+window.setRecoveryMethod = function(method) {
+  if (!$('recVerifyMethod')) return;
+  $('recVerifyMethod').value = method === 'phone' ? 'phone' : 'email_otp';
+  setRecStatusMsg('');
+  syncRecoveryMethodUI();
+};
+window.sendRecoveryEmailOtp = async () => {
+  const email = ($('recEmail')?.value || '').trim().toLowerCase();
+  const mode = $('recoveryMode')?.value === 'username' ? 'username' : 'password';
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setRecStatusMsg(L('প্রথমে সঠিক রেজিস্টার্ড Gmail / ইমেইল লিখুন।', 'Enter a valid registered Gmail / email first.'));
+    $('recEmail')?.focus();
+    return;
+  }
+  const btn = $('recSendOtpBtn');
+  const hint = $('recOtpHint');
+  if (btn) { btn.disabled = true; btn.textContent = L('⏳ যাচ্ছে...', '⏳ Sending...'); }
+  setRecStatusMsg('');
+  try {
+    const res = await fetch('/api/auth/recover/send-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-App-Lang': isEn() ? 'en' : 'bn' },
+      body: JSON.stringify({ email, mode })
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = d.error || L('Gmail-এ কোড পাঠানো যায়নি।', 'Failed to send code to Gmail.');
+      if (hint) {
+        hint.style.display = 'block';
+        hint.className = 'auth-field-hint bad';
+        delete hint.dataset.sent;
+        hint.textContent = '❌ ' + msg;
+      }
+      setRecStatusMsg(msg);
+      if (btn) { btn.disabled = false; btn.textContent = L('📩 কোড পাঠান', '📩 Send Code'); }
+      return;
+    }
+    if (hint) {
+      hint.style.display = 'block';
+      hint.className = 'auth-field-hint ok';
+      hint.dataset.sent = '1';
+      hint.textContent = L(`✅ ${d.maskedTarget || email}-এ ৬ সংখ্যার কোড পাঠানো হয়েছে (মেয়াদ ১০ মিনিট)`, `✅ 6-digit code sent to ${d.maskedTarget || email} (valid 10m)`);
+    }
+    toast(L('Gmail-এ ৬ সংখ্যার রিসেট কোড পাঠানো হয়েছে 📧', '6-digit reset code sent to your Gmail 📧'));
+    startRecOtpCooldown(45);
+    setTimeout(() => $('recEmailOtp')?.focus(), 50);
+  } catch (_) {
+    setRecStatusMsg(L('সার্ভারের সাথে সংযোগ হয়নি — কিছুক্ষণ পর আবার চেষ্টা করুন।', 'Server connection failed — please retry shortly.'));
+    if (btn) { btn.disabled = false; btn.textContent = L('📩 কোড পাঠান', '📩 Send Code'); }
+  }
+};
+function setRecStatusMsg(text, ok = false) {
+  const el = $('recStatusMsg');
+  if (!el) return;
+  if (!text) { el.style.display = 'none'; el.textContent = ''; return; }
+  el.style.display = 'block';
+  el.style.background = ok ? 'rgba(16,185,129,.12)' : 'rgba(220,38,38,.1)';
+  el.style.border = ok ? '1px solid rgba(16,185,129,.35)' : '1px solid rgba(220,38,38,.3)';
+  el.style.color = ok ? '#059669' : '#dc2626';
+  el.textContent = text;
+}
+function resetRecoveryModalFields(mode) {
+  stopRecOtpCooldown();
+  $('recoveryMode').value = mode;
+  $('recoveryTitle').textContent = mode === 'username' ? L('ইউজারনেম খুঁজুন', 'Find Username') : L('পাসওয়ার্ড রিসেট', 'Reset Password');
+  $('recNewPassWrap').style.display = mode === 'username' ? 'none' : 'block';
+  $('recNewPass').required = mode !== 'username';
+  if ($('rec2faWrap')) $('rec2faWrap').style.display = 'none';
+  if ($('rec2faCode')) $('rec2faCode').value = '';
+  if ($('recOtpHint')) { delete $('recOtpHint').dataset.sent; $('recOtpHint').textContent = ''; }
+  setRecStatusMsg('');
+  $('recoveryForm').reset();
+  $('recoveryMode').value = mode;
+  if ($('recVerifyMethod')) $('recVerifyMethod').value = 'email_otp';
+  ['recEmail', 'recEmailOtp', 'recPhone', 'recNewPass', 'rec2faCode'].forEach(id => { if ($(id)) { $(id).value = ''; rearmNoAutofill($(id)); } });
+  resetRecoveryGoogleVerify(true);
+  $('recoveryModal').style.display = 'flex';
+}
+if ($('recEmail')) $('recEmail').addEventListener('input', () => {
+  if ($('recOtpHint')) delete $('recOtpHint').dataset.sent;
+  if (recGoogleVerifyState.idToken && canonicalEmailKeyClient($('recEmail').value) !== recGoogleVerifyState.canonical) {
+    resetRecoveryGoogleVerify(true);
+  }
+});
+if ($('forgotBtn')) $('forgotBtn').onclick = () => resetRecoveryModalFields('password');
+if ($('forgotUserBtn')) $('forgotUserBtn').onclick = () => resetRecoveryModalFields('username');
+if ($('recoveryForm')) $('recoveryForm').onsubmit = async e => {
+  e.preventDefault();
+  const mode = $('recoveryMode').value === 'username' ? 'username' : 'password';
+  const gVerified = hasVerifiedRecGoogleEmail();
+  const verifyMethod = gVerified ? 'google' : ($('recVerifyMethod')?.value === 'phone' ? 'phone' : 'email_otp');
+  const email = ($('recEmail')?.value || '').trim().toLowerCase();
+  const phone = ($('recPhone')?.value || '').trim();
+  const emailOtp = ($('recEmailOtp')?.value || '').replace(/\s+/g, '');
+  const newPassword = $('recNewPass')?.value || '';
+  const totpCode = ($('rec2faCode')?.value || '').trim();
+
+  if (!email) return setRecStatusMsg(L('রেজিস্টার্ড ইমেইল / Gmail দিন।', 'Enter your registered email / Gmail.'));
+  if (verifyMethod === 'email_otp' && !/^\d{6}$/.test(emailOtp)) {
+    setRecStatusMsg(L('প্রথমে "কোড পাঠান" চাপুন এবং Gmail-এ পাওয়া ৬ সংখ্যার কোডটি লিখুন।', 'Click "Send Code" first and enter the 6-digit code from Gmail.'));
+    $('recEmailOtp')?.focus();
+    return;
+  }
+  if (verifyMethod === 'phone' && !phone) {
+    setRecStatusMsg(L('রেজিস্টার্ড মোবাইল নম্বর দিন।', 'Enter your registered mobile number.'));
+    $('recPhone')?.focus();
+    return;
+  }
+  if (mode === 'password' && newPassword.length < 6) {
+    return setRecStatusMsg(L('নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের দিন।', 'Enter at least 6 characters for new password.'));
+  }
+
+  const btn = $('recSubmitBtn');
+  const prevTxt = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = L('⏳ যাচাই হচ্ছে...', '⏳ Verifying...'); }
+  setRecStatusMsg('');
+
+  let serverHandled = false;
+  try {
+    const res = await fetch('/api/auth/recover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-App-Lang': isEn() ? 'en' : 'bn' },
+      body: JSON.stringify({
+        mode,
+        verifyMethod,
+        email,
+        phone: verifyMethod === 'phone' ? phone : '',
+        emailOtp: verifyMethod === 'email_otp' ? emailOtp : '',
+        googleIdToken: verifyMethod === 'google' ? recGoogleVerifyState.idToken : '',
+        newPassword,
+        totpCode
+      })
+    });
+    const cType = res.headers.get('content-type') || '';
+    if (cType.includes('application/json')) {
+      serverHandled = true;
+      const data = await res.json();
+      if (data.require2fa) {
+        if ($('rec2faWrap')) $('rec2faWrap').style.display = 'block';
+        setRecStatusMsg(data.error || L('২-ধাপ যাচাই (2FA) কোড দিন 🔐', 'Enter 2FA Authenticator code 🔐'));
+        setTimeout(() => $('rec2faCode')?.focus(), 50);
+        return;
+      }
+      if (!res.ok) {
+        setRecStatusMsg(data.error || L('তথ্য যাচাই করা যায়নি!', 'Verification failed!'));
+        return;
+      }
+      if (mode === 'username') {
+        if ($('loginUser') && data.username) $('loginUser').value = data.username;
+        setRecStatusMsg(L(`✅ আপনার ইউজারনেম: ${data.username}`, `✅ Your username: ${data.username}`), true);
+        toast(L(`আপনার ইউজারনেম: ${data.username}`, `Your username: ${data.username}`));
+        return;
+      }
+      // Password reset succeeded on server — also sync any cached local copy
+      const accounts = readLocalAccounts();
+      const idx = accounts.findIndex(a => canonicalEmailKeyClient(a.email) === canonicalEmailKeyClient(email));
+      if (idx !== -1) { accounts[idx].password = hashPass(newPassword); accounts[idx].updatedAt = Date.now(); localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accounts)); }
+      if ($('loginUser') && data.username) $('loginUser').value = data.username;
+      toast(L('✅ পাসওয়ার্ড রিসেট হয়েছে — এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন!', '✅ Password reset — you can now log in!'));
+      resetRecoveryModalFields('password');
+      closeModal('recoveryModal');
+      return;
+    }
+  } catch (_) {} finally {
+    if (btn) { btn.disabled = false; btn.textContent = prevTxt || L('যাচাই ও সাবমিট করুন', 'Verify & Submit'); }
+  }
+
+  if (serverHandled) return;
+  if (verifyMethod !== 'phone') {
+    setRecStatusMsg(L('অফলাইন/সার্ভার সংযোগহীন অবস্থায় Gmail কোড যাচাই সম্ভব নয় — মোবাইল নম্বর অথবা নেটওয়ার্ক চেক করে চেষ্টা করুন।', 'Gmail code verification requires server connection — check connection or use Mobile verification.'));
+    return;
+  }
+  const accounts = readLocalAccounts();
   const phoneKey = normalizePhoneMatchClient(phone);
   const idx = accounts.findIndex(a => canonicalEmailKeyClient(a.email) === canonicalEmailKeyClient(email) && (String(a.phone || '').trim() === phone || (phoneKey.length >= 8 && normalizePhoneMatchClient(a.phone) === phoneKey)));
   if (idx === -1) {
     const saProf = (() => { try { return JSON.parse(localStorage.getItem('ads_hisab_user_profile_v72_legacy-super-admin') || '{}'); } catch (err) { return {}; } })();
     const saPhoneKey = normalizePhoneMatchClient(saProf.phone || '01700000000');
-    if (canonicalEmailKeyClient(email) === canonicalEmailKeyClient(saProf.email || 'admin@example.com') && (phone === String(saProf.phone || '01700000000').trim() || (phoneKey.length >= 8 && phoneKey === saPhoneKey))) {
-      if (mode === 'username') { toast(L('আপনার ইউজারনেম: admin', 'Your username: admin')); $('recoveryForm').reset(); closeModal('recoveryModal'); }
-      else { const np = $('recNewPass').value; if (np.length < 6) return toast(L('৬+ অক্ষর দিন', 'Enter 6+ characters'), 'error'); localStorage.setItem(PASSKEY, hashPass(np)); triggerAccountCloudSync(); toast(L('সুপার অ্যাডমিন পাসওয়ার্ড রিসেট হয়েছে!', 'Super Admin password reset!')); $('recoveryForm').reset(); closeModal('recoveryModal'); }
+    if (saProf.email && saProf.email !== 'admin@example.com' && canonicalEmailKeyClient(email) === canonicalEmailKeyClient(saProf.email) && (phone === String(saProf.phone || '').trim() || (phoneKey.length >= 8 && phoneKey === saPhoneKey))) {
+      if (mode === 'username') {
+        setRecStatusMsg(L('✅ আপনার ইউজারনেম: admin', '✅ Your username: admin'), true);
+        toast(L('আপনার ইউজারনেম: admin', 'Your username: admin'));
+      } else {
+        localStorage.setItem(PASSKEY, hashPass(newPassword)); triggerAccountCloudSync();
+        toast(L('সুপার অ্যাডমিন পাসওয়ার্ড রিসেট হয়েছে!', 'Super Admin password reset!'));
+        closeModal('recoveryModal');
+      }
       return;
     }
+    setRecStatusMsg(L('ইমেইল ও মোবাইল মিলছে না!', 'Email and phone do not match!'));
     return toast(L('ইমেইল ও মোবাইল মিলছে না!', 'Email and phone do not match!'), 'error');
   }
-  if (mode === 'username') { toast(L(`আপনার ইউজারনেম: ${accounts[idx].username}`, `Your username: ${accounts[idx].username}`)); $('recoveryForm').reset(); closeModal('recoveryModal'); }
-  else { const np = $('recNewPass').value; if (np.length < 6) return toast(L('৬+ অক্ষর দিন', 'Enter 6+ characters'), 'error'); accounts[idx].password = hashPass(np); accounts[idx].updatedAt = Date.now(); localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accounts)); triggerAccountCloudSync(); toast(L('পাসওয়ার্ড রিসেট হয়েছে!', 'Password reset!')); $('recoveryForm').reset(); closeModal('recoveryModal'); }
+  if (mode === 'username') {
+    if ($('loginUser')) $('loginUser').value = accounts[idx].username;
+    setRecStatusMsg(L(`✅ আপনার ইউজারনেম: ${accounts[idx].username}`, `✅ Your username: ${accounts[idx].username}`), true);
+    toast(L(`আপনার ইউজারনেম: ${accounts[idx].username}`, `Your username: ${accounts[idx].username}`));
+  } else {
+    accounts[idx].password = hashPass(newPassword); accounts[idx].updatedAt = Date.now();
+    localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accounts)); triggerAccountCloudSync();
+    toast(L('পাসওয়ার্ড রিসেট হয়েছে!', 'Password reset!'));
+    closeModal('recoveryModal');
+  }
 };
 
 // Profile & Agency Branding
@@ -18617,6 +19010,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
       window.__phoneAutoOtpConfigured = Boolean(st.phoneAutoOtpConfigured);
       if (typeof syncRegEmailOtpVisibility === 'function') syncRegEmailOtpVisibility();
       if (typeof updateRegEmailLiveHint === 'function') updateRegEmailLiveHint();
+      if (typeof syncRecoveryMethodUI === 'function') syncRecoveryMethodUI();
       if (st.subscriptionConfig) writeSubscriptionConfig(st.subscriptionConfig);
       if (st.signupPolicy) {
         const meta = readSuperAdminMeta();
@@ -18650,7 +19044,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
         performLocalLogout(msg);
         openSubscriptionModal({ expiredLock: true, lockMessage: msg, lockedAccount: sessData.account, previewOnly: true });
         return;
-      } else {
+      } else if (!activeAccount) {
         sessionStorage.removeItem(SESSION_ACC_KEY);
       }
     } catch (_) {}
@@ -18682,13 +19076,14 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
       return;
     }
     updateHeaderAndProfile(); render(); updateWorkPreview(); updateQuotePreview(); generatePixelCode(); renderMonthlyReport();
-    resetAllTransientForms(); clearAuthForms();
+    resetAllTransientForms(); clearAuthForms({ onlyIfPristine: true });
     const refUrl = getPendingUrlReferralCode();
-    if (refUrl && (getRules().signupPolicy || 'trial7') !== 'closed' && $('loginFormContainer') && $('registerPanel')) {
+    const loginBusy = Boolean(($('loginUser')?.value || '').trim() || ($('loginPass')?.value || '').trim());
+    if (!loginBusy && refUrl && (getRules().signupPolicy || 'trial7') !== 'closed' && $('loginFormContainer') && $('registerPanel')) {
       $('loginFormContainer').style.display = 'none';
       $('registerPanel').style.display = 'block';
     }
-    setTimeout(() => { if (!activeAccount) clearAuthForms(); }, 80);
+    setTimeout(() => { if (!activeAccount) clearAuthForms({ onlyIfPristine: true }); }, 80);
   }
 })();
 

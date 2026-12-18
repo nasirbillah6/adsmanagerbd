@@ -1547,22 +1547,41 @@ function parseCookieHeader(req: express.Request, targetName: string): string {
 function isSameOriginCookieRequest(req: express.Request): boolean {
   const customHdr = String(req.headers["x-requested-with"] || "").trim().toLowerCase();
   const origin = String(req.headers.origin || "").trim();
-  const expectedHost = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim().toLowerCase();
+  const hostCandidates = new Set<string>();
+  const addCandidates = (raw: unknown) => {
+    String(raw || "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+      .forEach((h) => {
+        hostCandidates.add(h);
+        hostCandidates.add(h.replace(/:\d+$/, ""));
+      });
+  };
+  addCandidates(req.headers["x-forwarded-host"]);
+  addCandidates(req.headers.host);
   if (origin) {
     try {
-      const originHost = new URL(origin).host.toLowerCase();
-      if (!expectedHost || originHost !== expectedHost) return false;
+      const u = new URL(origin);
+      const originHost = u.host.toLowerCase();
+      const originHostname = u.hostname.toLowerCase();
+      if (!hostCandidates.size || (!hostCandidates.has(originHost) && !hostCandidates.has(originHostname))) {
+        return false;
+      }
     } catch {
       return false;
     }
   }
-  return customHdr === "xmlhttprequest" || Boolean(origin && expectedHost);
+  return customHdr === "xmlhttprequest" || Boolean(origin && hostCandidates.size > 0);
 }
 
 function setRememberCookieHeader(req: express.Request, res: express.Response, rawToken: string, maxAgeSec?: number) {
   const isHttps = req.secure || String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase() === "https";
+  const fetchDest = String(req.headers["sec-fetch-dest"] || "").toLowerCase();
+  const fetchSite = String(req.headers["sec-fetch-site"] || "").toLowerCase();
+  const inCrossSiteFrame = fetchDest === "iframe" || fetchSite === "cross-site";
   const attrs = isHttps
-    ? "HttpOnly; Secure; SameSite=None; Partitioned; Path=/"
+    ? (inCrossSiteFrame ? "HttpOnly; Secure; SameSite=None; Partitioned; Path=/" : "HttpOnly; Secure; SameSite=Lax; Path=/")
     : "HttpOnly; SameSite=Lax; Path=/";
   const base = `${REMEMBER_COOKIE_NAME}=${encodeURIComponent(rawToken)}; ${attrs}`;
   const cookieStr = typeof maxAgeSec === "number" ? `${base}; Max-Age=${Math.max(0, Math.floor(maxAgeSec))}` : base;
@@ -2482,6 +2501,47 @@ async function dispatchEmailVerificationOtp(toEmail: string, code: string, lang:
   return sendServerEmail({ toEmail, subject, textBody, html, lang, metaCode: code });
 }
 
+async function dispatchPasswordResetOtp(
+  toEmail: string,
+  code: string,
+  lang: AppLang,
+  recipientName = "",
+  mode: "password" | "username" = "password"
+): Promise<{ ok: boolean; error?: string }> {
+  const appTitle = getAppBrandTitle(lang);
+  const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const safeAppTitle = escHtml(appTitle);
+  const cleanRecipient = String(recipientName || "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 80);
+  const safeRecipient = cleanRecipient ? escHtml(cleanRecipient) : "";
+  const isUserMode = mode === "username";
+  const subject = lang === "en"
+    ? `${code} is your ${appTitle} ${isUserMode ? "Account Recovery" : "Password Reset"} Code`
+    : `${appTitle} — আপনার ${isUserMode ? "ইউজারনেম রিকভারি" : "পাসওয়ার্ড রিসেট"} কোড: ${code}`;
+  const greetingText = cleanRecipient
+    ? (lang === "en" ? `Hi ${cleanRecipient},\n` : `হ্যালো ${cleanRecipient},\n`)
+    : "";
+  const textBody = `${greetingText}${subject}\nCode: ${code}\n${lang === "en" ? "Valid for 10 minutes. Ignore if you did not request this." : "মেয়াদ ১০ মিনিট। আপনি এই অনুরোধ না করে থাকলে ইমেইলটি উপেক্ষা করুন।"}`;
+  const greetingHtml = safeRecipient
+    ? (lang === "en" ? `Hi <strong>${safeRecipient}</strong>,<br>` : `হ্যালো <strong>${safeRecipient}</strong>,<br>`)
+    : "";
+  const leadText = isUserMode
+    ? (lang === "en"
+        ? "Use this 6-digit security code to recover your username (valid for 10 minutes):"
+        : "আপনার ইউজারনেম খুঁজে পেতে নিচের ৬ সংখ্যার সিকিউরিটি কোডটি ব্যবহার করুন (মেয়াদ ১০ মিনিট):")
+    : (lang === "en"
+        ? "Use this 6-digit security code to reset your password (valid for 10 minutes):"
+        : "আপনার পাসওয়ার্ড রিসেট করতে নিচের ৬ সংখ্যার সিকিউরিটি কোডটি ব্যবহার করুন (মেয়াদ ১০ মিনিট):");
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:14px;background:#ffffff">
+      <h2 style="margin:0 0 8px;color:#1e293b">${safeAppTitle}</h2>
+      <p style="color:#475569;font-size:14px;line-height:1.5">${greetingHtml}${leadText}</p>
+      <div style="margin:18px 0;padding:14px;text-align:center;font-size:28px;font-weight:800;letter-spacing:6px;color:#dc2626;background:#fef2f2;border-radius:10px;border:1px dashed #fca5a5">${code}</div>
+      <p style="color:#64748b;font-size:12px;margin:0">${lang === "en" ? "Never share this code with anyone. If you did not request this, you can safely ignore this email." : "কোডটি কারও সাথে শেয়ার করবেন না। আপনি এই অনুরোধ না করে থাকলে ইমেইলটি উপেক্ষা করুন।"}</p>
+    </div>
+  `;
+  return sendServerEmail({ toEmail, subject, textBody, html, lang, metaCode: code });
+}
+
 async function dispatchSmsVerificationOtp(toPhone: string, code: string, lang: AppLang): Promise<{ ok: boolean; channel?: "whatsapp" | "sms"; error?: string }> {
   const cfg = getPhoneOtpGatewayConfig();
   if (!cfg) {
@@ -3019,6 +3079,311 @@ async function startServer() {
     res.json({ ok: true, token, account, rememberMe });
   });
 
+  const recoverOtpIpTracker = new Map<string, number[]>();
+
+  app.post("/api/auth/recover/send-otp", async (req, res) => {
+    const lang = reqLang(req);
+    const ipStatus = getActiveIpBlock(req);
+    if (ipStatus.blocked) {
+      const minsLeft = Math.max(1, Math.ceil((ipStatus.until - Date.now()) / 60000));
+      res.status(429).json({ error: tSrv(lang, `নিরাপত্তার জন্য এই IP সাময়িক ব্লক করা হয়েছে (${minsLeft} মিনিট পর চেষ্টা করুন)।`, `This IP is temporarily blocked for security (${minsLeft}m remaining).`) });
+      return;
+    }
+    if (!isEmailVerificationConfigured()) {
+      res.status(400).json({
+        emailNotConfigured: true,
+        error: tSrv(
+          lang,
+          "সার্ভারে Gmail ইমেইল সার্ভিস (BREVO_API_KEY / RESEND_API_KEY / EMAIL_WEBHOOK_URL বা Gmail App Password) সেটআপ করা নেই — আপাতত মোবাইল নম্বর বা Google দিয়ে যাচাই করুন।",
+          "Server email sending (BREVO_API_KEY / RESEND_API_KEY / EMAIL_WEBHOOK_URL or Gmail App Password) is not configured — use Mobile or Google verification instead."
+        ),
+      });
+      return;
+    }
+    const now = Date.now();
+    const recentIp = (recoverOtpIpTracker.get(ipStatus.ip) || []).filter((t) => now - t < 15 * 60 * 1000);
+    if (recentIp.length >= 6) {
+      res.status(429).json({ error: tSrv(lang, "অতিরিক্ত কোড পাঠানোর চেষ্টা হয়েছে — ১৫ মিনিট পর আবার চেষ্টা করুন।", "Too many OTP requests — please try again in 15 minutes.") });
+      return;
+    }
+    const mode = String(req.body?.mode || "password").trim() === "username" ? "username" : "password";
+    const rawEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    if (!rawEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+      res.status(400).json({ error: tSrv(lang, "সঠিক রেজিস্টার্ড Gmail / ইমেইল দিন।", "Please enter a valid registered email address.") });
+      return;
+    }
+    const emailCanon = canonicalEmailKey(rawEmail);
+    if (!emailCanon || emailCanon === "admin@example.com") {
+      res.status(400).json({ error: tSrv(lang, "সঠিক ব্যক্তিগত রেজিস্টার্ড ইমেইল দিন।", "Please enter your real registered email address.") });
+      return;
+    }
+
+    const matchedAcc = workspaceStore.accounts.find((a) => {
+      const aCanon = canonicalEmailKey(a.email);
+      return Boolean((aCanon && aCanon === emailCanon) || String(a.email || "").trim().toLowerCase() === rawEmail);
+    });
+    const saEmail = String(workspaceStore.adminProfile?.email || "").trim().toLowerCase();
+    const saEmailCanon = canonicalEmailKey(saEmail);
+    const saMatch = !matchedAcc && Boolean(saEmail && saEmail !== "admin@example.com" && (saEmailCanon === emailCanon || saEmail === rawEmail));
+
+    if (!matchedAcc && !saMatch) {
+      recordFailedLoginAttempt(req, rawEmail, "Password reset OTP unknown email");
+      res.status(404).json({ error: tSrv(lang, "এই ইমেইল দিয়ে কোনো অ্যাকাউন্ট খুঁজে পাওয়া যায়নি!", "No account found with this email address!") });
+      return;
+    }
+
+    const targetEmail = saMatch ? saEmail : String(matchedAcc!.email || rawEmail).trim().toLowerCase();
+    const recipientName = saMatch ? String(workspaceStore.adminProfile?.name || "Super Admin") : String(matchedAcc!.name || "");
+    const targetUserId = saMatch ? "legacy-super-admin" : matchedAcc!.id;
+
+    workspaceStore.verificationChallenges = workspaceStore.verificationChallenges || {};
+    const cKey = `recover:${emailCanon}`;
+    const prev = workspaceStore.verificationChallenges[cKey];
+    if (prev && now - prev.lastSentAt < 45000) {
+      const waitSec = Math.ceil((45000 - (now - prev.lastSentAt)) / 1000);
+      res.status(429).json({ error: tSrv(lang, `আবার কোড পাঠাতে ${waitSec} সেকেন্ড অপেক্ষা করুন।`, `Please wait ${waitSec}s before sending another code.`) });
+      return;
+    }
+
+    recentIp.push(now);
+    recoverOtpIpTracker.set(ipStatus.ip, recentIp);
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    workspaceStore.verificationChallenges[cKey] = {
+      userId: targetUserId,
+      channel: "email",
+      target: targetEmail,
+      codeHash: hashVerificationOtp("recover", "email", emailCanon, code),
+      exp: now + 10 * 60 * 1000,
+      attempts: 0,
+      lastSentAt: now,
+    };
+    persistWorkspaceStore();
+
+    const sent = await dispatchPasswordResetOtp(targetEmail, code, lang, recipientName, mode);
+    if (!sent.ok) {
+      delete workspaceStore.verificationChallenges[cKey];
+      persistWorkspaceStore();
+      res.status(502).json({ error: sent.error || tSrv(lang, "Gmail-এ কোড পাঠানো যায়নি।", "Failed to send code to Gmail.") });
+      return;
+    }
+
+    res.json({ ok: true, maskedTarget: maskEmailAddress(targetEmail) });
+  });
+
+  app.post("/api/auth/recover", async (req, res) => {
+    const lang = reqLang(req);
+    const ipStatus = getActiveIpBlock(req);
+    if (ipStatus.blocked) {
+      const minsLeft = Math.max(1, Math.ceil((ipStatus.until - Date.now()) / 60000));
+      res.status(429).json({ error: tSrv(lang, `নিরাপত্তার জন্য এই IP সাময়িক ব্লক করা হয়েছে (${minsLeft} মিনিট পর চেষ্টা করুন)।`, `This IP is temporarily blocked for security (${minsLeft}m remaining).`) });
+      return;
+    }
+    const mode = String(req.body?.mode || "password").trim() === "username" ? "username" : "password";
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const phone = typeof req.body?.phone === "string" ? req.body.phone.trim() : "";
+    const emailOtp = typeof req.body?.emailOtp === "string" ? req.body.emailOtp.replace(/\s+/g, "") : "";
+    const googleIdToken = typeof req.body?.googleIdToken === "string" ? req.body.googleIdToken.trim() : "";
+    const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
+    const totpCode = typeof req.body?.totpCode === "string" ? req.body.totpCode.trim() : "";
+    const rawMethod = String(req.body?.verifyMethod || "").trim().toLowerCase();
+    const verifyMethod: "email_otp" | "google" | "phone" =
+      rawMethod === "google" || (googleIdToken && !phone)
+        ? "google"
+        : rawMethod === "email_otp" || (emailOtp && !phone)
+          ? "email_otp"
+          : "phone";
+
+    let emailCanon = canonicalEmailKey(email);
+    let verifiedGoogleEmail: { email: string; canonical: string; uid: string } | null = null;
+    if (verifyMethod === "google") {
+      if (!googleIdToken) {
+        res.status(400).json({ error: tSrv(lang, "প্রথমে Google দিয়ে আপনার Gmail যাচাই করুন।", "Verify your Gmail with Google first.") });
+        return;
+      }
+      const gRes = await verifyFirebaseGoogleIdToken(googleIdToken, lang);
+      if (!gRes.ok) {
+        res.status(400).json({ error: gRes.error || tSrv(lang, "Google Gmail যাচাই ব্যর্থ হয়েছে।", "Google Gmail verification failed.") });
+        return;
+      }
+      if (email && canonicalEmailKey(email) !== gRes.canonical) {
+        res.status(400).json({ error: tSrv(lang, "Google-এ যাচাই করা Gmail আর ফর্মের ইমেইল এক হতে হবে।", "Verified Google email must match the entered email.") });
+        return;
+      }
+      verifiedGoogleEmail = { email: gRes.email, canonical: gRes.canonical, uid: gRes.uid };
+      emailCanon = gRes.canonical;
+    } else {
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        res.status(400).json({ error: tSrv(lang, "রেজিস্টার্ড ইমেইল / Gmail দিন।", "Enter your registered email address.") });
+        return;
+      }
+      if (!emailCanon || emailCanon === "admin@example.com") {
+        res.status(400).json({ error: tSrv(lang, "সঠিক ব্যক্তিগত রেজিস্টার্ড ইমেইল দিন।", "Please enter a valid registered email address.") });
+        return;
+      }
+    }
+
+    let matchedAcc: ServerAccount | undefined;
+    let saMatch = false;
+    const saEmail = String(workspaceStore.adminProfile?.email || "").trim().toLowerCase();
+    const saPhone = String(workspaceStore.adminProfile?.phone || "").trim();
+    const saEmailCanon = canonicalEmailKey(saEmail);
+    const saPhoneKey = normalizePhoneMatchKey(saPhone);
+
+    if (verifyMethod === "phone") {
+      if (!phone) {
+        res.status(400).json({ error: tSrv(lang, "রেজিস্টার্ড ইমেইল ও মোবাইল নম্বর দিন।", "Enter your registered email and mobile number.") });
+        return;
+      }
+      const phoneKey = normalizePhoneMatchKey(phone);
+      if (phone === "01700000000" || phoneKey === "8801700000000" || phoneKey.length < 8) {
+        res.status(400).json({ error: tSrv(lang, "সঠিক ব্যক্তিগত রেজিস্টার্ড ইমেইল ও মোবাইল নম্বর দিন।", "Please enter a valid registered email and mobile number.") });
+        return;
+      }
+      matchedAcc = workspaceStore.accounts.find((a) => {
+        const aEmailCanon = canonicalEmailKey(a.email);
+        const aPhoneKey = normalizePhoneMatchKey(a.phone);
+        const emailMatch = Boolean(aEmailCanon && aEmailCanon === emailCanon);
+        const phoneMatch = Boolean(aPhoneKey && phoneKey === aPhoneKey) || (String(a.phone || "").trim() === phone);
+        return emailMatch && phoneMatch;
+      });
+      saMatch = !matchedAcc
+        && Boolean(saEmail && saEmail !== "admin@example.com" && saEmailCanon === emailCanon)
+        && Boolean(saPhone && saPhone !== "01700000000" && ((saPhoneKey && saPhoneKey === phoneKey) || saPhone === phone));
+      if (!matchedAcc && !saMatch) {
+        recordFailedLoginAttempt(req, email, "Account recovery mismatch");
+        res.status(404).json({ error: tSrv(lang, "ইমেইল ও মোবাইল নম্বর কোনো অ্যাকাউন্টের সাথে মিলছে না!", "Email and mobile number do not match any account!") });
+        return;
+      }
+    } else {
+      const lookupEmail = verifiedGoogleEmail ? verifiedGoogleEmail.email : email;
+      matchedAcc = workspaceStore.accounts.find((a) => {
+        const aEmailCanon = canonicalEmailKey(a.email);
+        return Boolean((aEmailCanon && aEmailCanon === emailCanon) || String(a.email || "").trim().toLowerCase() === lookupEmail);
+      });
+      saMatch = !matchedAcc
+        && Boolean(saEmail && saEmail !== "admin@example.com" && (saEmailCanon === emailCanon || saEmail === lookupEmail));
+      if (!matchedAcc && !saMatch) {
+        recordFailedLoginAttempt(req, lookupEmail, "Account recovery email mismatch");
+        res.status(404).json({ error: tSrv(lang, "এই ইমেইল দিয়ে কোনো অ্যাকাউন্ট খুঁজে পাওয়া যায়নি!", "No account found with this email address!") });
+        return;
+      }
+    }
+
+    if (mode === "password" && newPassword.length < 6) {
+      res.status(400).json({ error: tSrv(lang, "নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।", "New password must be at least 6 characters.") });
+      return;
+    }
+
+    let otpChallengeKey = "";
+    if (verifyMethod === "email_otp") {
+      if (!isEmailVerificationConfigured()) {
+        res.status(400).json({ error: tSrv(lang, "সার্ভারে Gmail OTP পাঠানো চালু নেই।", "Gmail OTP sending is not configured on the server.") });
+        return;
+      }
+      otpChallengeKey = `recover:${emailCanon}`;
+      const chal = workspaceStore.verificationChallenges?.[otpChallengeKey];
+      if (!chal || Date.now() > chal.exp) {
+        if (workspaceStore.verificationChallenges && chal) {
+          delete workspaceStore.verificationChallenges[otpChallengeKey];
+          persistWorkspaceStore();
+        }
+        res.status(400).json({ error: tSrv(lang, "Gmail কোডটির মেয়াদ শেষ বা পাঠানো হয়নি — আবার 'কোড পাঠান' চাপুন।", "Gmail code expired or not sent — please request a new code.") });
+        return;
+      }
+      if (chal.attempts >= 5) {
+        delete workspaceStore.verificationChallenges![otpChallengeKey];
+        persistWorkspaceStore();
+        res.status(429).json({ error: tSrv(lang, "অনেকবার ভুল কোড দিয়েছেন — আবার নতুন কোড পাঠান।", "Too many wrong code attempts — send a new code.") });
+        return;
+      }
+      const expectedHash = hashVerificationOtp("recover", "email", emailCanon, emailOtp);
+      if (!/^\d{6}$/.test(emailOtp) || !timingSafeStrEqual(expectedHash, chal.codeHash)) {
+        chal.attempts += 1;
+        persistWorkspaceStore();
+        recordFailedLoginAttempt(req, email, "Invalid recovery email OTP");
+        res.status(400).json({ error: tSrv(lang, "Gmail-এ পাঠানো ৬ সংখ্যার কোডটি সঠিক নয়।", "Invalid 6-digit Gmail code.") });
+        return;
+      }
+    }
+
+    if (saMatch) {
+      if (workspaceStore.adminTwoFactor?.enabled) {
+        if (!totpCode) {
+          res.status(401).json({
+            ok: false,
+            require2fa: true,
+            error: tSrv(lang, "সুপার অ্যাডমিন অ্যাকাউন্টে 2FA চালু আছে — Authenticator/রিকভারি কোড দিন 🔐", "2FA is enabled — enter your Authenticator or recovery code 🔐"),
+          });
+          return;
+        }
+        const check2fa = verifyTwoFactorForConfig(workspaceStore.adminTwoFactor, totpCode);
+        if (!check2fa.valid) {
+          recordFailedLoginAttempt(req, getSuperAdminUsername(), "Invalid recovery 2FA code");
+          res.status(401).json({
+            ok: false,
+            require2fa: true,
+            error: tSrv(lang, "2FA কোডটি সঠিক নয় বা মেয়াদ শেষ হয়েছে।", "Invalid or expired 2FA code."),
+          });
+          return;
+        }
+      }
+      if (otpChallengeKey && workspaceStore.verificationChallenges) {
+        delete workspaceStore.verificationChallenges[otpChallengeKey];
+      }
+      if (mode === "username") {
+        persistWorkspaceStore();
+        res.json({ ok: true, mode: "username", username: getSuperAdminUsername() });
+        return;
+      }
+      workspaceStore.adminPassHash = hashServerPass(newPassword);
+      workspaceStore.adminPassEnvDigest = getEnvAdminDigest();
+      revokeUserRememberSessions({ userId: "legacy-super-admin" });
+      persistWorkspaceStore();
+      res.json({ ok: true, mode: "password", username: getSuperAdminUsername(), isSuperAdmin: true });
+      return;
+    }
+
+    const acc = matchedAcc!;
+    if (acc.twoFactor?.enabled) {
+      if (!totpCode) {
+        res.status(401).json({
+          ok: false,
+          require2fa: true,
+          error: tSrv(lang, "এই অ্যাকাউন্টে 2FA চালু আছে — Authenticator/রিকভারি কোড দিন 🔐", "2FA is enabled — enter your Authenticator or recovery code 🔐"),
+        });
+        return;
+      }
+      const check2fa = verifyTwoFactorForConfig(acc.twoFactor, totpCode);
+      if (!check2fa.valid) {
+        recordFailedLoginAttempt(req, acc.username, "Invalid recovery 2FA code");
+        res.status(401).json({
+          ok: false,
+          require2fa: true,
+          error: tSrv(lang, "2FA কোডটি সঠিক নয় বা মেয়াদ শেষ হয়েছে।", "Invalid or expired 2FA code."),
+        });
+        return;
+      }
+    }
+    if (otpChallengeKey && workspaceStore.verificationChallenges) {
+      delete workspaceStore.verificationChallenges[otpChallengeKey];
+    }
+    if (verifyMethod === "email_otp" || verifyMethod === "google") {
+      acc.emailVerified = true;
+      acc.emailVerifiedAt = acc.emailVerifiedAt || Date.now();
+    }
+    if (mode === "username") {
+      persistWorkspaceStore();
+      res.json({ ok: true, mode: "username", username: acc.username });
+      return;
+    }
+    acc.passwordHash = hashServerPass(newPassword);
+    acc.updatedAt = Date.now();
+    revokeUserRememberSessions({ userId: acc.id });
+    persistWorkspaceStore();
+    res.json({ ok: true, mode: "password", username: acc.username, isSuperAdmin: false });
+  });
+
   const ipFailTracker = new Map<string, number[]>();
   function getActiveIpBlock(req: express.Request): { blocked: boolean; ip: string; until: number; reason: string } {
     const ip = extractClientIp(req);
@@ -3079,9 +3444,26 @@ async function startServer() {
       return;
     }
 
-    // 1) Super Admin authentication
+    // 1) Super Admin authentication (username, or unique non-placeholder email/phone)
     const currentSuperAdminUsername = getSuperAdminUsername();
-    if (identity === currentSuperAdminUsername) {
+    const saEmailCanon = canonicalEmailKey(String(workspaceStore.adminProfile?.email || ""));
+    const saPhoneKey = normalizePhoneMatchKey(String(workspaceStore.adminProfile?.phone || ""));
+    const identCanonForSa = canonicalEmailKey(identity);
+    const identPhoneForSa = normalizePhoneMatchKey(identity);
+    const saEmailMatches = Boolean(
+      identity.includes("@")
+      && saEmailCanon
+      && saEmailCanon !== "admin@example.com"
+      && identCanonForSa === saEmailCanon
+      && !workspaceStore.accounts.some((a) => canonicalEmailKey(a.email) === saEmailCanon)
+    );
+    const saPhoneMatches = Boolean(
+      saPhoneKey.length >= 8
+      && saPhoneKey !== "8801700000000"
+      && identPhoneForSa === saPhoneKey
+      && !workspaceStore.accounts.some((a) => normalizePhoneMatchKey(a.phone) === saPhoneKey)
+    );
+    if (identity === currentSuperAdminUsername || saEmailMatches || saPhoneMatches) {
       const trustedList = Array.isArray(workspaceStore.trustedAdminIps) ? workspaceStore.trustedAdminIps.filter(Boolean) : [];
       if (trustedList.length > 0 && process.env.ADMIN_BYPASS_IP_GUARD !== "true") {
         const callerIp = extractClientIp(req);

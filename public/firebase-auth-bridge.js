@@ -119,7 +119,7 @@ window.__verifyGoogleGmailPopup = async () => {
         });
       }
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, path);
+      console.warn('Firestore verification audit skipped:', error instanceof Error ? error.message : String(error));
     }
   }
   return {

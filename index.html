@@ -10,7 +10,7 @@
 <meta property="og:title" content="Ads হিসাব ম্যানেজার Pro">
 <meta property="og:description" content="Manage Meta, Google, YouTube & TikTok Ads clients, USD cards, billing, P&L, and 1-click WhatsApp broadcasts.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="./style.css?v=82-93" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-93';}">
+<link rel="stylesheet" href="./style.css?v=82-96" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-96';}">
 <script>if(location.protocol!=='file:'){var _m=document.createElement('link');_m.rel='manifest';_m.href='./manifest.json';document.head.appendChild(_m);}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%233157e8'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial' font-size='24' font-weight='bold'%3EAds%3C/text%3E%3C/svg%3E">
 <style>
@@ -68,14 +68,14 @@
     <div id="claimAdminPanel" style="display:none;margin-bottom:14px;padding:14px;border-radius:12px;background:linear-gradient(135deg,rgba(16,185,129,.12),rgba(49,87,232,.12));border:1px solid rgba(16,185,129,.35)">
       <h3 style="margin:0 0 6px;font-size:15px;color:#059669">🛡️ প্রথমবার সুপার অ্যাডমিন সেটআপ</h3>
       <p style="margin:0 0 10px;font-size:12px;color:var(--muted);line-height:1.45">নিরাপদ সার্ভার ডেটাবেস চালু আছে। প্রথমবার শুরু করতে আপনার <strong>Super Admin (admin)</strong> পাসওয়ার্ড নির্ধারণ করুন:</p>
-      <div class="field"><label>সুপার অ্যাডমিন ইমেইল</label><input id="claimAdminEmail" type="email" autocomplete="off" placeholder="admin@agency.com"></div>
+      <div class="field"><label>সুপার অ্যাডমিন ইমেইল</label><input id="claimAdminEmail" type="email" autocomplete="off" placeholder="admin@agency.com" onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"></div>
       <div class="field"><label>নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *</label><div class="password-container"><input id="claimAdminPass" type="password" autocomplete="new-password" minlength="6" placeholder="শক্তিশালী পাসওয়ার্ড দিন" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('claimAdminPass', this)">👁</button></div></div>
       <div class="field"><label>পাসওয়ার্ড নিশ্চিত করুন *</label><div class="password-container"><input id="claimAdminPass2" type="password" autocomplete="new-password" minlength="6" placeholder="পুনরায় পাসওয়ার্ড লিখুন" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('claimAdminPass2', this)">👁</button></div></div>
       <button id="claimAdminBtn" type="button" style="width:100%;background:#059669">✅ সুপার অ্যাডমিন চালু ও লগইন করুন</button>
     </div>
     <div id="loginFormContainer">
-      <div class="field"><label id="uiUserLabel">ইউজারনেম / ইমেইল / মোবাইল</label><input id="loginUser" type="text" name="ads_login_ident" autocomplete="off" placeholder="ইউজারনেম, ইমেইল বা মোবাইল নম্বর" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"></div>
-      <div class="field"><label id="uiPassLabel">পাসওয়ার্ড</label><div class="password-container"><input id="loginPass" type="password" name="ads_login_secret" autocomplete="new-password" placeholder="পাসওয়ার্ড লিখুন" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('loginPass', this)">👁</button></div></div>
+      <div class="field"><label id="uiUserLabel">ইউজারনেম / ইমেইল / মোবাইল</label><input id="loginUser" type="text" name="ads_login_ident" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="ইউজারনেম, ইমেইল বা মোবাইল নম্বর"></div>
+      <div class="field"><label id="uiPassLabel">পাসওয়ার্ড</label><div class="password-container"><input id="loginPass" type="password" name="ads_login_secret" autocomplete="current-password" placeholder="পাসওয়ার্ড লিখুন"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('loginPass', this)">👁</button></div></div>
       <div id="login2faBox" style="display:none;margin-top:8px;padding:10px;border-radius:10px;background:rgba(49,87,232,.07);border:1px solid rgba(49,87,232,.28)">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
           <label style="font-size:12px;font-weight:700;margin:0">🔐 2FA Authenticator / রিকভারি কোড *</label>
@@ -523,12 +523,38 @@
 <div id="recoveryModal" class="modal-overlay">
   <div class="modal-box" style="width:min(440px,100%)">
     <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:14px"><h3 style="margin:0" id="recoveryTitle">পাসওয়ার্ড রিসেট</h3><button type="button" class="secondary sm" onclick="closeModal('recoveryModal')">✕</button></div>
-    <form id="recoveryForm" autocomplete="off">
+    <form id="recoveryForm" autocomplete="off" novalidate>
       <input type="hidden" id="recoveryMode" value="password">
-      <div class="field"><label>রেজিস্টার্ড ইমেইল</label><input id="recEmail" type="email" autocomplete="off" required placeholder="name@example.com"></div>
-      <div class="field"><label>রেজিস্টার্ড মোবাইল</label><input id="recPhone" type="tel" autocomplete="off" required placeholder="01XXXXXXXXX"></div>
-      <div id="recNewPassWrap"><div class="field"><label>নতুন পাসওয়ার্ড (৬+ অক্ষর)</label><div class="password-container"><input id="recNewPass" type="password" autocomplete="new-password" minlength="6"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('recNewPass', this)">👁</button></div></div></div>
-      <button type="submit" style="width:100%">যাচাই ও সাবমিট করুন</button>
+      <input type="hidden" id="recVerifyMethod" value="email_otp">
+      <div style="display:flex;gap:8px;margin-bottom:12px">
+        <button type="button" id="recTabGmail" class="sm" style="flex:1;margin:0;padding:8px 10px" onclick="setRecoveryMethod('email_otp')">📧 Gmail কোড দিয়ে</button>
+        <button type="button" id="recTabPhone" class="secondary sm" style="flex:1;margin:0;padding:8px 10px" onclick="setRecoveryMethod('phone')">📱 মোবাইল নম্বর দিয়ে</button>
+      </div>
+      <div class="field">
+        <label id="recEmailLabel">রেজিস্টার্ড ইমেইল / Gmail</label>
+        <div class="reg-email-row">
+          <input id="recEmail" type="email" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" required placeholder="yourname@gmail.com">
+          <button type="button" id="recSendOtpBtn" class="secondary sm" style="margin:0;white-space:nowrap" onclick="sendRecoveryEmailOtp()">📩 কোড পাঠান</button>
+        </div>
+        <small id="recOtpHint" class="auth-field-hint" style="display:none"></small>
+      </div>
+      <div id="recEmailOtpWrap">
+        <div class="field">
+          <label>📩 Gmail-এ পাঠানো ৬ সংখ্যার কোড *</label>
+          <input id="recEmailOtp" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="৬ সংখ্যার কোড লিখুন">
+        </div>
+        <div id="recGoogleVerifyWrap" style="display:none;margin:-4px 0 10px;align-items:center;gap:6px;flex-wrap:wrap">
+          <button type="button" id="recGoogleVerifyBtn" class="google-verify-btn" onclick="verifyRecoveryWithGoogle()">
+            <span class="g-dot">G</span> কোড না এলে Google দিয়ে Gmail যাচাই করুন
+          </button>
+          <button type="button" id="recGoogleClearBtn" class="secondary sm" style="display:none;margin:0;padding:6px 10px;font-size:11.5px" onclick="resetRecoveryGoogleVerify()">✕ পরিবর্তন</button>
+        </div>
+      </div>
+      <div id="recPhoneWrap" style="display:none"><div class="field"><label>রেজিস্টার্ড মোবাইল</label><input id="recPhone" type="tel" autocomplete="off" placeholder="01XXXXXXXXX"></div></div>
+      <div id="recNewPassWrap"><div class="field"><label>নতুন পাসওয়ার্ড (৬+ অক্ষর)</label><div class="password-container"><input id="recNewPass" type="password" autocomplete="new-password" minlength="6" onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('recNewPass', this)">👁</button></div></div></div>
+      <div id="rec2faWrap" style="display:none"><div class="field"><label>🔐 2FA Authenticator / রিকভারি কোড *</label><input id="rec2faCode" type="text" autocomplete="one-time-code" placeholder="৬ সংখ্যার OTP অথবা রিকভারি কোড"></div></div>
+      <div id="recStatusMsg" style="display:none;margin:0 0 10px;padding:8px 10px;border-radius:8px;font-size:12.5px;font-weight:600"></div>
+      <button type="submit" id="recSubmitBtn" style="width:100%">যাচাই ও সাবমিট করুন</button>
     </form>
   </div>
 </div>
@@ -4391,7 +4417,7 @@ document.addEventListener('click', function(e) {
   if (btn) window.openVideoStudio(e);
 }, true);
 </script>
-<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-93';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-93';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-93" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-93';document.body.appendChild(_s);}"></script>
+<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-96';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-96';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
+<script src="./app.js?v=82-96" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-96';document.body.appendChild(_s);}"></script>
 </body>
 </html>
