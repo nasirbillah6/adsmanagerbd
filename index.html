@@ -10,7 +10,7 @@
 <meta property="og:title" content="Ads হিসাব ম্যানেজার Pro">
 <meta property="og:description" content="Manage Meta, Google, YouTube & TikTok Ads clients, USD cards, billing, P&L, and 1-click WhatsApp broadcasts.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="./style.css?v=82-99" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-99';}">
+<link rel="stylesheet" href="./style.css?v=82-100" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-100';}">
 <script>if(location.protocol!=='file:'){var _m=document.createElement('link');_m.rel='manifest';_m.href='./manifest.json';document.head.appendChild(_m);}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%233157e8'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial' font-size='24' font-weight='bold'%3EAds%3C/text%3E%3C/svg%3E">
 <style>
@@ -108,8 +108,10 @@
             <span class="g-dot">G</span> Google দিয়ে আসল Gmail যাচাই করুন
           </button>
           <button id="regGoogleChangeBtn" type="button" class="secondary sm" style="display:none;margin:0;padding:6px 10px;font-size:11.5px" onclick="resetRegGoogleVerification()">✕ পরিবর্তন</button>
+          <button id="regSkipGoogleBtn" type="button" class="secondary sm" style="display:none;margin:0;padding:6px 10px;font-size:11.5px" onclick="allowRegEmailDirectFallback()">➡️ সরাসরি ইমেইল দিয়ে এগোন</button>
         </div>
-        <small id="regEmailHint" class="auth-field-hint">🛡️ আসল Gmail ছাড়া অ্যাকাউন্ট খোলা যাবে না</small>
+        <small id="regGoogleStatus" class="auth-field-hint" style="display:none"></small>
+        <small id="regEmailHint" class="auth-field-hint">🛡️ আসল Gmail বা বৈধ ইমেইল দিন</small>
         <div id="regEmailOtpWrap" style="display:none;margin-top:6px">
           <div class="reg-otp-row">
             <input id="regEmailOtp" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Gmail-এ পাঠানো ৬ সংখ্যার কোড">
@@ -1704,6 +1706,26 @@
   </div>
 </div>
 
+<!-- MODAL: TENANT CLIENT PORTAL INBOX -->
+<div class="modal-overlay" id="portalInboxModal">
+  <div class="modal-box" style="width:min(880px,100%);max-height:88vh;overflow-y:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap">
+      <div>
+        <h3 style="margin:0">🌐 ক্লায়েন্ট পোর্টাল পেমেন্ট ক্লেইম ও অর্ডার ইনবক্স</h3>
+        <small class="muted">আপনার শেয়ার করা ক্লায়েন্ট পোর্টাল লিংক থেকে আসা TrxID পেমেন্ট ও ক্যাম্পেইন অর্ডার এখান থেকে ১ ক্লিকে অনুমোদন করুন</small>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="secondary sm" style="margin:0" onclick="loadPortalOrders(true)">🔄 রিফ্রেশ</button>
+        <button type="button" class="secondary sm" style="margin:0" onclick="closeModal('portalInboxModal')">✕ বন্ধ</button>
+      </div>
+    </div>
+    <h4 style="margin:0 0 8px">💳 পেমেন্ট ক্লেইম ও TrxID যাচাই</h4>
+    <div class="tablewrap" style="margin-bottom:16px"><table><thead><tr><th>সময়</th><th>ক্লায়েন্ট</th><th>পরিমাণ ও মাধ্যম</th><th>TrxID ও নোট</th><th>অ্যাকশন</th></tr></thead><tbody id="portalModalPaymentRows"></tbody></table></div>
+    <h4 style="margin:0 0 8px">🛒 নতুন অর্ডার / রিনিউ / বাজেট রিকোয়েস্ট</h4>
+    <div class="tablewrap" style="margin-bottom:4px"><table><thead><tr><th>সময়</th><th>ক্লায়েন্ট</th><th>ক্যাম্পেইন ও বাজেট</th><th>নোট</th><th>অ্যাকশন</th></tr></thead><tbody id="portalModalOrderRows"></tbody></table></div>
+  </div>
+</div>
+
 <!-- MODAL: GEMINI AI CHAT & BUSINESS COPILOT -->
 <div id="aiGuideModal" class="modal-overlay">
   <div class="modal-box" style="width:min(740px,100%)">
@@ -3047,7 +3069,8 @@
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
         <h2 style="margin:0">💰 পেমেন্ট গ্রহণ ও মোবাইল ওয়ালেট ক্যাশবুক</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="secondary sm perm-pay" style="margin:0" onclick="openWebhookClaimModal()">⚡ ওয়েবহুক / SMS ক্লেইম</button>
+          <button type="button" class="secondary sm perm-pay" style="margin:0" onclick="openPortalInboxModal()">🌐 পোর্টাল ইনবক্স <span id="portalInboxBadgeCount" class="badge-admin" style="margin-left:3px">0</span></button>
+          <button type="button" id="paymentsWebhookBtn" class="secondary sm perm-pay" style="margin:0" onclick="openWebhookClaimModal()">⚡ ওয়েবহুক / SMS ক্লেইম</button>
           <button type="button" class="sm perm-pay" style="margin:0;background:#059669" onclick="openBulkPaymentModal()">⚡ একসাথে অনেকগুলো পেমেন্ট (Bulk Entry)</button>
         </div>
       </div>
@@ -4417,7 +4440,7 @@ document.addEventListener('click', function(e) {
   if (btn) window.openVideoStudio(e);
 }, true);
 </script>
-<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-99';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-99';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-99" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-99';document.body.appendChild(_s);}"></script>
+<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-100';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-100';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
+<script src="./app.js?v=82-100" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-100';document.body.appendChild(_s);}"></script>
 </body>
 </html>

@@ -767,6 +767,7 @@ function applyPermissionClasses() {
   document.body.classList.toggle('no-perm-exp', !hasPerm('canExpenses'));
   if ($('navAgencyTeam')) $('navAgencyTeam').style.display = (canManageAgencyTeam() && !isTabHiddenForCurrentUser('agencyTeam')) ? '' : 'none';
   if ($('adminTab')) $('adminTab').style.display = (!isDemoMode() && !isSuperAdmin() && isMasterOfficeAdmin()) ? 'flex' : 'none';
+  if ($('paymentsWebhookBtn')) $('paymentsWebhookBtn').style.display = (!isDemoMode() && (isSuperAdmin() || isMasterOfficeAdmin())) ? '' : 'none';
   document.querySelectorAll('.side-menu button[data-tab]').forEach(btn => {
     const t = btn.dataset.tab;
     if (!t || t === 'adminPanel' || t === 'agencyTeam') return;
@@ -5713,58 +5714,111 @@ window.quickTempResetFromHelp = async reqId => {
 const notifiedPortalKeys = new Set();
 let portalPollInitialized = false;
 window.loadPortalOrders = async (manual = false) => {
+  if (!navigator.onLine) return;
+  let loadedAny = false;
+  let nextOrders = [];
+  let nextPayments = [];
+
+  if (serverAuthToken && !isDemoMode()) {
+    try {
+      const rSrv = await serverFetch('/api/portal-inbox?_t=' + Date.now(), { cache: 'no-store' });
+      if (rSrv.ok) {
+        const dSrv = await rSrv.json();
+        nextOrders = (Array.isArray(dSrv.orders) ? dSrv.orders : []).map(o => ({ ...o, key: o.id || o.key, fromServer: true }));
+        nextPayments = (Array.isArray(dSrv.payments) ? dSrv.payments : []).map(p => ({ ...p, key: p.id || p.key, fromServer: true }));
+        loadedAny = true;
+      }
+    } catch (_) {}
+  }
+
   const cfg = readCloudSync(), clean = String(cfg.url || '').trim().replace(/\/+$/, '');
-  if (!clean || !navigator.onLine) return;
   const rtdbUrlKey = `${cfg.url || ''}|${cfg.secret || ''}`;
-  if (!manual && rtdbAuthBlockedKey === rtdbUrlKey) return;
-  const authQ = cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '';
-  try {
-    const [rOrd, rPay] = await Promise.all([
-      fetch(`${clean}/ads_hisab_portal_orders.json${authQ}`).catch(() => null),
-      fetch(`${clean}/ads_hisab_portal_payments.json${authQ}`).catch(() => null)
-    ]);
-    if (rOrd?.status === 401 || rOrd?.status === 403 || rPay?.status === 401 || rPay?.status === 403) {
-      const code = rOrd?.status === 401 || rOrd?.status === 403 ? rOrd.status : rPay.status;
-      rtdbAuthBlockedKey = rtdbUrlKey;
-      rtdbAuthErrorMsg = L(`Firebase RTDB অনুমতি নেই (HTTP ${code}) — Secret/Rules সেট করুন`, `Firebase RTDB permission denied (HTTP ${code}) — set Secret/Rules`);
-      if (manual) toast(rtdbAuthErrorMsg, 'warn');
-      return;
-    }
-    if (rOrd?.ok) { const dO = await rOrd.json(); portalOrders = dO && typeof dO === 'object' ? Object.entries(dO).map(([k, v]) => ({ key: k, ...v })).reverse() : []; }
-    if (rPay?.ok) { const dP = await rPay.json(); portalPayments = dP && typeof dP === 'object' ? Object.entries(dP).map(([k, v]) => ({ key: k, ...v })).reverse() : []; }
-    if (!portalPollInitialized) {
-      portalOrders.forEach(o => notifiedPortalKeys.add('o_' + o.key));
-      portalPayments.forEach(p => notifiedPortalKeys.add('p_' + p.key));
-      portalPollInitialized = true;
-    } else if (typeof pushTelegramMessage === 'function') {
-      portalPayments.forEach(p => {
-        if (!notifiedPortalKeys.has('p_' + p.key)) {
-          notifiedPortalKeys.add('p_' + p.key);
-          pushTelegramMessage(`💳 *নতুন ক্লায়েন্ট পোর্টাল পেমেন্ট ক্লেইম*\nকাস্টমার: ${p.customerName || cname(p.customerId)}\nপরিমাণ: ${money(p.amount)} (${p.method || 'bKash'})\nTrxID: \`${p.trxId || '—'}\``, true);
+  const canTryRtdb = Boolean(clean) && (!serverAuthToken || (isSuperAdmin() && Boolean(cfg.secret || rtdbAuthBlockedKey !== rtdbUrlKey))) && (manual || rtdbAuthBlockedKey !== rtdbUrlKey);
+  if (canTryRtdb) {
+    const authQ = cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '';
+    try {
+      const [rOrd, rPay] = await Promise.all([
+        fetch(`${clean}/ads_hisab_portal_orders.json${authQ}`).catch(() => null),
+        fetch(`${clean}/ads_hisab_portal_payments.json${authQ}`).catch(() => null)
+      ]);
+      if (rOrd?.status === 401 || rOrd?.status === 403 || rPay?.status === 401 || rPay?.status === 403) {
+        const code = rOrd?.status === 401 || rOrd?.status === 403 ? rOrd.status : rPay.status;
+        rtdbAuthBlockedKey = rtdbUrlKey;
+        rtdbAuthErrorMsg = L(`Firebase RTDB অনুমতি নেই (HTTP ${code}) — Secret/Rules সেট করুন`, `Firebase RTDB permission denied (HTTP ${code}) — set Secret/Rules`);
+        if (manual && !loadedAny) toast(rtdbAuthErrorMsg, 'warn');
+      } else {
+        if (rOrd?.ok) {
+          const dO = await rOrd.json();
+          const rtO = dO && typeof dO === 'object' ? Object.entries(dO).map(([k, v]) => ({ key: k, ...v, fromRtdb: true })).reverse() : [];
+          nextOrders = [...nextOrders, ...rtO];
+          loadedAny = true;
         }
-      });
-      portalOrders.forEach(o => {
-        if (!notifiedPortalKeys.has('o_' + o.key)) {
-          notifiedPortalKeys.add('o_' + o.key);
-          pushTelegramMessage(`🛒 *নতুন ক্লায়েন্ট পোর্টাল অর্ডার*\nকাস্টমার: ${o.customerName}\nপ্ল্যাটফর্ম: ${o.platform || 'Meta'} · ${o.campName}\nবাজেট: ${usd(o.budget)} (${num(o.days)} দিন)`, true);
+        if (rPay?.ok) {
+          const dP = await rPay.json();
+          const rtP = dP && typeof dP === 'object' ? Object.entries(dP).map(([k, v]) => ({ key: k, ...v, fromRtdb: true })).reverse() : [];
+          nextPayments = [...nextPayments, ...rtP];
+          loadedAny = true;
         }
-      });
-    }
-    renderPortalOrders(); renderPortalPayments(); updateNotifications();
-    if (manual) toast(L('পোর্টাল অর্ডার ও পেমেন্ট রিফ্রেশ হয়েছে!', 'Portal orders & payments refreshed!'));
-  } catch (e) {}
+      }
+    } catch (_) {}
+  }
+
+  if (loadedAny) {
+    portalOrders = nextOrders;
+    portalPayments = nextPayments;
+  }
+  if (!portalPollInitialized) {
+    portalOrders.forEach(o => notifiedPortalKeys.add('o_' + o.key));
+    portalPayments.forEach(p => notifiedPortalKeys.add('p_' + p.key));
+    portalPollInitialized = true;
+  } else if (typeof pushTelegramMessage === 'function') {
+    portalPayments.forEach(p => {
+      if (!notifiedPortalKeys.has('p_' + p.key)) {
+        notifiedPortalKeys.add('p_' + p.key);
+        pushTelegramMessage(`💳 *নতুন ক্লায়েন্ট পোর্টাল পেমেন্ট ক্লেইম*\nকাস্টমার: ${p.customerName || cname(p.customerId)}\nপরিমাণ: ${money(p.amount)} (${p.method || 'bKash'})\nTrxID: \`${p.trxId || '—'}\``, true);
+      }
+    });
+    portalOrders.forEach(o => {
+      if (!notifiedPortalKeys.has('o_' + o.key)) {
+        notifiedPortalKeys.add('o_' + o.key);
+        pushTelegramMessage(`🛒 *নতুন ক্লায়েন্ট পোর্টাল অর্ডার*\nকাস্টমার: ${o.customerName}\nপ্ল্যাটফর্ম: ${o.platform || 'Meta'} · ${o.campName}\nবাজেট: ${usd(o.budget)} (${num(o.days)} দিন)`, true);
+      }
+    });
+  }
+  renderPortalOrders(); renderPortalPayments(); updateNotifications();
+  if (manual) toast(L('পোর্টাল অর্ডার ও পেমেন্ট রিফ্রেশ হয়েছে!', 'Portal orders & payments refreshed!'));
+};
+function updatePortalInboxBadge() {
+  const tot = portalOrders.length + portalPayments.length;
+  const b = $('portalInboxBadgeCount');
+  if (b) {
+    b.textContent = String(tot);
+    b.className = tot > 0 ? 'badge-warn' : 'badge-admin';
+  }
+}
+window.openPortalInboxModal = async () => {
+  const modal = $('portalInboxModal');
+  if (!modal) return;
+  renderPortalOrders();
+  renderPortalPayments();
+  modal.style.display = 'flex';
+  await loadPortalOrders(false);
 };
 function renderPortalOrders() {
-  if (!$('portalOrderRows')) return;
-  $('portalOrderRows').innerHTML = portalOrders.map(o => `<tr><td><small>${esc(fmtTs(o.ts, o.time))}</small></td><td><strong>${esc(o.customerName)}</strong><br><small class="muted">${esc(o.phone || '')}</small></td><td>${platformBadge(o.platform)} <strong>${esc(o.campName)}</strong><br><small>${usd(o.budget)} · ${num(o.days)} ${L('দিন', 'days')}</small></td><td style="max-width:220px;white-space:normal">${esc(o.note || '—')}</td><td><button type="button" class="sm" style="background:#059669" onclick="convertPortalOrderToWork('${esc(o.key)}')">⚡ ${L('কাজে রূপান্তর', 'To Campaign')}</button><button type="button" class="danger sm" onclick="deletePortalOrder('${esc(o.key)}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="5">${L('পোর্টাল থেকে কোনো অর্ডার আসেনি', 'No portal orders')}</td></tr>`;
+  updatePortalInboxBadge();
+  const rowsHtml = portalOrders.map(o => `<tr><td><small>${esc(fmtTs(o.ts, o.time))}</small></td><td><strong>${esc(o.customerName)}</strong><br><small class="muted">${esc(o.phone || '')}</small></td><td>${platformBadge(o.platform)} <strong>${esc(o.campName)}</strong><br><small>${usd(o.budget)} · ${num(o.days)} ${L('দিন', 'days')}</small></td><td style="max-width:220px;white-space:normal">${esc(o.note || '—')}</td><td><button type="button" class="sm" style="background:#059669" onclick="convertPortalOrderToWork('${esc(o.key)}')">⚡ ${L('কাজে রূপান্তর', 'To Campaign')}</button><button type="button" class="danger sm" onclick="deletePortalOrder('${esc(o.key)}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="5">${L('পোর্টাল থেকে কোনো অর্ডার আসেনি', 'No portal orders')}</td></tr>`;
+  if ($('portalOrderRows')) $('portalOrderRows').innerHTML = rowsHtml;
+  if ($('portalModalOrderRows')) $('portalModalOrderRows').innerHTML = rowsHtml;
 }
 function renderPortalPayments() {
-  if (!$('portalPaymentRows')) return;
-  $('portalPaymentRows').innerHTML = portalPayments.map(p => {
+  updatePortalInboxBadge();
+  const rowsHtml = portalPayments.map(p => {
     const dup = typeof findDuplicateTrx === 'function' ? findDuplicateTrx(p.trxId) : null;
     const dupTag = dup ? `<br><span class="badge-danger" style="font-size:10px">🚨 ${L(`ডুপ্লিকেট TrxID (${dup.customerName})`, `Duplicate TrxID (${dup.customerName})`)}</span>` : '';
     return `<tr><td><small>${esc(fmtTs(p.ts, p.time))}</small></td><td><strong>${esc(p.customerName || cname(p.customerId))}</strong><br><small class="muted">${esc(p.phone || '')}</small></td><td><strong class="good">${money(p.amount)}</strong><br><span class="badge-admin">${esc(p.method || 'bKash')}</span></td><td><code>${esc(p.trxId || '—')}</code>${dupTag}${p.note ? `<br><small class="muted">${esc(p.note)}</small>` : ''}${p.screenshotData ? `<br><img src="${esc(p.screenshotData)}" alt="Slip" style="width:68px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--line);margin-top:4px;cursor:pointer" onclick="openLightbox('${esc(p.screenshotData).replace(/'/g, "\\'")}')"> <span class="badge-success" style="font-size:10px">🖼️ ${L('প্রুফ', 'Proof')}</span>` : ''}</td><td><button type="button" class="sm perm-pay" style="background:#059669" onclick="approvePortalPayment('${esc(p.key)}')">✓ ${L('গ্রহণ ও জমা', 'Approve')}</button><button type="button" class="danger sm" onclick="deletePortalPayment('${esc(p.key)}')">✕</button></td></tr>`;
   }).join('') || `<tr><td colspan="5">${L('পোর্টাল থেকে কোনো পেমেন্ট ক্লেইম আসেনি', 'No portal payment claims')}</td></tr>`;
+  if ($('portalPaymentRows')) $('portalPaymentRows').innerHTML = rowsHtml;
+  if ($('portalModalPaymentRows')) $('portalModalPaymentRows').innerHTML = rowsHtml;
 }
 window.approvePortalPayment = async key => {
   if (!hasPerm('canPayments')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
@@ -5778,18 +5832,18 @@ window.approvePortalPayment = async key => {
   }
   if (!cid) return toast(L('কাস্টমার পাওয়া যায়নি—পেমেন্ট সেকশন থেকে ম্যানুয়ালি যোগ করুন', 'Customer not found — add manually in Payments'), 'error');
   db.payments.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), approvalStatus: 'approved', date: today(), customerId: cid, amount: num(p.amount), method: p.method || 'bKash', fee: 0, ref: p.trxId || 'Portal TrxID', note: p.note || 'Client Portal TrxID Verified' });
-  const cfg = readCloudSync(), clean = String(cfg.url || '').trim().replace(/\/+$/, '');
-  if (clean) {
-    try { await fetch(`${clean}/ads_hisab_portal_payments/${encodeURIComponent(key)}.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : ''), { method: 'DELETE' }); } catch (e) {}
+  if (p.fromServer && serverAuthToken) {
+    try { await serverFetch('/api/portal-inbox/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'payment', id: p.id || key }) }); } catch (_) {}
+  } else {
+    const cfg = readCloudSync(), clean = String(cfg.url || '').trim().replace(/\/+$/, '');
+    if (clean) {
+      try { await fetch(`${clean}/ads_hisab_portal_payments/${encodeURIComponent(key)}.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : ''), { method: 'DELETE' }); } catch (e) {}
+    }
   }
   portalPayments = portalPayments.filter(x => x.key !== key);
-  save(); logActivity(L(`পোর্টাল পেমেন্ট অনুমোদন: ${p.customerName} (${money(p.amount)})`, `Portal payment approved: ${p.customerName} (${money(p.amount)})`)); renderPortalPayments(); renderAdminPanel();
+  save(); logActivity(L(`পোর্টাল পেমেন্ট অনুমোদন: ${p.customerName} (${money(p.amount)})`, `Portal payment approved: ${p.customerName} (${money(p.amount)})`)); renderPortalPayments(); renderAdminPanel(); updateNotifications();
   const cust = db.customers.find(x => x.id === cid);
-  if (clean && cust?.portalToken) {
-    const pk = `${cust.id}_${cust.portalToken}`;
-    const ep = `${clean}/ads_hisab_portals/${encodeURIComponent(pk)}.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '');
-    try { await fetch(ep, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildClientPortalPayload(cust)) }); } catch (e) {}
-  }
+  if (cust?.portalToken) syncCustomerPortalIfLinked(cid);
   toast(L('পেমেন্ট অনুমোদিত, কাস্টমারের হিসাবে জমা ও পোর্টাল ব্যালেন্স আপডেট হয়েছে!', 'Payment approved & portal balance refreshed!'));
   const wa = normalizeBdPhone(cust?.phone || p.phone);
   if (wa.length >= 11 && await askConfirm(L(`${cust?.name || p.customerName}-কে WhatsApp-এ পেমেন্ট প্রাপ্তির ধন্যবাদ মেসেজ পাঠাবেন?`, `Send WhatsApp payment thank-you to ${cust?.name || p.customerName}?`))) {
@@ -5805,12 +5859,18 @@ window.approvePortalPayment = async key => {
 window.deletePortalPayment = async key => {
   if (!(await requireMasterPin(L('পোর্টাল পেমেন্ট ক্লেইম ডিলিট', 'Delete Portal Payment Claim')))) return;
   if (!(await askConfirm(L('এই পোর্টাল পেমেন্ট ক্লেইমটি মুছে ফেলবেন?', 'Delete this portal payment claim?')))) return;
-  const cfg = readCloudSync(), clean = String(cfg.url || '').trim().replace(/\/+$/, '');
-  if (clean) { try { await fetch(`${clean}/ads_hisab_portal_payments/${encodeURIComponent(key)}.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : ''), { method: 'DELETE' }); } catch (e) {} }
+  const p = portalPayments.find(x => x.key === key);
+  if (p?.fromServer && serverAuthToken) {
+    try { await serverFetch('/api/portal-inbox/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'payment', id: p.id || key }) }); } catch (_) {}
+  } else {
+    const cfg = readCloudSync(), clean = String(cfg.url || '').trim().replace(/\/+$/, '');
+    if (clean) { try { await fetch(`${clean}/ads_hisab_portal_payments/${encodeURIComponent(key)}.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : ''), { method: 'DELETE' }); } catch (e) {} }
+  }
   portalPayments = portalPayments.filter(x => x.key !== key); renderPortalPayments(); updateNotifications(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn');
 };
 window.convertPortalOrderToWork = key => {
   const o = portalOrders.find(x => x.key === key); if (!o) return;
+  if ($('portalInboxModal')) $('portalInboxModal').style.display = 'none';
   goToSection('works');
   if ($('wPlatform')) $('wPlatform').value = AD_PLATFORMS.includes(o.platform) ? o.platform : 'Meta';
   $('wCustomer').value = o.customerId || ''; updatePages();
@@ -5822,8 +5882,13 @@ window.convertPortalOrderToWork = key => {
 window.deletePortalOrder = async key => {
   if (!(await requireMasterPin(L('পোর্টাল অর্ডার ডিলিট', 'Delete Portal Order')))) return;
   if (!(await askConfirm(L('এই অর্ডার রিকোয়েস্ট মুছে ফেলবেন?', 'Delete this order request?')))) return;
-  const cfg = readCloudSync(), clean = String(cfg.url || '').trim().replace(/\/+$/, '');
-  if (clean) { try { await fetch(`${clean}/ads_hisab_portal_orders/${encodeURIComponent(key)}.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : ''), { method: 'DELETE' }); } catch (e) {} }
+  const o = portalOrders.find(x => x.key === key);
+  if (o?.fromServer && serverAuthToken) {
+    try { await serverFetch('/api/portal-inbox/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'order', id: o.id || key }) }); } catch (_) {}
+  } else {
+    const cfg = readCloudSync(), clean = String(cfg.url || '').trim().replace(/\/+$/, '');
+    if (clean) { try { await fetch(`${clean}/ads_hisab_portal_orders/${encodeURIComponent(key)}.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : ''), { method: 'DELETE' }); } catch (e) {} }
+  }
   portalOrders = portalOrders.filter(x => x.key !== key); renderPortalOrders(); updateNotifications(); toast(L('অর্ডার মুছে ফেলা হয়েছে', 'Order deleted'), 'warn');
 };
 
@@ -5997,6 +6062,19 @@ window.performLocalLogout = reasonMsg => {
   if ($('settingsMenuLogoutBtn')) $('settingsMenuLogoutBtn').textContent = L('↪ লগ আউট', '↪ Sign Out');
   if ($('headerPlanBtn')) $('headerPlanBtn').style.display = 'none';
   localStorage.removeItem(REMEMBER_LOGIN_KEY); sessionStorage.removeItem(SESSION_ACC_KEY); sessionStorage.removeItem('ads_hisab_last_tab_v82'); activeAccount = null; realSuperAdmin = null;
+  portalOrders = []; portalPayments = []; portalPollInitialized = false;
+  if (typeof renderPortalOrders === 'function') renderPortalOrders();
+  if (typeof renderPortalPayments === 'function') renderPortalPayments();
+  if (typeof agencySubAccountsCache !== 'undefined') agencySubAccountsCache = [];
+  if (typeof communityPublicProfilesMap !== 'undefined') communityPublicProfilesMap = {};
+  if (typeof communityState !== 'undefined' && communityState && typeof communityState === 'object') {
+    communityState.posts = []; communityState.chat = []; communityState.dms = []; communityState.notifications = [];
+  }
+  try {
+    localStorage.removeItem(SUB_REQS_KEY);
+    localStorage.removeItem(COMMUNITY_CACHE_KEY);
+    localStorage.removeItem('ads_manager_local_chat_v72');
+  } catch (_) {}
   if (typeof syncSideLogoutBtn === 'function') syncSideLogoutBtn();
   mySaasReferralCache = { ownerId: '', referralCode: '', referralBonusDays: 7 };
   if ($('impersonateBanner')) $('impersonateBanner').style.display = 'none';
@@ -6309,8 +6387,27 @@ function hasVerifiedRegGoogleEmail() {
   const curEmail = ($('regEmail')?.value || '').trim().toLowerCase();
   return Boolean(regGoogleVerifyState.idToken && curEmail && canonicalEmailKeyClient(curEmail) === regGoogleVerifyState.canonical);
 }
+let regGoogleDirectFallbackAllowed = false;
+function isNonGmailSignupEmail(email) {
+  const e = String(email || '').trim().toLowerCase();
+  const at = e.lastIndexOf('@');
+  if (at === -1) return false;
+  const dom = e.slice(at + 1);
+  return Boolean(dom && dom !== 'gmail.com' && dom !== 'googlemail.com');
+}
+window.allowRegEmailDirectFallback = () => {
+  regGoogleDirectFallbackAllowed = true;
+  if ($('regGoogleStatus')) {
+    $('regGoogleStatus').style.display = 'block';
+    $('regGoogleStatus').className = 'auth-field-hint ok';
+    $('regGoogleStatus').textContent = L('📧 সরাসরি আসল ইমেইল দিয়ে অ্যাকাউন্ট খোলা চালু হয়েছে (ডোমেইন সার্ভার যাচাই হবে)।', '📧 Direct real-email signup enabled (mail server will be verified).');
+  }
+  updateRegEmailLiveHint();
+  $('regEmail')?.focus();
+};
 window.resetRegGoogleVerification = function(silent) {
   regGoogleVerifyState = { email: '', canonical: '', idToken: '', name: '' };
+  regGoogleDirectFallbackAllowed = false;
   if ($('regEmail')) $('regEmail').readOnly = false;
   if ($('regGoogleVerifyBtn')) {
     $('regGoogleVerifyBtn').classList.remove('verified');
@@ -6326,7 +6423,11 @@ window.verifyRegGmailWithGoogle = async () => {
   const btn = $('regGoogleVerifyBtn');
   const st = $('regGoogleStatus');
   if (typeof window.__verifyGoogleGmailPopup !== 'function') {
-    if ($('authMsg')) $('authMsg').textContent = L('Google যাচাই সেবা লোড হচ্ছে — ১ সেকেন্ড পর আবার চাপুন।', 'Google verification is loading — try again in a second.');
+    if (!window.__emailVerifyConfigured) {
+      regGoogleDirectFallbackAllowed = true;
+      updateRegEmailLiveHint();
+    }
+    if ($('authMsg')) $('authMsg').textContent = L('Google যাচাই সেবা এখন উপলব্ধ নয় — নিচে আসল ইমেইল দিয়ে সরাসরি অ্যাকাউন্ট তৈরি করতে পারেন।', 'Google verification is unavailable right now — you can proceed directly with your real email.');
     return;
   }
   if (btn) btn.disabled = true;
@@ -6352,6 +6453,7 @@ window.verifyRegGmailWithGoogle = async () => {
       btn.textContent = L(`✅ ভেরিফাইড: ${verifiedEmail}`, `✅ Verified: ${verifiedEmail}`);
     }
     if ($('regGoogleChangeBtn')) $('regGoogleChangeBtn').style.display = 'inline-flex';
+    if ($('regSkipGoogleBtn')) $('regSkipGoogleBtn').style.display = 'none';
     if (st) {
       st.style.display = 'block';
       st.className = 'auth-field-hint ok';
@@ -6367,17 +6469,21 @@ window.verifyRegGmailWithGoogle = async () => {
     const blocked = /popup-blocked/i.test(combo);
     const unauthDomain = /unauthorized-domain/i.test(combo);
     const netErr = /network-request-failed/i.test(combo);
+    if (!window.__emailVerifyConfigured && (blocked || unauthDomain || netErr)) {
+      regGoogleDirectFallbackAllowed = true;
+    }
     const friendly = cancelled
-      ? L('Google যাচাই বাতিল করা হয়েছে — আসল Gmail দিয়ে ভেরিফাই করুন।', 'Google sign-in cancelled.')
+      ? L('Google যাচাই বাতিল করা হয়েছে — চাইলে সরাসরি আসল ইমেইল দিয়েও এগোতে পারেন।', 'Google sign-in cancelled — or continue directly with your real email.')
       : blocked
-        ? L('ব্রাউজার পপআপ ব্লক করেছে — পপআপ Allow করে আবার চাপুন।', 'Browser blocked popup — allow popups and retry.')
+        ? L('ব্রাউজার পপআপ ব্লক করেছে — পপআপ Allow করুন অথবা নিচে সরাসরি ইমেইল দিয়ে সাইনআপ করুন।', 'Browser blocked popup — allow popups or continue directly with your email below.')
         : unauthDomain
-          ? L('এই ডোমেইনটি Firebase Auth-এ অনুমোদিত নয় — অনুগ্রহ করে মূল অ্যাপ লিংক থেকে চেষ্টা করুন।', 'This domain is not authorized in Firebase Auth.')
+          ? L('এই ডোমেইনে Google পপআপ বন্ধ আছে — সরাসরি আসল ইমেইল দিয়েই অ্যাকাউন্ট খুলতে পারবেন।', 'Google popup is restricted on this domain — you can sign up directly with your real email.')
           : netErr
-            ? L('ইন্টারনেট সংযোগ দুর্বল — আবার চেষ্টা করুন।', 'Network error — please try again.')
-            : L('Google যাচাই করা যায়নি — আবার চেষ্টা করুন।', 'Google verification failed — please retry.');
-    if (st) { st.style.display = 'block'; st.className = 'auth-field-hint bad'; st.textContent = '❌ ' + friendly; }
-    if ($('authMsg')) $('authMsg').textContent = friendly;
+            ? L('নেটওয়ার্ক ত্রুটি — আবার চেষ্টা করুন অথবা সরাসরি আসল ইমেইল ব্যবহার করুন।', 'Network error — retry or continue directly with your real email.')
+            : L('Google যাচাই করা যায়নি — চাইলে সরাসরি আসল ইমেইল দিয়ে অ্যাকাউন্ট খুলতে পারবেন।', 'Google verification failed — you can still sign up with your real email.');
+    if (st) { st.style.display = 'block'; st.className = 'auth-field-hint warn'; st.textContent = '⚠️ ' + friendly; }
+    if ($('authMsg')) $('authMsg').textContent = '';
+    updateRegEmailLiveHint();
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -6393,7 +6499,10 @@ function syncRegEmailOtpVisibility() {
   const otpActive = Boolean(window.__emailVerifyConfigured);
   const googleActive = window.__googleVerifyConfigured !== false;
   const gVerified = hasVerifiedRegGoogleEmail();
+  const curEmail = ($('regEmail')?.value || '').trim().toLowerCase();
+  const allowSkip = googleActive && !otpActive && !gVerified && !regGoogleDirectFallbackAllowed && !isNonGmailSignupEmail(curEmail);
   if ($('regGoogleVerifyWrap')) $('regGoogleVerifyWrap').style.display = googleActive ? 'flex' : 'none';
+  if ($('regSkipGoogleBtn')) $('regSkipGoogleBtn').style.display = allowSkip ? 'inline-flex' : 'none';
   if ($('regSendEmailOtpBtn')) $('regSendEmailOtpBtn').style.display = (otpActive && !gVerified) ? 'inline-flex' : 'none';
   if ($('regEmailOtpWrap')) $('regEmailOtpWrap').style.display = (otpActive && !gVerified) ? 'block' : 'none';
 }
@@ -6418,11 +6527,11 @@ function updateRegEmailLiveHint() {
     if (googleActive && otpActive) {
       hint.textContent = L('🔐 আসল Gmail যাচাই করতে উপরের Google বাটনে চাপুন অথবা ৬ সংখ্যার OTP নিন', '🔐 Verify via Google button above or 6-digit Gmail OTP');
     } else if (googleActive) {
-      hint.textContent = L('🔐 ফেক Gmail আটকাতে উপরের "Google দিয়ে আসল Gmail যাচাই করুন" বাটনে ক্লিক করা বাধ্যতামূলক', '🔐 Click "Verify real Gmail with Google" above — fake Gmails are blocked');
+      hint.textContent = L('💡 সহজ যাচাইয়ের জন্য Google বাটনে চাপুন অথবা সরাসরি আপনার আসল ইমেইল লিখুন (ফেক ইমেইল ব্লক হবে)', '💡 Click Google verify for instant badge, or type your real email directly (fake emails are blocked)');
     } else {
       hint.textContent = otpActive
         ? L('📩 আসল Gmail দিন — কোড পাঠিয়ে যাচাই করতে হবে', '📩 Enter a real Gmail — 6-digit OTP verification required')
-        : L('🛡️ ফেক বা টেম্পোরারি Gmail দিয়ে অ্যাকাউন্ট খোলা যাবে না', '🛡️ Fake or temporary Gmail addresses are blocked');
+        : L('🛡️ আসল ইমেইল দিন — ফেক বা টেম্পোরারি ইমেইল ব্লক হবে', '🛡️ Enter a real email — fake/temporary emails are blocked');
     }
     return;
   }
@@ -6431,13 +6540,16 @@ function updateRegEmailLiveHint() {
     hint.className = 'auth-field-hint bad';
     hint.textContent = '❌ ' + chk.error;
     setAuthInputBorderState(inp, 'bad');
+  } else if (otpActive) {
+    hint.className = 'auth-field-hint warn';
+    setAuthInputBorderState(inp, 'warn');
+    hint.textContent = L('✅ সঠিক ইমেইল — এবার "কোড পাঠান" চাপুন অথবা Google দিয়ে যাচাই করুন', '✅ Valid email — click "Send Code" or verify with Google');
   } else {
-    const needsCheck = googleActive || otpActive;
-    hint.className = needsCheck ? 'auth-field-hint warn' : 'auth-field-hint ok';
-    setAuthInputBorderState(inp, needsCheck ? 'warn' : 'ok');
-    hint.textContent = googleActive
-      ? L('⏳ ফরম্যাট ঠিক আছে — এবার "Google দিয়ে আসল Gmail যাচাই করুন" বাটনে চাপুন', '⏳ Format valid — now click "Verify real Gmail with Google" above')
-      : (otpActive ? L('✅ সঠিক Gmail — এবার "কোড পাঠান" চাপুন', '✅ Valid Gmail — click "Send Code" to verify') : L('✅ আসল Gmail ফরম্যাট সঠিক', '✅ Valid Gmail format'));
+    hint.className = 'auth-field-hint ok';
+    setAuthInputBorderState(inp, 'ok');
+    hint.textContent = googleActive && !regGoogleDirectFallbackAllowed && !isNonGmailSignupEmail(val)
+      ? L('✅ আসল Gmail ফরম্যাট সঠিক — এখন অ্যাকাউন্ট তৈরি করতে পারবেন (চাইলে Google যাচাইও করতে পারেন)', '✅ Valid Gmail format — ready to create account (or click Google verify for instant badge)')
+      : L('✅ আসল ইমেইল ফরম্যাট সঠিক — অ্যাকাউন্ট তৈরি করতে পারবেন', '✅ Valid email format — ready to create account');
   }
 }
 function updateRegPhoneLiveHint() {
@@ -6573,14 +6685,11 @@ if ($('registerBtn')) $('registerBtn').onclick = async () => {
   const gVerified = hasVerifiedRegGoogleEmail();
   const emailCheck = validateEmailStrictClient(email);
   if (!gVerified && !emailCheck.ok) { $('regEmail')?.focus(); return ($('authMsg').textContent = emailCheck.error); }
-  const googleActive = window.__googleVerifyConfigured !== false;
   const otpActive = Boolean(window.__emailVerifyConfigured);
   const otpOk = otpActive && /^\d{6}$/.test(emailOtp);
-  if ((googleActive || otpActive) && !gVerified && !otpOk) {
-    if ($('regGoogleVerifyBtn')) $('regGoogleVerifyBtn').focus();
-    return ($('authMsg').textContent = googleActive
-      ? L('ফেক Gmail রোধে "Google দিয়ে আসল Gmail যাচাই করুন" বাটনে ক্লিক করে আপনার আসল Gmail ভেরিফাই করুন।', 'Click "Verify real Gmail with Google" first — fake Gmails are not allowed.')
-      : L('আসল Gmail যাচাই করতে "কোড পাঠান" চাপুন এবং ৬ সংখ্যার কোড দিন।', 'Click "Send Code" and enter the 6-digit Gmail OTP.'));
+  if (otpActive && !gVerified && !otpOk) {
+    if ($('regSendEmailOtpBtn')) $('regSendEmailOtpBtn').focus();
+    return ($('authMsg').textContent = L('আসল Gmail যাচাই করতে "কোড পাঠান" চাপুন এবং ৬ সংখ্যার OTP দিন (অথবা Google যাচাই করুন)।', 'Click "Send Code" and enter the 6-digit OTP (or verify with Google).'));
   }
   const phoneCheck = validateCountryPhoneClient(rawPhone, phoneCountry);
   if (!phoneCheck.ok) { $('regPhone')?.focus(); return ($('authMsg').textContent = phoneCheck.msg); }
@@ -8241,9 +8350,21 @@ function buildClientPortalPayload(c) {
 function syncCustomerPortalIfLinked(custId) {
   if (!custId || !navigator.onLine) return;
   const c = db.customers.find(x => x.id === custId); if (!c?.portalToken) return;
-  const cfg = readCloudSync(), clean = String(cfg.url || '').trim().replace(/\/+$/, ''); if (!clean) return;
-  const pk = `${c.id}_${c.portalToken}`, ep = `${clean}/ads_hisab_portals/${encodeURIComponent(pk)}.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '');
-  fetch(ep, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildClientPortalPayload(c)) }).catch(() => {});
+  const pk = `${c.id}_${c.portalToken}`;
+  const payload = buildClientPortalPayload(c);
+  if (serverAuthToken && !isDemoMode()) {
+    serverFetch('/api/portal/publish', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ portalKey: pk, payload })
+    }).catch(() => {});
+  }
+  const cfg = readCloudSync(), clean = String(cfg.url || '').trim().replace(/\/+$/, '');
+  const rtdbKey = `${cfg.url || ''}|${cfg.secret || ''}`;
+  if (clean && rtdbAuthBlockedKey !== rtdbKey && (!serverAuthToken || isSuperAdmin())) {
+    const ep = `${clean}/ads_hisab_portals/${encodeURIComponent(pk)}.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '');
+    fetch(ep, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).catch(() => {});
+  }
 }
 window.quickCollectPayment = custId => {
   if (!hasPerm('canPayments')) return toast(L('পেমেন্ট এন্ট্রির অনুমতি নেই!', 'No payment permission!'), 'error');
@@ -8260,14 +8381,34 @@ window.quickCollectPayment = custId => {
     : L('পেমেন্ট ফর্মে কাস্টমার সিলেক্ট করা হয়েছে (কোনো বকেয়া নেই)!', 'Customer selected in payment form (no pending due)!'));
 };
 window.shareClientPortalLink = async (custId, btn) => {
-  const c = db.customers.find(x => x.id === custId); if (!c) return; const cfg = readCloudSync();
-  if (!cfg.url) return toast(L('Admin Panel-এ Firebase URL সেভ করুন!', 'Save Firebase URL in Admin Panel first!'), 'warn');
+  const c = db.customers.find(x => x.id === custId); if (!c) return;
+  const cfg = readCloudSync(), clean = String(cfg.url || '').trim().replace(/\/+$/, '');
+  if (!serverAuthToken && !clean) return toast(L('সার্ভার লগইন করুন অথবা Admin Panel-এ Firebase URL সেভ করুন!', 'Log in to server or save Firebase URL first!'), 'warn');
   if (!c.portalToken) { c.portalToken = uid().slice(-6); c.updatedAt = Date.now(); save(); }
   await withBtnLoading(btn, L('⏳ তৈরি হচ্ছে...', '⏳ Generating...'), async () => {
     const pk = `${c.id}_${c.portalToken}`, payload = buildClientPortalPayload(c);
-    const ep = `${cfg.url.trim().replace(/\/+$/, '')}/ads_hisab_portals/${pk}.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '');
-    try { const res = await fetch(ep, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); if (!res.ok) throw new Error('HTTP ' + res.status); copyText(`${location.origin}${location.pathname}?portal=${encodeURIComponent(pk)}`, L('ক্লায়েন্ট পোর্টাল লিংক', 'Client Portal Link')); }
-    catch (err) { toast(L('পোর্টাল লিংক আপলোডে সমস্যা!', 'Failed to publish portal link!'), 'error'); }
+    let published = false;
+    if (serverAuthToken && !isDemoMode()) {
+      try {
+        const rs = await serverFetch('/api/portal/publish', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ portalKey: pk, payload })
+        });
+        if (rs.ok) published = true;
+      } catch (_) {}
+    }
+    const rtdbKey = `${cfg.url || ''}|${cfg.secret || ''}`;
+    if (clean && (!published || (rtdbAuthBlockedKey !== rtdbKey && (!serverAuthToken || isSuperAdmin())))) {
+      const ep = `${clean}/ads_hisab_portals/${encodeURIComponent(pk)}.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '');
+      try {
+        const res = await fetch(ep, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        if (res.ok) published = true;
+        else if (res.status === 401 || res.status === 403) rtdbAuthBlockedKey = rtdbKey;
+      } catch (_) {}
+    }
+    if (!published) return toast(L('পোর্টাল লিংক আপলোডে সমস্যা!', 'Failed to publish portal link!'), 'error');
+    copyText(`${location.origin}${location.pathname}?portal=${encodeURIComponent(pk)}`, L('ক্লায়েন্ট পোর্টাল লিংক', 'Client Portal Link'));
   });
 };
 window.exportClientLedgerCsv = custId => {
@@ -11816,11 +11957,14 @@ function updateNotifications() {
       }
       const oh = readHelpRequests().filter(h => h.status === 'open' && (isSuperAdmin() || h.target !== 'Super Admin')).length;
       if (oh > 0) items.push({ key: `help_${oh}`, text: L(`📩 ${oh} টি নতুন হেল্প মেসেজ!`, `📩 ${oh} new help requests!`), tab: 'adminPanel', subTab: 'help' });
-      if (portalOrders.length > 0) items.push({ key: `po_${portalOrders.length}`, text: L(`🛒 পোর্টাল থেকে ${portalOrders.length}টি নতুন অর্ডার এসেছে!`, `🛒 ${portalOrders.length} new orders from Client Portal!`), tab: 'adminPanel', subTab: 'help' });
-      if (portalPayments.length > 0) {
-        const ppTot = portalPayments.reduce((s, p) => s + num(p.amount), 0);
-        items.push({ key: `pp_${portalPayments.length}_${Math.round(ppTot)}`, text: L(`💳 পোর্টাল থেকে ${portalPayments.length}টি পেমেন্ট ক্লেইম (${money(ppTot)}) যাচাইয়ের অপেক্ষায়!`, `💳 ${portalPayments.length} Client Portal payment claims (${money(ppTot)}) awaiting verification!`), tab: 'adminPanel', subTab: 'help' });
-      }
+    }
+  }
+  if (hasPerm('canPayments')) {
+    const canAdmPanel = isSuperAdmin() || isMasterOfficeAdmin();
+    if (portalOrders.length > 0) items.push({ key: `po_${portalOrders.length}`, text: L(`🛒 পোর্টাল থেকে ${portalOrders.length}টি নতুন অর্ডার এসেছে!`, `🛒 ${portalOrders.length} new orders from Client Portal!`), ...(canAdmPanel ? { tab: 'adminPanel', subTab: 'help' } : { onClick: 'openPortalInboxModal()' }) });
+    if (portalPayments.length > 0) {
+      const ppTot = portalPayments.reduce((s, p) => s + num(p.amount), 0);
+      items.push({ key: `pp_${portalPayments.length}_${Math.round(ppTot)}`, text: L(`💳 পোর্টাল থেকে ${portalPayments.length}টি পেমেন্ট ক্লেইম (${money(ppTot)}) যাচাইয়ের অপেক্ষায়!`, `💳 ${portalPayments.length} Client Portal payment claims (${money(ppTot)}) awaiting verification!`), ...(canAdmPanel ? { tab: 'adminPanel', subTab: 'help' } : { onClick: 'openPortalInboxModal()' }) });
     }
   }
   const todayCal = (db.contentCalendar || []).filter(c => c.date === todayS && c.status !== 'published');
@@ -12297,8 +12441,9 @@ function renderDashHealthAlerts() {
       pills.push(`<span class="health-pill ${diff >= 0 ? 'ok' : 'info'}" onclick="goToSection('monthly')">📈 ${L('আজ বনাম গতকাল', 'Today vs Yesterday')}: ${diff >= 0 ? '+' : ''}${money(diff)}</span>`);
     }
   }
-  if (isAdminOrSuper() && (portalPayments.length || portalOrders.length)) {
-    pills.push(`<span class="health-pill info" onclick="goToSection('adminPanel');switchAdminSubTab('help')">🧾 ${L(`${portalPayments.length} পোর্টাল পেমেন্ট · ${portalOrders.length} অর্ডার`, `${portalPayments.length} Portal Pay · ${portalOrders.length} Orders`)}</span>`);
+  if (hasPerm('canPayments') && (portalPayments.length || portalOrders.length)) {
+    const portalClick = (isSuperAdmin() || isMasterOfficeAdmin()) ? "goToSection('adminPanel');switchAdminSubTab('help')" : "openPortalInboxModal()";
+    pills.push(`<span class="health-pill info" onclick="${portalClick}">🧾 ${L(`${portalPayments.length} পোর্টাল পেমেন্ট · ${portalOrders.length} অর্ডার`, `${portalPayments.length} Portal Pay · ${portalOrders.length} Orders`)}</span>`);
   }
   if (!pills.length) pills.push(`<span class="health-pill ok">✅ ${L('সব অ্যাকাউন্ট ও ব্যালেন্স স্বাভাবিক আছে', 'All accounts & balances look healthy')}</span>`);
   host.innerHTML = pills.join('');
@@ -14223,7 +14368,14 @@ let refreshOnlineChat = () => {};
   const searchIn = $('chatSearchInput'), tagSel = $('chatTagSelect'), teamList = $('chatTeamList');
   if (!list || !form || !input) return;
 
-  const getBaseEp = () => { const cfg = readCloudSync(), cl = String(cfg.url || '').trim().replace(/\/+$/, ''); return cl ? { cl, auth: cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '' } : null; };
+  const getBaseEp = () => {
+    if (serverAuthToken && !isSuperAdmin()) return null;
+    const cfg = readCloudSync(), cl = String(cfg.url || '').trim().replace(/\/+$/, '');
+    if (!cl) return null;
+    const rtdbKey = `${cfg.url || ''}|${cfg.secret || ''}`;
+    if (rtdbAuthBlockedKey === rtdbKey) return null;
+    return { cl, rtdbKey, auth: cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '' };
+  };
   const getChatEp = (id = '') => { const b = getBaseEp(); return b ? `${b.cl}/ads_hisab_chat_v72${id ? `/${encodeURIComponent(id)}` : ''}.json${b.auth}` : ''; };
 
   let messages = []; try { messages = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) { messages = []; }
@@ -14408,16 +14560,44 @@ let refreshOnlineChat = () => {};
   const renderTeamRoster = () => {
     if (!teamList) return;
     const accs = readLocalAccounts().filter(a => a.status !== 'suspended');
+    const subAccs = (typeof agencySubAccountsCache !== 'undefined' && Array.isArray(agencySubAccountsCache)) ? agencySubAccountsCache.filter(a => a.status !== 'suspended') : [];
     const peers = typeof getTeamPeersSnapshot === 'function' ? getTeamPeersSnapshot() : [];
     const onlineSet = new Set(peers.map(p => String(p.username || '').toLowerCase()).filter(Boolean));
     const voiceSet = new Set(peers.filter(p => p.inVoice).map(p => String(p.username || '').toLowerCase()).filter(Boolean));
-    const saUname = (activeAccount?.id === 'legacy-super-admin' && activeAccount.username) ? String(activeAccount.username).toLowerCase() : 'admin';
-    const saName = (activeAccount?.id === 'legacy-super-admin' && (readProfile().name || activeAccount.name)) || 'Super Admin';
-    const items = [{ name: saName, username: saUname, role: 'super_admin' }, ...accs.map(a => ({ name: a.name, username: a.username, role: a.role }))];
+    const rosterMap = new Map();
+    const upsertMember = (m) => {
+      const uname = String(m?.username || '').trim().toLowerCase();
+      if (!uname) return;
+      const prev = rosterMap.get(uname) || {};
+      rosterMap.set(uname, {
+        username: uname,
+        name: String(m.name || prev.name || uname),
+        role: m.role || prev.role || 'user'
+      });
+    };
+    if (typeof communityPublicProfilesMap === 'object' && communityPublicProfilesMap) {
+      Object.values(communityPublicProfilesMap).forEach(upsertMember);
+    }
+    accs.forEach(upsertMember);
+    subAccs.forEach(upsertMember);
+    peers.forEach(p => upsertMember({ username: p.username, name: p.name || p.username, role: p.role || 'user' }));
+    if (activeAccount && !isDemoMode()) {
+      upsertMember({
+        username: activeAccount.username,
+        name: readProfile().name || activeAccount.name || activeAccount.username,
+        role: activeAccount.id === 'legacy-super-admin' ? 'super_admin' : (activeAccount.role || 'user')
+      });
+    }
+    const items = Array.from(rosterMap.values()).sort((a, b) => {
+      const rank = r => r === 'super_admin' ? 0 : (onlineSet.has(a.username) ? 1 : 2);
+      const ra = rank(a.role), rb = b.role === 'super_admin' ? 0 : (onlineSet.has(b.username) ? 1 : 2);
+      if (ra !== rb) return ra - rb;
+      return String(a.name).localeCompare(String(b.name));
+    });
     if ($('chatOnlineStatusText')) {
       $('chatOnlineStatusText').textContent = peers.length ? L(`🟢 ${peers.length} জন অনলাইন · ${voiceSet.size} জন ভয়েস রুমে`, `🟢 ${peers.length} online · ${voiceSet.size} in voice room`) : L('অটো সিঙ্ক চালু', 'Auto sync active');
     }
-    teamList.innerHTML = items.slice(0, 18).map(u => {
+    teamList.innerHTML = items.slice(0, 24).map(u => {
       const uname = String(u.username || '').toLowerCase();
       const on = onlineSet.has(uname);
       const inv = voiceSet.has(uname);
@@ -14521,11 +14701,14 @@ let refreshOnlineChat = () => {};
       messages = serverChat.slice(-150);
       persistLocal();
     }
-    const ep = getChatEp();
+    const base = getBaseEp();
+    const ep = base ? `${base.cl}/ads_hisab_chat_v72.json${base.auth}` : '';
     if (ep) {
       try {
         const res = await fetch(ep);
-        if (res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          rtdbAuthBlockedKey = base.rtdbKey;
+        } else if (res.ok) {
           const d = await res.json();
           if (d && typeof d === 'object') {
             const fbMsgs = Object.entries(d).map(([k, v]) => (v && typeof v === 'object' ? { id: v.id || k, ...v } : null)).filter(x => x && (x.text || x.fileData || x.audioData));
@@ -14577,9 +14760,24 @@ async function checkAndRenderPortal() {
   if ($('authOverlay')) $('authOverlay').style.display = 'none'; if ($('clientPortalOverlay')) $('clientPortalOverlay').style.display = 'flex';
   const cfg = readCloudSync(), clean = String(cfg.url || DEFAULT_CLOUD_URL || '').trim().replace(/\/+$/, '');
   const endpoint = `${clean}/ads_hisab_portals/${encodeURIComponent(portalKey)}.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '');
+  let usingServerPortal = false;
   try {
-    const res = await fetch(endpoint); if (!res.ok) throw new Error('HTTP ' + res.status);
-    const d = await res.json(); if (!d?.customerName) throw new Error('Not found');
+    let d = null;
+    try {
+      const rSrv = await fetch(`/api/portal/${encodeURIComponent(portalKey)}?_t=${Date.now()}`, { cache: 'no-store' });
+      if (rSrv.ok) {
+        const jSrv = await rSrv.json();
+        if (jSrv?.payload?.customerName) {
+          d = jSrv.payload;
+          usingServerPortal = true;
+        }
+      }
+    } catch (_) {}
+    if (!d) {
+      const res = await fetch(endpoint); if (!res.ok) throw new Error('HTTP ' + res.status);
+      d = await res.json();
+    }
+    if (!d?.customerName) throw new Error('Not found');
     const bal = num(d.balance), balTxt = bal < 0 ? `<span class="bad">${L('বকেয়া বাকি', 'Due Balance')}: ${money(-bal)}</span>` : (bal > 0 ? `<span class="good">${L('অ্যাডভান্স জমা', 'Advance Balance')}: ${money(bal)}</span>` : `<span class="good">৳0.00 (${L('সমন্বিত', 'Settled')})</span>`);
     const totReach = num(d.totalReach || (d.works || []).reduce((s, w) => s + num(w.reach), 0));
     const totClicks = num(d.totalClicks || (d.works || []).reduce((s, w) => s + num(w.clicks), 0));
@@ -14588,6 +14786,22 @@ async function checkAndRenderPortal() {
     const totRev = num(d.totalRevenue || (d.works || []).reduce((s, w) => s + num(w.revenue), 0));
     const avgCpr = totResults > 0 ? usd(totSpent / totResults) : '—';
     const roasVal = (totRev > 0 && num(d.totalBill) > 0) ? (totRev / num(d.totalBill)).toFixed(2) + 'x' : '—';
+    const postPortalOrder = async payload => {
+      if (usingServerPortal) {
+        const r = await fetch(`/api/portal/${encodeURIComponent(portalKey)}/order`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        if (r.ok) return r;
+      }
+      const ordEp = `${clean}/ads_hisab_portal_orders.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '');
+      return await fetch(ordEp, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    };
+    const postPortalPayment = async payload => {
+      if (usingServerPortal) {
+        const r = await fetch(`/api/portal/${encodeURIComponent(portalKey)}/payment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        if (r.ok) return r;
+      }
+      const payEp = `${clean}/ads_hisab_portal_payments.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '');
+      return await fetch(payEp, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    };
     window.portalQuickWorkRequest = async (action, idx) => {
       const w = (d.works || [])[idx]; if (!w) return;
       let extraUsd = 0, reqTitle = '', reqNote = '';
@@ -14609,9 +14823,8 @@ async function checkAndRenderPortal() {
         reqTitle = `[PAUSE Request] ${w.name}`;
         reqNote = `Client Portal Quick Pause request for campaign: ${w.name}`;
       }
-      const ordEp = `${clean}/ads_hisab_portal_orders.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '');
       try {
-        const r = await fetch(ordEp, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ customerId: d.customerId || '', customerName: d.customerName, phone: d.customerPhone || '', platform: w.platform || 'Meta', campName: reqTitle, budget: extraUsd, days: num(w.days) || 7, note: reqNote, ts: Date.now(), time: new Date().toLocaleString('en-US') }) });
+        const r = await postPortalOrder({ customerId: d.customerId || '', customerName: d.customerName, phone: d.customerPhone || '', platform: w.platform || 'Meta', campName: reqTitle, budget: extraUsd, days: num(w.days) || 7, note: reqNote, ts: Date.now(), time: new Date().toLocaleString('en-US') });
         if (!r.ok) throw new Error('Failed');
         toast(action === 'topup' ? L('বাজেট বাড়ানোর রিকোয়েস্ট এজেন্সির কাছে পাঠানো হয়েছে ✅', 'Budget top-up request sent to agency ✅') : (action === 'renew' ? L('রিনিউ রিকোয়েস্ট এজেন্সির কাছে পাঠানো হয়েছে ✅', 'Renewal request sent to agency ✅') : L('ক্যাম্পেইন পজ করার রিকোয়েস্ট পাঠানো হয়েছে ✅', 'Pause request sent to agency ✅')));
       } catch (err) { toast(L('রিকোয়েস্ট পাঠাতে সমস্যা হয়েছে!', 'Failed to send request!'), 'error'); }
@@ -14697,7 +14910,6 @@ async function checkAndRenderPortal() {
     }
     if ($('portalPayForm')) $('portalPayForm').onsubmit = async e => {
       e.preventDefault();
-      const payEp = `${clean}/ads_hisab_portal_payments.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '');
       const claimAmt = num($('ppAmount').value), claimMethod = $('ppMethod')?.value || 'bKash', claimTrx = $('ppTrxId').value.trim(), claimNote = $('ppNote').value.trim();
       let screenshotData = '';
       const fileEl = $('ppScreenshotFile');
@@ -14705,7 +14917,7 @@ async function checkAndRenderPortal() {
         try { screenshotData = await compressImageFile(fileEl.files[0], 780, 0.78); } catch (_) {}
       }
       try {
-        const r = await fetch(payEp, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ customerId: d.customerId || '', customerName: d.customerName, phone: d.customerPhone || '', amount: claimAmt, method: claimMethod, trxId: claimTrx, note: claimNote, screenshotData, ts: Date.now(), time: new Date().toLocaleString('en-US') }) });
+        const r = await postPortalPayment({ customerId: d.customerId || '', customerName: d.customerName, phone: d.customerPhone || '', amount: claimAmt, method: claimMethod, trxId: claimTrx, note: claimNote, screenshotData, ts: Date.now(), time: new Date().toLocaleString('en-US') });
         if (!r.ok) throw new Error('Failed');
         e.target.reset();
         if ($('portalPayReceiptNotice')) {
@@ -14717,9 +14929,8 @@ async function checkAndRenderPortal() {
     };
     if ($('portalOrderForm')) $('portalOrderForm').onsubmit = async e => {
       e.preventDefault();
-      const ordEp = `${clean}/ads_hisab_portal_orders.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '');
       try {
-        const r = await fetch(ordEp, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ customerId: d.customerId || '', customerName: d.customerName, phone: d.customerPhone || '', platform: $('poPlatform')?.value || 'Meta', campName: $('poCampName').value.trim(), budget: num($('poBudget').value), days: num($('poDays').value), note: $('poNote').value.trim(), ts: Date.now(), time: new Date().toLocaleString('en-US') }) });
+        const r = await postPortalOrder({ customerId: d.customerId || '', customerName: d.customerName, phone: d.customerPhone || '', platform: $('poPlatform')?.value || 'Meta', campName: $('poCampName').value.trim(), budget: num($('poBudget').value), days: num($('poDays').value), note: $('poNote').value.trim(), ts: Date.now(), time: new Date().toLocaleString('en-US') });
         if (!r.ok) throw new Error('Failed');
         e.target.reset(); toast(L('আপনার অর্ডার রিকোয়েস্টটি এজেন্সির কাছে পাঠানো হয়েছে!', 'Your order request has been sent to the agency!'));
       } catch (err) { toast(L('রিকোয়েস্ট পাঠাতে সমস্যা হয়েছে!', 'Failed to send request!'), 'error'); }
@@ -20639,6 +20850,7 @@ let cachedWebhookPayments = [];
 window.loadWebhookPayments = async (notify = false) => {
   const tbody = $('webhookPaymentRows');
   const modalBody = $('payModalWebhookRows');
+  if (!isSuperAdmin() && !isMasterOfficeAdmin()) return;
   if (!serverAuthToken) {
     const msg = `<tr><td colspan="6" class="muted">${L('সার্ভার সেশনে লগইন করলে ওয়েবহুক পেমেন্ট দেখাবে', 'Log in with a server session to view webhook payments')}</td></tr>`;
     if (tbody) tbody.innerHTML = msg;

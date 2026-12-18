@@ -563,6 +563,48 @@ interface WorkspaceStore {
   webhookSecret: string;
   sessionSigningSecret: string;
   platformTrash?: PlatformTrashItem[];
+  portals?: Record<string, PortalRecord>;
+  portalOrders?: PortalOrderItem[];
+  portalPayments?: PortalPaymentItem[];
+}
+
+interface PortalRecord {
+  workspaceKey: string;
+  ownerAccountId: string;
+  payload: Record<string, unknown>;
+  updatedAt: number;
+}
+
+interface PortalOrderItem {
+  id: string;
+  portalKey: string;
+  workspaceKey: string;
+  customerId: string;
+  customerName: string;
+  phone: string;
+  platform: string;
+  campName: string;
+  budget: number;
+  days: number;
+  note: string;
+  ts: number;
+  time: string;
+}
+
+interface PortalPaymentItem {
+  id: string;
+  portalKey: string;
+  workspaceKey: string;
+  customerId: string;
+  customerName: string;
+  phone: string;
+  amount: number;
+  method: string;
+  trxId: string;
+  note: string;
+  screenshotData?: string;
+  ts: number;
+  time: string;
 }
 
 interface PlatformTrashItem {
@@ -849,6 +891,9 @@ function createEmptyWorkspaceStore(): WorkspaceStore {
     webhookSecret: crypto.randomBytes(24).toString("hex"),
     sessionSigningSecret: crypto.randomBytes(32).toString("hex"),
     platformTrash: [],
+    portals: {},
+    portalOrders: [],
+    portalPayments: [],
   };
 }
 
@@ -932,6 +977,9 @@ function normalizeWorkspaceStore(raw?: Partial<WorkspaceStore> | null): { loaded
     webhookSecret: typeof raw.webhookSecret === "string" && raw.webhookSecret.length >= 16 ? raw.webhookSecret : base.webhookSecret,
     sessionSigningSecret: hasSessionSecret ? String(raw.sessionSigningSecret) : base.sessionSigningSecret,
     platformTrash: Array.isArray(raw.platformTrash) ? raw.platformTrash.slice(0, 25) : [],
+    portals: raw.portals && typeof raw.portals === "object" ? raw.portals : {},
+    portalOrders: Array.isArray(raw.portalOrders) ? raw.portalOrders.slice(0, 500) : [],
+    portalPayments: Array.isArray(raw.portalPayments) ? raw.portalPayments.slice(0, 500) : [],
   };
   return { loaded, hadSessionSecret: hasSessionSecret };
 }
@@ -3850,7 +3898,7 @@ async function startServer() {
       }
       delete workspaceStore.verificationChallenges![cKey];
       signupEmailVerified = true;
-    } else if (getFirebaseProjectId() || isEmailVerificationConfigured()) {
+    } else if (isEmailVerificationConfigured() || Boolean(workspaceStore.globalRules?.requireVerifiedSignupEmail)) {
       res.status(400).json({
         error: isEmailVerificationConfigured()
           ? tSrv(lang, "আসল Gmail যাচাই করা আবশ্যক! 'Google দিয়ে Gmail যাচাই করুন' চাপুন অথবা ৬ সংখ্যার Gmail OTP কোড দিন।", "Real Gmail verification is required! Verify via Google or enter your 6-digit Gmail OTP.")
@@ -8446,6 +8494,184 @@ async function startServer() {
       return;
     }
     res.json({ ok: true, publicProfiles: buildPublicProfilesList() });
+  });
+
+  // Tenant-Scoped Client Portal API (allows every agency owner to publish live Client Portals & collect orders/payments without external RTDB credentials)
+  app.post("/api/portal/publish", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "সেশন অনুমোদিত নয়।", "Session unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const portalKey = String(req.body?.portalKey || "").trim();
+    const payload = req.body?.payload;
+    if (!/^[a-zA-Z0-9._-]{4,140}$/.test(portalKey)) {
+      res.status(400).json({ error: tSrv(lang, "সঠিক পোর্টাল কী দিন।", "Invalid portal key.") });
+      return;
+    }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload) || !String((payload as Record<string, unknown>).customerName || "").trim()) {
+      res.status(400).json({ error: tSrv(lang, "পোর্টাল ডেটা সঠিক নয়।", "Invalid portal payload.") });
+      return;
+    }
+    const wKey = workspaceKeyForClaims(claims);
+    if (!workspaceStore.portals || typeof workspaceStore.portals !== "object") workspaceStore.portals = {};
+    const existing = workspaceStore.portals[portalKey];
+    if (existing && existing.workspaceKey !== wKey) {
+      res.status(403).json({ error: tSrv(lang, "এই পোর্টাল কী অন্য এজেন্সির অধীনে রয়েছে।", "Portal key belongs to another workspace.") });
+      return;
+    }
+    workspaceStore.portals[portalKey] = {
+      workspaceKey: wKey,
+      ownerAccountId: claims.id,
+      payload: payload as Record<string, unknown>,
+      updatedAt: Date.now(),
+    };
+    persistWorkspaceStore();
+    res.json({ ok: true, portalKey });
+  });
+
+  app.get("/api/portal-inbox", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "সেশন অনুমোদিত নয়।", "Session unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const wKey = workspaceKeyForClaims(claims);
+    const orders = (Array.isArray(workspaceStore.portalOrders) ? workspaceStore.portalOrders : []).filter((o) => o.workspaceKey === wKey);
+    const payments = (Array.isArray(workspaceStore.portalPayments) ? workspaceStore.portalPayments : []).filter((p) => p.workspaceKey === wKey);
+    res.json({ ok: true, orders, payments });
+  });
+
+  app.post("/api/portal-inbox/delete", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "সেশন অনুমোদিত নয়।", "Session unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const wKey = workspaceKeyForClaims(claims);
+    const kind = String(req.body?.kind || "");
+    const id = String(req.body?.id || "").trim();
+    if (!id || (kind !== "order" && kind !== "payment")) {
+      res.status(400).json({ error: tSrv(lang, "সঠিক আইডি দিন।", "Invalid request item.") });
+      return;
+    }
+    if (kind === "order" && Array.isArray(workspaceStore.portalOrders)) {
+      workspaceStore.portalOrders = workspaceStore.portalOrders.filter((o) => !(o.id === id && o.workspaceKey === wKey));
+    } else if (kind === "payment" && Array.isArray(workspaceStore.portalPayments)) {
+      workspaceStore.portalPayments = workspaceStore.portalPayments.filter((p) => !(p.id === id && p.workspaceKey === wKey));
+    }
+    persistWorkspaceStore();
+    res.json({ ok: true });
+  });
+
+  app.get("/api/portal/:portalKey", (req, res) => {
+    const lang = reqLang(req);
+    const portalKey = String(req.params.portalKey || "").trim();
+    const rec = workspaceStore.portals?.[portalKey];
+    if (!rec) {
+      res.status(404).json({ error: tSrv(lang, "ক্লায়েন্ট পোর্টাল পাওয়া যায়নি।", "Client portal not found.") });
+      return;
+    }
+    res.json({ ok: true, portalKey, payload: rec.payload });
+  });
+
+  app.post("/api/portal/:portalKey/order", (req, res) => {
+    const lang = reqLang(req);
+    const portalKey = String(req.params.portalKey || "").trim();
+    const rec = workspaceStore.portals?.[portalKey];
+    if (!rec) {
+      res.status(404).json({ error: tSrv(lang, "ক্লায়েন্ট পোর্টাল পাওয়া যায়নি।", "Client portal not found.") });
+      return;
+    }
+    const campName = String(req.body?.campName || "").trim().slice(0, 140);
+    const budget = Math.max(0, Math.min(1000000, Number(req.body?.budget) || 0));
+    const days = Math.max(1, Math.min(3650, Math.round(Number(req.body?.days) || 7)));
+    const platform = String(req.body?.platform || "Meta").trim().slice(0, 30);
+    const note = String(req.body?.note || "").trim().slice(0, 600);
+    if (!campName) {
+      res.status(400).json({ error: tSrv(lang, "ক্যাম্পেইনের নাম লিখুন।", "Campaign name is required.") });
+      return;
+    }
+    const payload = rec.payload || {};
+    const order: PortalOrderItem = {
+      id: `po_${Date.now().toString(36)}_${crypto.randomBytes(2).toString("hex")}`,
+      portalKey,
+      workspaceKey: rec.workspaceKey,
+      customerId: String(payload.customerId || req.body?.customerId || "").slice(0, 80),
+      customerName: String(payload.customerName || req.body?.customerName || "Client").slice(0, 100),
+      phone: String(payload.customerPhone || req.body?.phone || "").slice(0, 40),
+      platform,
+      campName,
+      budget,
+      days,
+      note,
+      ts: Date.now(),
+      time: fmtSrvTime("en"),
+    };
+    if (!Array.isArray(workspaceStore.portalOrders)) workspaceStore.portalOrders = [];
+    workspaceStore.portalOrders.unshift(order);
+    workspaceStore.portalOrders = workspaceStore.portalOrders.slice(0, 500);
+    persistWorkspaceStore();
+    res.json({ ok: true, order });
+  });
+
+  app.post("/api/portal/:portalKey/payment", (req, res) => {
+    const lang = reqLang(req);
+    const portalKey = String(req.params.portalKey || "").trim();
+    const rec = workspaceStore.portals?.[portalKey];
+    if (!rec) {
+      res.status(404).json({ error: tSrv(lang, "ক্লায়েন্ট পোর্টাল পাওয়া যায়নি।", "Client portal not found.") });
+      return;
+    }
+    const amount = Number(req.body?.amount) || 0;
+    const method = String(req.body?.method || "bKash").trim().slice(0, 60);
+    const trxId = String(req.body?.trxId || "").trim().slice(0, 80);
+    const note = String(req.body?.note || "").trim().slice(0, 400);
+    const rawShot = typeof req.body?.screenshotData === "string" ? req.body.screenshotData : "";
+    const screenshotData = rawShot.startsWith("data:image/") && rawShot.length <= 750000 ? rawShot : "";
+    if (!(amount > 0) || amount > 100000000 || !trxId) {
+      res.status(400).json({ error: tSrv(lang, "সঠিক টাকার পরিমাণ ও TrxID দিন।", "Enter valid amount and TrxID.") });
+      return;
+    }
+    const payload = rec.payload || {};
+    const payment: PortalPaymentItem = {
+      id: `pp_${Date.now().toString(36)}_${crypto.randomBytes(2).toString("hex")}`,
+      portalKey,
+      workspaceKey: rec.workspaceKey,
+      customerId: String(payload.customerId || req.body?.customerId || "").slice(0, 80),
+      customerName: String(payload.customerName || req.body?.customerName || "Client").slice(0, 100),
+      phone: String(payload.customerPhone || req.body?.phone || "").slice(0, 40),
+      amount,
+      method,
+      trxId,
+      note,
+      screenshotData,
+      ts: Date.now(),
+      time: fmtSrvTime("en"),
+    };
+    if (!Array.isArray(workspaceStore.portalPayments)) workspaceStore.portalPayments = [];
+    workspaceStore.portalPayments.unshift(payment);
+    workspaceStore.portalPayments = workspaceStore.portalPayments.slice(0, 500);
+    persistWorkspaceStore();
+    res.json({ ok: true, payment });
   });
 
   app.post("/api/tts", async (req, res) => {
