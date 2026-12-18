@@ -424,6 +424,7 @@ interface ServerAccount {
   email: string;
   phone: string;
   passwordHash: string;
+  legacyPassHash?: string;
   role: string;
   explicitAdminRole?: boolean;
   ownerAccountId?: string;
@@ -803,13 +804,23 @@ function generateReferralCode(seedNum: number, username = ""): string {
   return `ADS${numPart}${cleanUser}${rand}`.slice(0, 14);
 }
 
+function getEnvAdminProfileDefaults(): { email: string; phone: string } {
+  const envEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const envPhone = String(process.env.ADMIN_PHONE || "").trim();
+  return {
+    email: envEmail && envEmail !== "admin@example.com" && envEmail.includes("@") ? envEmail : "admin@example.com",
+    phone: envPhone && envPhone !== "01700000000" ? envPhone : "01700000000",
+  };
+}
+
 function createEmptyWorkspaceStore(): WorkspaceStore {
+  const saEnv = getEnvAdminProfileDefaults();
   return {
     adminUsername: "admin",
     adminPassHash: "",
     adminPassEnvDigest: "",
     adminTwoFactor: undefined,
-    adminProfile: { name: "Super Admin", email: "admin@example.com", phone: "01700000000", pic: "" },
+    adminProfile: { name: "Super Admin", email: saEnv.email, phone: saEnv.phone, pic: "" },
     adminEmailVerified: false,
     adminEmailVerifiedAt: 0,
     adminPhoneVerified: false,
@@ -878,7 +889,17 @@ function normalizeWorkspaceStore(raw?: Partial<WorkspaceStore> | null): { loaded
     adminPassHash: typeof raw.adminPassHash === "string" ? raw.adminPassHash : "",
     adminPassEnvDigest: typeof raw.adminPassEnvDigest === "string" ? raw.adminPassEnvDigest : "",
     adminTwoFactor: raw.adminTwoFactor && typeof raw.adminTwoFactor === "object" ? raw.adminTwoFactor : undefined,
-    adminProfile: raw.adminProfile && typeof raw.adminProfile === "object" ? raw.adminProfile : base.adminProfile,
+    adminProfile: (() => {
+      const p = raw.adminProfile && typeof raw.adminProfile === "object" ? { ...raw.adminProfile } : { ...base.adminProfile };
+      const saEnv = getEnvAdminProfileDefaults();
+      if ((!p.email || String(p.email).trim().toLowerCase() === "admin@example.com") && saEnv.email !== "admin@example.com") {
+        p.email = saEnv.email;
+      }
+      if ((!p.phone || String(p.phone).trim() === "01700000000") && saEnv.phone !== "01700000000") {
+        p.phone = saEnv.phone;
+      }
+      return p;
+    })(),
     adminEmailVerified: Boolean(raw.adminEmailVerified),
     adminEmailVerifiedAt: Number(raw.adminEmailVerifiedAt) || 0,
     adminPhoneVerified: Boolean(raw.adminPhoneVerified),
@@ -959,6 +980,7 @@ const cloudSyncState = {
   lastSyncAt: 0,
   lastHydratedAt: 0,
   lastError: "",
+  unsafeToOverwrite: false,
   inFlight: false,
   pending: false,
   dirty: false,
@@ -1077,6 +1099,10 @@ async function pushStoresToFirebaseCloud(forceDiskFlush = false): Promise<{ ok: 
     return { ok: false, skipped: true, reason: "Missing encryption secret" };
   }
   cloudSyncState.encrypted = true;
+  const storeIsEffectivelyEmpty = workspaceStore.accounts.length === 0 && !workspaceStore.adminPassHash && Object.keys(workspaceStore.workspaces || {}).length === 0;
+  if (!forceDiskFlush && cloudSyncState.unsafeToOverwrite && storeIsEffectivelyEmpty) {
+    return { ok: false, skipped: true, reason: `Blocked empty overwrite (${cloudSyncState.lastError || "cloud hydrate incomplete"})` };
+  }
   if (cloudSyncState.inFlight) {
     cloudSyncState.pending = true;
     return { ok: true, skipped: true, reason: "Sync queued" };
@@ -1200,13 +1226,16 @@ async function hydrateStoresFromFirebaseCloud(): Promise<void> {
   const candidates = getCloudPassphraseCandidates();
   cloudSyncState.encrypted = candidates.length > 0;
   try {
-    const resp = await fetch(endpoint.fetchUrl, { method: "GET", signal: AbortSignal.timeout(4500) });
+    const resp = await fetch(endpoint.fetchUrl, { method: "GET", signal: AbortSignal.timeout(10000) });
     if (!resp.ok) {
       cloudSyncState.lastError = `HTTP ${resp.status}`;
+      cloudSyncState.unsafeToOverwrite = true;
+      console.warn(`[CloudStore] Firebase RTDB hydrate failed (${cloudSyncState.lastError}). Check FIREBASE_DB_URL / FIREBASE_DB_SECRET / RTDB rules.`);
       return;
     }
     const raw = (await resp.json()) as Record<string, unknown> | null;
     if (!raw || typeof raw !== "object") {
+      cloudSyncState.unsafeToOverwrite = false;
       const hasLocalData = Boolean(workspaceStore.adminPassHash || workspaceStore.accounts.length > 0 || communityStore.posts.length > 0);
       if (hasLocalData && candidates.length > 0) {
         scheduleCloudStoreBackup();
@@ -1218,6 +1247,7 @@ async function hydrateStoresFromFirebaseCloud(): Promise<void> {
       decoded = decryptCloudEnvelope(raw, candidates);
       if (!decoded) {
         cloudSyncState.lastError = "Decrypt failed";
+        cloudSyncState.unsafeToOverwrite = true;
         console.warn("[CloudStore] Could not decrypt Firebase server backup with current environment keys.");
         return;
       }
@@ -1225,6 +1255,7 @@ async function hydrateStoresFromFirebaseCloud(): Promise<void> {
       decoded = raw as { storeUpdatedAt?: number; workspaceStore?: Partial<WorkspaceStore>; communityStore?: Partial<CommunityStore> };
     } else {
       cloudSyncState.lastError = "Unsupported envelope";
+      cloudSyncState.unsafeToOverwrite = true;
       return;
     }
 
@@ -1253,17 +1284,41 @@ async function hydrateStoresFromFirebaseCloud(): Promise<void> {
       cloudSyncState.lastHydratedAt = Date.now();
       cloudSyncState.lastSyncAt = remoteTs || Date.now();
       cloudSyncState.lastError = "";
+      cloudSyncState.unsafeToOverwrite = false;
       console.log(`[CloudStore] Restored server stores from encrypted Firebase backup (${workspaceStore.accounts.length} accounts).`);
     } else {
       cloudSyncState.lastSyncAt = Math.max(cloudSyncState.lastSyncAt, remoteTs);
       cloudSyncState.lastError = "";
+      cloudSyncState.unsafeToOverwrite = false;
       if (localStoreUpdatedAt > remoteTs && candidates.length > 0) {
         scheduleCloudStoreBackup();
       }
     }
   } catch (err: unknown) {
     cloudSyncState.lastError = err instanceof Error && err.name === "TimeoutError" ? "Timeout" : "Network error";
+    cloudSyncState.unsafeToOverwrite = true;
+    console.warn(`[CloudStore] Firebase RTDB hydrate error (${cloudSyncState.lastError}).`);
   }
+}
+
+function hashLegacyClientPass(str: string): string {
+  const s = String(str || "");
+  let h1 = 0x811c9dc5;
+  let h2 = 0x1000193;
+  for (let i = 0; i < s.length; i++) {
+    h1 ^= s.charCodeAt(i);
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= s.charCodeAt(i) + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return "h1_" + (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
+}
+
+function verifyLegacyClientPass(plain: string, storedLegacyHash: string): boolean {
+  const clean = String(storedLegacyHash || "").trim();
+  if (!clean) return false;
+  if (clean.startsWith("h1_")) return timingSafeStrEqual(hashLegacyClientPass(plain), clean);
+  return timingSafeStrEqual(String(plain || ""), clean);
 }
 
 function hashServerPass(plain: string): string {
@@ -3378,6 +3433,7 @@ async function startServer() {
       return;
     }
     acc.passwordHash = hashServerPass(newPassword);
+    delete acc.legacyPassHash;
     acc.updatedAt = Date.now();
     revokeUserRememberSessions({ userId: acc.id });
     persistWorkspaceStore();
@@ -3534,7 +3590,15 @@ async function startServer() {
       || String(a.phone || "").trim().toLowerCase() === identity
       || (identPhoneKey.length >= 8 && normalizePhoneMatchKey(a.phone) === identPhoneKey)
     );
-    if (!acc || !verifyServerPass(password, acc.passwordHash)) {
+    let passMatched = Boolean(acc && verifyServerPass(password, acc.passwordHash));
+    if (!passMatched && acc?.legacyPassHash && verifyLegacyClientPass(password, acc.legacyPassHash)) {
+      passMatched = true;
+      acc.passwordHash = hashServerPass(password);
+      delete acc.legacyPassHash;
+      acc.updatedAt = Date.now();
+      persistWorkspaceStore();
+    }
+    if (!acc || !passMatched) {
       recordFailedLoginAttempt(req, identity, acc ? "Wrong password" : "Unknown username/email");
       res.status(401).json({ error: tSrv(lang, "লগইন তথ্য সঠিক নয়।", "Invalid login credentials.") });
       return;
@@ -4077,6 +4141,8 @@ async function startServer() {
       selfAccount: selfAcc ? sanitizeAccountForClient(selfAcc) : undefined,
       selfDeleteSecret,
       accounts: visibleAccounts,
+      serverAdminProfile: isSuper ? workspaceStore.adminProfile : undefined,
+      cloudSyncWarning: isSuper && cloudSyncState.enabled && cloudSyncState.lastError ? cloudSyncState.lastError : "",
     });
   });
 
@@ -5313,6 +5379,111 @@ async function startServer() {
     persistWorkspaceStore();
     broadcastLiveSessionsToAdmins(true);
     res.json({ ok: true, removedSubAccounts: childIds.length });
+  });
+
+  app.post("/api/superadmin/sync-accounts", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims || claims.role !== "super_admin") {
+      res.status(403).json({ error: tSrv(lang, "শুধু সুপার অ্যাডমিন এই রিস্টোর চালাতে পারবেন।", "Only Super Admin can restore accounts.") });
+      return;
+    }
+    const incomingList = Array.isArray(req.body?.accounts) ? req.body.accounts : [];
+    const incomingDbs = req.body?.userDbs && typeof req.body.userDbs === "object" ? (req.body.userDbs as Record<string, Record<string, unknown>>) : {};
+    const incomingAdminProf = req.body?.adminProfile && typeof req.body.adminProfile === "object" ? (req.body.adminProfile as Record<string, unknown>) : null;
+    let addedAccounts = 0;
+    let restoredWorkspaces = 0;
+    let updatedAdminProfile = false;
+
+    for (const rawItem of incomingList) {
+      if (!rawItem || typeof rawItem !== "object") continue;
+      const item = rawItem as Record<string, unknown>;
+      const id = String(item.id || "").trim();
+      const username = String(item.username || "").trim().toLowerCase();
+      if (!id || !username || isSuperAdminReservedUsername(username) || id === "legacy-super-admin") continue;
+      if (workspaceStore.accounts.some((a) => a.id === id || a.username === username)) continue;
+      const rawPass = typeof item.plainPassword === "string" && item.plainPassword.length >= 6 ? item.plainPassword : "";
+      const rawLegacyHash = typeof item.password === "string" && item.password.trim() ? item.password.trim() : "";
+      const rawRole = String(item.role || "user").trim();
+      const role = rawRole === "admin" || rawRole === "staff" ? rawRole : "user";
+      const userNum = Number(item.userNumber) || workspaceStore.nextUserId++;
+      if (userNum >= workspaceStore.nextUserId) workspaceStore.nextUserId = userNum + 1;
+      const restored: ServerAccount = {
+        id,
+        userNumber: userNum,
+        name: String(item.name || username).slice(0, 80),
+        username,
+        email: String(item.email || "").trim().toLowerCase(),
+        phone: String(item.phone || "").trim(),
+        passwordHash: rawPass ? hashServerPass(rawPass) : "",
+        legacyPassHash: !rawPass && rawLegacyHash ? rawLegacyHash : undefined,
+        role,
+        explicitAdminRole: role === "admin" ? Boolean(item.explicitAdminRole ?? true) : false,
+        ownerAccountId: typeof item.ownerAccountId === "string" && item.ownerAccountId.trim() ? item.ownerAccountId.trim() : undefined,
+        createdByAccountId: claims.id,
+        plan: String(item.plan || "Trial"),
+        expiryDate: String(item.expiryDate || ""),
+        subscriptionBypass: Boolean(item.subscriptionBypass),
+        status: String(item.status || "active"),
+        lastLogin: String(item.lastLogin || ""),
+        loginCount: Number(item.loginCount) || 0,
+        updatedAt: Number(item.updatedAt) || Date.now(),
+        permissions: (item.permissions || item.perms) && typeof (item.permissions || item.perms) === "object"
+          ? ((item.permissions || item.perms) as Record<string, unknown>)
+          : undefined,
+        referralCode: typeof item.referralCode === "string" && item.referralCode.trim()
+          ? item.referralCode.trim().toUpperCase()
+          : generateReferralCode(userNum, username),
+      };
+      workspaceStore.accounts.push(restored);
+      addedAccounts += 1;
+    }
+
+    for (const [uidKey, uDb] of Object.entries(incomingDbs)) {
+      if (!uidKey || !uDb || typeof uDb !== "object") continue;
+      const acc = workspaceStore.accounts.find((a) => a.id === uidKey);
+      if (!acc) continue;
+      const wKey = acc.ownerAccountId ? `tenant:${acc.ownerAccountId}` : `tenant:${acc.id}`;
+      if (!workspaceStore.workspaces[wKey]) {
+        workspaceStore.workspaces[wKey] = {
+          ...(uDb as Record<string, unknown>),
+          _serverUpdatedAt: Date.now(),
+          _updatedBy: claims.username,
+        };
+        restoredWorkspaces += 1;
+      }
+    }
+
+    if (incomingAdminProf) {
+      const incEmail = String(incomingAdminProf.email || "").trim().toLowerCase();
+      const incPhone = String(incomingAdminProf.phone || "").trim();
+      const incName = String(incomingAdminProf.name || "").trim().slice(0, 80);
+      const curEmail = String(workspaceStore.adminProfile?.email || "").trim().toLowerCase();
+      const curPhone = String(workspaceStore.adminProfile?.phone || "").trim();
+      if ((!curEmail || curEmail === "admin@example.com") && incEmail && incEmail !== "admin@example.com" && incEmail.includes("@")) {
+        workspaceStore.adminProfile = { ...workspaceStore.adminProfile, email: incEmail };
+        updatedAdminProfile = true;
+      }
+      if ((!curPhone || curPhone === "01700000000") && incPhone && incPhone !== "01700000000") {
+        workspaceStore.adminProfile = { ...workspaceStore.adminProfile, phone: incPhone };
+        updatedAdminProfile = true;
+      }
+      if (incName && (!workspaceStore.adminProfile?.name || workspaceStore.adminProfile.name === "Super Admin")) {
+        workspaceStore.adminProfile = { ...workspaceStore.adminProfile, name: incName };
+        updatedAdminProfile = true;
+      }
+    }
+
+    if (addedAccounts > 0 || restoredWorkspaces > 0 || updatedAdminProfile) {
+      persistWorkspaceStore();
+    }
+    res.json({
+      ok: true,
+      addedAccounts,
+      restoredWorkspaces,
+      updatedAdminProfile,
+      accounts: workspaceStore.accounts.map(sanitizeAccountForClient),
+    });
   });
 
   // 2-Part Agency Sub-Account Management (Tenant Owners & Agency Sub-Admins + Master Office Admins)

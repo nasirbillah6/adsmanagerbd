@@ -1484,6 +1484,49 @@ function scheduleServerWorkspacePush() {
   clearTimeout(serverWorkspaceSyncTimer);
   serverWorkspaceSyncTimer = setTimeout(() => { pushServerWorkspace(); }, 750);
 }
+let lastServerCloudSyncWarning = '';
+async function syncRestoredAccountsToServer(accs = [], userDbs = {}, adminProf = null, silent = false) {
+  if (isDemoMode() || !serverAuthToken || !isSuperAdmin() || !navigator.onLine) return null;
+  try {
+    const res = await serverFetch('/api/superadmin/sync-accounts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        accounts: Array.isArray(accs) ? accs : [],
+        userDbs: userDbs && typeof userDbs === 'object' ? userDbs : {},
+        adminProfile: adminProf && typeof adminProf === 'object' ? adminProf : null
+      })
+    });
+    if (!res.ok) {
+      let err = null;
+      try { err = await res.json(); } catch (_) {}
+      if (!silent) toast(err?.error || L('সার্ভারে অ্যাকাউন্ট রিস্টোর ব্যর্থ হয়েছে!', 'Failed to restore accounts to server!'), 'error');
+      return null;
+    }
+    const data = await res.json();
+    if (Array.isArray(data.accounts) && data.accounts.length) {
+      const localAccs = readLocalAccounts();
+      const byId = new Map();
+      localAccs.forEach(a => { if (a?.id) byId.set(a.id, a); });
+      data.accounts.forEach(sa => {
+        if (!sa?.id) return;
+        const prev = byId.get(sa.id);
+        if (!prev || num(sa.updatedAt) >= num(prev.updatedAt)) byId.set(sa.id, { ...(prev || {}), ...sa });
+      });
+      localStorage.setItem(ACCOUNTSKEY, JSON.stringify(Array.from(byId.values())));
+    }
+    if ((data.addedAccounts > 0 || data.restoredWorkspaces > 0) && typeof renderAdminPanel === 'function') {
+      renderAdminPanel();
+    }
+    if (!silent && (data.addedAccounts > 0 || data.restoredWorkspaces > 0 || data.updatedAdminProfile)) {
+      toast(L(`✅ সার্ভারে ${data.addedAccounts}টি অ্যাকাউন্ট ও ${data.restoredWorkspaces}টি ওয়ার্কস্পেস রিস্টোর হয়েছে!`, `✅ Restored ${data.addedAccounts} account(s) & ${data.restoredWorkspaces} workspace(s) to server!`));
+    }
+    return data;
+  } catch (e) {
+    if (!silent) toast(L('সার্ভারে রিস্টোর সিঙ্ক ব্যর্থ হয়েছে!', 'Server restore sync failed!'), 'error');
+    return null;
+  }
+}
 async function pullServerWorkspace() {
   if (isDemoMode() || !serverAuthToken || !activeAccount || !navigator.onLine) return false;
   try {
@@ -1524,6 +1567,20 @@ async function pullServerWorkspace() {
         writeSuperAdminMeta(meta);
       }
     }
+    lastServerCloudSyncWarning = isSuperAdmin() ? String(data.cloudSyncWarning || '').trim() : '';
+    if (isSuperAdmin() && lastServerCloudSyncWarning && !sessionStorage.getItem('ads_cloud_warn_shown')) {
+      sessionStorage.setItem('ads_cloud_warn_shown', '1');
+      toast(L(`⚠️ সার্ভার ক্লাউড ব্যাকআপ ব্যর্থ (${lastServerCloudSyncWarning}) — Render-এ FIREBASE_DB_SECRET / RTDB Rules চেক করুন`, `⚠️ Server cloud backup failed (${lastServerCloudSyncWarning}) — check FIREBASE_DB_SECRET / RTDB Rules in Render`), 'warn');
+    }
+    if (isSuperAdmin() && data.serverAdminProfile) {
+      const srvEm = String(data.serverAdminProfile.email || '').trim().toLowerCase();
+      const localSaProf = readProfile();
+      const locEm = String(localSaProf.email || '').trim().toLowerCase();
+      const locPh = String(localSaProf.phone || '').trim();
+      if ((!srvEm || srvEm === 'admin@example.com') && ((locEm && locEm !== 'admin@example.com' && locEm.includes('@')) || (locPh && locPh !== '01700000000'))) {
+        syncRestoredAccountsToServer([], {}, localSaProf, true);
+      }
+    }
     if (Array.isArray(data.accounts) && data.accounts.length && isAdminOrSuper()) {
       const localAccs = readLocalAccounts();
       const byId = new Map();
@@ -1534,6 +1591,29 @@ async function pullServerWorkspace() {
         if (!prev || num(sa.updatedAt) >= num(prev.updatedAt)) byId.set(sa.id, { ...(prev || {}), ...sa });
       });
       localStorage.setItem(ACCOUNTSKEY, JSON.stringify(Array.from(byId.values())));
+    } else if (isSuperAdmin() && Array.isArray(data.accounts) && data.accounts.length === 0 && !sessionStorage.getItem('ads_sa_restore_prompted')) {
+      const localAccs = readLocalAccounts().filter(a => a && a.id && a.id !== 'legacy-super-admin' && a.username && a.username.toLowerCase() !== 'admin');
+      if (localAccs.length > 0) {
+        sessionStorage.setItem('ads_sa_restore_prompted', '1');
+        const localUserDbs = {};
+        localAccs.forEach(a => {
+          try {
+            const raw = localStorage.getItem('ads_hisab_user_data_v72_' + a.id);
+            if (raw) localUserDbs[a.id] = JSON.parse(raw);
+          } catch (_) {}
+        });
+        const localSaProf = readProfile();
+        const previewNames = localAccs.slice(0, 6).map(a => `@${a.username}`).join(', ') + (localAccs.length > 6 ? ` +${localAccs.length - 6}` : '');
+        setTimeout(async () => {
+          const ok = await askConfirm(
+            L(`সার্ভারে কোনো ইউজার অ্যাকাউন্ট পাওয়া যায়নি (সার্ভার রিস্টার্ট হয়ে থাকতে পারে), কিন্তু আপনার এই ব্রাউজারে ${localAccs.length}টি অ্যাকাউন্ট সংরক্ষিত আছে (${previewNames})। এগুলো কি সার্ভারে রিস্টোর করবেন?`, `No user accounts were found on the server (the server may have restarted), but ${localAccs.length} account(s) are saved in this browser (${previewNames}). Restore them to the server now?`),
+            L('ইউজার অ্যাকাউন্ট রিস্টোর', 'Restore User Accounts')
+          );
+          if (ok) {
+            await syncRestoredAccountsToServer(localAccs, localUserDbs, localSaProf, false);
+          }
+        }, 350);
+      }
     }
     if (data.selfAccount && activeAccount && activeAccount.id !== 'legacy-super-admin') {
       activeAccount = { ...activeAccount, ...data.selfAccount };
@@ -13399,7 +13479,7 @@ if ($('adminCreateUserForm')) $('adminCreateUserForm').onsubmit = e => {
   const isE = ct.includes('@'), next = Number(localStorage.getItem(NEXTUSERIDKEY) || 2), na = { id: uid(), updatedAt: Date.now(), userNumber: next, name: n, username: u, email: isE ? ct.toLowerCase() : '', phone: isE ? '' : ct, password: hashPass(ps), role: r, explicitAdminRole: r === 'admin', ownerAccountId: ownerAcc?.id || undefined, ownerUsername: ownerAcc?.username || undefined, ownerName: ownerAcc?.name || undefined, isSubAccount: Boolean(ownerAcc), plan: selPlan, expiryDate: selExp, subscriptionBypass: ownerAcc ? Boolean(ownerAcc.subscriptionBypass) : Boolean($('auFreeBypass')?.checked), perms, status: 'active', lastLogin: 'Never', loginCount: 0 };
   accs.push(na); localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs)); localStorage.setItem(NEXTUSERIDKEY, String(next + 1));
   localStorage.setItem('ads_hisab_user_profile_v72_' + na.id, JSON.stringify({ name: n, email: na.email, phone: na.phone, pic: '' }));
-  if (serverAuthToken) serverFetch('/api/accounts/upsert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account: { ...na, plainPassword: ps } }) }).catch(() => {});
+  if (serverAuthToken) serverFetch('/api/accounts/upsert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account: { ...na, plainPassword: ps } }) }).then(async r => { if (!r.ok) { let d = null; try { d = await r.json(); } catch (_) {} toast(d?.error || L('সার্ভারে ইউজার সেভ ব্যর্থ হয়েছে!', 'Failed to save user on server!'), 'warn'); } }).catch(() => toast(L('সার্ভার কানেকশন না থাকায় শুধু ব্রাউজারে সেভ হয়েছে', 'Server unreachable — saved locally only'), 'warn'));
   e.target.reset(); if ($('auFreeBypass')) $('auFreeBypass').checked = false; if ($('auPermEdit')) $('auPermEdit').checked = true; if ($('auPermPay')) $('auPermPay').checked = true; if ($('auPermExp')) $('auPermExp').checked = true;
   ['auUsername', 'auPass'].forEach(id => { if ($(id)) { $(id).value = ''; rearmNoAutofill($(id)); } });
   syncAdminUserOwnerSelects();
@@ -13439,7 +13519,7 @@ if ($('editUserForm')) $('editUserForm').onsubmit = e => {
   if (accs[idx].role === 'staff' || (accs[idx].role === 'admin' && ownerAcc)) accs[idx].perms = { ...(accs[idx].perms || {}), canDelete: $('euPermDel').checked, canEdit: $('euPermEdit').checked, canPayments: $('euPermPay').checked, canExpenses: $('euPermExp').checked };
   else accs[idx].perms = null;
   localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs));
-  if (serverAuthToken) serverFetch('/api/accounts/upsert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account: { ...accs[idx], ...(np ? { plainPassword: np } : {}) } }) }).catch(() => {});
+  if (serverAuthToken) serverFetch('/api/accounts/upsert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account: { ...accs[idx], ...(np ? { plainPassword: np } : {}) } }) }).then(async r => { if (!r.ok) { let d = null; try { d = await r.json(); } catch (_) {} toast(d?.error || L('সার্ভারে ইউজার আপডেট ব্যর্থ হয়েছে!', 'Failed to update user on server!'), 'warn'); } }).catch(() => toast(L('সার্ভার কানেকশন না থাকায় শুধু ব্রাউজারে আপডেট হয়েছে', 'Server unreachable — updated locally only'), 'warn'));
   if ($('euNewPass')) { $('euNewPass').value = ''; rearmNoAutofill($('euNewPass')); }
   closeModal('editUserModal'); logActivity(L(`ইউজার এডিট: ${accs[idx].name}`, `Edited user: ${accs[idx].name}`)); renderAdminPanel(); triggerAccountCloudSync(); toast(L('আপডেট হয়েছে!', 'Updated!'));
 };
@@ -13767,7 +13847,7 @@ function renderAdminPanel() {
     if ($('trashRows')) $('trashRows').innerHTML = (db.trash || []).map(t => `<tr><td><span class="badge-status status-running">${esc(t.type === 'full_workspace' ? L('সম্পূর্ণ ওয়ার্কস্পেস', 'Full Workspace') : t.type)}</span></td><td><strong>${esc(autoLocalizeText(t.label))}</strong></td><td><small>${esc(t.deletedAt)}<br>${esc(t.deletedBy)}</small></td><td><button type="button" class="secondary sm" onclick="restoreTrash('${t.id}')">♻️ ${t.type === 'full_workspace' ? L('ফেরত আনুন', 'Restore') : ''}</button><button type="button" class="danger sm" onclick="permDeleteTrash('${t.id}')">✕</button></td></tr>`).join('') || `<tr><td colspan="4">${L('খালি 🎉', 'Trash is empty 🎉')}</td></tr>`;
     if (typeof populateSingleAgencyResetSelect === 'function') populateSingleAgencyResetSelect();
     if (typeof renderPlatformTrashRows === 'function') renderPlatformTrashRows();
-    const sc = readCloudSync(); if ($('csUrl') && document.activeElement !== $('csUrl')) $('csUrl').value = sc.url || ''; if ($('csSecret') && document.activeElement !== $('csSecret')) { $('csSecret').value = ''; $('csSecret').placeholder = sc.secret ? L('🔒 গোপন সিক্রেট সেট আছে (বদলাতে নতুন লিখুন)', '🔒 Secret is set (enter new to change)') : L('Firebase Auth Secret (ঐচ্ছিক)', 'Firebase Auth Secret (Optional)'); rearmNoAutofill($('csSecret')); } if ($('csAutoSync')) $('csAutoSync').checked = Boolean(sc.autoSync); if ($('csLastSyncText')) $('csLastSyncText').textContent = sc.lastSync ? `${L('সর্বশেষ সিঙ্ক', 'Last Sync')}: ${sc.lastSync}` : '';
+    const sc = readCloudSync(); if ($('csUrl') && document.activeElement !== $('csUrl')) $('csUrl').value = sc.url || ''; if ($('csSecret') && document.activeElement !== $('csSecret')) { $('csSecret').value = ''; $('csSecret').placeholder = sc.secret ? L('🔒 গোপন সিক্রেট সেট আছে (বদলাতে নতুন লিখুন)', '🔒 Secret is set (enter new to change)') : L('Firebase Auth Secret (ঐচ্ছিক)', 'Firebase Auth Secret (Optional)'); rearmNoAutofill($('csSecret')); } if ($('csAutoSync')) $('csAutoSync').checked = Boolean(sc.autoSync); if ($('csLastSyncText')) { const localSyncTxt = sc.lastSync ? `${L('সর্বশেষ সিঙ্ক', 'Last Sync')}: ${sc.lastSync}` : ''; $('csLastSyncText').textContent = lastServerCloudSyncWarning ? `${localSyncTxt ? localSyncTxt + ' · ' : ''}⚠️ ${L('সার্ভার ক্লাউড ব্যাকআপ ব্যর্থ', 'Server Cloud Sync Failed')}: ${lastServerCloudSyncWarning}` : localSyncTxt; }
   }
   if ($('helpOpenBadge')) { $('helpOpenBadge').style.display = helpTot ? 'inline-block' : 'none'; $('helpOpenBadge').textContent = helpTot; }
   if ($('saSideHelpBadge')) { $('saSideHelpBadge').style.display = helpTot ? 'inline-block' : 'none'; $('saSideHelpBadge').textContent = helpTot; }
@@ -13825,6 +13905,9 @@ function applyMasterSnapshot(snap, preserveServerAuth = false) {
     const fr = readLocalAccounts().find(a => a.id === activeAccount.id);
     if (!fr || fr.status === 'suspended' || isAccountExpired(fr)) performLocalLogout(fr?.status === 'suspended' ? L('অ্যাকাউন্ট ব্লক করা হয়েছে!', 'Account has been suspended!') : L('সাবস্ক্রিপশন মেয়াদ শেষ!', 'Subscription expired!'));
     else { activeAccount = fr; try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(fr)); } catch (e) {} applyPermissionClasses(); }
+  }
+  if (!preserveServerAuth && serverAuthToken && isSuperAdmin()) {
+    syncRestoredAccountsToServer(snap.accounts || [], snap.userDbs || {}, snap.masterProfile || null, false);
   }
 }
 
