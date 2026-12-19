@@ -6782,7 +6782,7 @@ if ($('registerBtn')) $('registerBtn').onclick = async () => {
     expiryDate = addDaysToDateStr(today(), trialDays);
     if (policy === 'pending') status = 'pending';
   }
-  const next = Number(localStorage.getItem(NEXTUSERIDKEY) || 2), account = { id: uid(), updatedAt: Date.now(), userNumber: next, name, username, email, phone, password: hashPass(pass), role: 'user', plan, expiryDate, subscriptionBypass: false, status, lastLogin: status === 'pending' ? 'Pending Approval' : new Date().toLocaleString('en-US'), lastLoginTs: status === 'pending' ? 0 : Date.now(), loginCount: status === 'pending' ? 0 : 1 };
+  const next = Number(localStorage.getItem(NEXTUSERIDKEY) || 2), account = { id: uid(), updatedAt: Date.now(), userNumber: next, name, username, email, phone, password: hashPass(pass), role: 'user', plan, expiryDate, subscriptionBypass: false, status, lastLogin: status === 'pending' ? 'Pending Approval' : new Date().toLocaleString('en-US'), lastLoginTs: status === 'pending' ? 0 : Date.now(), loginCount: status === 'pending' ? 0 : 1, isNewAccount: true };
   accounts.push(account); localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accounts)); localStorage.setItem(NEXTUSERIDKEY, String(next + 1));
   localStorage.setItem('ads_hisab_user_profile_v72_' + account.id, JSON.stringify({ name, email, phone, pic: '' }));
   if (status === 'pending') {
@@ -7465,7 +7465,21 @@ function refreshHeaderProfileIdentity() {
   }
 }
 
+window.updateTradingVisibility = () => {
+  const navTrading = $('navTrading');
+  if (!navTrading) return;
+  const isSa = isSuperAdmin();
+  const isNew = activeAccount && activeAccount.isNewAccount === true;
+  const loginCnt = Number(activeAccount?.loginCount || 0);
+  const showTrading = isSa || (isNew && loginCnt >= 1 && loginCnt <= 3);
+  navTrading.style.display = showTrading ? '' : 'none';
+  if (!showTrading && currentTab === 'trading') {
+    goToSection('dash');
+  }
+};
+
 function updateHeaderAndProfile() {
+  if (typeof updateTradingVisibility === 'function') updateTradingVisibility();
   const p = activeAccount ? readProfile() : {}, currentName = activeAccount ? (p.name || activeAccount?.name || L('ইউজার', 'User')) : L('ইউজার', 'User');
   const currentRole = isDemoMode()
     ? L('ডেমো মোড', 'Live Demo')
@@ -12979,6 +12993,7 @@ if ($('taskForm')) $('taskForm').onsubmit = e => {
 
 // Main Render
 function render() {
+  if (typeof updateTradingVisibility === 'function') updateTradingVisibility();
   refresh(); renderCards(); renderTrades(); renderQuotations(); renderPackages(); renderRateSlabs(); renderRecurringBills(); renderRecurringWorks(); renderWalletTransfers(); renderReferralHub(); renderWinBackRows(); updateNotifications(); renderMonthlyChart(); renderTopClients(); renderActiveCampaignsMonitor(); renderGraphicsOrders(); renderDashHealthAlerts(); renderProfitRadar(); renderCashflowRunway(); updateStorageMeter(); if (typeof renderTeamKanban === 'function') renderTeamKanban();
 
   const todayS = today(), tW = db.works.filter(w => w.date === todayS), tE = db.expenses.filter(e => e.approvalStatus !== 'pending' && e.date === todayS).reduce((s, e) => s + num(e.amount), 0), tPF = db.payments.filter(p => p.approvalStatus !== 'pending' && p.date === todayS).reduce((s, p) => s + num(p.fee), 0), tWtF = (db.walletTransfers || []).filter(wt => wt.date === todayS).reduce((s, wt) => s + num(wt.fee), 0);

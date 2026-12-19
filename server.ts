@@ -443,6 +443,7 @@ interface ServerAccount {
   referralRewarded?: boolean;
   emailVerified?: boolean;
   emailVerifiedAt?: number;
+  isNewAccount?: boolean;
   phoneVerified?: boolean;
   phoneVerifiedAt?: number;
   phoneVerifyRequestedAt?: number;
@@ -3956,6 +3957,7 @@ async function startServer() {
       referredByAccountId: referrer?.id,
       referredByCode: referrer?.referralCode,
       referralRewarded: false,
+      isNewAccount: true,
     };
     workspaceStore.accounts.push(newAcc);
     if (referrer) {
