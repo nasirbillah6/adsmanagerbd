@@ -5173,7 +5173,7 @@ if ($('sideMenuFilter')) {
     if (e.key === 'Escape') { $('sideMenuFilter').value = ''; filterSideMenu(); $('sideMenuFilter').blur(); }
   });
 }
-const NO_AUTOFILL_CRED_IDS = ['claimAdminEmail', 'claimAdminPass', 'claimAdminPass2', 'regUsername', 'regPass', 'regPass2', 'recNewPass', 'euNewPass', 'userChangePass', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2', 'auUsername', 'auPass', 'condMasterPin', 'condAdminSecretPass', 'secDeleteSecretPin', 'secAdminLoginSecretPass', 'csSecret', 'sec2faStartPass', 'sec2faDisablePass'];
+const NO_AUTOFILL_CRED_IDS = ['claimAdminEmail', 'claimAdminPass', 'claimAdminPass2', 'regUsername', 'regPass', 'regPass2', 'recNewPass', 'euNewPass', 'userChangePass', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2', 'auUsername', 'auPass', 'condMasterPin', 'condAdminSecretPass', 'loginAdminSecretPass', 'secDeleteSecretPin', 'secAdminLoginSecretPass', 'csSecret', 'sec2faStartPass', 'sec2faDisablePass'];
 function rearmNoAutofill(el) {
   if (!el) return;
   if (NO_AUTOFILL_CRED_IDS.includes(el.id) && document.activeElement !== el) el.setAttribute('readonly', 'readonly');
@@ -5250,7 +5250,7 @@ function clearAuthForms(opts = {}) {
   if (typeof updateRegPhoneLiveHint === 'function') updateRegPhoneLiveHint();
   if ($('login2faBox')) $('login2faBox').style.display = 'none';
   if ($('loginAdminSecretBox')) $('loginAdminSecretBox').style.display = 'none';
-  if ($('loginAdminSecretPass')) $('loginAdminSecretPass').value = '';
+  if ($('loginAdminSecretPass')) { $('loginAdminSecretPass').value = ''; $('loginAdminSecretPass').type = 'password'; rearmNoAutofill($('loginAdminSecretPass')); }
   const refUrl = getPendingUrlReferralCode();
   if ($('regReferralCode') && refUrl) $('regReferralCode').value = refUrl;
   if ($('authMsg') && !onlyIfPristine) $('authMsg').textContent = '';
@@ -6257,7 +6257,8 @@ window.login = async () => {
   if (loginInFlight) return;
   const identity = ($('loginUser')?.value || '').trim().toLowerCase(), pass = $('loginPass')?.value || '';
   const totpCode = ($('login2faCode')?.value || '').trim();
-  const adminSecretPass = ($('loginAdminSecretPass')?.value || '').trim();
+  const adminSecretBoxOpen = Boolean($('loginAdminSecretBox') && $('loginAdminSecretBox').style.display !== 'none');
+  const adminSecretPass = adminSecretBoxOpen ? ($('loginAdminSecretPass')?.value || '').trim() : '';
   const rememberMe = Boolean($('rememberMeChk')?.checked);
   if (!identity || !pass) return ($('authMsg') && ($('authMsg').textContent = L('ইউজারনেম ও পাসওয়ার্ড দিন।', 'Enter username and password.')));
 
@@ -6296,6 +6297,7 @@ window.login = async () => {
         return;
       } else if (data.requireAdminSecretPass) {
         if ($('loginAdminSecretBox')) $('loginAdminSecretBox').style.display = 'block';
+        if ($('loginAdminSecretPass')) $('loginAdminSecretPass').removeAttribute('readonly');
         if ($('authMsg')) $('authMsg').textContent = data.error || L('অ্যাডমিন সিক্রেট পাসওয়ার্ড দিন 🔐', 'Enter Admin Secret Password 🔐');
         setTimeout(() => $('loginAdminSecretPass')?.focus(), 50);
         return;
@@ -6343,7 +6345,7 @@ window.login = async () => {
     serverAuthToken = loginSuccessData.token;
     if ($('login2faBox')) $('login2faBox').style.display = 'none';
     if ($('loginAdminSecretBox')) $('loginAdminSecretBox').style.display = 'none';
-    if ($('loginAdminSecretPass')) $('loginAdminSecretPass').value = '';
+    if ($('loginAdminSecretPass')) { $('loginAdminSecretPass').value = ''; $('loginAdminSecretPass').type = 'password'; rearmNoAutofill($('loginAdminSecretPass')); }
     if ($('login2faCode')) $('login2faCode').value = '';
     if ($('claimAdminPanel')) $('claimAdminPanel').style.display = 'none';
     localStorage.removeItem(REMEMBER_LOGIN_KEY);
@@ -6451,7 +6453,7 @@ window.cancelLogin2faPrompt = () => {
 };
 window.cancelLoginAdminSecretPrompt = () => {
   if ($('loginAdminSecretBox')) $('loginAdminSecretBox').style.display = 'none';
-  if ($('loginAdminSecretPass')) $('loginAdminSecretPass').value = '';
+  if ($('loginAdminSecretPass')) { $('loginAdminSecretPass').value = ''; $('loginAdminSecretPass').type = 'password'; rearmNoAutofill($('loginAdminSecretPass')); }
   if ($('authMsg')) $('authMsg').textContent = '';
   setTimeout(() => $('loginPass')?.focus(), 40);
 };
@@ -6463,7 +6465,7 @@ if ($('loginUser')) $('loginUser').addEventListener('input', () => {
   }
   if ($('loginAdminSecretBox') && $('loginAdminSecretBox').style.display !== 'none') {
     $('loginAdminSecretBox').style.display = 'none';
-    if ($('loginAdminSecretPass')) $('loginAdminSecretPass').value = '';
+    if ($('loginAdminSecretPass')) { $('loginAdminSecretPass').value = ''; $('loginAdminSecretPass').type = 'password'; rearmNoAutofill($('loginAdminSecretPass')); }
     if ($('authMsg')) $('authMsg').textContent = '';
   }
 });
