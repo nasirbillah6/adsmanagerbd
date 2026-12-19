@@ -1591,6 +1591,7 @@ function stripSecretFieldsFromGlobalRules(rules?: Record<string, unknown> | null
   delete copy.masterPin;
   delete copy.requireDeletePin;
   delete copy.deleteSecretPin;
+  delete copy.adminSecretPass;
   return copy;
 }
 
@@ -3622,6 +3623,28 @@ async function startServer() {
         }
       }
 
+      const adminSecretPassConfigured = String(workspaceStore.globalRules?.adminSecretPass || "").trim();
+      if (adminSecretPassConfigured) {
+        const reqSecretPass = typeof req.body?.adminSecretPass === "string" ? req.body.adminSecretPass.trim() : "";
+        if (!reqSecretPass) {
+          res.status(401).json({
+            ok: false,
+            requireAdminSecretPass: true,
+            error: tSrv(lang, "অ্যাডমিন সিক্রেট পাসওয়ার্ড দিন 🔐", "Enter Admin Secret Password 🔐"),
+          });
+          return;
+        }
+        if (!timingSafeStrEqual(reqSecretPass, adminSecretPassConfigured)) {
+          recordFailedLoginAttempt(req, "admin", "Incorrect Admin Secret Password");
+          res.status(401).json({
+            ok: false,
+            requireAdminSecretPass: true,
+            error: tSrv(lang, "অ্যাডমিন সিক্রেট পাসওয়ার্ড সঠিক নয়।", "Incorrect Admin Secret Password."),
+          });
+          return;
+        }
+      }
+
       ipFailTracker.delete(ipStatus.ip);
       const nowStr = fmtSrvTime("en");
       workspaceStore.superAdminMeta = {
@@ -4213,7 +4236,12 @@ async function startServer() {
       workspaceKey: wKey,
       db: workspaceStore.workspaces[wKey] || null,
       superAdminMeta: isSuper ? workspaceStore.superAdminMeta : (isMasterAdmin ? { globalNotice: workspaceStore.superAdminMeta?.globalNotice, globalNoticeType: workspaceStore.superAdminMeta?.globalNoticeType, globalNoticeSpeed: workspaceStore.superAdminMeta?.globalNoticeSpeed } : {}),
-      globalRules: stripSecretFieldsFromGlobalRules(workspaceStore.globalRules),
+      globalRules: isSuper
+        ? {
+            ...stripSecretFieldsFromGlobalRules(workspaceStore.globalRules),
+            adminSecretPassSet: Boolean(String(workspaceStore.globalRules?.adminSecretPass || "").trim()),
+          }
+        : stripSecretFieldsFromGlobalRules(workspaceStore.globalRules),
       subscriptionConfig: workspaceStore.subscriptionConfig,
       subscriptionRequests: isSuper
         ? workspaceStore.subscriptionRequests
@@ -4282,6 +4310,32 @@ async function startServer() {
     res.json({ ok: true, selfDeleteSecret: { pin: nextPin, enabled: nextEnabled, scope: "user" } });
   });
 
+  app.post("/api/superadmin/login-secret", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims || (claims.id !== "legacy-super-admin" && claims.role !== "super_admin")) {
+      res.status(403).json({ error: tSrv(lang, "শুধু সুপার অ্যাডমিন এটি পরিবর্তন করতে পারবেন।", "Only Super Admin can change this.") });
+      return;
+    }
+    const clearSecret = Boolean(req.body?.clear);
+    const rawSecret = typeof req.body?.secretPass === "string" ? req.body.secretPass.trim() : "";
+    if (!clearSecret && !rawSecret) {
+      res.status(400).json({ error: tSrv(lang, "কমপক্ষে ১ সংখ্যার বা অক্ষরের সিক্রেট পাসওয়ার্ড লিখুন।", "Enter at least 1 character or digit.") });
+      return;
+    }
+    if (rawSecret.length > 64) {
+      res.status(400).json({ error: tSrv(lang, "সিক্রেট পাসওয়ার্ড সর্বোচ্চ ৬৪ অক্ষরের হতে পারবে।", "Secret password cannot exceed 64 characters.") });
+      return;
+    }
+    if (clearSecret) {
+      delete workspaceStore.globalRules.adminSecretPass;
+    } else {
+      workspaceStore.globalRules.adminSecretPass = rawSecret;
+    }
+    persistWorkspaceStore();
+    res.json({ ok: true, adminSecretPassSet: Boolean(!clearSecret && rawSecret) });
+  });
+
   app.post("/api/workspace", (req, res) => {
     const lang = reqLang(req);
     const claims = extractBearer(req);
@@ -4347,7 +4401,22 @@ async function startServer() {
     }
     if (claims.role === "super_admin") {
       if (req.body?.globalRules && typeof req.body.globalRules === "object") {
-        workspaceStore.globalRules = stripSecretFieldsFromGlobalRules({ ...workspaceStore.globalRules, ...req.body.globalRules });
+        const incRules = { ...(req.body.globalRules as Record<string, unknown>) };
+        const prevAdminSecret = String(workspaceStore.globalRules?.adminSecretPass || "").trim();
+        let nextAdminSecret = prevAdminSecret;
+        if (incRules.clearAdminSecretPass) {
+          nextAdminSecret = "";
+        } else if (typeof incRules.adminSecretPass === "string" && incRules.adminSecretPass.trim() !== "") {
+          nextAdminSecret = incRules.adminSecretPass.trim();
+        }
+        delete incRules.clearAdminSecretPass;
+        delete incRules.adminSecretPass;
+        delete incRules.adminSecretPassSet;
+        const cleaned = stripSecretFieldsFromGlobalRules({ ...workspaceStore.globalRules, ...incRules });
+        if (nextAdminSecret) {
+          cleaned.adminSecretPass = nextAdminSecret;
+        }
+        workspaceStore.globalRules = cleaned;
       }
       if (req.body?.superAdminMeta && typeof req.body.superAdminMeta === "object") {
         workspaceStore.superAdminMeta = { ...workspaceStore.superAdminMeta, ...req.body.superAdminMeta };
@@ -6468,7 +6537,12 @@ async function startServer() {
       if (Array.isArray(ws.accounts)) workspaceStore.accounts = ws.accounts;
       if (ws.workspaces && typeof ws.workspaces === "object") workspaceStore.workspaces = ws.workspaces;
       if (ws.superAdminMeta && typeof ws.superAdminMeta === "object") workspaceStore.superAdminMeta = ws.superAdminMeta;
-      if (ws.globalRules && typeof ws.globalRules === "object") workspaceStore.globalRules = stripSecretFieldsFromGlobalRules(ws.globalRules);
+      if (ws.globalRules && typeof ws.globalRules === "object") {
+        const prevAdminSecret = String(workspaceStore.globalRules?.adminSecretPass || "").trim();
+        const cleaned = stripSecretFieldsFromGlobalRules(ws.globalRules);
+        if (prevAdminSecret) cleaned.adminSecretPass = prevAdminSecret;
+        workspaceStore.globalRules = cleaned;
+      }
       if (ws.subscriptionConfig) workspaceStore.subscriptionConfig = normalizeSubscriptionConfig(ws.subscriptionConfig);
       if (Array.isArray(ws.subscriptionRequests)) workspaceStore.subscriptionRequests = ws.subscriptionRequests;
       if (Array.isArray(ws.coupons)) workspaceStore.coupons = ws.coupons;
@@ -6708,7 +6782,9 @@ async function startServer() {
     workspaceStore.accounts = Array.isArray(snap.accounts) ? deepClone(snap.accounts) : [];
     workspaceStore.workspaces = snap.workspaces && typeof snap.workspaces === "object" ? deepClone(snap.workspaces) : {};
     workspaceStore.superAdminMeta = snap.superAdminMeta && typeof snap.superAdminMeta === "object" ? deepClone(snap.superAdminMeta) : {};
+    const prevAdminSecretOnRestore = String(workspaceStore.globalRules?.adminSecretPass || "").trim();
     workspaceStore.globalRules = snap.globalRules && typeof snap.globalRules === "object" ? stripSecretFieldsFromGlobalRules(deepClone(snap.globalRules)) : { signupPolicy: "trial7", maintenanceMode: false };
+    if (prevAdminSecretOnRestore) workspaceStore.globalRules.adminSecretPass = prevAdminSecretOnRestore;
     workspaceStore.subscriptionConfig = normalizeSubscriptionConfig(snap.subscriptionConfig);
     workspaceStore.subscriptionRequests = Array.isArray(snap.subscriptionRequests) ? deepClone(snap.subscriptionRequests) : [];
     workspaceStore.coupons = Array.isArray(snap.coupons) ? deepClone(snap.coupons) : [];

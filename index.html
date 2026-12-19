@@ -10,7 +10,7 @@
 <meta property="og:title" content="Ads হিসাব ম্যানেজার Pro">
 <meta property="og:description" content="Manage Meta, Google, YouTube & TikTok Ads clients, USD cards, billing, P&L, and 1-click WhatsApp broadcasts.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="./style.css?v=82-101" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-101';}">
+<link rel="stylesheet" href="./style.css?v=82-105" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-105';}">
 <script>if(location.protocol!=='file:'){var _m=document.createElement('link');_m.rel='manifest';_m.href='./manifest.json';document.head.appendChild(_m);}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%233157e8'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial' font-size='24' font-weight='bold'%3EAds%3C/text%3E%3C/svg%3E">
 <style>
@@ -83,6 +83,17 @@
         </div>
         <input id="login2faCode" type="text" autocomplete="one-time-code" placeholder="৬ সংখ্যার OTP অথবা রিকভারি কোড" style="margin:0">
         <small class="muted" style="display:block;margin-top:4px;font-size:11px">Google Authenticator থেকে ৬ সংখ্যার কোড অথবা ৮-অক্ষরের রিকভারি কোড দিন</small>
+      </div>
+      <div id="loginAdminSecretBox" style="display:none;margin-top:8px;padding:10px;border-radius:10px;background:rgba(16,185,129,.07);border:1px solid rgba(16,185,129,.28)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+          <label style="font-size:12px;font-weight:700;margin:0">🔐 অ্যাডমিন সিক্রেট পাসওয়ার্ড *</label>
+          <button type="button" class="secondary sm" style="margin:0;padding:3px 9px;font-size:11px" onclick="cancelLoginAdminSecretPrompt()">✕ বাতিল</button>
+        </div>
+        <div class="password-container">
+          <input id="loginAdminSecretPass" type="password" autocomplete="current-password" placeholder="আপনার সেট করা সিক্রেট পাসওয়ার্ড দিন" style="margin:0">
+          <button type="button" class="toggle-password" onclick="togglePasswordVisibility('loginAdminSecretPass', this)">👁</button>
+        </div>
+        <small class="muted" style="display:block;margin-top:4px;font-size:11px">সুপার অ্যাডমিন লগইনের জন্য দ্বিতীয় সিক্রেট পাসওয়ার্ড দিন (১ সংখ্যা বা তার বেশি)</small>
       </div>
       <label for="rememberMeChk" style="display:flex;align-items:center;gap:8px;margin:8px 0 4px;font-size:12.5px;cursor:pointer;user-select:none;color:var(--muted)"><input id="rememberMeChk" type="checkbox" style="width:auto;margin:0;accent-color:var(--brand)"> <span id="uiRememberText">Remember me</span></label>
       <button id="loginBtn" type="button" style="width:100%;padding:12px;margin-top:8px">লগইন করুন</button>
@@ -3491,6 +3502,27 @@
               <label class="perm-item" style="font-size:12px;margin:0"><input type="checkbox" id="secClearDeleteSecretPin"> পুরোনো সিক্রেট পাসওয়ার্ড মুছে ফেলুন</label>
               <p id="secDeletePinMsg" class="muted" style="margin:8px 0 0;font-size:12px;font-weight:600"></p>
             </div>
+            <div class="twofa-box" id="secAdminLoginSecretBox" style="margin-top:16px;display:none;border-color:rgba(16,185,129,.35)">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+                <div>
+                  <strong style="font-size:14.5px">🛡️ অ্যাডমিন লগইন সিক্রেট পাসওয়ার্ড (শুধু Super Admin লগইনে চাইবে)</strong><br>
+                  <small class="muted" id="secAdminLoginSecretStatusText">লগইনের সময় মূল পাসওয়ার্ড দেওয়ার পর এই দ্বিতীয় সিক্রেট পাসওয়ার্ড চাইবে (১ সংখ্যা থেকে শুরু করে যেকোনো দৈর্ঘ্যের)</small>
+                </div>
+                <span id="secAdminLoginSecretBadge" class="badge-warn">🔓 সেট করা নেই</span>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-bottom:8px">
+                <div class="field" style="margin:0">
+                  <label>সিক্রেট লগইন পাসওয়ার্ড (১ সংখ্যা বা তার বেশি)</label>
+                  <div class="password-container">
+                    <input id="secAdminLoginSecretPass" name="ads_sa_login_secret" type="password" autocomplete="new-password" maxlength="64" placeholder="যেমন: 1, 786, বা যেকোনো পাসওয়ার্ড" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')">
+                    <button type="button" class="toggle-password" onclick="togglePasswordVisibility('secAdminLoginSecretPass', this)">👁</button>
+                  </div>
+                </div>
+                <button type="button" class="sm" style="margin:0;min-height:40px" onclick="saveAdminLoginSecretSettings(this)">🛡️ সেভ করুন</button>
+              </div>
+              <label class="perm-item" style="font-size:12px;margin:0"><input type="checkbox" id="secClearAdminLoginSecret"> সিক্রেট লগইন পাসওয়ার্ড মুছে বন্ধ করুন</label>
+              <p id="secAdminLoginSecretMsg" class="muted" style="margin:8px 0 0;font-size:12px;font-weight:600"></p>
+            </div>
           </div>
           <div id="languagePanel" class="settings-panel"><h3>ভাষা সেটিংস</h3><div class="field"><label>ভাষা</label><select id="languageSelect"><option value="bn">বাংলা</option><option value="en">English</option></select></div><button type="button" id="applyLanguageBtn">পরিবর্তন করুন</button></div>
         </div>
@@ -3908,11 +3940,14 @@
               <div class="field" style="grid-column:span 2"><label>🔐 লগইন স্ক্রিন ঘোষণা / কাস্টমার অফার ব্যানার (ঐচ্ছিক)</label><input id="saLoginBanner" placeholder="যেমন: নতুন অ্যাকাউন্ট ও রিনিউ সাপোর্টের জন্য WhatsApp করুন"></div>
               <div class="field"><label>নতুন ইউজার সাইন-আপ পলিসি</label><select id="condSignupPolicy"><option value="trial7" selected>⏳ ৭ দিনের ফ্রি ট্রায়াল (সবার জন্য ডিফল্ট — ৭ দিন পর লক)</option><option value="pending">🛡️ অ্যাডমিন অ্যাপ্রুভাল লাগবে (Pending)</option><option value="open">🟢 সরাসরি Active (Lifetime User)</option><option value="closed">🔒 সাইন-আপ বন্ধ (শুধু অ্যাডমিন বানাবে)</option></select></div>
             </div>
-            <div class="grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+            <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
               <div class="field"><label>মিনিমাম বিলিং রেট (৳/$)</label><input id="condMinRate" type="number" min="0" step=".5" value="0"></div>
               <div class="field"><label>ডিফল্ট বকেয়া লিমিট (৳)</label><input id="condDueLimit" type="number" min="0" step="500" value="0"></div>
               <div class="field"><label>অটো আইডল লক (মিনিট)</label><select id="condIdleMinutes"><option value="0">বন্ধ (Off)</option><option value="5">৫ মিনিট</option><option value="15">১৫ মিনিট</option><option value="30">৩০ মিনিট</option><option value="60">৬০ মিনিট</option></select></div>
-              <div class="field"><label>সুপার অ্যাডমিন সিক্রেট পাসওয়ার্ড / PIN (শুধু আপনার ডিলিট ও রিসেটে চাইবে)</label><div class="password-container"><input id="condMasterPin" type="password" autocomplete="new-password" maxlength="32" placeholder="আপনার সিক্রেট পাসওয়ার্ড লিখুন (খালি রাখলে আগেরটি থাকবে)" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('condMasterPin', this)">👁</button></div><small id="condMasterPinStatus" class="muted" style="display:block;margin-top:3px"></small><label class="perm-item" style="margin-top:4px;font-size:11.5px"><input type="checkbox" id="condClearMasterPin"> সিক্রেট পাসওয়ার্ড মুছুন</label></div>
+            </div>
+            <div class="grid" style="grid-template-columns:1fr 1fr">
+              <div class="field"><label>সুপার অ্যাডমিন সিক্রেট পাসওয়ার্ড / PIN (ডিলিট/রিসেটে চাইবে)</label><div class="password-container"><input id="condMasterPin" type="password" autocomplete="new-password" maxlength="32" placeholder="সিক্রেট পাসওয়ার্ড লিখুন" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('condMasterPin', this)">👁</button></div><small id="condMasterPinStatus" class="muted" style="display:block;margin-top:3px"></small><label class="perm-item" style="margin-top:4px;font-size:11.5px"><input type="checkbox" id="condClearMasterPin"> ডিলিট সিক্রেট মুছুন</label></div>
+              <div class="field"><label>🔐 অ্যাডমিন সিক্রেট লগইন পাসওয়ার্ড (লগইন করার সময় চাইবে)</label><div class="password-container"><input id="condAdminSecretPass" type="password" autocomplete="new-password" maxlength="64" placeholder="লগইন সিক্রেট পাসওয়ার্ড (১+ সংখ্যা, খালি রাখলে বন্ধ)" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('condAdminSecretPass', this)">👁</button></div><small id="condAdminSecretPassStatus" class="muted" style="display:block;margin-top:3px"></small><label class="perm-item" style="margin-top:4px;font-size:11.5px"><input type="checkbox" id="condClearAdminSecretPass"> লগইন সিক্রেট মুছুন</label></div>
             </div>
             <div class="perm-grid" style="margin-bottom:14px">
               <label class="perm-item"><input type="checkbox" id="condRequireDeletePin" checked> 🔐 শুধু সুপার অ্যাডমিনের ডিলিট বা রিসেট করার আগে সিক্রেট পাসওয়ার্ড চাইবে (সবার সাথে আলাদা)</label>
@@ -4459,7 +4494,7 @@ document.addEventListener('click', function(e) {
   if (btn) window.openVideoStudio(e);
 }, true);
 </script>
-<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-101';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-101';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-101" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-101';document.body.appendChild(_s);}"></script>
+<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-105';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-105';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
+<script src="./app.js?v=82-105" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-105';document.body.appendChild(_s);}"></script>
 </body>
 </html>

@@ -1,4 +1,5 @@
 const REMEMBER_LOGIN_KEY = 'ads_hisab_remember_login_v72';
+try { localStorage.removeItem('ads_hisab_saved_pass_v82'); } catch (_) {}
 const SESSION_ACC_KEY = 'ads_hisab_session_v77';
 const LANG_KEY = 'ads_hisab_lang_v72';
 const isEn = () => (localStorage.getItem(LANG_KEY) || 'bn') === 'en';
@@ -457,6 +458,77 @@ window.refreshDeleteSecretUi = function() {
     }
     if ($('secClearDeleteSecretPin')) $('secClearDeleteSecretPin').checked = false;
   }
+  const saLoginBox = $('secAdminLoginSecretBox');
+  if (saLoginBox) {
+    const isSa = isSuperAdmin() && !isDemoMode();
+    saLoginBox.style.display = isSa ? 'block' : 'none';
+    if (isSa) {
+      const rules = readSuperAdminMeta().conditions || {};
+      const isSet = Boolean(rules.adminSecretPassSet || rules.adminSecretPass);
+      if ($('secAdminLoginSecretBadge')) {
+        $('secAdminLoginSecretBadge').className = isSet ? 'badge-success' : 'badge-warn';
+        $('secAdminLoginSecretBadge').textContent = isSet ? L('🔒 চালু ও সেট আছে', '🔒 Active & Set') : L('🔓 সেট করা নেই', '🔓 Not Set');
+      }
+      if ($('secAdminLoginSecretStatusText')) {
+        $('secAdminLoginSecretStatusText').textContent = isSet
+          ? L('সক্রিয় আছে — লগইনে মূল পাসওয়ার্ডের পর এই দ্বিতীয় সিক্রেট পাসওয়ার্ড চাইবে (সঠিক পাসওয়ার্ড দিলেই লগইন হবে)', 'Active — login will require this second secret password after your main password')
+          : L('এখনো সেট করা হয়নি — ১ সংখ্যা থেকে শুরু করে যেকোনো দৈর্ঘ্যের সিক্রেট পাসওয়ার্ড সেট করুন', 'Not set yet — set a secret password starting from 1 digit or character');
+      }
+      if ($('secAdminLoginSecretPass') && document.activeElement !== $('secAdminLoginSecretPass')) {
+        $('secAdminLoginSecretPass').value = '';
+        rearmNoAutofill($('secAdminLoginSecretPass'));
+      }
+      if ($('secClearAdminLoginSecret')) $('secClearAdminLoginSecret').checked = false;
+    }
+  }
+};
+window.saveAdminLoginSecretSettings = async function(btnEl) {
+  if (!isSuperAdmin() || isDemoMode()) return;
+  const clearSecret = Boolean($('secClearAdminLoginSecret')?.checked);
+  const secretPass = String($('secAdminLoginSecretPass')?.value || '').trim();
+  const msgEl = $('secAdminLoginSecretMsg');
+  if (!clearSecret && !secretPass) {
+    if (msgEl) { msgEl.style.color = '#dc2626'; msgEl.textContent = L('⚠️ কমপক্ষে ১ সংখ্যার বা অক্ষরের সিক্রেট পাসওয়ার্ড দিন, অথবা মুছতে টিক দিন।', '⚠️ Enter at least 1 character/digit, or check Clear.'); }
+    return toast(L('কমপক্ষে ১ সংখ্যার সিক্রেট পাসওয়ার্ড লিখুন!', 'Enter at least 1 character/digit!'), 'error');
+  }
+  if (!serverAuthToken) {
+    return toast(L('সার্ভার লগইন সেশন প্রয়োজন — আবার লগইন করে চেষ্টা করুন।', 'Server session required — sign in again.'), 'error');
+  }
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const r = await serverFetch('/api/superadmin/login-secret', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clear: clearSecret, secretPass })
+    });
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d?.ok) {
+      if (msgEl) { msgEl.style.color = '#dc2626'; msgEl.textContent = '❌ ' + (d?.error || L('সেভ করা যায়নি!', 'Failed to save!')); }
+      return toast(d?.error || L('সেভ করা যায়নি!', 'Failed to save!'), 'error');
+    }
+    const meta = readSuperAdminMeta();
+    meta.conditions = { ...(meta.conditions || {}), adminSecretPassSet: Boolean(d.adminSecretPassSet) };
+    delete meta.conditions.adminSecretPass;
+    writeSuperAdminMeta(meta);
+    window.__pendingClearAdminSecretPass = false;
+    window.__pendingNewAdminSecretPass = '';
+    if ($('secAdminLoginSecretPass')) { $('secAdminLoginSecretPass').value = ''; rearmNoAutofill($('secAdminLoginSecretPass')); }
+    if ($('secClearAdminLoginSecret')) $('secClearAdminLoginSecret').checked = false;
+    if (msgEl) {
+      msgEl.style.color = '#059669';
+      msgEl.textContent = d.adminSecretPassSet
+        ? L('✅ অ্যাডমিন সিক্রেট লগইন পাসওয়ার্ড সেভ হয়েছে! পরের লগইনে মূল পাসওয়ার্ডের পর এটি চাইবে।', '✅ Admin secret login password saved! Required after main password on next login.')
+        : L('🔓 অ্যাডমিন সিক্রেট লগইন পাসওয়ার্ড বন্ধ/মুছে ফেলা হয়েছে।', '🔓 Admin secret login password removed.');
+    }
+    refreshDeleteSecretUi();
+    if (typeof renderAdminPanel === 'function') renderAdminPanel();
+    toast(d.adminSecretPassSet ? L('✅ সিক্রেট লগইন পাসওয়ার্ড সেভ হয়েছে!', '✅ Secret login password saved!') : L('🔓 সিক্রেট লগইন পাসওয়ার্ড মুছে ফেলা হয়েছে!', '🔓 Secret login password removed!'));
+  } catch (_) {
+    if (msgEl) { msgEl.style.color = '#dc2626'; msgEl.textContent = L('❌ সার্ভারের সাথে সংযোগ হয়নি।', '❌ Could not reach server.'); }
+    toast(L('সার্ভার সংযোগ ব্যর্থ!', 'Server connection failed!'), 'error');
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
 };
 window.saveDeleteSecretSettings = async function(btnEl) {
   if (isDemoMode()) { promptDemoAccountSignup(L('সিক্রেট পাসওয়ার্ড সেভ করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to save a secret password!')); return; }
@@ -758,6 +830,11 @@ function isTabHiddenForCurrentUser(tabKey) {
   if (!activeAccount || isSuperAdmin()) return false;
   if (tabKey === 'agencyTeam' && !canManageAgencyTeam()) return true;
   if (tabKey === 'adminPanel' && !isSuperAdmin() && !isMasterOfficeAdmin()) return true;
+  if (tabKey === 'trading') {
+    const isNew = activeAccount.isNewAccount === true;
+    const loginCnt = Number(activeAccount?.loginCount || 0);
+    if (!(isNew && loginCnt >= 1 && loginCnt <= 3)) return true;
+  }
   const userHidden = Array.isArray(activeAccount?.perms?.hiddenTabs) ? activeAccount.perms.hiddenTabs : [];
   if (userHidden.includes(tabKey)) return true;
   const role = activeAccount.role || 'user';
@@ -1473,6 +1550,15 @@ async function pushServerWorkspace() {
       delete r.masterPin;
       delete r.requireDeletePin;
       delete r.deleteSecretPin;
+      delete r.adminSecretPassSet;
+      if (window.__pendingClearAdminSecretPass) {
+        r.clearAdminSecretPass = true;
+        delete r.adminSecretPass;
+      } else if (window.__pendingNewAdminSecretPass) {
+        r.adminSecretPass = window.__pendingNewAdminSecretPass;
+      } else {
+        delete r.adminSecretPass;
+      }
       return r;
     })();
     const pushDb = db?.agency && ('deleteSecretPin' in db.agency || 'requireDeletePin' in db.agency)
@@ -1484,10 +1570,23 @@ async function pushServerWorkspace() {
       body: JSON.stringify({
         db: pushDb,
         globalRules: isSuperAdmin() ? safeRules : undefined,
-        superAdminMeta: isSuperAdmin() ? readSuperAdminMeta() : undefined
+        superAdminMeta: isSuperAdmin() ? (() => {
+          const m = { ...readSuperAdminMeta() };
+          if (m.conditions && typeof m.conditions === 'object') {
+            const mc = { ...m.conditions };
+            delete mc.adminSecretPass;
+            delete mc.clearAdminSecretPass;
+            m.conditions = mc;
+          }
+          return m;
+        })() : undefined
       })
     });
     if (res.ok) {
+      if (isSuperAdmin()) {
+        window.__pendingClearAdminSecretPass = false;
+        window.__pendingNewAdminSecretPass = '';
+      }
       serverSyncHealthy = true;
       const cfg = readCloudSync();
       const rtdbUrlKey = `${cfg.url || ''}|${cfg.secret || ''}`;
@@ -1580,11 +1679,15 @@ async function pullServerWorkspace() {
       delete safeIncoming.masterPin;
       delete safeIncoming.requireDeletePin;
       delete safeIncoming.deleteSecretPin;
+      delete safeIncoming.adminSecretPass;
+      delete safeIncoming.clearAdminSecretPass;
       const meta = readSuperAdminMeta();
       const nextCond = { ...(meta.conditions || {}), ...safeIncoming };
       if (!isSuperAdmin()) {
         delete nextCond.masterPin;
         delete nextCond.requireDeletePin;
+        delete nextCond.adminSecretPass;
+        delete nextCond.adminSecretPassSet;
       }
       meta.conditions = nextCond;
       writeSuperAdminMeta(meta);
@@ -5070,7 +5173,7 @@ if ($('sideMenuFilter')) {
     if (e.key === 'Escape') { $('sideMenuFilter').value = ''; filterSideMenu(); $('sideMenuFilter').blur(); }
   });
 }
-const NO_AUTOFILL_CRED_IDS = ['claimAdminEmail', 'claimAdminPass', 'claimAdminPass2', 'regUsername', 'regPass', 'regPass2', 'recNewPass', 'euNewPass', 'userChangePass', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2', 'auUsername', 'auPass', 'condMasterPin', 'secDeleteSecretPin', 'csSecret', 'sec2faStartPass', 'sec2faDisablePass'];
+const NO_AUTOFILL_CRED_IDS = ['claimAdminEmail', 'claimAdminPass', 'claimAdminPass2', 'regUsername', 'regPass', 'regPass2', 'recNewPass', 'euNewPass', 'userChangePass', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2', 'auUsername', 'auPass', 'condMasterPin', 'condAdminSecretPass', 'secDeleteSecretPin', 'secAdminLoginSecretPass', 'csSecret', 'sec2faStartPass', 'sec2faDisablePass'];
 function rearmNoAutofill(el) {
   if (!el) return;
   if (NO_AUTOFILL_CRED_IDS.includes(el.id) && document.activeElement !== el) el.setAttribute('readonly', 'readonly');
@@ -5106,19 +5209,34 @@ function clearAuthForms(opts = {}) {
     const regOpen = $('registerPanel') && $('registerPanel').style.display !== 'none';
     if (isAuthBusy || regOpen) return;
   }
+  try { localStorage.removeItem('ads_hisab_saved_pass_v82'); } catch (_) {}
   const savedRemember = localStorage.getItem('ads_hisab_remember_chk_pref_v82') === '1';
   if ($('rememberMeChk')) $('rememberMeChk').checked = savedRemember;
   if ($('rememberMeChk') && !$('rememberMeChk').dataset.boundRemember) {
     $('rememberMeChk').dataset.boundRemember = '1';
     $('rememberMeChk').addEventListener('change', () => {
-      localStorage.setItem('ads_hisab_remember_chk_pref_v82', $('rememberMeChk').checked ? '1' : '0');
+      const checked = Boolean($('rememberMeChk').checked);
+      localStorage.setItem('ads_hisab_remember_chk_pref_v82', checked ? '1' : '0');
+      if (!checked) {
+        try {
+          localStorage.removeItem('ads_hisab_saved_user_v82');
+          localStorage.removeItem('ads_hisab_saved_pass_v82');
+        } catch (_) {}
+      }
     });
   }
+  const savedUser = savedRemember ? (localStorage.getItem('ads_hisab_saved_user_v82') || '') : '';
   authIds.forEach(id => {
     const el = $(id);
     if (el) {
-      el.value = '';
-      if (el.id === 'loginPass' || el.id === 'regPass' || el.id === 'regPass2' || el.id === 'claimAdminPass' || el.id === 'claimAdminPass2' || el.id === 'recNewPass') el.type = 'password';
+      if (id === 'loginUser' && savedUser) {
+        el.value = savedUser;
+      } else {
+        el.value = '';
+      }
+      if (el.id === 'loginPass' || el.id === 'regPass' || el.id === 'regPass2' || el.id === 'claimAdminPass' || el.id === 'claimAdminPass2' || el.id === 'recNewPass') {
+        el.type = 'password';
+      }
       rearmNoAutofill(el);
     }
   });
@@ -5131,6 +5249,8 @@ function clearAuthForms(opts = {}) {
   if (typeof updateRegEmailLiveHint === 'function') updateRegEmailLiveHint();
   if (typeof updateRegPhoneLiveHint === 'function') updateRegPhoneLiveHint();
   if ($('login2faBox')) $('login2faBox').style.display = 'none';
+  if ($('loginAdminSecretBox')) $('loginAdminSecretBox').style.display = 'none';
+  if ($('loginAdminSecretPass')) $('loginAdminSecretPass').value = '';
   const refUrl = getPendingUrlReferralCode();
   if ($('regReferralCode') && refUrl) $('regReferralCode').value = refUrl;
   if ($('authMsg') && !onlyIfPristine) $('authMsg').textContent = '';
@@ -5314,7 +5434,7 @@ document.querySelectorAll('[data-settings-panel]').forEach(b => b.addEventListen
   if ($('settingsPasswordForm')) $('settingsPasswordForm').reset();
   if ($('usernameMsg')) $('usernameMsg').textContent = '';
   if ($('settingsPasswordMsg')) $('settingsPasswordMsg').textContent = '';
-  ['userChangePass', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2', 'secDeleteSecretPin'].forEach(id => {
+  ['userChangePass', 'settingsOldPass', 'settingsNewPass', 'settingsNewPass2', 'secDeleteSecretPin', 'secAdminLoginSecretPass'].forEach(id => {
     if ($(id)) { $(id).value = ''; rearmNoAutofill($(id)); }
   });
   if ($('newUsername')) $('newUsername').value = '';
@@ -6137,6 +6257,7 @@ window.login = async () => {
   if (loginInFlight) return;
   const identity = ($('loginUser')?.value || '').trim().toLowerCase(), pass = $('loginPass')?.value || '';
   const totpCode = ($('login2faCode')?.value || '').trim();
+  const adminSecretPass = ($('loginAdminSecretPass')?.value || '').trim();
   const rememberMe = Boolean($('rememberMeChk')?.checked);
   if (!identity || !pass) return ($('authMsg') && ($('authMsg').textContent = L('ইউজারনেম ও পাসওয়ার্ড দিন।', 'Enter username and password.')));
 
@@ -6155,7 +6276,7 @@ window.login = async () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-App-Lang': isEn() ? 'en' : 'bn' },
       credentials: 'same-origin',
-      body: JSON.stringify({ identity, password: pass, rememberMe, totpCode })
+      body: JSON.stringify({ identity, password: pass, rememberMe, totpCode, adminSecretPass })
     };
     if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
       fetchOpts.signal = AbortSignal.timeout(22000);
@@ -6172,6 +6293,11 @@ window.login = async () => {
         if ($('login2faBox')) $('login2faBox').style.display = 'block';
         if ($('authMsg')) $('authMsg').textContent = data.error || L('Authenticator অ্যাপ থেকে ৬ সংখ্যার 2FA কোড দিন 🔐', 'Enter your 6-digit 2FA code 🔐');
         setTimeout(() => $('login2faCode')?.focus(), 50);
+        return;
+      } else if (data.requireAdminSecretPass) {
+        if ($('loginAdminSecretBox')) $('loginAdminSecretBox').style.display = 'block';
+        if ($('authMsg')) $('authMsg').textContent = data.error || L('অ্যাডমিন সিক্রেট পাসওয়ার্ড দিন 🔐', 'Enter Admin Secret Password 🔐');
+        setTimeout(() => $('loginAdminSecretPass')?.focus(), 50);
         return;
       } else if (res.status === 403 && data.subscriptionExpired) {
         pendingExpiredSubCreds = { identity, password: pass };
@@ -6200,9 +6326,24 @@ window.login = async () => {
     }
   }
   if (loginSuccessData) {
+    if (rememberMe) {
+      try {
+        localStorage.setItem('ads_hisab_saved_user_v82', identity);
+        localStorage.removeItem('ads_hisab_saved_pass_v82');
+        localStorage.setItem('ads_hisab_remember_chk_pref_v82', '1');
+      } catch (_) {}
+    } else {
+      try {
+        localStorage.removeItem('ads_hisab_saved_user_v82');
+        localStorage.removeItem('ads_hisab_saved_pass_v82');
+        localStorage.setItem('ads_hisab_remember_chk_pref_v82', '0');
+      } catch (_) {}
+    }
     pendingExpiredSubCreds = null;
     serverAuthToken = loginSuccessData.token;
     if ($('login2faBox')) $('login2faBox').style.display = 'none';
+    if ($('loginAdminSecretBox')) $('loginAdminSecretBox').style.display = 'none';
+    if ($('loginAdminSecretPass')) $('loginAdminSecretPass').value = '';
     if ($('login2faCode')) $('login2faCode').value = '';
     if ($('claimAdminPanel')) $('claimAdminPanel').style.display = 'none';
     localStorage.removeItem(REMEMBER_LOGIN_KEY);
@@ -6248,6 +6389,19 @@ window.login = async () => {
   const nowStr = new Date().toLocaleString('en-US');
   if (account.id === 'legacy-super-admin') { const m = readSuperAdminMeta(); m.lastLogin = nowStr; m.lastLoginTs = Date.now(); m.loginCount = num(m.loginCount) + 1; writeSuperAdminMeta(m); }
   else if (accIdx !== -1) { accounts[accIdx].lastLogin = nowStr; accounts[accIdx].lastLoginTs = Date.now(); accounts[accIdx].loginCount = num(accounts[accIdx].loginCount) + 1; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accounts)); account = accounts[accIdx]; }
+  if (rememberMe) {
+    try {
+      localStorage.setItem('ads_hisab_saved_user_v82', identity);
+      localStorage.removeItem('ads_hisab_saved_pass_v82');
+      localStorage.setItem('ads_hisab_remember_chk_pref_v82', '1');
+    } catch (_) {}
+  } else {
+    try {
+      localStorage.removeItem('ads_hisab_saved_user_v82');
+      localStorage.removeItem('ads_hisab_saved_pass_v82');
+      localStorage.setItem('ads_hisab_remember_chk_pref_v82', '0');
+    } catch (_) {}
+  }
   pendingExpiredSubCreds = null;
   if (rememberMe && !serverReachable) {
     try { localStorage.setItem(REMEMBER_LOGIN_KEY, encodeRemember({ offlineOnly: true, accountId: account.id, ts: Date.now() })); } catch (e) {}
@@ -6295,10 +6449,21 @@ window.cancelLogin2faPrompt = () => {
   if ($('authMsg')) $('authMsg').textContent = '';
   setTimeout(() => $('loginPass')?.focus(), 40);
 };
+window.cancelLoginAdminSecretPrompt = () => {
+  if ($('loginAdminSecretBox')) $('loginAdminSecretBox').style.display = 'none';
+  if ($('loginAdminSecretPass')) $('loginAdminSecretPass').value = '';
+  if ($('authMsg')) $('authMsg').textContent = '';
+  setTimeout(() => $('loginPass')?.focus(), 40);
+};
 if ($('loginUser')) $('loginUser').addEventListener('input', () => {
   if ($('login2faBox') && $('login2faBox').style.display !== 'none') {
     $('login2faBox').style.display = 'none';
     if ($('login2faCode')) $('login2faCode').value = '';
+    if ($('authMsg')) $('authMsg').textContent = '';
+  }
+  if ($('loginAdminSecretBox') && $('loginAdminSecretBox').style.display !== 'none') {
+    $('loginAdminSecretBox').style.display = 'none';
+    if ($('loginAdminSecretPass')) $('loginAdminSecretPass').value = '';
     if ($('authMsg')) $('authMsg').textContent = '';
   }
 });
@@ -6682,7 +6847,7 @@ updateRegPhoneLiveHint();
 updateRegEmailLiveHint();
 syncRegEmailOtpVisibility();
 
-['loginUser','loginPass','login2faCode'].forEach(id => { if ($(id)) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') window.login(); }); });
+['loginUser','loginPass','login2faCode','loginAdminSecretPass'].forEach(id => { if ($(id)) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') window.login(); }); });
 if ($('loginBtn')) $('loginBtn').onclick = window.login;
 if ($('showRegisterBtn')) $('showRegisterBtn').onclick = () => {
   $('loginFormContainer').style.display = 'none'; $('registerPanel').style.display = 'block';
@@ -7473,7 +7638,8 @@ window.updateTradingVisibility = () => {
   const loginCnt = Number(activeAccount?.loginCount || 0);
   const showTrading = isSa || (isNew && loginCnt >= 1 && loginCnt <= 3);
   navTrading.style.display = showTrading ? '' : 'none';
-  if (!showTrading && currentTab === 'trading') {
+  const activeSecId = document.querySelector('main section.active')?.id || '';
+  if (!showTrading && activeSecId === 'trading' && typeof goToSection === 'function') {
     goToSection('dash');
   }
 };
@@ -13882,6 +14048,17 @@ if ($('saveRulesForm')) $('saveRulesForm').onsubmit = e => {
   const clearPin = Boolean($('condClearMasterPin')?.checked);
   const newPin = $('condMasterPin')?.value.trim() || '';
   const resolvedPin = clearPin ? '' : (newPin || meta.conditions?.masterPin || '');
+  const clearAdminSecret = Boolean($('condClearAdminSecretPass')?.checked);
+  const newAdminSecret = $('condAdminSecretPass')?.value.trim() || '';
+  const prevAdminSecretSet = Boolean(meta.conditions?.adminSecretPassSet || meta.conditions?.adminSecretPass);
+  const nextAdminSecretSet = clearAdminSecret ? false : (Boolean(newAdminSecret) || prevAdminSecretSet);
+  if (clearAdminSecret) {
+    window.__pendingClearAdminSecretPass = true;
+    window.__pendingNewAdminSecretPass = '';
+  } else if (newAdminSecret) {
+    window.__pendingClearAdminSecretPass = false;
+    window.__pendingNewAdminSecretPass = newAdminSecret;
+  }
   const requireDeletePin = $('condRequireDeletePin') ? Boolean($('condRequireDeletePin').checked) : true;
   meta.globalNotice = $('saGlobalNotice')?.value.trim() || '';
   meta.globalNoticeType = $('saGlobalNoticeType')?.value || 'info';
@@ -13900,12 +14077,15 @@ if ($('saveRulesForm')) $('saveRulesForm').onsubmit = e => {
     idleLockMinutes: num($('condIdleMinutes')?.value),
     requireDeletePin,
     masterPin: resolvedPin,
+    adminSecretPassSet: nextAdminSecretSet,
     signupPolicy: $('condSignupPolicy')?.value || 'open'
   };
   writeSuperAdminMeta(meta);
   syncOwnDeleteSecretToServer(resolvedPin, requireDeletePin);
   if ($('condMasterPin')) { $('condMasterPin').value = ''; rearmNoAutofill($('condMasterPin')); }
   if ($('condClearMasterPin')) $('condClearMasterPin').checked = false;
+  if ($('condAdminSecretPass')) { $('condAdminSecretPass').value = ''; rearmNoAutofill($('condAdminSecretPass')); }
+  if ($('condClearAdminSecretPass')) $('condClearAdminSecretPass').checked = false;
   if (typeof refreshDeleteSecretUi === 'function') refreshDeleteSecretUi();
   applyPermissionClasses(); applyGlobalNotice(); logActivity(L('সুপার অ্যাডমিন রুলস ও নোটিশ আপডেট', 'Updated super admin rules & notice')); triggerAccountCloudSync(); renderAdminPanel(); toast(L('শর্তাবলি ও নোটিশ সেভ হয়েছে!', 'Rules & notice saved!'));
 };
@@ -14086,6 +14266,8 @@ function renderAdminPanel() {
     if ($('condRequireDeletePin')) $('condRequireDeletePin').checked = rules.requireDeletePin !== false;
     if ($('condMasterPin') && document.activeElement !== $('condMasterPin')) { $('condMasterPin').value = ''; rearmNoAutofill($('condMasterPin')); }
     if ($('condMasterPinStatus')) $('condMasterPinStatus').textContent = rules.requireDeletePin === false ? L('🔓 ডিলিট/রিসেট সিক্রেট পাসওয়ার্ড লক বন্ধ আছে', '🔓 Delete/Reset Secret Lock is OFF') : (rules.masterPin ? L('🔒 সিক্রেট পাসওয়ার্ড চালু ও সেট আছে (সুরক্ষার জন্য গোপন রাখা হয়েছে)', '🔒 Secret Password is ON & SET (hidden for security)') : L('⏳ লক চালু আছে — নিচে সিক্রেট পাসওয়ার্ড লিখুন', '⏳ Lock is ON — enter a secret password above'));
+    if ($('condAdminSecretPass') && document.activeElement !== $('condAdminSecretPass')) { $('condAdminSecretPass').value = ''; rearmNoAutofill($('condAdminSecretPass')); }
+    if ($('condAdminSecretPassStatus')) $('condAdminSecretPassStatus').textContent = (rules.adminSecretPassSet || rules.adminSecretPass) ? L('🔒 লগইন সিক্রেট পাসওয়ার্ড চালু ও সেট আছে', '🔒 Login Secret Password is ON & SET') : L('⏳ লগইন সিক্রেট সেট করা নেই (খালি রাখলে শুধু মূল পাসওয়ার্ডে লগইন হবে)', '⏳ Not set (login via main password only)');
     if (typeof refreshDeleteSecretUi === 'function') refreshDeleteSecretUi();
     if ($('cond24hLock')) $('cond24hLock').checked = Boolean(rules.enable24hLock);
     if ($('condBlockLoss')) $('condBlockLoss').checked = Boolean(rules.blockLoss);
@@ -23370,13 +23552,13 @@ window.refreshContactVerifyUi = () => {
   const emailVal = String($('profileEmail')?.dataset.userEdited ? $('profileEmail').value : ($('profileEmail')?.value || p.email || activeAccount?.email || '')).trim();
   const phoneVal = String($('profilePhone')?.dataset.userEdited ? $('profilePhone').value : ($('profilePhone')?.value || p.phone || activeAccount?.phone || '')).trim();
   const savedEmail = String(activeAccount?.email || '').trim().toLowerCase();
-  const savedPhoneDigits = String(activeAccount?.phone || '').replace(/\D/g, '');
+  const savedPhoneDigits = normalizePhoneMatchClient(activeAccount?.phone || '');
   const emailLower = emailVal.toLowerCase();
-  const phoneDigits = phoneVal.replace(/\D/g, '');
+  const phoneDigits = normalizePhoneMatchClient(phoneVal);
   const eVer = Boolean(activeAccount?.emailVerified);
   const pVer = Boolean(activeAccount?.phoneVerified);
-  const emailMatchesVerified = Boolean(emailVal && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal) && emailVal !== 'admin@example.com');
-  const phoneMatchesVerified = Boolean(phoneDigits && phoneDigits.length >= 8 && phoneDigits !== '01700000000');
+  const emailMatchesVerified = Boolean(eVer && emailVal && savedEmail && canonicalEmailKeyClient(emailLower) === canonicalEmailKeyClient(savedEmail) && emailLower !== 'admin@example.com');
+  const phoneMatchesVerified = Boolean(pVer && phoneDigits && savedPhoneDigits && phoneDigits === savedPhoneDigits && phoneDigits !== '8801700000000' && phoneDigits !== '01700000000');
   const isSa = isSuperAdmin();
 
   if ($('profileEmailVerifiedPill')) $('profileEmailVerifiedPill').style.display = emailMatchesVerified ? 'inline-flex' : 'none';
@@ -23407,7 +23589,7 @@ window.refreshContactVerifyUi = () => {
     $('emailVerifyBadge').className = emailMatchesVerified ? 'badge-success' : 'badge-warn';
     $('emailVerifyBadge').textContent = emailMatchesVerified
       ? L('ভেরিফাইড ✅', 'Verified ✅')
-      : (eVer && emailVal && savedEmail && emailLower !== savedEmail ? L('নতুন Gmail — ভেরিফাই বাকি', 'New Gmail — not verified') : L('ভেরিফাই করা হয়নি', 'Not Verified'));
+      : (eVer && emailVal && savedEmail && canonicalEmailKeyClient(emailLower) !== canonicalEmailKeyClient(savedEmail) ? L('নতুন Gmail — ভেরিফাই বাকি', 'New Gmail — not verified') : L('ভেরিফাই করা হয়নি', 'Not Verified'));
   }
   if ($('verifyProfileGoogleBtn')) {
     $('verifyProfileGoogleBtn').style.display = (!emailMatchesVerified && window.__googleVerifyConfigured !== false) ? 'inline-flex' : 'none';
