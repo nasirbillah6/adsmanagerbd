@@ -23,6 +23,12 @@ services:
         sync: false
       - key: ADMIN_PHONE
         sync: false
+      - key: ADMIN_SECRET_PASS
+        sync: false
+      - key: ADMIN_EMAIL_VERIFIED
+        sync: false
+      - key: ADMIN_PHONE_VERIFIED
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: META_ACCESS_TOKEN

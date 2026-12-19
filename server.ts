@@ -862,22 +862,29 @@ function getEnvAdminProfileDefaults(): { username: string; name: string; email: 
 
 function createEmptyWorkspaceStore(): WorkspaceStore {
   const saEnv = getEnvAdminProfileDefaults();
+  const envAdminSecret = String(process.env.ADMIN_SECRET_PASS || "").trim();
+  const envEmailVer = process.env.ADMIN_EMAIL_VERIFIED === "true" || (Boolean(process.env.ADMIN_EMAIL) && process.env.ADMIN_EMAIL !== "admin@example.com");
+  const envPhoneVer = process.env.ADMIN_PHONE_VERIFIED === "true";
   return {
     adminUsername: saEnv.username,
     adminPassHash: "",
     adminPassEnvDigest: "",
     adminTwoFactor: undefined,
     adminProfile: { name: saEnv.name, email: saEnv.email, phone: saEnv.phone, pic: "" },
-    adminEmailVerified: false,
-    adminEmailVerifiedAt: 0,
-    adminPhoneVerified: false,
-    adminPhoneVerifiedAt: 0,
+    adminEmailVerified: envEmailVer,
+    adminEmailVerifiedAt: envEmailVer ? Date.now() : 0,
+    adminPhoneVerified: envPhoneVer,
+    adminPhoneVerifiedAt: envPhoneVer ? Date.now() : 0,
     verificationChallenges: {},
     nextUserId: 2,
     accounts: [],
     workspaces: {},
     superAdminMeta: {},
-    globalRules: { signupPolicy: "trial7", maintenanceMode: false },
+    globalRules: {
+      signupPolicy: "trial7",
+      maintenanceMode: false,
+      ...(envAdminSecret ? { adminSecretPass: envAdminSecret } : {}),
+    },
     webhookPayments: [],
     webhookLogs: [],
     subscriptionConfig: createDefaultSubscriptionConfig(),
@@ -910,6 +917,9 @@ function normalizeWorkspaceStore(raw?: Partial<WorkspaceStore> | null): { loaded
   delete rawRules.masterPin;
   delete rawRules.requireDeletePin;
   delete rawRules.deleteSecretPin;
+  if (process.env.ADMIN_SECRET_PASS && !rawRules.adminSecretPass) {
+    rawRules.adminSecretPass = String(process.env.ADMIN_SECRET_PASS).trim();
+  }
   if (!hasSubCfg && (!rawRules.signupPolicy || rawRules.signupPolicy === "open")) {
     rawRules.signupPolicy = "trial7";
   }
@@ -954,10 +964,10 @@ function normalizeWorkspaceStore(raw?: Partial<WorkspaceStore> | null): { loaded
       }
       return p;
     })(),
-    adminEmailVerified: Boolean(raw.adminEmailVerified),
-    adminEmailVerifiedAt: Number(raw.adminEmailVerifiedAt) || 0,
-    adminPhoneVerified: Boolean(raw.adminPhoneVerified),
-    adminPhoneVerifiedAt: Number(raw.adminPhoneVerifiedAt) || 0,
+    adminEmailVerified: Boolean(raw.adminEmailVerified) || process.env.ADMIN_EMAIL_VERIFIED === "true" || (Boolean(process.env.ADMIN_EMAIL) && process.env.ADMIN_EMAIL !== "admin@example.com"),
+    adminEmailVerifiedAt: Number(raw.adminEmailVerifiedAt) || (process.env.ADMIN_EMAIL_VERIFIED === "true" || Boolean(process.env.ADMIN_EMAIL) ? 1700000000000 : 0),
+    adminPhoneVerified: Boolean(raw.adminPhoneVerified) || process.env.ADMIN_PHONE_VERIFIED === "true",
+    adminPhoneVerifiedAt: Number(raw.adminPhoneVerifiedAt) || (process.env.ADMIN_PHONE_VERIFIED === "true" ? 1700000000000 : 0),
     verificationChallenges: raw.verificationChallenges && typeof raw.verificationChallenges === "object" ? raw.verificationChallenges : {},
     nextUserId: Number(raw.nextUserId) || 2,
     accounts,
@@ -1818,10 +1828,10 @@ function buildSuperAdminAccountPayload() {
     userNumber: 1,
     status: "active",
     referralCode: "ADMIN",
-    emailVerified: Boolean(workspaceStore.adminEmailVerified),
-    emailVerifiedAt: Number(workspaceStore.adminEmailVerifiedAt || 0),
-    phoneVerified: Boolean(workspaceStore.adminPhoneVerified),
-    phoneVerifiedAt: Number(workspaceStore.adminPhoneVerifiedAt || 0),
+    emailVerified: Boolean(workspaceStore.adminEmailVerified || process.env.ADMIN_EMAIL_VERIFIED === "true" || (Boolean(process.env.ADMIN_EMAIL) && process.env.ADMIN_EMAIL !== "admin@example.com")),
+    emailVerifiedAt: Number(workspaceStore.adminEmailVerifiedAt || (process.env.ADMIN_EMAIL_VERIFIED === "true" || Boolean(process.env.ADMIN_EMAIL) ? 1700000000000 : 0)),
+    phoneVerified: Boolean(workspaceStore.adminPhoneVerified || process.env.ADMIN_PHONE_VERIFIED === "true"),
+    phoneVerifiedAt: Number(workspaceStore.adminPhoneVerifiedAt || (process.env.ADMIN_PHONE_VERIFIED === "true" ? 1700000000000 : 0)),
     twoFactorEnabled: Boolean(workspaceStore.adminTwoFactor?.enabled),
     twoFactorRecoveryRemaining: Array.isArray(workspaceStore.adminTwoFactor?.recoveryHashes)
       ? workspaceStore.adminTwoFactor.recoveryHashes.length
@@ -2838,8 +2848,28 @@ let cachedAiKey = "";
 let cachedAiClient: GoogleGenAI | null = null;
 let cachedAiBetaClient: GoogleGenAI | null = null;
 
+function getRawGeminiApiKey(): string {
+  const envVal = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "").trim();
+  if (envVal && !envVal.startsWith("__AISTUDIO_") && !envVal.includes("PLACEHOLDER")) {
+    return envVal;
+  }
+  try {
+    const envPath = path.join(__dirname, ".env");
+    if (fs.existsSync(envPath)) {
+      const content = fs.readFileSync(envPath, "utf8");
+      const match = content.match(/^\s*(?:GEMINI_API_KEY|GOOGLE_API_KEY)\s*=\s*["']?([^"'\r\n]+)["']?/m);
+      if (match && match[1] && !match[1].startsWith("__AISTUDIO_") && !match[1].includes("PLACEHOLDER")) {
+        return match[1].trim();
+      }
+    }
+  } catch {
+    // ignore .env read error
+  }
+  return "";
+}
+
 function ensureAiClients() {
-  const apiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "").trim();
+  const apiKey = getRawGeminiApiKey();
   if (!apiKey) {
     cachedAiKey = "";
     cachedAiClient = null;
@@ -2892,7 +2922,7 @@ async function startServer() {
   app.get("/api/health", (_req, res) => {
     res.json({
       ok: true,
-      aiConfigured: Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY),
+      aiConfigured: Boolean(getRawGeminiApiKey()),
       workspaceReady: true,
       adminClaimed: Boolean(workspaceStore.adminPassHash || process.env.ADMIN_PASSCODE),
       envAdminSet: Boolean(process.env.ADMIN_PASSCODE),
@@ -3623,7 +3653,7 @@ async function startServer() {
         }
       }
 
-      const adminSecretPassConfigured = String(workspaceStore.globalRules?.adminSecretPass || "").trim();
+      const adminSecretPassConfigured = String(workspaceStore.globalRules?.adminSecretPass || process.env.ADMIN_SECRET_PASS || "").trim();
       if (adminSecretPassConfigured) {
         const reqSecretPass = typeof req.body?.adminSecretPass === "string" ? req.body.adminSecretPass.trim() : "";
         if (!reqSecretPass) {
@@ -4239,7 +4269,7 @@ async function startServer() {
       globalRules: isSuper
         ? {
             ...stripSecretFieldsFromGlobalRules(workspaceStore.globalRules),
-            adminSecretPassSet: Boolean(String(workspaceStore.globalRules?.adminSecretPass || "").trim()),
+            adminSecretPassSet: Boolean(String(workspaceStore.globalRules?.adminSecretPass || process.env.ADMIN_SECRET_PASS || "").trim()),
           }
         : stripSecretFieldsFromGlobalRules(workspaceStore.globalRules),
       subscriptionConfig: workspaceStore.subscriptionConfig,
@@ -8845,11 +8875,11 @@ async function startServer() {
 
       let response;
       try {
-        response = await makeReq("gemini-4-hydrogen");
+        response = await makeReq("gemini-3.5-flash-lite");
       } catch (e: unknown) {
         const emsg = e instanceof Error ? e.message : String(e);
         if (emsg.includes("503") || emsg.includes("UNAVAILABLE")) {
-          response = await makeReq("gemini-3.1-flash-lite");
+          response = await makeReq("gemini-helium");
         } else {
           throw e;
         }
@@ -8922,9 +8952,9 @@ async function startServer() {
 
       let response;
       const capAttempts: Array<{ model: string; waitMs: number }> = [
-        { model: "gemini-4-hydrogen", waitMs: 0 },
-        { model: "gemini-3.1-flash-lite", waitMs: 350 },
-        { model: "gemini-3.1-flash-lite", waitMs: 900 },
+        { model: "gemini-3.5-flash-lite", waitMs: 0 },
+        { model: "gemini-helium", waitMs: 350 },
+        { model: "gemini-3.5-flash-lite", waitMs: 900 },
       ];
       let lastCapErr: unknown = null;
       for (const step of capAttempts) {
@@ -9134,11 +9164,10 @@ ${softwareMap}`;
 
         let response;
         const copilotAttempts: Array<{ model: string; waitMs: number }> = [
-          { model: "gemini-3.1-flash-lite", waitMs: 0 },
-          { model: "gemini-3.1-flash-lite", waitMs: 450 },
-          { model: "gemini-4-hydrogen", waitMs: 300 },
-          { model: "gemini-3.1-flash-lite", waitMs: 1100 },
-          { model: "gemini-3.1-flash-lite", waitMs: 1800 },
+          { model: "gemini-3.5-flash-lite", waitMs: 0 },
+          { model: "gemini-3.5-flash-lite", waitMs: 450 },
+          { model: "gemini-helium", waitMs: 300 },
+          { model: "gemini-3.5-flash-lite", waitMs: 1100 },
         ];
         let lastErr: unknown = null;
         for (const step of copilotAttempts) {
@@ -9197,18 +9226,15 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
 
       const generalAttempts: Array<{ model: string; search: boolean; waitMs: number }> = needsLiveWebSearch
         ? [
-            { model: "gemini-3.1-flash-lite", search: true, waitMs: 0 },
-            { model: "gemini-3.1-flash-lite", search: false, waitMs: 350 },
-            { model: "gemini-3.1-flash-lite", search: false, waitMs: 900 },
-            { model: "gemini-4-hydrogen", search: false, waitMs: 400 },
-            { model: "gemini-3.1-flash-lite", search: false, waitMs: 1600 },
+            { model: "gemini-3.5-flash-lite", search: true, waitMs: 0 },
+            { model: "gemini-3.5-flash-lite", search: false, waitMs: 350 },
+            { model: "gemini-helium", search: false, waitMs: 400 },
+            { model: "gemini-3.5-flash-lite", search: false, waitMs: 1200 },
           ]
         : [
-            { model: "gemini-3.1-flash-lite", search: false, waitMs: 0 },
-            { model: "gemini-3.1-flash-lite", search: false, waitMs: 450 },
-            { model: "gemini-4-hydrogen", search: false, waitMs: 350 },
-            { model: "gemini-3.1-flash-lite", search: false, waitMs: 1100 },
-            { model: "gemini-3.1-flash-lite", search: false, waitMs: 1800 },
+            { model: "gemini-3.5-flash-lite", search: false, waitMs: 0 },
+            { model: "gemini-helium", search: false, waitMs: 350 },
+            { model: "gemini-3.5-flash-lite", search: false, waitMs: 900 },
           ];
 
       let response;
@@ -10701,11 +10727,11 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
             if (closedByClient || readySent) return;
             readySent = true;
             sessionReady = true;
-            sendJson({ type: "ready", voiceName, model: "gemini-3.8-live" });
+            sendJson({ type: "ready", voiceName, model: "gemini-4-live" });
           };
 
           const session = await liveAi.live.connect({
-            model: "gemini-3.8-live",
+            model: "gemini-4-live",
             config: {
               responseModalities: [Modality.AUDIO],
               speechConfig: {
