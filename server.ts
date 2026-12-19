@@ -2849,17 +2849,54 @@ let cachedAiClient: GoogleGenAI | null = null;
 let cachedAiBetaClient: GoogleGenAI | null = null;
 
 function getRawGeminiApiKey(): string {
-  const envVal = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "").trim();
-  if (envVal && !envVal.startsWith("__AISTUDIO_") && !envVal.includes("PLACEHOLDER")) {
-    return envVal;
+  const clean = (v: unknown) => String(v || "").trim().replace(/^["']+|["']+$/g, "").trim();
+  // 1. Direct standard keys
+  const direct = clean(
+    process.env.GEMINI_API_KEY
+    || process.env.GOOGLE_API_KEY
+    || process.env.GEMINI_KEY
+    || process.env.gemini_api_key
+    || process.env.GOOGLE_GEMINI_API_KEY
+    || process.env.GEMINI_APIKEY
+  );
+  if (direct && !direct.startsWith("__AISTUDIO_") && !direct.includes("PLACEHOLDER")) {
+    return direct;
   }
+  // 2. Scan any env key containing 'gemini' or 'gimini' (handles 'gimini key', 'gemini_key', etc.)
+  for (const [k, v] of Object.entries(process.env)) {
+    const lk = k.toLowerCase().replace(/[\s_-]+/g, "");
+    if (lk.includes("gemini") || lk.includes("gimini")) {
+      const val = clean(v);
+      if (val && !val.startsWith("__AISTUDIO_") && !val.includes("PLACEHOLDER")) {
+        return val;
+      }
+    }
+  }
+  // 3. Scan for Google API key value patterns (starts with AIzaSy or AQ.)
+  for (const [, v] of Object.entries(process.env)) {
+    const val = clean(v);
+    if ((val.startsWith("AIzaSy") && val.length >= 35) || (val.startsWith("AQ.") && val.length >= 35)) {
+      if (!val.startsWith("__AISTUDIO_") && !val.includes("PLACEHOLDER")) {
+        return val;
+      }
+    }
+  }
+  // 4. Try reading from .env file
   try {
     const envPath = path.join(__dirname, ".env");
     if (fs.existsSync(envPath)) {
       const content = fs.readFileSync(envPath, "utf8");
-      const match = content.match(/^\s*(?:GEMINI_API_KEY|GOOGLE_API_KEY)\s*=\s*["']?([^"'\r\n]+)["']?/m);
-      if (match && match[1] && !match[1].startsWith("__AISTUDIO_") && !match[1].includes("PLACEHOLDER")) {
-        return match[1].trim();
+      const lines = content.split("\n");
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#")) continue;
+        const eqIdx = trimmed.indexOf("=");
+        if (eqIdx <= 0) continue;
+        const keyName = trimmed.slice(0, eqIdx).trim().toLowerCase().replace(/[\s_-]+/g, "");
+        const rawVal = clean(trimmed.slice(eqIdx + 1));
+        if ((keyName.includes("gemini") || keyName.includes("gimini") || rawVal.startsWith("AQ.") || rawVal.startsWith("AIzaSy")) && rawVal && !rawVal.startsWith("__AISTUDIO_") && !rawVal.includes("PLACEHOLDER")) {
+          return rawVal;
+        }
       }
     }
   } catch {
