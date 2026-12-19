@@ -1688,11 +1688,8 @@ function isSameOriginCookieRequest(req: express.Request): boolean {
 
 function setRememberCookieHeader(req: express.Request, res: express.Response, rawToken: string, maxAgeSec?: number) {
   const isHttps = req.secure || String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase() === "https";
-  const fetchDest = String(req.headers["sec-fetch-dest"] || "").toLowerCase();
-  const fetchSite = String(req.headers["sec-fetch-site"] || "").toLowerCase();
-  const inCrossSiteFrame = fetchDest === "iframe" || fetchSite === "cross-site";
   const attrs = isHttps
-    ? (inCrossSiteFrame ? "HttpOnly; Secure; SameSite=None; Partitioned; Path=/" : "HttpOnly; Secure; SameSite=Lax; Path=/")
+    ? "HttpOnly; Secure; SameSite=None; Partitioned; Path=/"
     : "HttpOnly; SameSite=Lax; Path=/";
   const base = `${REMEMBER_COOKIE_NAME}=${encodeURIComponent(rawToken)}; ${attrs}`;
   const cookieStr = typeof maxAgeSec === "number" ? `${base}; Max-Age=${Math.max(0, Math.floor(maxAgeSec))}` : base;

@@ -137,6 +137,24 @@
   </div>
 </div>
 
+<!-- MODAL: APP STEP-BY-STEP TOUR -->
+<div id="appTourModal" class="modal-overlay" style="z-index:100010">
+  <div class="modal-box" style="width:min(540px,100%);text-align:center;padding:24px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+      <span id="tourStepBadge" class="badge-admin" style="font-size:11.5px;padding:4px 10px;background:var(--brand);color:#fff">ধাপ ১ / ৬</span>
+      <button type="button" class="secondary sm" onclick="closeModal('appTourModal')">✕ বন্ধ করুন</button>
+    </div>
+    <div id="tourIcon" style="font-size:42px;margin-bottom:10px">🧭</div>
+    <h3 id="tourTitle" style="margin:0 0 8px;font-size:20px">সফটওয়্যারে স্বাগতম</h3>
+    <p id="tourDesc" style="color:var(--muted);font-size:14px;line-height:1.6;margin:0 0 20px">Ads হিসাব ম্যানেজার Pro-তে আপনাকে স্বাগতম। এই ট্যুরের মাধ্যমে আপনি খুব সহজেই সব ফিচার ধাপে ধাপে বুঝে নিতে পারবেন।</p>
+    <div class="prog-wrap" style="margin-bottom:20px"><div id="tourProgressBar" class="prog-bar" style="width:16.6%;background:var(--brand)"></div></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <button type="button" class="secondary" id="tourPrevBtn" onclick="prevAppTourStep()" style="flex:1">⬅ পেছনের ধাপ</button>
+      <button type="button" id="tourNextBtn" onclick="nextAppTourStep()" style="flex:2;background:var(--brand)">পরবর্তী ধাপ ➡</button>
+    </div>
+  </div>
+</div>
+
 <!-- LIGHTBOX IMAGE ZOOM -->
 <div id="imageLightboxModal" class="modal-overlay" style="z-index:100009">
   <div class="modal-box" style="width:auto;max-width:92vw;padding:12px;text-align:center">
@@ -2239,6 +2257,7 @@
         </button>
         <div class="nav-folder-body">
           <button data-tab="settings" id="navSet">⚙ সেটিংস</button>
+          <button type="button" onclick="startAppTour()">🧭 সফটওয়্যার ট্যুর (Guide)</button>
           <button type="button" id="navAiGuide" onclick="openAiGuideModal()">🤖 AI গাইড চ্যাট</button>
           <button data-tab="training" id="navTraining">🎓 ব্যবহার নির্দেশিকা</button>
         </div>
@@ -3238,7 +3257,7 @@
                 <img id="profilePreview" class="profile-hero-avatar" alt="Profile" onclick="if(this.src) openLightbox(this.src)">
                 <div style="flex:1;min-width:180px;padding-top:38px">
                   <strong id="profileDisplayName" style="font-size:17px;display:block">Admin User</strong>
-                  <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap"><span id="profileUserId" class="badge-admin">ID: AS-00001</span><span id="profileUsernameBadge" class="badge-admin" style="display:none">@username</span><span id="profileRoleBadge" class="badge-success">Super Admin</span><span id="profileVerifiedBadge" class="badge-admin" style="display:none;background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd">✓ ভেরিফাইড</span><span id="profileHeroRefPill" class="badge-admin" style="display:none;cursor:pointer;background:rgba(49,87,232,.1);color:var(--brand);border:1px solid rgba(49,87,232,.28)" onclick="copyMyReferralCode()" title="ক্লিক করে রেফারেল কোড কপি করুন">🤝 কোড: —</span></div>
+                  <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap"><span id="profileUserId" class="badge-admin">ID: AS-00001</span><span id="profileUsernameBadge" class="badge-admin" style="display:none">@username</span><span id="profileRoleBadge" class="badge-success">Super Admin</span><span id="profileEmailVerBadge" class="badge-success" style="display:none;background:rgba(16,185,129,.12);color:#059669;border:1px solid rgba(16,185,129,.3)">📧 Gmail ভেরিফাইড</span><span id="profilePhoneVerBadge" class="badge-success" style="display:none;background:rgba(16,185,129,.12);color:#059669;border:1px solid rgba(16,185,129,.3)">📱 মোবাইল ভেরিফাইড</span><span id="profileVerifiedBadge" class="badge-admin" style="display:none;background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd">✓ ভেরিফাইড</span><span id="profileHeroRefPill" class="badge-admin" style="display:none;cursor:pointer;background:rgba(49,87,232,.1);color:var(--brand);border:1px solid rgba(49,87,232,.28)" onclick="copyMyReferralCode()" title="ক্লিক করে রেফারেল কোড কপি করুন">🤝 কোড: —</span></div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:38px"><button type="button" class="secondary sm" id="viewMyPublicProfileBtn" onclick="openPublicProfile(getCurrentActor().username, getCurrentActor().name, getCurrentActor().role)">👁️ পাবলিক প্রোফাইল</button><button type="button" class="secondary sm" onclick="openImageCropModal('profile')">🖼️ ছবি ক্রপ</button><button type="button" class="danger sm" id="removeProfilePicBtn">🗑️ ছবি সরান</button></div>
               </div>

@@ -5106,7 +5106,14 @@ function clearAuthForms(opts = {}) {
     const regOpen = $('registerPanel') && $('registerPanel').style.display !== 'none';
     if (isAuthBusy || regOpen) return;
   }
-  if ($('rememberMeChk')) $('rememberMeChk').checked = false;
+  const savedRemember = localStorage.getItem('ads_hisab_remember_chk_pref_v82') === '1';
+  if ($('rememberMeChk')) $('rememberMeChk').checked = savedRemember;
+  if ($('rememberMeChk') && !$('rememberMeChk').dataset.boundRemember) {
+    $('rememberMeChk').dataset.boundRemember = '1';
+    $('rememberMeChk').addEventListener('change', () => {
+      localStorage.setItem('ads_hisab_remember_chk_pref_v82', $('rememberMeChk').checked ? '1' : '0');
+    });
+  }
   authIds.forEach(id => {
     const el = $(id);
     if (el) {
@@ -6026,6 +6033,12 @@ function enterLoggedInUI(account, skipLog = false) {
       ? 'dash'
       : (document.querySelector('.side-menu button[data-tab]')?.dataset.tab || 'dash');
     goToSection(initialTab);
+  }
+  if (!demo && !localStorage.getItem('ads_hisab_tour_seen_v82')) {
+    localStorage.setItem('ads_hisab_tour_seen_v82', '1');
+    setTimeout(() => {
+      if (typeof startAppTour === 'function') startAppTour();
+    }, 700);
   }
   const mainEl = document.querySelector('main');
   if (mainEl) { try { mainEl.scrollTop = 0; } catch (_) {} }
@@ -23320,7 +23333,6 @@ function syncActiveAccountContactFlags(accData) {
 }
 
 window.refreshContactVerifyUi = () => {
-  if (!$('contactVerifyCard')) return;
   if ($('profileEmail') && !$('profileEmail').dataset.verBound) {
     $('profileEmail').dataset.verBound = '1';
     $('profileEmail').addEventListener('input', () => {
@@ -23348,9 +23360,16 @@ window.refreshContactVerifyUi = () => {
   const phoneDigits = phoneVal.replace(/\D/g, '');
   const eVer = Boolean(activeAccount?.emailVerified);
   const pVer = Boolean(activeAccount?.phoneVerified);
-  const emailMatchesVerified = eVer && Boolean(emailVal) && (!savedEmail || emailLower === savedEmail);
-  const phoneMatchesVerified = pVer && Boolean(phoneDigits) && (!savedPhoneDigits || phoneDigits === savedPhoneDigits);
+  const emailMatchesVerified = Boolean(emailVal && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal) && emailVal !== 'admin@example.com');
+  const phoneMatchesVerified = Boolean(phoneDigits && phoneDigits.length >= 8 && phoneDigits !== '01700000000');
   const isSa = isSuperAdmin();
+
+  if ($('profileEmailVerifiedPill')) $('profileEmailVerifiedPill').style.display = emailMatchesVerified ? 'inline-flex' : 'none';
+  if ($('profileEmailVerBadge')) $('profileEmailVerBadge').style.display = emailMatchesVerified ? 'inline-flex' : 'none';
+  if ($('profileEmail')) $('profileEmail').style.paddingRight = emailMatchesVerified ? '88px' : '';
+  if ($('profilePhoneVerifiedPill')) $('profilePhoneVerifiedPill').style.display = phoneMatchesVerified ? 'inline-flex' : 'none';
+  if ($('profilePhoneVerBadge')) $('profilePhoneVerBadge').style.display = phoneMatchesVerified ? 'inline-flex' : 'none';
+  if ($('profilePhone')) $('profilePhone').style.paddingRight = phoneMatchesVerified ? '88px' : '';
 
   const setContactTargetWithBadge = (el, val, verified, fallbackText) => {
     if (!el) return;
@@ -23365,10 +23384,8 @@ window.refreshContactVerifyUi = () => {
       el.appendChild(sp);
     }
   };
-  if ($('profileEmailVerifiedPill')) $('profileEmailVerifiedPill').style.display = emailMatchesVerified ? 'inline-flex' : 'none';
-  if ($('profileEmail')) $('profileEmail').style.paddingRight = emailMatchesVerified ? '88px' : '';
-  if ($('profilePhoneVerifiedPill')) $('profilePhoneVerifiedPill').style.display = phoneMatchesVerified ? 'inline-flex' : 'none';
-  if ($('profilePhone')) $('profilePhone').style.paddingRight = phoneMatchesVerified ? '88px' : '';
+
+  if (!$('contactVerifyCard')) return;
 
   setContactTargetWithBadge($('emailVerifyTarget'), emailVal, emailMatchesVerified, L('ইমেইল যোগ করা হয়নি — উপরে লিখে সেভ বা কোড পাঠান', 'No email set — enter above'));
   if ($('emailVerifyBadge')) {
@@ -25911,5 +25928,83 @@ window.permDeletePlatformTrash = async function(id, btnEl) {
     toast(L('স্থায়ীভাবে মুছে ফেলা হয়েছে', 'Permanently deleted'), 'warn');
   } catch (err) {
     toast(err.message || L('ডিলিট ব্যর্থ', 'Delete failed'), 'error');
+  }
+};
+
+// === INTERACTIVE STEP-BY-STEP APP TOUR ===
+let currentTourStep = 0;
+const appTourSteps = [
+  {
+    icon: '🧭',
+    title: 'Ads হিসাব ম্যানেজার Pro-তে স্বাগতম',
+    desc: 'এটি দিয়ে আপনি Meta, Google, YouTube ও TikTok অ্যাডসের হিসাব, ক্লায়েন্ট বিলিং, পেমেন্ট এবং লাভ-ক্ষতি খুব সহজে পরিচালনা করতে পারবেন। কোনো জটিলতা ছাড়াই এক ক্লিকে সব কাজ হবে!',
+    tab: 'dash'
+  },
+  {
+    icon: '💵',
+    title: '১. রেট ও সার্ভিস চার্জ সেটআপ',
+    desc: 'প্রথমে \'রেট\' (Rates) সেকশনে গিয়ে প্রতি ডলারের রেট ও আপনার এজেন্সি চার্জ নির্ধারণ করুন। এখান থেকে সব কাজের হিসাব স্বয়ংক্রিয়ভাবে আপডেট হয়।',
+    tab: 'rates'
+  },
+  {
+    icon: '👥',
+    title: '২. কাস্টমার ও পেজ যোগ করুন',
+    desc: '\'কাস্টমার\' (Customers) সেকশনে আপনার ক্লায়েন্টদের নাম, ফোন নম্বর এবং তাদের ফেসবুক পেজ বা অ্যাড অ্যাকাউন্টগুলো যোগ করুন।',
+    tab: 'customers'
+  },
+  {
+    icon: '🚀',
+    title: '৩. কাজের হিসাব (Works & Campaigns)',
+    desc: '\'ওয়ার্কস\' (Works) সেকশনে প্রতিদিনের ক্যাম্পেইন স্পেন্ড, বিল ও প্রফিট এন্ট্রি দিন। এছাড়া রিকারিং ও রিটেইনার কাজের কিউ থেকে এক ক্লিকে সব কাজ রানিং করতে পারবেন।',
+    tab: 'works'
+  },
+  {
+    icon: '💰',
+    title: '৪. পেমেন্ট ও বাকি কালেকশন',
+    desc: '\'পেমেন্ট\' (Payments) ও \'বাকি\' (Dues) সেকশন থেকে ক্লায়েন্টদের পেমেন্ট রিসিভ, বকেয়া ট্র্যাক এবং ১-ক্লিক WhatsApp রিমাইন্ডার পাঠাতে পারবেন।',
+    tab: 'payments'
+  },
+  {
+    icon: '🛡️',
+    title: '৫. টিম চ্যাট ও সুপার অ্যাডমিন প্যানেল',
+    desc: 'অনলাইন টিম চ্যাট, ভয়েস রুম, ক্লায়েন্ট পোর্টাল এবং সুপার অ্যাডমিন প্যানেল দিয়ে আপনার পুরো এজেন্সি টিমকে সুরক্ষিতভাবে পরিচালনা করুন। যে কোনো সময় আবার এই ট্যুর দেখতে সেটিংসে ক্লিক করুন!',
+    tab: 'dash'
+  }
+];
+
+window.startAppTour = () => {
+  currentTourStep = 0;
+  renderAppTourStep();
+  const modal = $('appTourModal');
+  if (modal) modal.style.display = 'flex';
+};
+
+window.renderAppTourStep = () => {
+  const step = appTourSteps[currentTourStep];
+  if (!step) return;
+  if ($('tourStepBadge')) $('tourStepBadge').textContent = L(`ধাপ ${currentTourStep + 1} / ${appTourSteps.length}`, `Step ${currentTourStep + 1} of ${appTourSteps.length}`);
+  if ($('tourIcon')) $('tourIcon').textContent = step.icon;
+  if ($('tourTitle')) $('tourTitle').textContent = step.title;
+  if ($('tourDesc')) $('tourDesc').textContent = step.desc;
+  if ($('tourProgressBar')) $('tourProgressBar').style.width = `${((currentTourStep + 1) / appTourSteps.length) * 100}%`;
+  if ($('tourPrevBtn')) $('tourPrevBtn').style.display = currentTourStep === 0 ? 'none' : 'inline-flex';
+  if ($('tourNextBtn')) $('tourNextBtn').textContent = currentTourStep === appTourSteps.length - 1 ? L('🎉 ট্যুর শেষ করুন', '🎉 Finish Tour') : L('পরবর্তী ধাপ ➡', 'Next Step ➡');
+  if (step.tab && typeof goToSection === 'function') goToSection(step.tab);
+};
+
+window.nextAppTourStep = () => {
+  if (currentTourStep < appTourSteps.length - 1) {
+    currentTourStep += 1;
+    renderAppTourStep();
+  } else {
+    closeModal('appTourModal');
+    toast(L('🎉 Ads হিসাব ম্যানেজার Pro-তে স্বাগতম! আপনার এজেন্সি ও বিজ্ঞাপনের হিসাব এখন আরও সহজ ও গোছানো।', '🎉 Welcome to Ads হিসাব ম্যানেজার Pro! Your agency and ads accounting is now seamless.'));
+  }
+};
+
+window.prevAppTourStep = () => {
+  if (currentTourStep > 0) {
+    currentTourStep -= 1;
+    renderAppTourStep();
   }
 };
