@@ -1311,7 +1311,10 @@ loadDb();
 
 function markDeleted(id) { if (!id) return; db.deletedIds[id] = Date.now(); const c = Date.now() - 45 * 86400000; Object.keys(db.deletedIds).forEach(k => { if (db.deletedIds[k] < c) delete db.deletedIds[k]; }); }
 function toast(msg, type = 'success') { if (isDemoMode() && type === 'success' && (Date.now() - lastDemoBlockTs) < 500) return; const h = $('toastContainer'); if (!h) return; const el = document.createElement('div'); el.className = `toast ${type}`; el.textContent = autoLocalizeText(msg); h.appendChild(el); setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; setTimeout(() => el.remove(), 260); }, 3200); }
-function closeModal(id) { if ($(id)) $(id).style.display = 'none'; }
+function closeModal(id) {
+  if (id === 'aiGuideModal' && typeof stopAiGuideSpeech === 'function') stopAiGuideSpeech();
+  if ($(id)) $(id).style.display = 'none';
+}
 function getTopVisibleModal() {
   const open = [...document.querySelectorAll('.modal-overlay')].filter(m => {
     if (!m || m.id === 'authOverlay' || m.id === 'clientPortalOverlay') return false;
@@ -21814,6 +21817,9 @@ let aiGuideMode = 'auto';
 let aiGuidePendingImage = '';
 let aiGuideRecognition = null;
 let aiGuideAudio = null;
+let aiGuideSpeakIdx = -1;
+let aiGuideSpeakGen = 0;
+let aiGuideSpeakAbort = null;
 
 function aiGuideStorageKey() {
   return AI_GUIDE_KEY_PREFIX + String(activeAccount?.id || activeAccount?.username || 'default');
@@ -22080,31 +22086,76 @@ window.copyAiGuideAnswer = idx => {
   copyText(full, L('Gemini উত্তর', 'Gemini answer'));
 };
 
+function syncAiGuideSpeakButtons() {
+  document.querySelectorAll('#aiGuideMessages .ai-speak-btn[data-speak-idx]').forEach(btn => {
+    const bIdx = Number(btn.getAttribute('data-speak-idx'));
+    const active = bIdx === aiGuideSpeakIdx;
+    btn.innerHTML = active ? `⏹ ${L('বন্ধ করুন', 'Stop')}` : `🔊 ${L('শুনুন', 'Listen')}`;
+    btn.title = active ? L('অডিও বন্ধ করুন', 'Stop audio') : L('উত্তরটি শুনুন', 'Read aloud');
+    btn.style.background = active ? '#dc2626' : '';
+    btn.style.color = active ? '#fff' : '';
+    btn.style.borderColor = active ? '#dc2626' : '';
+  });
+}
+window.stopAiGuideSpeech = () => {
+  aiGuideSpeakGen++;
+  if (aiGuideSpeakAbort) { try { aiGuideSpeakAbort.abort(); } catch {} aiGuideSpeakAbort = null; }
+  if (aiGuideAudio) {
+    try { aiGuideAudio.onended = null; aiGuideAudio.onerror = null; aiGuideAudio.pause(); aiGuideAudio.currentTime = 0; } catch {}
+    aiGuideAudio = null;
+  }
+  try { window.speechSynthesis?.cancel(); } catch {}
+  aiGuideSpeakIdx = -1;
+  syncAiGuideSpeakButtons();
+};
 window.speakAiGuideBubble = async idx => {
+  if (aiGuideSpeakIdx === idx) {
+    stopAiGuideSpeech();
+    return;
+  }
   const m = aiGuideHistory[idx];
   if (!m) return;
   const fullText = [m.text, ...(Array.isArray(m.steps) ? m.steps : [])].filter(Boolean).join('. ').slice(0, 1200);
   if (!fullText) return;
-  if (aiGuideAudio) { try { aiGuideAudio.pause(); } catch {} aiGuideAudio = null; }
-  try { window.speechSynthesis?.cancel(); } catch {}
+  stopAiGuideSpeech();
+  const myGen = aiGuideSpeakGen;
+  aiGuideSpeakIdx = idx;
+  syncAiGuideSpeakButtons();
+  const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  aiGuideSpeakAbort = ac;
   try {
     const res = await fetch('/api/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-App-Lang': isEn() ? 'en' : 'bn' },
-      body: JSON.stringify({ text: fullText, voiceName: 'Kore' })
+      body: JSON.stringify({ text: fullText, voiceName: 'Kore' }),
+      signal: ac ? ac.signal : undefined
     });
+    if (myGen !== aiGuideSpeakGen) return;
     const data = await res.json().catch(() => ({}));
+    if (myGen !== aiGuideSpeakGen) return;
     if (res.ok && data.audioBase64) {
-      aiGuideAudio = new Audio(`data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`);
-      await aiGuideAudio.play();
+      const audio = new Audio(`data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`);
+      aiGuideAudio = audio;
+      aiGuideSpeakAbort = null;
+      audio.onended = () => { if (myGen === aiGuideSpeakGen) stopAiGuideSpeech(); };
+      audio.onerror = () => { if (myGen === aiGuideSpeakGen) stopAiGuideSpeech(); };
+      await audio.play();
       return;
     }
-  } catch {}
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    if (myGen !== aiGuideSpeakGen) return;
+  }
+  aiGuideSpeakAbort = null;
+  if (myGen !== aiGuideSpeakGen) return;
   if (window.speechSynthesis && typeof SpeechSynthesisUtterance !== 'undefined') {
     const u = new SpeechSynthesisUtterance(fullText);
     u.lang = isEn() ? 'en-US' : 'bn-BD';
+    u.onend = () => { if (myGen === aiGuideSpeakGen) stopAiGuideSpeech(); };
+    u.onerror = () => { if (myGen === aiGuideSpeakGen) stopAiGuideSpeech(); };
     window.speechSynthesis.speak(u);
   } else {
+    stopAiGuideSpeech();
     toast(L('এই ব্রাউজারে অডিও সাপোর্ট নেই', 'Audio playback unavailable'), 'warn');
   }
 };
@@ -22210,7 +22261,8 @@ function renderAiGuideMessages() {
           const isAct = loc.targetType === 'action';
           return `<button type="button" class="ai-loc-btn ${isAct ? 'act' : ''}" onclick="navigateFromAiGuide('${esc(loc.targetType || 'tab').replace(/'/g, "\\'")}','${esc(loc.targetId || 'dash').replace(/'/g, "\\'")}','${esc(loc.arg || '').replace(/'/g, "\\'")}')">${isAct ? '⚡' : '📍'} ${esc(loc.label || loc.targetId)} →</button>`;
         }).join('') : '';
-    const footerHtml = `<div class="ai-guide-locs">${prefillBtnHtml}${retryBtnHtml}${locsHtml}<button type="button" class="ai-speak-btn" onclick="copyAiGuideAnswer(${idx})" title="${L('উত্তর কপি করুন', 'Copy answer')}">📋 ${L('কপি', 'Copy')}</button><button type="button" class="ai-speak-btn" onclick="speakAiGuideBubble(${idx})" title="${L('উত্তরটি শুনুন', 'Read aloud')}">🔊 ${L('শুনুন', 'Listen')}</button></div>`;
+    const isSpeaking = idx === aiGuideSpeakIdx;
+    const footerHtml = `<div class="ai-guide-locs">${prefillBtnHtml}${retryBtnHtml}${locsHtml}<button type="button" class="ai-speak-btn" onclick="copyAiGuideAnswer(${idx})" title="${L('উত্তর কপি করুন', 'Copy answer')}">📋 ${L('কপি', 'Copy')}</button><button type="button" class="ai-speak-btn" data-speak-idx="${idx}" onclick="speakAiGuideBubble(${idx})" style="${isSpeaking ? 'background:#dc2626;color:#fff;border-color:#dc2626' : ''}" title="${isSpeaking ? L('অডিও বন্ধ করুন', 'Stop audio') : L('উত্তরটি শুনুন', 'Read aloud')}">${isSpeaking ? `⏹ ${L('বন্ধ করুন', 'Stop')}` : `🔊 ${L('শুনুন', 'Listen')}`}</button></div>`;
     return `<div class="ai-guide-bubble bot">${badgeHtml}${formatAiMarkdown(m.text)}${stepsHtml}${copyHtml}${srcHtml}${footerHtml}</div>`;
   }).join('');
   host.scrollTop = host.scrollHeight;
@@ -22226,6 +22278,7 @@ window.openAiGuideModal = () => {
 };
 
 window.clearAiGuideChat = () => {
+  stopAiGuideSpeech();
   aiGuideHistory = [];
   clearAiGuideImage();
   saveAiGuideHistory();
