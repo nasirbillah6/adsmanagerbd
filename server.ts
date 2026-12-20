@@ -1052,6 +1052,7 @@ const cloudSyncState = {
   pending: false,
   dirty: false,
   warnedMissingKey: false,
+  hydrateCompleted: false,
 };
 let saveCloudBackupTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -1166,7 +1167,10 @@ async function pushStoresToFirebaseCloud(forceDiskFlush = false): Promise<{ ok: 
     return { ok: false, skipped: true, reason: "Missing encryption secret" };
   }
   cloudSyncState.encrypted = true;
-  const storeIsEffectivelyEmpty = workspaceStore.accounts.length === 0 && !workspaceStore.adminPassHash && Object.keys(workspaceStore.workspaces || {}).length === 0;
+  const storeIsEffectivelyEmpty = workspaceStore.accounts.length === 0 && !workspaceStore.adminPassHash && Object.keys(workspaceStore.workspaces || {}).length === 0 && !workspaceStore.adminProfile?.agencyName && !workspaceStore.adminProfile?.agencyLogoUrl;
+  if (!forceDiskFlush && !cloudSyncState.hydrateCompleted) {
+    return { ok: false, skipped: true, reason: "Waiting for initial cloud hydrate" };
+  }
   if (!forceDiskFlush && cloudSyncState.unsafeToOverwrite && storeIsEffectivelyEmpty) {
     return { ok: false, skipped: true, reason: `Blocked empty overwrite (${cloudSyncState.lastError || "cloud hydrate incomplete"})` };
   }
@@ -1191,7 +1195,7 @@ async function pushStoresToFirebaseCloud(forceDiskFlush = false): Promise<{ ok: 
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(envelope),
-      signal: AbortSignal.timeout(6500),
+      signal: AbortSignal.timeout(15000),
     });
     if (!resp.ok) {
       cloudSyncState.lastError = `HTTP ${resp.status}`;
@@ -1222,6 +1226,7 @@ function scheduleCloudStoreBackup() {
   }
   cloudSyncState.enabled = true;
   cloudSyncState.encrypted = Boolean(getCloudBackupPassphrase());
+  if (!cloudSyncState.hydrateCompleted) return;
   if (saveCloudBackupTimer) clearTimeout(saveCloudBackupTimer);
   saveCloudBackupTimer = setTimeout(() => {
     saveCloudBackupTimer = null;
@@ -1281,12 +1286,12 @@ function syncBuildHashUpdateStatus(persistOnChange = true) {
     workspaceStore.lastDeployedBuildHash = initialBuildHash;
   }
 }
-syncBuildHashUpdateStatus(true);
 
 async function hydrateStoresFromFirebaseCloud(): Promise<void> {
   const endpoint = getValidatedFirebaseStoreEndpoint();
   if (!endpoint) {
     cloudSyncState.enabled = false;
+    cloudSyncState.hydrateCompleted = true;
     return;
   }
   cloudSyncState.enabled = true;
@@ -1330,10 +1335,18 @@ async function hydrateStoresFromFirebaseCloud(): Promise<void> {
     const remoteWs = decoded.workspaceStore;
     const remoteCm = decoded.communityStore;
     const remoteHasData = Boolean(
-      (remoteWs && (remoteWs.adminPassHash || (Array.isArray(remoteWs.accounts) && remoteWs.accounts.length > 0) || Object.keys(remoteWs.workspaces || {}).length > 0)) ||
+      (remoteWs && (
+        remoteWs.adminPassHash ||
+        (Array.isArray(remoteWs.accounts) && remoteWs.accounts.length > 0) ||
+        Object.keys(remoteWs.workspaces || {}).length > 0 ||
+        Boolean(remoteWs.adminProfile && (remoteWs.adminProfile.agencyName || remoteWs.adminProfile.agencyLogoUrl))
+      )) ||
       (remoteCm && ((Array.isArray(remoteCm.posts) && remoteCm.posts.length > 0) || (Array.isArray(remoteCm.chat) && remoteCm.chat.length > 0)))
     );
-    const localDiskEmpty = !hadWorkspaceFileOnBoot || (!workspaceStore.adminPassHash && workspaceStore.accounts.length === 0);
+    const localHasWorkspaces = Object.keys(workspaceStore.workspaces || {}).length > 0;
+    const localHasAgency = Boolean(workspaceStore.adminProfile?.agencyName || workspaceStore.adminProfile?.agencyLogoUrl);
+    const localHasRealData = workspaceStore.accounts.length > 0 || localHasWorkspaces || localHasAgency;
+    const localDiskEmpty = !hadWorkspaceFileOnBoot || (!workspaceStore.adminPassHash && !localHasRealData) || !localHasRealData;
 
     if (remoteHasData && (localDiskEmpty || remoteTs > localStoreUpdatedAt)) {
       if (remoteWs && typeof remoteWs === "object") {
@@ -1352,12 +1365,12 @@ async function hydrateStoresFromFirebaseCloud(): Promise<void> {
       cloudSyncState.lastSyncAt = remoteTs || Date.now();
       cloudSyncState.lastError = "";
       cloudSyncState.unsafeToOverwrite = false;
-      console.log(`[CloudStore] Restored server stores from encrypted Firebase backup (${workspaceStore.accounts.length} accounts).`);
+      console.log(`[CloudStore] Restored server stores from encrypted Firebase backup (${workspaceStore.accounts.length} accounts, ${Object.keys(workspaceStore.workspaces || {}).length} workspaces).`);
     } else {
       cloudSyncState.lastSyncAt = Math.max(cloudSyncState.lastSyncAt, remoteTs);
       cloudSyncState.lastError = "";
       cloudSyncState.unsafeToOverwrite = false;
-      if (localStoreUpdatedAt > remoteTs && candidates.length > 0) {
+      if (localHasRealData && localStoreUpdatedAt > remoteTs && candidates.length > 0) {
         scheduleCloudStoreBackup();
       }
     }
@@ -1365,6 +1378,8 @@ async function hydrateStoresFromFirebaseCloud(): Promise<void> {
     cloudSyncState.lastError = err instanceof Error && err.name === "TimeoutError" ? "Timeout" : "Network error";
     cloudSyncState.unsafeToOverwrite = true;
     console.warn(`[CloudStore] Firebase RTDB hydrate error (${cloudSyncState.lastError}).`);
+  } finally {
+    cloudSyncState.hydrateCompleted = true;
   }
 }
 
@@ -2948,6 +2963,7 @@ function getAiBetaClient(): GoogleGenAI | null {
 
 async function startServer() {
   await hydrateStoresFromFirebaseCloud();
+  syncBuildHashUpdateStatus(true);
 
   const app = express();
   app.set("trust proxy", 1);
@@ -2968,6 +2984,7 @@ async function startServer() {
       cloudPersistenceEnabled: Boolean(getValidatedFirebaseStoreEndpoint()),
       cloudEncrypted: Boolean(getCloudBackupPassphrase()),
       cloudLastSyncAt: cloudSyncState.lastSyncAt || 0,
+      cloudLastError: cloudSyncState.lastError || "",
       emailVerifyConfigured: isEmailVerificationConfigured(),
       smsVerifyConfigured: isSmsVerificationConfigured(),
       version: cachedPkgVersion,
