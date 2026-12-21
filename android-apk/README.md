@@ -1,23 +1,29 @@
-# Ads হিসাব ম্যানেজার Pro — Android APK গাইড
+# Ads হিসাব ম্যানেজার Pro — Android APK ও Play Store গাইড
 
 এই প্রজেক্টটি সরাসরি **`https://adsmanagerbd.onrender.com/`** লোড করে হুবহু (100% same to same) Android APK হিসেবে চালানোর জন্য প্রস্তুত করা হয়েছে। Render-এ সাইট আপডেট হলে APK-ও অটোমেটিক আপডেট হবে।
 
-## APK বানানোর ৩টি সবচেয়ে সহজ উপায়
+## ১. Render স্লিপ বন্ধ রাখা (Auto Keep-Alive)
+- **`.github/workflows/keep-alive.yml`** যুক্ত করা হয়েছে — এটি প্রতি ১০ মিনিটে `https://adsmanagerbd.onrender.com/api/health` পিং করে সার্ভার জাগিয়ে রাখতে সাহায্য করবে (কোনো এক্সটার্নাল অ্যাকাউন্ট লাগবে না)।
+- আরও নির্ভরযোগ্য ৫ মিনিট ইন্টারভালের জন্য ফ্রি **[UptimeRobot](https://uptimerobot.com/)**-এ একটি HTTP(s) মনিটর (`https://adsmanagerbd.onrender.com/api/health`, Interval: 5 min) যোগ করতে পারেন।
 
-### ১. GitHub Actions দিয়ে ফ্রি Auto-APK (কোনো সফটওয়্যার লাগবে না)
-1. এই পুরো কোড আপনার GitHub রিপোজিটরিতে push করুন।
-2. GitHub-এ **Actions** ট্যাবে যান → **Build Android APK** সিলেক্ট করুন → **Run workflow** ক্লিক করুন (প্রথম push-এই অটোমেটিক রান হবে)।
-3. বিল্ড শেষ হলে **Artifacts** সেকশন থেকে **`Ads-Hisab-Manager-Pro-APK`** জিপ ডাউনলোড করে ভেতরের **`Ads-Hisab-Manager-Pro.apk`** ফোনে ইনস্টল করুন।
+## ২. ফোনে ব্যবহারের জন্য APK ডাউনলোড (কোনো Keystore ছাড়াই)
+1. কোড **GitHub**-এ Push করুন।
+2. **Actions → Build Android APK** রান শেষ হলে **Artifacts** থেকে **`Ads-Hisab-Manager-Pro-APK`** ডাউনলোড করে আনজিপ করুন।
+3. ভেতরের **`Ads-Hisab-Manager-Pro.apk`** ফোনে ইনস্টল করুন।
 
-### ২. PWABuilder দিয়ে ২ মিনিটে Play Store-রেডি APK / AAB
-এই প্রজেক্টের `public/manifest.json` এবং PNG আইকনগুলো (`192x192`, `512x512`, `maskable 512x512`) এখন সম্পূর্ণ APK-রেডি করা আছে।
-1. আপডেটটি Render (`adsmanagerbd.onrender.com`)-এ ডিপ্লয় করুন।
-2. [pwabuilder.com](https://www.pwabuilder.com/)-এ গিয়ে `https://adsmanagerbd.onrender.com` লিখুন।
-3. **Package for stores → Android → Generate Package** ক্লিক করে Signed `.apk` ও `.aab` ডাউনলোড করুন।
-
-### ৩. Android Studio / লোকাল Gradle দিয়ে বিল্ড
-```bash
-cd android-apk
-gradle assembleDebug
-```
-আউটপুট ফাইল: `android-apk/app/build/outputs/apk/debug/app-debug.apk`
+## ৩. Signed Release APK ও Google Play Store `.aab` বানানো
+1. নিজের কম্পিউটারে (Java থাকলে) একবার একটি স্থায়ী **Release Keystore** তৈরি করুন (ফাইলটি ও পাসওয়ার্ড নিরাপদ জায়গায় ব্যাকআপ রাখুন — ভবিষ্যতে প্রতিটি Play Store আপডেটে এটিই লাগবে):
+   ```bash
+   keytool -genkey -v -keystore release-keystore.jks -alias adsmanager -keyalg RSA -keysize 2048 -validity 10000
+   ```
+2. ফাইলটি Base64-এ কনভার্ট করুন:
+   - **Windows PowerShell:** `[Convert]::ToBase64String([IO.File]::ReadAllBytes("release-keystore.jks")) | Set-Clipboard`
+   - **Mac / Linux:** `base64 -w 0 release-keystore.jks` *(Mac-এ `-w 0` ছাড়া)*
+3. GitHub রিপোজিটরিতে **Settings → Secrets and variables → Actions → New repository secret** থেকে নিচের ৪টি Secret যোগ করুন:
+   - `KEYSTORE_BASE64` — Base64 টেক্সটটি
+   - `KEYSTORE_PASSWORD` — Keystore পাসওয়ার্ড
+   - `KEY_ALIAS` — `adsmanager`
+   - `KEY_PASSWORD` — Key পাসওয়ার্ড
+4. এরপর **Actions → Build Android APK → Run workflow** চাপলেই অটোমেটিক তৈরি হবে:
+   - **`Ads-Hisab-Manager-Pro-Release-APK`** (সবার ফোনে সরাসরি ইনস্টলের জন্য Signed APK)
+   - **`Ads-Hisab-Manager-Pro-PlayStore-AAB`** (Google Play Console-এ আপলোডের জন্য `.aab`)

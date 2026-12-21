@@ -58,16 +58,68 @@ jobs:
         with:
           gradle-version: "8.7"
 
+      - name: Check release signing secrets
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            KS_PATH="$GITHUB_WORKSPACE/android-apk/release-keystore.jks"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KS_PATH"
+            echo "KEYSTORE_FILE=$KS_PATH" >> "$GITHUB_ENV"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Release signing enabled — will build Signed APK & Play Store AAB."
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "No release keystore secrets found — building installable Debug APK."
+          fi
+
       - name: Build Debug APK
+        if: steps.signing.outputs.enabled != 'true'
         working-directory: android-apk
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: |
+          gradle assembleDebug --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/Ads-Hisab-Manager-Pro.apk"
 
-      - name: Rename APK
-        run: cp android-apk/app/build/outputs/apk/debug/app-debug.apk Ads-Hisab-Manager-Pro.apk
-
-      - name: Upload downloadable APK
+      - name: Upload Debug APK
+        if: steps.signing.outputs.enabled != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: Ads-Hisab-Manager-Pro-APK
           path: Ads-Hisab-Manager-Pro.apk
+          retention-days: 30
+
+      - name: Build Signed Release APK & Play Store AAB
+        if: steps.signing.outputs.enabled == 'true'
+        working-directory: android-apk
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease bundleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Ads-Hisab-Manager-Pro-release.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "$GITHUB_WORKSPACE/Ads-Hisab-Manager-Pro-playstore.aab"
+
+      - name: Cleanup temporary keystore file
+        if: always() && steps.signing.outputs.enabled == 'true'
+        run: rm -f "$GITHUB_WORKSPACE/android-apk/release-keystore.jks"
+
+      - name: Upload Signed Release APK
+        if: steps.signing.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ads-Hisab-Manager-Pro-Release-APK
+          path: Ads-Hisab-Manager-Pro-release.apk
+          retention-days: 30
+
+      - name: Upload Play Store AAB
+        if: steps.signing.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ads-Hisab-Manager-Pro-PlayStore-AAB
+          path: Ads-Hisab-Manager-Pro-playstore.aab
           retention-days: 30

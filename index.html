@@ -57,6 +57,21 @@
   </div>
 </div>
 
+<!-- MODAL: CLIENT PORTAL RECEIPT & STATEMENT -->
+<div class="modal-overlay" id="portalReceiptModal" style="z-index:2600">
+  <div class="modal-box" style="width:min(760px,100%);max-height:90vh;overflow-y:auto">
+    <div class="noprint" style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap">
+      <h3 id="portalReceiptTitle" style="margin:0">🧾 পেমেন্ট রিসিপ্ট</h3>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" id="portalReceiptPngBtn" class="sm" style="margin:0;background:#059669" onclick="downloadPortalReceiptPng()">🖼️ PNG ডাউনলোড</button>
+        <button type="button" class="secondary sm" style="margin:0" onclick="printPortalReceipt()">🖨️ প্রিন্ট / PDF</button>
+        <button type="button" class="secondary sm" style="margin:0" onclick="closeModal('portalReceiptModal')">✕ বন্ধ</button>
+      </div>
+    </div>
+    <div id="portalReceiptBody"></div>
+  </div>
+</div>
+
 <!-- AUTH OVERLAY -->
 <div id="authOverlay">
   <div id="authCard">
@@ -695,6 +710,7 @@
         <div class="field"><label>প্যাকেজের নাম (ঐচ্ছিক)</label><input id="editCustPkgName" placeholder="যেমন: Monthly $200 Package"></div>
         <div class="field"><label>প্যাকেজ রিনিউয়াল তারিখ</label><input id="editCustPkgEnd" type="date"></div>
         <div class="field"><label>রেফার করেছে (ঐচ্ছিক)</label><select id="editCustReferredBy"><option value="">কেউ না / সরাসরি</option></select></div>
+        <div class="field"><label>দায়িত্বপ্রাপ্ত স্টাফ</label><select id="editCustAssignedStaff"><option value="">নির্বাচন করুন (ঐচ্ছিক)</option></select></div>
         <div class="field" style="grid-column:1 / -1"><label>নোট</label><input id="editCustNote"></div>
       </div>
       <div class="field"><label>অনবোর্ডিং চেকলিস্ট:</label>
@@ -719,7 +735,11 @@
       <div class="field"><label>প্ল্যাটফর্ম</label><select id="editPagePlatform"><option value="Meta">Meta / Facebook</option><option value="Google">Google Ads</option><option value="YouTube">YouTube Ads</option><option value="TikTok">TikTok Ads</option></select></div>
       <div class="field"><label>পেজ / চ্যানেল / ওয়েবসাইট নাম *</label><input id="editPageName" required></div>
       <div class="field"><label>লিংক / URL</label><input id="editPageLink" type="url"></div>
-      <div class="field"><label>Ad Account ID</label><input id="editPageAdId"></div>
+      <div class="field">
+        <label>Ad Account ID</label>
+        <select id="editPageAdAccountPick" style="margin-bottom:6px"><option value="">— নিজের সেভ করা অ্যাড অ্যাকাউন্ট থেকে বাছুন (ঐচ্ছিক) —</option></select>
+        <input id="editPageAdId" placeholder="অথবা কাস্টমারের দেওয়া ID লিখুন">
+      </div>
       <div class="field"><label>Pixel / Tag ID</label><input id="editPagePixelId"></div>
       <button type="submit">আপডেট করুন</button>
     </form>
@@ -1679,15 +1699,18 @@
     </div>
 
     <div class="grid" style="margin-top:8px;padding-top:10px;border-top:1px solid var(--line)">
-      <div class="field"><label>ইমপোর্ট কাস্টমার *</label><select id="metaSyncCustomer"></select></div>
+      <div class="field"><label>ডিফল্ট কাস্টমার (ম্যাচ না হলে)</label><select id="metaSyncCustomer"></select></div>
       <div class="field"><label>ক্লায়েন্ট বিল রেট (৳/$)</label><input id="metaSyncRate" type="number" step=".01" value="125"></div>
       <div class="field"><label>ইমপোর্ট স্ট্যাটাস</label><select id="metaImportStatus"><option value="running">চলমান (Running)</option><option value="completed">সম্পন্ন (Completed)</option></select></div>
     </div>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
       <small id="adSyncSelectionHint" class="muted">সারি নির্বাচন করে এক ক্লিকে কাজের হিসাবে যুক্ত করুন</small>
-      <button type="button" class="sm" id="metaImportAllBtn" style="display:none;background:#059669" onclick="importMetaRowsToWorks()">📥 নির্বাচিত ক্যাম্পেইন কাজে যোগ করুন</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <button type="button" class="secondary sm" id="metaApplyDefCustBtn" style="display:none;margin:0" onclick="applyDefaultCustToAdSyncRows()">↑ সব সারিতে ডিফল্ট কাস্টমার</button>
+        <button type="button" class="sm" id="metaImportAllBtn" style="display:none;background:#059669;margin:0" onclick="importMetaRowsToWorks()">📥 নির্বাচিত ক্যাম্পেইন কাজে যোগ করুন</button>
+      </div>
     </div>
-    <div class="tablewrap" style="max-height:280px"><table><thead><tr><th style="width:30px"><input type="checkbox" id="adSyncSelectAll" checked onchange="toggleAllAdSyncRows(this.checked)"></th><th>ক্যাম্পেইন</th><th>Spend ($)</th><th>Impr.</th><th>Clicks</th><th>Results</th><th>ROAS</th></tr></thead><tbody id="metaSyncRows"><tr><td colspan="7" class="muted">ডেটা আনতে উপরের যেকোনো ট্যাব ব্যবহার করুন</td></tr></tbody></table></div>
+    <div class="tablewrap" style="max-height:300px"><table><thead><tr><th style="width:30px"><input type="checkbox" id="adSyncSelectAll" checked onchange="toggleAllAdSyncRows(this.checked)"></th><th>ক্যাম্পেইন</th><th>কাস্টমার (অটো-ম্যাচ)</th><th>Spend ($)</th><th>Impr.</th><th>Clicks</th><th>Results</th><th>ROAS</th></tr></thead><tbody id="metaSyncRows"><tr><td colspan="8" class="muted">ডেটা আনতে উপরের যেকোনো ট্যাব ব্যবহার করুন</td></tr></tbody></table></div>
   </div>
 </div>
 
@@ -1742,21 +1765,44 @@
 
 <!-- MODAL: TENANT CLIENT PORTAL INBOX -->
 <div class="modal-overlay" id="portalInboxModal">
-  <div class="modal-box" style="width:min(880px,100%);max-height:88vh;overflow-y:auto">
+  <div class="modal-box" style="width:min(940px,100%);max-height:90vh;overflow-y:auto">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap">
       <div>
-        <h3 style="margin:0">🌐 ক্লায়েন্ট পোর্টাল পেমেন্ট ক্লেইম ও অর্ডার ইনবক্স</h3>
-        <small class="muted">আপনার শেয়ার করা ক্লায়েন্ট পোর্টাল লিংক থেকে আসা TrxID পেমেন্ট ও ক্যাম্পেইন অর্ডার এখান থেকে ১ ক্লিকে অনুমোদন করুন</small>
+        <h3 style="margin:0">🌐 ক্লায়েন্ট পোর্টাল ইনবক্স (পেমেন্ট · অর্ডার · অ্যাপ্রুভাল · মেসেজ)</h3>
+        <small class="muted">পেমেন্ট অনুমোদন, অর্ডার স্ট্যাটাস আপডেট, ক্যাম্পেইন অ্যাপ্রুভাল ও ক্লায়েন্টের সাথে সরাসরি মেসেজ</small>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <button type="button" class="secondary sm" style="margin:0" onclick="loadPortalOrders(true)">🔄 রিফ্রেশ</button>
         <button type="button" class="secondary sm" style="margin:0" onclick="closeModal('portalInboxModal')">✕ বন্ধ</button>
       </div>
     </div>
+    <div id="portalApprovedReceiptBar" style="display:none;margin-bottom:14px;padding:12px 14px;border-radius:12px;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.35)"></div>
     <h4 style="margin:0 0 8px">💳 পেমেন্ট ক্লেইম ও TrxID যাচাই</h4>
     <div class="tablewrap" style="margin-bottom:16px"><table><thead><tr><th>সময়</th><th>ক্লায়েন্ট</th><th>পরিমাণ ও মাধ্যম</th><th>TrxID ও নোট</th><th>অ্যাকশন</th></tr></thead><tbody id="portalModalPaymentRows"></tbody></table></div>
-    <h4 style="margin:0 0 8px">🛒 নতুন অর্ডার / রিনিউ / বাজেট রিকোয়েস্ট</h4>
-    <div class="tablewrap" style="margin-bottom:4px"><table><thead><tr><th>সময়</th><th>ক্লায়েন্ট</th><th>ক্যাম্পেইন ও বাজেট</th><th>নোট</th><th>অ্যাকশন</th></tr></thead><tbody id="portalModalOrderRows"></tbody></table></div>
+    <h4 style="margin:0 0 8px">🛒 নতুন অর্ডার / রিনিউ / স্ট্যাটাস আপডেট</h4>
+    <div class="tablewrap" style="margin-bottom:16px"><table><thead><tr><th>সময়</th><th>ক্লায়েন্ট</th><th>ক্যাম্পেইন ও বাজেট</th><th>নোট ও স্ট্যাটাস</th><th>অ্যাকশন</th></tr></thead><tbody id="portalModalOrderRows"></tbody></table></div>
+    <h4 style="margin:0 0 8px">✅ ক্যাম্পেইন অ্যাপ্রুভাল ও সংশোধন রিকোয়েস্ট</h4>
+    <div class="tablewrap" style="margin-bottom:16px"><table><thead><tr><th>সময়</th><th>ক্লায়েন্ট</th><th>ক্যাম্পেইন</th><th>সিদ্ধান্ত ও মতামত</th><th>অ্যাকশন</th></tr></thead><tbody id="portalModalApprovalRows"></tbody></table></div>
+    <h4 style="margin:0 0 8px">💬 ক্লায়েন্ট কুইক মেসেজ থ্রেড</h4>
+    <div id="portalModalMsgList" style="display:flex;flex-direction:column;gap:10px;max-height:320px;overflow-y:auto;padding:2px"></div>
+  </div>
+</div>
+
+<!-- MODAL: TODAY DUE REMINDER LIST -->
+<div class="modal-overlay" id="dueReminderListModal">
+  <div class="modal-box" style="width:min(860px,100%);max-height:88vh;overflow-y:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap">
+      <div>
+        <h3 style="margin:0">📋 আজকের বকেয়া রিমাইন্ডার লিস্ট</h3>
+        <small class="muted">প্রতিশ্রুতি তারিখ, ওভারডিউ দিন ও সর্বোচ্চ বকেয়া অনুযায়ী সাজানো — ১ ক্লিকে WhatsApp রিমাইন্ডার পাঠান</small>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="sm" style="margin:0;background:#059669" onclick="copyAllDueRemindersText()">📋 সব কপি করুন</button>
+        <button type="button" class="secondary sm" style="margin:0" onclick="closeModal('dueReminderListModal')">✕ বন্ধ</button>
+      </div>
+    </div>
+    <div id="dueReminderSummaryStrip" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"></div>
+    <div class="tablewrap" style="margin:0"><table><thead><tr><th>কাস্টমার ও অগ্রাধিকার</th><th>ফোন</th><th>বকেয়া</th><th>প্রতিশ্রুতি / শেষ রিমাইন্ডার</th><th>অ্যাকশন</th></tr></thead><tbody id="dueReminderListBody"></tbody></table></div>
   </div>
 </div>
 
@@ -2203,13 +2249,14 @@
         <button type="button" class="nav-folder-head" onclick="toggleNavFolder('client')">
           <span class="hub-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
           <span id="nfClientLbl">ক্লায়েন্ট ও সেলস</span>
-          <span class="hub-count">4</span>
+          <span class="hub-count">5</span>
           <span class="nav-folder-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
         </button>
         <div class="nav-folder-body">
           <button data-tab="quotations" id="navQuotes">📝 কোটেশন / প্রোপোজাল</button>
           <button data-tab="customers" id="navCust">👥 কাস্টমার ও CRM</button>
           <button data-tab="works" id="navWorksSales">⚡ কাজের হিসাব</button>
+          <button data-tab="payments" id="navPay">💰 পেমেন্ট ও মোবাইল ওয়ালেট</button>
           <button data-tab="dues" id="navDue">📑 বকেয়া ও ১-ক্লিক WhatsApp</button>
         </div>
       </div>
@@ -2218,14 +2265,13 @@
         <button type="button" class="nav-folder-head" onclick="toggleNavFolder('finance')">
           <span class="hub-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg></span>
           <span id="nfFinanceLbl">কার্ড ও ফাইন্যান্স</span>
-          <span class="hub-count">5</span>
+          <span class="hub-count">4</span>
           <span class="nav-folder-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
         </button>
         <div class="nav-folder-body">
           <button data-tab="cards" id="navCards" class="staff-hide">💳 ডলার ও কার্ড হিসাব</button>
           <button data-tab="trading" id="navTrading" class="staff-hide">💱 ডলার ট্রেডিং (Buy/Sell)</button>
           <button data-tab="rates" id="navRates">📈 দৈনিক ডলার রেট</button>
-          <button data-tab="payments" id="navPay">💰 পেমেন্ট ও মোবাইল ওয়ালেট</button>
           <button data-tab="expenses" id="navExp">💸 অফিস ও অন্যান্য খরচ</button>
         </div>
       </div>
@@ -2536,6 +2582,7 @@
           <div class="field"><label>প্যাকেজের নাম (ঐচ্ছিক)</label><input id="custPkgName" placeholder="যেমন: Monthly $200 Package"></div>
           <div class="field"><label>প্যাকেজ রিনিউয়াল তারিখ</label><input id="custPkgEnd" type="date"></div>
           <div class="field"><label>রেফার করেছে (ঐচ্ছিক)</label><select id="custReferredBy"><option value="">কেউ না / সরাসরি</option></select></div>
+          <div class="field"><label>দায়িত্বপ্রাপ্ত স্টাফ</label><select id="custAssignedStaff"><option value="">নির্বাচন করুন (ঐচ্ছিক)</option></select></div>
           <div class="field"><label>নোট / রিমার্কস</label><input id="custNote" placeholder="প্রয়োজনীয় তথ্য"></div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="submit">+ কাস্টমার যুক্ত করুন</button><button type="button" class="secondary perm-edit" onclick="generateRetainerBills()">📅 রিটেইনার বিল জেনারেট</button><button type="button" class="secondary" onclick="openStatementModal()">📄 ক্লায়েন্ট মান্থলি স্টেটমেন্ট</button><button type="button" class="secondary" onclick="openAgreementModal()">📜 সার্ভিস এগ্রিমেন্ট</button><button type="button" class="secondary" onclick="openUtmStudioModal()">🔗 UTM ও QR স্টুডিও</button></div>
@@ -2547,7 +2594,11 @@
           <div class="field"><label>প্ল্যাটফর্ম *</label><select id="pagePlatform"><option value="Meta">📘 Meta / Facebook</option><option value="Google">🔍 Google Ads</option><option value="YouTube">▶️ YouTube Ads</option><option value="TikTok">🎵 TikTok Ads</option></select></div>
           <div class="field"><label>পেজ / চ্যানেল / ওয়েবসাইট নাম *</label><input id="pageName" required placeholder="পেজ, চ্যানেল বা সাইটের নাম"></div>
           <div class="field"><label>লিংক / URL</label><input id="pageLink" type="url" placeholder="https://..."></div>
-          <div class="field"><label>Ad Account ID</label><input id="pageAdId" placeholder="act_... / 123-456-7890 / TT-..."></div>
+          <div class="field">
+            <label>Ad Account ID</label>
+            <select id="pageAdAccountPick" style="margin-bottom:6px"><option value="">— নিজের সেভ করা অ্যাড অ্যাকাউন্ট থেকে বাছুন (ঐচ্ছিক) —</option></select>
+            <input id="pageAdId" placeholder="act_... / 123-456-7890 / কাস্টমারের ID">
+          </div>
           <div class="field"><label>Pixel / Tag ID</label><input id="pagePixelId" placeholder="Meta Pixel / G- / AW- / TikTok ID"></div>
         </div>
         <button type="submit">+ পেজ / চ্যানেল যুক্ত করুন</button>
@@ -3166,6 +3217,7 @@
         <h2 style="margin:0">📑 বকেয়া, লো-অ্যাডভান্স ও WhatsApp রিমাইন্ডার</h2>
         <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
           <select id="dueOverdueBatchDays" style="width:auto;min-width:118px;margin:0"><option value="7">⏰ ৭+ দিন ওভারডিউ</option><option value="14">⏰ ১৪+ দিন ওভারডিউ</option><option value="30">🔴 ৩০+ দিন ওভারডিউ</option></select>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openDueReminderListModal()">📋 আজকের রিমাইন্ডার লিস্ট</button>
           <button type="button" class="warn sm" style="margin:0" onclick="sendOverdueBatchReminders()">📲 ওভারডিউ ব্যাচ WhatsApp</button>
           <button type="button" class="sm perm-pay" style="margin:0;background:#059669" onclick="openBulkPaymentModal('due')">⚡ বাল্ক পেমেন্ট এন্ট্রি</button>
         </div>
@@ -3244,6 +3296,16 @@
           </div>
         </div>
         <div id="staffLeaderboardCards" class="closing-grid priv-blur"></div>
+      </div>
+      <div class="card-add-box" id="staffCollectionBox" style="margin-bottom:18px">
+        <div style="display:flex;justify-content:space-between;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+          <div><h3 style="margin:0">💰 মাসিক স্টাফ আদায় (Collection ৳) টার্গেট ও র‍্যাংকিং</h3><small class="muted">কাস্টমারের দায়িত্বপ্রাপ্ত স্টাফ অনুযায়ী মাসিক আদায়, টার্গেট ও প্রগ্রেস র‍্যাংকিং</small></div>
+          <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
+            <div><label style="margin-bottom:2px">মাসিক আদায় টার্গেট (৳)</label><input id="staffCollectionTargetInput" type="number" min="0" step="1000" value="100000" style="width:140px;min-height:34px;padding:4px 8px"></div>
+            <button type="button" class="sm" style="margin:0" onclick="saveStaffCollectionTarget()">✓ সেভ</button>
+          </div>
+        </div>
+        <div id="staffCollectionCards" class="closing-grid"></div>
       </div>
       <h3>👥 স্টাফ / মিডিয়া বায়ার কমিশন ও পেরোল রিপোর্ট</h3><div class="tablewrap" style="margin-bottom:24px"><table><thead><tr><th>স্টাফ</th><th>কাজ</th><th>ডলার ($)</th><th>বিল (৳)</th><th>লাভ (৳)</th><th>গড় ROAS</th><th>টার্গেট ও বোনাস</th><th>কমিশন + বোনাস</th><th>পেইড</th><th>প্রদেয়</th><th>অ্যাকশন</th></tr></thead><tbody id="staffCommRows"></tbody></table></div>
       <h3>🧾 সংরক্ষিত ডে-এন্ড ক্লোজিং ইতিহাস</h3><div class="tablewrap" style="margin-bottom:24px"><table><thead><tr><th>তারিখ</th><th>বিল (৳)</th><th>আদায় (৳)</th><th>মোট খরচ (৳)</th><th>নিট লাভ (৳)</th><th>নোট</th><th>অ্যাকশন</th></tr></thead><tbody id="dayClosingHistoryRows"></tbody></table></div>
@@ -3526,7 +3588,7 @@
                 <div class="field" style="margin:0">
                   <label>সিক্রেট লগইন পাসওয়ার্ড (১ সংখ্যা বা তার বেশি)</label>
                   <div class="password-container">
-                    <input id="secAdminLoginSecretPass" name="ads_sa_login_secret" type="password" autocomplete="new-password" maxlength="64" placeholder="যেমন: 1, 786, বা যেকোনো পাসওয়ার্ড" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')">
+                    <input id="secAdminLoginSecretPass" name="ads_sa_login_secret" type="password" autocomplete="new-password" maxlength="64" placeholder="পাসওয়ার্ড দিন" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')">
                     <button type="button" class="toggle-password" onclick="togglePasswordVisibility('secAdminLoginSecretPass', this)">👁</button>
                   </div>
                 </div>
@@ -3959,7 +4021,7 @@
             </div>
             <div class="grid" style="grid-template-columns:1fr 1fr">
               <div class="field"><label>সুপার অ্যাডমিন সিক্রেট পাসওয়ার্ড / PIN (ডিলিট/রিসেটে চাইবে)</label><div class="password-container"><input id="condMasterPin" type="password" autocomplete="new-password" maxlength="32" placeholder="সিক্রেট পাসওয়ার্ড লিখুন" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('condMasterPin', this)">👁</button></div><small id="condMasterPinStatus" class="muted" style="display:block;margin-top:3px"></small><label class="perm-item" style="margin-top:4px;font-size:11.5px"><input type="checkbox" id="condClearMasterPin"> ডিলিট সিক্রেট মুছুন</label></div>
-              <div class="field"><label>🔐 অ্যাডমিন সিক্রেট লগইন পাসওয়ার্ড (লগইন করার সময় চাইবে)</label><div class="password-container"><input id="condAdminSecretPass" type="password" autocomplete="new-password" maxlength="64" placeholder="লগইন সিক্রেট পাসওয়ার্ড (১+ সংখ্যা, খালি রাখলে বন্ধ)" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('condAdminSecretPass', this)">👁</button></div><small id="condAdminSecretPassStatus" class="muted" style="display:block;margin-top:3px"></small><label class="perm-item" style="margin-top:4px;font-size:11.5px"><input type="checkbox" id="condClearAdminSecretPass"> লগইন সিক্রেট মুছুন</label></div>
+              <div class="field"><label>🔐 অ্যাডমিন সিক্রেট লগইন পাসওয়ার্ড (লগইন করার সময় চাইবে)</label><div class="password-container"><input id="condAdminSecretPass" type="password" autocomplete="new-password" maxlength="64" placeholder="লগইন সিক্রেট পাসওয়ার্ড দিন (খালি রাখলে বন্ধ)" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('condAdminSecretPass', this)">👁</button></div><small id="condAdminSecretPassStatus" class="muted" style="display:block;margin-top:3px"></small><label class="perm-item" style="margin-top:4px;font-size:11.5px"><input type="checkbox" id="condClearAdminSecretPass"> লগইন সিক্রেট মুছুন</label></div>
             </div>
             <div class="perm-grid" style="margin-bottom:14px">
               <label class="perm-item"><input type="checkbox" id="condRequireDeletePin" checked> 🔐 শুধু সুপার অ্যাডমিনের ডিলিট বা রিসেট করার আগে সিক্রেট পাসওয়ার্ড চাইবে (সবার সাথে আলাদা)</label>
@@ -4021,7 +4083,11 @@
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px"><h3 style="margin:0">💳 ক্লায়েন্ট পোর্টাল পেমেন্ট ও TrxID যাচাই</h3><button type="button" class="secondary sm" onclick="loadPortalOrders(true)">🔄 রিফ্রেশ</button></div>
         <div class="tablewrap" style="margin-bottom:20px"><table><thead><tr><th>সময়</th><th>ক্লায়েন্ট</th><th>পরিমাণ ও মাধ্যম</th><th>TrxID ও নোট</th><th>অ্যাকশন</th></tr></thead><tbody id="portalPaymentRows"></tbody></table></div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px"><h3 style="margin:0">🛒 ক্লায়েন্ট পোর্টাল থেকে আসা নতুন অর্ডার / রিনিউ রিকোয়েস্ট</h3></div>
-        <div class="tablewrap" style="margin-bottom:20px"><table><thead><tr><th>সময়</th><th>ক্লায়েন্ট</th><th>ক্যাম্পেইন ও বাজেট</th><th>নোট</th><th>অ্যাকশন</th></tr></thead><tbody id="portalOrderRows"></tbody></table></div>
+        <div class="tablewrap" style="margin-bottom:20px"><table><thead><tr><th>সময়</th><th>ক্লায়েন্ট</th><th>ক্যাম্পেইন ও বাজেট</th><th>নোট ও স্ট্যাটাস</th><th>অ্যাকশন</th></tr></thead><tbody id="portalOrderRows"></tbody></table></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px"><h3 style="margin:0">✅ ক্যাম্পেইন অ্যাপ্রুভাল ও সংশোধন রিকোয়েস্ট</h3></div>
+        <div class="tablewrap" style="margin-bottom:20px"><table><thead><tr><th>সময়</th><th>ক্লায়েন্ট</th><th>ক্যাম্পেইন</th><th>সিদ্ধান্ত ও মতামত</th><th>অ্যাকশন</th></tr></thead><tbody id="portalApprovalRows"></tbody></table></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px"><h3 style="margin:0">💬 ক্লায়েন্ট কুইক মেসেজ থ্রেড</h3></div>
+        <div id="portalMsgList" style="display:flex;flex-direction:column;gap:10px;max-height:280px;overflow-y:auto;margin-bottom:20px"></div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px"><h3 style="margin:0">📩 সাইন-ইন পেজ হেল্প ইনবক্স</h3><button type="button" class="danger sm" onclick="clearAllHelpRequests()">সব মেসেজ মুছুন</button></div>
         <div class="tablewrap"><table><thead><tr><th>সময়</th><th>প্রাপক ও বিষয়</th><th>প্রেরক</th><th>বার্তা</th><th>অবস্থা</th><th>অ্যাকশন</th></tr></thead><tbody id="helpReqRows"></tbody></table></div>
       </div>
@@ -4096,7 +4162,7 @@
       <div id="adminCloudSubPanel" style="display:none">
         <div class="card-add-box">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
-            <div><h3 style="margin:0">🩺 সার্ভার হেলথ ও লাইভ ডায়াগনস্টিক্স</h3><small class="muted">সার্ভার আপটাইম, RAM মেমোরি, ডাটাবেজ ফাইল সাইজ ও লাইভ সেশন অবস্থা</small></div>
+            <div><h3 style="margin:0">🩺 সার্ভার হেলথ ও লাইভ ডায়াগনস্টিক্স</h3><small class="muted">সার্ভার আপটাইম, RAM মেমোরি, ডেটাবেস ফাইল সাইজ ও লাইভ সেশন অবস্থা</small></div>
             <button type="button" class="secondary sm" style="margin:0" onclick="loadServerHealth(true)">🔄 রিফ্রেশ</button>
           </div>
           <div id="saServerHealthGrid" class="sa-health-grid"></div>
@@ -4507,6 +4573,6 @@ document.addEventListener('click', function(e) {
 }, true);
 </script>
 <script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-113';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-113';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-113" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-113';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-118" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-118';document.body.appendChild(_s);}"></script>
 </body>
 </html>

@@ -26,7 +26,7 @@ let activeAccount = null, realSuperAdmin = null, deferredInstallPrompt = null;
 let pendingProfilePicData = '', pendingCoverPicData = '', pendingAgLogoData = '', pendingAgCoverData = '', pendingAgQrData = '';
 let communityPublicProfilesMap = {};
 let pendingWorkProof = '', pendingEditWorkProof = '', pendingChatAttach = null, pendingCreativeThumb = '';
-let portalOrders = [], portalPayments = [], pendingCsvRows = [], trackingPlatform = 'Meta';
+let portalOrders = [], portalPayments = [], portalMessages = [], portalApprovals = [], pendingCsvRows = [], trackingPlatform = 'Meta';
 let refreshOnlineChat = () => {};
 const SA_MODE_STORAGE_KEY = 'sa_workspace_mode_v1';
 let saWorkspaceMode = (() => { try { return localStorage.getItem(SA_MODE_STORAGE_KEY) === 'work' ? 'work' : 'platform'; } catch { return 'platform'; } })();
@@ -668,7 +668,7 @@ function requireMasterPin(label) {
     if (inputLblEl) inputLblEl.textContent = isFirstTimeSetup ? L('নতুন সিক্রেট পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর) *', 'New Secret Password (min 4 chars) *') : L('সিক্রেট পাসওয়ার্ড / PIN *', 'Secret Password / PIN *');
     input.value = '';
     input.type = 'password';
-    input.placeholder = isFirstTimeSetup ? L('যেমন: 7860 বা mySecret26...', 'e.g. 7860 or mySecret26...') : L('সিক্রেট পাসওয়ার্ড লিখুন...', 'Enter secret password...');
+    input.placeholder = isFirstTimeSetup ? L('পাসওয়ার্ড দিন', 'Enter password') : L('সিক্রেট পাসওয়ার্ড লিখুন...', 'Enter secret password...');
     confirmBtn.textContent = isFirstTimeSetup ? L('✓ সেভ করে এগিয়ে যান', '✓ Save & Continue') : L('✓ যাচাই ও এগিয়ে যান', '✓ Verify & Continue');
     if (eyeBtn) eyeBtn.textContent = '👁️';
     if (errBox) { errBox.style.display = 'none'; errBox.textContent = ''; }
@@ -1143,7 +1143,7 @@ const blank = () => ({
   adAccounts: [], cashAdjustments: [], cards: [], expenses: [], expenseBudgets: {}, riskLogs: [], dailyClosings: [], creatives: [], graphicsOrders: [],
   leads: [], contentCalendar: [], staffAttendance: [], brandKits: [], makerRequests: [],
   trash: [], broadcastLogs: [], reminderLogs: {}, reminderDates: {}, activityLogs: [],
-  agency: { name: 'Ads Hisab Manager', tagline: 'Agency OS · Pro v81', phone: '', email: '', address: '', defaultRate: 125, defaultFeePct: 0, monthlyGoal: 100000, monthlyBillGoal: 500000, monthlyUsdGoal: 4000, staffProfitTarget: 50000, staffBonusPct: 5, backupFreqDays: 1, logoUrl: '', coverUrl: '', qrUrl: '', signText: '', termsText: '', payInfo: '', bkash: '', nagad: '', rocket: '', payBankAccounts: [], metaPageName: '', metaToken: '', waBusinessPhone: '', waAutoReplyTpl: '', waApiUrl: '', waApiToken: '', waTemplate: '', bcTemplates: DEFAULT_BC_TEMPLATES() }
+  agency: { name: 'Ads Hisab Manager', tagline: 'Agency OS · Pro v81', phone: '', email: '', address: '', defaultRate: 125, defaultFeePct: 0, monthlyGoal: 100000, monthlyBillGoal: 500000, monthlyUsdGoal: 4000, staffProfitTarget: 50000, staffBonusPct: 5, staffCollectionTarget: 100000, staffCollectionTargets: {}, backupFreqDays: 1, logoUrl: '', coverUrl: '', qrUrl: '', signText: '', termsText: '', payInfo: '', bkash: '', nagad: '', rocket: '', payBankAccounts: [], metaPageName: '', metaToken: '', waBusinessPhone: '', waAutoReplyTpl: '', waApiUrl: '', waApiToken: '', waTemplate: '', bcTemplates: DEFAULT_BC_TEMPLATES() }
 });
 let db = blank();
 const cardWalletKey = c => {
@@ -2178,6 +2178,7 @@ const DYNAMIC_I18N_SKIP_IDS = new Set([
   'dashRunwayGrid','refStatsGrid','referralRows','utmGeneratedUrlBox','taxSummaryMetrics','voucherGalleryGrid','platformBenchGrid','topCampaignWinsRows',
   'saInspKpis','saInspClients','saInspWorks','saInspSubAccRows','saInspLogRows','subInvoiceBody','saTrustedIpChips','saWebhookLogRows','saServerHealthGrid','saSnapshotRows','saAnnouncementRows',
   'dashLowCardAlert','dashRecurringQueueBox','cardsLowAlertBox','recurringWorkRows','recurringDueBadge','userReferralRows','userReferralStats','uRefCodePill','uRefBonusDaysLabel','sec2faRecoveryGrid','sec2faStatusText','sec2faBadge','sec2faManualKey','saReferralRows',
+  'portalModalApprovalRows','portalApprovalRows','portalModalMsgList','portalMsgList','portalApprovedReceiptBar','dueReminderListBody','dueReminderSummaryStrip','staffCollectionCards','portalReceiptBody','portalReceiptTitle',
   'wfKanbanBoard','wfKanbanSummaryBadge','saCohortStats','saCohortUserRows','prepaidTopupMeta','payModalWebhookRows','saSmsVerifyStatus','gadsSyncStatus','adSyncSelectionHint','portalOverdueBanner',
   'subAccRows','subAccAuditRows','agencyAuditStats','saPlatformNav','saOwnerFilterText','agencyTeamScopeText','agencyTeamQuotaBadge','subAccAuditFilter','subAccVisibleTabsGrid','saSingleAgencySelect','platformTrashRows',
   'saPart1Title','saPart1Sub','saPart1Kicker','saPart1Icon','saMobileModeBtn','saSideApprovalsBadge','saSideHelpBadge','saSideModBadge',
@@ -4227,7 +4228,7 @@ const UI_BN_TO_EN = {
   "সোর্স IP": "Source IP",
   "TrxID ও মাধ্যম": "TrxID & Method",
   "🩺 সার্ভার হেলথ ও লাইভ ডায়াগনস্টিক্স": "🩺 Server Health & Live Diagnostics",
-  "সার্ভার আপটাইম, RAM মেমোরি, ডাটাবেজ ফাইল সাইজ ও লাইভ সেশন অবস্থা": "Server uptime, RAM memory, database file size & live session status",
+  "সার্ভার আপটাইম, RAM মেমোরি, ডেটাবেস ফাইল সাইজ ও লাইভ সেশন অবস্থা": "Server uptime, RAM memory, database file size & live session status",
   "📸 সার্ভার রিস্টোর পয়েন্ট (Snapshot & Rollback)": "📸 Server Restore Points (Snapshot & Rollback)",
   "বড় কোনো পরিবর্তনের আগে সার্ভারে নামসহ স্ন্যাপশট সেভ রাখুন এবং প্রয়োজনে ১-ক্লিকে রোলব্যাক করুন (সর্বোচ্চ ১৫টি)": "Save named server snapshots before major changes and roll back in 1 click (up to 15)",
   "🔄 তালিকা": "🔄 Refresh List",
@@ -4330,7 +4331,134 @@ const UI_BN_TO_EN = {
   "🟢 এখন লাইভ অনলাইন: ১ জন": "🟢 Live Online Now: 1",
   "যেকোনো অনলাইন ইউজারকে ক্লিক করে সরাসরি নিয়ন্ত্রণ করুন": "Click any online user to control account, warnings & live session",
   "🌐 সব সেশন ও লগ": "🌐 All Sessions & Logs",
-  "⛔ সবাইকে লগআউট": "⛔ Logout All"
+  "⛔ সবাইকে লগআউট": "⛔ Logout All",
+  "আপনার সেট করা সিক্রেট পাসওয়ার্ড দিন": "Enter your secret password",
+  "যেমন: My Ads Agency Page (ID: 102938485)": "e.g. My Ads Agency Page (ID: 102938485)",
+  "আসসালামু আলাইকুম! আমাদের অ্যাডস সার্ভিসে নক দেওয়ার জন্য ধন্যবাদ। আমাদের প্রতিনিধি শীঘ্রই আপনার সাথে যোগাযোগ করছেন। বিস্তারিত জানতে কল করুন: 017XXXXXXXX": "Hello! Thanks for reaching out to our Ads service. Our team will contact you shortly. Call: 017XXXXXXXX",
+  "৬ সংখ্যার কোড লিখুন": "Enter 6-digit code",
+  "অথবা কাস্টমারের দেওয়া ID লিখুন": "Or enter customer's Ad Account ID",
+  "সিক্রেট পাসওয়ার্ড লিখুন...": "Enter secret password...",
+  "ইউজারের স্ক্রিনে তাৎক্ষণিক সতর্কবার্তা বা নোটিশ লিখুন...": "Write an instant alert or notice for the user's screen...",
+  "act_... / 123-456-7890 / কাস্টমারের ID": "act_... / 123-456-7890 / Customer ID",
+  "$/দিন": "$/day",
+  "যেমন: প্রিমিয়াম লেদার জ্যাকেট, শীতকালীন অফার — দাম ১৫০০ টাকা, ডেলিভারি ফ্রি...": "e.g. Premium leather jacket, winter offer — 1500 BDT, free delivery...",
+  "$100 অথবা ৳12,000": "$100 or ৳12,000",
+  "যেমন: বয়স ১৮-৩৫, ফ্যাশন প্রেমী": "e.g. Age 18-35, fashion lovers",
+  "নতুন সিক্রেট পাসওয়ার্ড লিখুন (খালি রাখলে আগেরটি থাকবে)": "Enter new secret password (leave blank to keep current)",
+  "পাসওয়ার্ড দিন": "Enter password",
+  "সিক্রেট পাসওয়ার্ড লিখুন": "Enter secret password",
+  "লগইন সিক্রেট পাসওয়ার্ড দিন (খালি রাখলে বন্ধ)": "Enter login secret password (blank to disable)",
+  "ঐচ্ছিক নাম/নোট লিখুন (যেমন: নতুন শুরু / মাসিক রিসেট)...": "Optional label/note (e.g. Fresh start / Monthly reset)...",
+  "যেমন: মাসিক হিসাব রিসেট বা নতুন শুরু": "e.g. Monthly reset or fresh start",
+  "🔐 অ্যাডমিন সিক্রেট পাসওয়ার্ড *": "🔐 Admin Secret Password *",
+  "➡️ সরাসরি ইমেইল দিয়ে এগোন": "➡️ Continue directly with Email",
+  "সফটওয়্যারে স্বাগতম": "Welcome to the Software",
+  "⬅ পেছনের ধাপ": "⬅ Previous",
+  "পরবর্তী ধাপ ➡": "Next ➡",
+  "🖼️ ছবি ক্রপ ও সাইজ অ্যাডজাস্ট করুন": "🖼️ Crop & Adjust Image",
+  "📁 নতুন ছবি বাছুন": "📁 Choose New Image",
+  "✂️ ফ্রি (কার্সার)": "✂️ Free (Cursor)",
+  "⬜ ১:১ (প্রোফাইল)": "⬜ 1:1 (Profile)",
+  "🖼️ কভার (ওয়াইড)": "🖼️ Cover (Wide)",
+  "🔍 জুম মাইনাস (-)": "🔍 Zoom Out (-)",
+  "🔍 জুম প্লাস (+)": "🔍 Zoom In (+)",
+  "⛶ পুরো ছবি": "⛶ Full Image",
+  "↺ রিসেট": "↺ Reset",
+  "✅ এই অংশটুকু ক্রপ করে সেভ করুন": "✅ Crop & Save Selection",
+  "🌐 Facebook Page & WhatsApp Business কানেক্ট": "🌐 Connect Facebook Page & WhatsApp Business",
+  "অটো কুইক রিপ্লাই / ওয়েলকাম মেসেজ টেমপ্লেট": "Auto Quick Reply / Welcome Message Template",
+  "🔌 টেস্ট কানেকশন": "🔌 Test Connection",
+  "✅ সেটিংস সেভ করুন": "✅ Save Settings",
+  "📧 Gmail কোড দিয়ে": "📧 Via Gmail Code",
+  "📱 মোবাইল নম্বর দিয়ে": "📱 Via Mobile Number",
+  "রেজিস্টার্ড ইমেইল / Gmail": "Registered Email / Gmail",
+  "📩 Gmail-এ পাঠানো ৬ সংখ্যার কোড *": "📩 6-digit Code sent to Gmail *",
+  "📡 Meta & Google Ads লাইভ ডেটা সিঙ্ক (API + CSV)": "📡 Meta & Google Ads Live Data Sync (API + CSV)",
+  "🌐 ক্লায়েন্ট পোর্টাল পেমেন্ট ক্লেইম ও অর্ডার ইনবক্স": "🌐 Client Portal Payment Claims & Orders Inbox",
+  "🔐 ডিলিট ও রিসেট সিক্রেট পাসওয়ার্ড": "🔐 Delete & Reset Secret Password",
+  "সিক্রেট পাসওয়ার্ড / PIN *": "Secret Password / PIN *",
+  "⚙️ সেটিংস থেকে পরিবর্তন": "⚙️ Change in Settings",
+  "🧹 এজেন্সি রিসেট": "🧹 Agency Reset",
+  "✨ AI অ্যাড কপি ও ROI প্রিডিক্টর": "✨ AI Ad Copy & ROI Predictor",
+  "🏆 সেরা এজেন্সি লিডারবোর্ড (1, 2, 3)": "🏆 Top Agency Leaderboard (1, 2, 3)",
+  "🧭 সফটওয়্যার ট্যুর (Guide)": "🧭 Software Tour (Guide)",
+  "🛡️ স্মার্ট প্রফিট-গার্ড ও এজেন্সি হেলথ রাডার": "🛡️ Smart Profit-Guard & Agency Health Radar",
+  "📋 অ্যাকশন লিস্ট কপি": "📋 Copy Action List",
+  "সংক্ষিপ্ত": "Compact",
+  "সব অ্যালার্ট": "All Alerts",
+  "লস ও লো-মার্জিন": "Loss & Low-Margin",
+  "বকেয়া ও কার্ড ঝুঁকি": "Due & Card Risk",
+  "রিনিউ সুযোগ": "Renewal Opportunities",
+  "📝 কোটেশন থেকে কাস্টমার সিলেক্ট (ঐচ্ছিক — অথবা নিচে নতুন কাস্টমার লিখুন)": "📝 Select Customer from Quotation (Optional — or type new below)",
+  "📡 Meta & Google Ads লাইভ সিঙ্ক": "📡 Meta & Google Ads Live Sync",
+  "✨ AI অ্যাড কপি ও ROI প্রিডিক্টর স্টুডিও": "✨ AI Ad Copy & ROI Predictor Studio",
+  "🧹 রিসেট": "🧹 Reset",
+  "📝 ক্যাম্পেইন ও পণ্যের বিবরণ": "📝 Campaign & Product Details",
+  "পণ্যের নাম ও বিবরণ *": "Product Name & Description *",
+  "টার্গেট বাজেট ($ / ৳)": "Target Budget ($ / ৳)",
+  "অডিয়েন্স / টার্গেটিং": "Audience / Targeting",
+  "✨ AI দিয়ে কপি ও ROI জেনারেট করুন": "✨ Generate Copy & ROI with AI",
+  "📊 জেনারেটেড কপি ও ROI প্রিডিকশন": "📊 Generated Copy & ROI Prediction",
+  "📲 WhatsApp পাঠান": "📲 Send on WhatsApp",
+  "🗑️ সব ডিলিট (রিসাইকেল বিন)": "🗑️ Delete All (Recycle Bin)",
+  "📊 পূর্ণাঙ্গ লাভ-ক্ষতি বিবরণী (P&L Accounting Pack)": "📊 Complete Profit & Loss Statement (P&L Accounting Pack)",
+  "🖼️ কভার ক্রপ": "🖼️ Crop Cover",
+  "🖼️ ছবি ক্রপ": "🖼️ Crop Photo",
+  "🏢 এজেন্সি পরিচিতি (নাম, প্রোফাইল ও কভার ছবি, QR, Meta ও WhatsApp API)": "🏢 Agency Branding (Name, Profile & Cover, QR, Meta & WhatsApp API)",
+  "🌐 Facebook Page & WhatsApp কানেক্ট": "🌐 Connect Facebook Page & WhatsApp",
+  "📷 প্রোফাইল / লোগো": "📷 Profile / Logo",
+  "🗑️ সরান": "🗑️ Remove",
+  "✂️ ক্রপ": "✂️ Crop",
+  "⚡ অটো QR": "⚡ Auto QR",
+  "🧹 এই এজেন্সি রিসেট করুন (রিসাইকেল বিনে জমা)": "🧹 Reset This Agency (Move to Recycle Bin)",
+  "সিক্রেট ডিলিট ও রিসেট পাসওয়ার্ড (সংখ্যা বা অক্ষর, কমপক্ষে ৪ অক্ষর)": "Secret Delete & Reset Password (min 4 chars)",
+  "🔐 সেভ করুন": "🔐 Save",
+  "সিক্রেট লগইন পাসওয়ার্ড (১ সংখ্যা বা তার বেশি)": "Secret Login Password (1+ chars)",
+  "🛡️ সেভ করুন": "🛡️ Save",
+  "সুপার অ্যাডমিন সিক্রেট পাসওয়ার্ড / PIN (ডিলিট/রিসেটে চাইবে)": "Super Admin Secret Password / PIN (required for delete/reset)",
+  "🔐 অ্যাডমিন সিক্রেট লগইন পাসওয়ার্ড (লগইন করার সময় চাইবে)": "🔐 Admin Secret Login Password (required on login)",
+  "🧹 ফুল সফটওয়্যার ডিলিট ও রিসাইকেল বিন কন্ট্রোল": "🧹 Full Software Reset & Recycle Bin Control",
+  "🗑️ ফুল সফটওয়্যার ডিলিট (রিসাইকেল বিনে জমা)": "🗑️ Delete Full Software (Move to Recycle Bin)",
+  "💼 শুধু নিজের কাজের ডেটা রিসাইকেল বিনে পাঠান": "💼 Move Only My Workspace Data to Recycle Bin",
+  "🏢 একক এজেন্সি রিসেট (একটা একটা করে এজেন্সি রিসেট)": "🏢 Single Agency Reset (Reset one agency at a time)",
+  "🔄 তালিকা রিফ্রেশ": "🔄 Refresh List",
+  "কোন এজেন্সি রিসেট করবেন?": "Which agency to reset?",
+  "রিসাইকেল বিন নোট (ঐচ্ছিক)": "Recycle Bin Note (Optional)",
+  "🏢 নির্বাচিত এজেন্সি রিসেট করুন (রিসাইকেল বিনে জমা)": "🏢 Reset Selected Agency (Move to Recycle Bin)",
+  "📦 ফুল সফটওয়্যার ও ওয়ার্কস্পেস রিসাইকেল বিন (১-ক্লিক রিস্টোর)": "📦 Full Software & Workspace Recycle Bin (1-Click Restore)",
+  "নাম ও সারসংক্ষেপ": "Name & Summary",
+  "সময় ও ডিলিটকারী": "Time & Deleted By",
+  "🗑️ একক রেকর্ড রিসাইকেল বিন (কাস্টমার / কাজ / পেমেন্ট / খরচ)": "🗑️ Single Record Recycle Bin (Customer / Work / Payment / Expense)",
+  "🏆 সেরা এজেন্সি লিডারবোর্ড ও পারফরম্যান্স র‍্যাংকিং": "🏆 Top Agency Leaderboard & Performance Ranking",
+  "🔄 রিফ্রেশ লিডারবোর্ড": "🔄 Refresh Leaderboard",
+  "— নিজের সেভ করা অ্যাড অ্যাকাউন্ট থেকে বাছুন (ঐচ্ছিক) —": "— Pick from saved Ad Accounts (Optional) —",
+  "🧾 পেমেন্ট রিসিপ্ট": "🧾 Payment Receipt",
+  "🖼️ PNG ডাউনলোড": "🖼️ Download PNG",
+  "দায়িত্বপ্রাপ্ত স্টাফ": "Assigned Staff",
+  "🌐 ক্লায়েন্ট পোর্টাল ইনবক্স (পেমেন্ট · অর্ডার · অ্যাপ্রুভাল · মেসেজ)": "🌐 Client Portal Inbox (Payments · Orders · Approvals · Messages)",
+  "পেমেন্ট অনুমোদন, অর্ডার স্ট্যাটাস আপডেট, ক্যাম্পেইন অ্যাপ্রুভাল ও ক্লায়েন্টের সাথে সরাসরি মেসেজ": "Approve payments, update order status, resolve campaign approvals & message clients directly",
+  "🛒 নতুন অর্ডার / রিনিউ / স্ট্যাটাস আপডেট": "🛒 New Orders / Renewals / Status Updates",
+  "নোট ও স্ট্যাটাস": "Note & Status",
+  "✅ ক্যাম্পেইন অ্যাপ্রুভাল ও সংশোধন রিকোয়েস্ট": "✅ Campaign Approvals & Change Requests",
+  "সিদ্ধান্ত ও মতামত": "Decision & Feedback",
+  "💬 ক্লায়েন্ট কুইক মেসেজ থ্রেড": "💬 Client Quick Message Thread",
+  "📋 আজকের বকেয়া রিমাইন্ডার লিস্ট": "📋 Today's Due Reminder List",
+  "প্রতিশ্রুতি তারিখ, ওভারডিউ দিন ও সর্বোচ্চ বকেয়া অনুযায়ী সাজানো — ১ ক্লিকে WhatsApp রিমাইন্ডার পাঠান": "Sorted by promise date, overdue days & highest due — send 1-click WhatsApp reminders",
+  "📋 সব কপি করুন": "📋 Copy All",
+  "কাস্টমার ও অগ্রাধিকার": "Customer & Priority",
+  "প্রতিশ্রুতি / শেষ রিমাইন্ডার": "Promise / Last Reminded",
+  "📋 আজকের রিমাইন্ডার লিস্ট": "📋 Today's Reminder List",
+  "💰 মাসিক স্টাফ আদায় (Collection ৳) টার্গেট ও র‍্যাংকিং": "💰 Monthly Staff Collection (৳) Target & Ranking",
+  "কাস্টমারের দায়িত্বপ্রাপ্ত স্টাফ অনুযায়ী মাসিক আদায়, টার্গেট ও প্রগ্রেস র‍্যাংকিং": "Monthly collections, targets & progress ranking by assigned staff",
+  "মাসিক আদায় টার্গেট (৳)": "Monthly Collection Target (৳)",
+  "💳 পেমেন্ট ক্লেইম ও TrxID যাচাই": "💳 Payment Claims & TrxID Verification",
+  "অ্যাড প্ল্যাটফর্ম": "Ad Platform",
+  "মেয়াদ": "Duration",
+  "ডিফল্ট কাস্টমার (ম্যাচ না হলে)": "Default Customer (if unmatched)",
+  "↑ সব সারিতে ডিফল্ট কাস্টমার": "↑ Apply Default to All Rows",
+  "কাস্টমার (অটো-ম্যাচ)": "Customer (Auto-Match)",
+  "নির্বাচন করুন (ঐচ্ছিক)": "Select (Optional)",
+  "➕ নতুন কাস্টমার (নিজে লিখুন)": "➕ New Customer (Type Below)"
 };
 
 const BN_PHRASES_EN = [
@@ -5517,6 +5645,7 @@ function refresh() {
   const activeAdAccounts = (db.adAccounts || []).filter(a => (a.status || 'Active') === 'Active');
   ['wAdAccount', 'ewAdAccount', 'csvImpAdAccount'].forEach(id => fillSelect(id, activeAdAccounts, L('অ্যাড অ্যাকাউন্ট নির্বাচন (ঐচ্ছিক)', 'Select Ad Account (Optional)'), a => `[${a.platform || 'Meta'}] ${a.name}${a.adId ? ` (${a.adId})` : ''}`));
   fillSelect('workAdAccountFilter', db.adAccounts, L('সব অ্যাড অ্যাকাউন্ট', 'All Ad Accounts'), a => `[${a.platform || 'Meta'}] ${a.name}${a.adId ? ` (${a.adId})` : ''}${(a.status || 'Active') !== 'Active' ? ` [${translateStatus(a.status)}]` : ''}`);
+  if (typeof fillPageAdAccountPickers === 'function') fillPageAdAccountPickers();
   fillSelect('trdCard', db.cards, L('কার্ড নেই (বাইরের উৎস)', 'No Card (External Source)'));
   fillSelect('depositCard', db.cards, db.cards.length ? '' : L('প্রথমে কার্ড যোগ করুন', 'Add a Card First'));
   ['pageCustomer','qpCustomer','wCustomer','ewCustomer','pCustomer','epCustomer','rlCustomer','csvImpCustomer','stmtCustomer','crCustomer','agreeCustomer','goCustomer','csrCustomer','rwCustomer'].forEach(id => fillSelect(id, db.customers, L('কাস্টমার নির্বাচন', 'Select Customer')));
@@ -5536,7 +5665,7 @@ function refresh() {
   fillSelect('refReferredId', db.customers, L('ঐচ্ছিক (নির্বাচিত না)', 'Optional'));
   fillSelect('utmCustomer', db.customers, L('ঐচ্ছিক (ভল্ট ছাড়া)', 'Optional (No Vault)'));
   fillSelect('benchCustFilter', db.customers, L('সব ক্লায়েন্ট', 'All Clients'));
-  refreshWalletSelects(); fillStaffSelect('wStaff'); fillStaffSelect('ewStaff'); fillStaffSelect('tkAssignee'); fillStaffSelect('wfAssignee'); fillStaffSelect('wfFilterAssignee'); fillStaffSelect('goDesigner'); fillStaffSelect('hrStaffSelect'); updatePages();
+  refreshWalletSelects(); fillStaffSelect('wStaff'); fillStaffSelect('ewStaff'); fillStaffSelect('tkAssignee'); fillStaffSelect('wfAssignee'); fillStaffSelect('wfFilterAssignee'); fillStaffSelect('goDesigner'); fillStaffSelect('hrStaffSelect'); fillStaffSelect('custAssignedStaff'); fillStaffSelect('editCustAssignedStaff'); updatePages();
   if (typeof renderBrandKitsSelect === 'function') renderBrandKitsSelect();
   if ($('leadOpenBadge')) {
     const openLeads = (db.leads || []).filter(l => !['won', 'lost'].includes(l.stage)).length;
@@ -5907,6 +6036,8 @@ window.loadPortalOrders = async (manual = false) => {
   let loadedAny = false;
   let nextOrders = [];
   let nextPayments = [];
+  let nextMessages = [];
+  let nextApprovals = [];
 
   if (serverAuthToken && !isDemoMode()) {
     try {
@@ -5915,6 +6046,8 @@ window.loadPortalOrders = async (manual = false) => {
         const dSrv = await rSrv.json();
         nextOrders = (Array.isArray(dSrv.orders) ? dSrv.orders : []).map(o => ({ ...o, key: o.id || o.key, fromServer: true }));
         nextPayments = (Array.isArray(dSrv.payments) ? dSrv.payments : []).map(p => ({ ...p, key: p.id || p.key, fromServer: true }));
+        nextMessages = Array.isArray(dSrv.messages) ? dSrv.messages : [];
+        nextApprovals = Array.isArray(dSrv.approvals) ? dSrv.approvals : [];
         loadedAny = true;
       }
     } catch (_) {}
@@ -5955,10 +6088,14 @@ window.loadPortalOrders = async (manual = false) => {
   if (loadedAny) {
     portalOrders = nextOrders;
     portalPayments = nextPayments;
+    portalMessages = nextMessages;
+    portalApprovals = nextApprovals;
   }
   if (!portalPollInitialized) {
     portalOrders.forEach(o => notifiedPortalKeys.add('o_' + o.key));
     portalPayments.forEach(p => notifiedPortalKeys.add('p_' + p.key));
+    portalApprovals.forEach(a => notifiedPortalKeys.add('a_' + a.id));
+    portalMessages.forEach(m => notifiedPortalKeys.add('m_' + m.id));
     portalPollInitialized = true;
   } else if (typeof pushTelegramMessage === 'function') {
     portalPayments.forEach(p => {
@@ -5973,12 +6110,26 @@ window.loadPortalOrders = async (manual = false) => {
         pushTelegramMessage(`🛒 *নতুন ক্লায়েন্ট পোর্টাল অর্ডার*\nকাস্টমার: ${o.customerName}\nপ্ল্যাটফর্ম: ${o.platform || 'Meta'} · ${o.campName}\nবাজেট: ${usd(o.budget)} (${num(o.days)} দিন)`, true);
       }
     });
+    portalApprovals.forEach(a => {
+      if (a.decision === 'changes_requested' && !a.resolved && !notifiedPortalKeys.has('a_' + a.id)) {
+        notifiedPortalKeys.add('a_' + a.id);
+        pushTelegramMessage(`✏️ *ক্যাম্পেইন সংশোধন রিকোয়েস্ট*\nকাস্টমার: ${a.customerName}\nক্যাম্পেইন: ${a.campName}\nমতামত: ${a.feedback || '—'}`, true);
+      }
+    });
+    portalMessages.forEach(m => {
+      if (m.sender === 'client' && !notifiedPortalKeys.has('m_' + m.id)) {
+        notifiedPortalKeys.add('m_' + m.id);
+        pushTelegramMessage(`💬 *ক্লায়েন্ট পোর্টাল মেসেজ*\nকাস্টমার: ${m.customerName}\n${m.text}`, true);
+      }
+    });
   }
-  renderPortalOrders(); renderPortalPayments(); updateNotifications();
-  if (manual) toast(L('পোর্টাল অর্ডার ও পেমেন্ট রিফ্রেশ হয়েছে!', 'Portal orders & payments refreshed!'));
+  renderPortalOrders(); renderPortalPayments(); renderPortalApprovals(); renderPortalMessages(); updateNotifications();
+  if (manual) toast(L('পোর্টাল ইনবক্স রিফ্রেশ হয়েছে!', 'Portal inbox refreshed!'));
 };
 function updatePortalInboxBadge() {
-  const tot = portalOrders.length + portalPayments.length;
+  const pendOrders = portalOrders.filter(o => (o.status || 'pending') === 'pending').length;
+  const pendAppr = portalApprovals.filter(a => a.decision === 'changes_requested' && !a.resolved).length;
+  const tot = portalPayments.length + pendOrders + pendAppr;
   const b = $('portalInboxBadgeCount');
   if (b) {
     b.textContent = String(tot);
@@ -5990,15 +6141,160 @@ window.openPortalInboxModal = async () => {
   if (!modal) return;
   renderPortalOrders();
   renderPortalPayments();
+  renderPortalApprovals();
+  renderPortalMessages();
   modal.style.display = 'flex';
   await loadPortalOrders(false);
 };
+function portalOrderStatusBadge(st) {
+  const s = st || 'pending';
+  if (s === 'running') return `<span class="badge-admin" style="font-size:10px">🟢 ${L('চালু হয়েছে', 'Running')}</span>`;
+  if (s === 'completed') return `<span class="badge-success" style="font-size:10px">✅ ${L('শেষ হয়েছে', 'Completed')}</span>`;
+  if (s === 'cancelled') return `<span class="badge-danger" style="font-size:10px">❌ ${L('বাতিল', 'Cancelled')}</span>`;
+  return `<span class="badge-warn" style="font-size:10px">⏳ ${L('অপেক্ষমান', 'Pending')}</span>`;
+}
 function renderPortalOrders() {
   updatePortalInboxBadge();
-  const rowsHtml = portalOrders.map(o => `<tr><td><small>${esc(fmtTs(o.ts, o.time))}</small></td><td><strong>${esc(o.customerName)}</strong><br><small class="muted">${esc(o.phone || '')}</small></td><td>${platformBadge(o.platform)} <strong>${esc(o.campName)}</strong><br><small>${usd(o.budget)} · ${num(o.days)} ${L('দিন', 'days')}</small></td><td style="max-width:220px;white-space:normal">${esc(o.note || '—')}</td><td><button type="button" class="sm" style="background:#059669" onclick="convertPortalOrderToWork('${esc(o.key)}')">⚡ ${L('কাজে রূপান্তর', 'To Campaign')}</button><button type="button" class="danger sm" onclick="deletePortalOrder('${esc(o.key)}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="5">${L('পোর্টাল থেকে কোনো অর্ডার আসেনি', 'No portal orders')}</td></tr>`;
+  const rowsHtml = portalOrders.map(o => {
+    const st = o.status || 'pending';
+    const ek = esc(o.key).replace(/'/g, "\\'");
+    const statusCtrl = o.fromServer
+      ? `<select style="min-height:28px;padding:2px 6px;font-size:11.5px;margin-top:4px;width:auto" onchange="updatePortalOrderStatus('${ek}', this.value)">
+          <option value="pending"${st === 'pending' ? ' selected' : ''}>⏳ ${L('অপেক্ষমান', 'Pending')}</option>
+          <option value="running"${st === 'running' ? ' selected' : ''}>🟢 ${L('চালু হয়েছে', 'Running')}</option>
+          <option value="completed"${st === 'completed' ? ' selected' : ''}>✅ ${L('শেষ হয়েছে', 'Completed')}</option>
+          <option value="cancelled"${st === 'cancelled' ? ' selected' : ''}>❌ ${L('বাতিল', 'Cancelled')}</option>
+        </select>`
+      : portalOrderStatusBadge(st);
+    return `<tr><td><small>${esc(fmtTs(o.ts, o.time))}</small></td><td><strong>${esc(o.customerName)}</strong><br><small class="muted">${esc(o.phone || '')}</small></td><td>${platformBadge(o.platform)} <strong>${esc(o.campName)}</strong><br><small>${usd(o.budget)} · ${num(o.days)} ${L('দিন', 'days')}</small></td><td style="max-width:240px;white-space:normal">${esc(o.note || '—')}${o.adminReply ? `<br><small class="good">↩ ${esc(o.adminReply)}</small>` : ''}<br>${statusCtrl}</td><td style="white-space:nowrap"><button type="button" class="sm" style="background:#059669" onclick="convertPortalOrderToWork('${ek}')">⚡ ${L('কাজে রূপান্তর', 'To Campaign')}</button>${o.fromServer ? ` <button type="button" class="secondary sm" onclick="replyPortalOrderNote('${ek}')" title="${L('অর্ডার নোট/রিপ্লাই', 'Order Reply Note')}">💬</button>` : ''} <button type="button" class="danger sm" onclick="deletePortalOrder('${ek}')">${L('মুছুন', 'Del')}</button></td></tr>`;
+  }).join('') || `<tr><td colspan="5">${L('পোর্টাল থেকে কোনো অর্ডার আসেনি', 'No portal orders')}</td></tr>`;
   if ($('portalOrderRows')) $('portalOrderRows').innerHTML = rowsHtml;
   if ($('portalModalOrderRows')) $('portalModalOrderRows').innerHTML = rowsHtml;
 }
+window.updatePortalOrderStatus = async (key, status, adminReply) => {
+  const o = portalOrders.find(x => x.key === key); if (!o) return;
+  if (!o.fromServer || !serverAuthToken) {
+    toast(L('অর্ডার স্ট্যাটাস আপডেট শুধু সার্ভার পোর্টালে সাপোর্টেড।', 'Order status tracking requires server portal.'), 'warn');
+    return;
+  }
+  const body = { id: o.id || key, status };
+  if (typeof adminReply === 'string') body.adminReply = adminReply;
+  try {
+    const r = await serverFetch('/api/portal-inbox/order-status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Failed');
+    o.status = status;
+    if (typeof adminReply === 'string') o.adminReply = adminReply;
+    o.statusUpdatedAt = Date.now();
+    renderPortalOrders();
+    toast(L('অর্ডারের স্ট্যাটাস আপডেট হয়েছে — ক্লায়েন্ট পোর্টালে দেখাবে!', 'Order status updated — visible in client portal!'));
+  } catch (err) {
+    toast(err.message || L('স্ট্যাটাস আপডেট ব্যর্থ!', 'Status update failed!'), 'error');
+  }
+};
+window.replyPortalOrderNote = async key => {
+  const o = portalOrders.find(x => x.key === key); if (!o) return;
+  const note = await askPrompt(L(`"${o.campName}" অর্ডারের জন্য ক্লায়েন্টকে রিপ্লাই/নোট লিখুন:`, `Reply note for "${o.campName}":`), o.adminReply || '', L('অর্ডার রিপ্লাই', 'Order Reply'));
+  if (note === null) return;
+  await updatePortalOrderStatus(key, o.status || 'pending', note.trim());
+};
+function renderPortalApprovals() {
+  updatePortalInboxBadge();
+  const rowsHtml = portalApprovals.map(a => {
+    const aid = esc(a.id).replace(/'/g, "\\'");
+    const isChg = a.decision === 'changes_requested';
+    const badge = isChg
+      ? (a.resolved ? `<span class="badge-success" style="font-size:10px">✓ ${L('সমাধান হয়েছে', 'Resolved')}</span>` : `<span class="badge-danger" style="font-size:10px">✏️ ${L('সংশোধন চেয়েছেন', 'Changes Requested')}</span>`)
+      : `<span class="badge-success" style="font-size:10px">✅ ${L('অনুমোদিত', 'Approved')}</span>`;
+    return `<tr><td><small>${esc(fmtTs(a.ts, a.time))}</small></td><td><strong>${esc(a.customerName)}</strong></td><td><strong>${esc(a.campName)}</strong></td><td style="max-width:240px;white-space:normal">${badge}${a.feedback ? `<br><small class="muted">${esc(a.feedback)}</small>` : ''}</td><td style="white-space:nowrap">${isChg && !a.resolved ? `<button type="button" class="sm" style="background:#059669" onclick="resolvePortalApproval('${aid}', true)">✓ ${L('সমাধান', 'Resolve')}</button> ` : ''}<button type="button" class="danger sm" onclick="deletePortalApproval('${aid}')">${L('মুছুন', 'Del')}</button></td></tr>`;
+  }).join('') || `<tr><td colspan="5">${L('এখনো কোনো ক্যাম্পেইন অ্যাপ্রুভাল বা সংশোধন আসেনি', 'No campaign approvals or change requests yet')}</td></tr>`;
+  if ($('portalApprovalRows')) $('portalApprovalRows').innerHTML = rowsHtml;
+  if ($('portalModalApprovalRows')) $('portalModalApprovalRows').innerHTML = rowsHtml;
+}
+window.resolvePortalApproval = async (id, resolved = true) => {
+  if (!serverAuthToken) return;
+  try {
+    const r = await serverFetch('/api/portal-inbox/approval-resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, resolved }) });
+    if (!r.ok) throw new Error('Failed');
+    const a = portalApprovals.find(x => x.id === id);
+    if (a) a.resolved = resolved;
+    renderPortalApprovals();
+    toast(L('সংশোধন রিকোয়েস্ট সমাধান হিসেবে চিহ্নিত হয়েছে!', 'Change request marked as resolved!'));
+  } catch (_) { toast(L('আপডেট ব্যর্থ!', 'Update failed!'), 'error'); }
+};
+window.deletePortalApproval = async id => {
+  if (!(await askConfirm(L('এই অ্যাপ্রুভাল রেকর্ডটি মুছে ফেলবেন?', 'Delete this approval record?')))) return;
+  try {
+    if (serverAuthToken) {
+      await serverFetch('/api/portal-inbox/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'approval', id }) });
+    }
+    portalApprovals = portalApprovals.filter(x => x.id !== id);
+    renderPortalApprovals();
+    toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn');
+  } catch (_) {}
+};
+function renderPortalMessages() {
+  const hosts = [$('portalModalMsgList'), $('portalMsgList')].filter(Boolean);
+  if (!hosts.length) return;
+  if (!portalMessages.length) {
+    hosts.forEach(h => { h.innerHTML = `<div class="muted" style="padding:10px;border:1px dashed var(--line);border-radius:10px;font-size:12.5px">${L('এখনো কোনো ক্লায়েন্ট কুইক মেসেজ আসেনি।', 'No client portal messages yet.')}</div>`; });
+    return;
+  }
+  const byPk = new Map();
+  portalMessages.forEach(m => {
+    const k = m.portalKey || m.customerId || 'unknown';
+    if (!byPk.has(k)) byPk.set(k, { portalKey: m.portalKey, customerName: m.customerName || 'Client', items: [] });
+    byPk.get(k).items.push(m);
+  });
+  const html = Array.from(byPk.values()).map(grp => {
+    const epk = esc(grp.portalKey || '').replace(/'/g, "\\'");
+    const inpId = 'pmReply_' + (grp.portalKey || 'x').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const itemsHtml = [...grp.items].reverse().slice(-12).map(m => {
+      const isAdm = m.sender === 'admin';
+      const mid = esc(m.id || '').replace(/'/g, "\\'");
+      return `<div style="display:flex;flex-direction:column;align-items:${isAdm ? 'flex-end' : 'flex-start'};margin-bottom:6px">
+        <div style="max-width:85%;padding:7px 10px;border-radius:10px;background:${isAdm ? 'rgba(49,87,232,.12)' : 'var(--soft)'};border:1px solid ${isAdm ? 'rgba(49,87,232,.28)' : 'var(--line)'};font-size:12.5px">
+          <strong style="font-size:11px;color:${isAdm ? 'var(--brand)' : 'var(--text)'}">${esc(isAdm ? (m.senderName || L('এজেন্সি', 'Agency')) : (m.senderName || grp.customerName))}</strong>
+          <div style="margin-top:2px;white-space:pre-wrap">${esc(m.text)}</div>
+          <small class="muted" style="font-size:10px">${esc(fmtTs(m.ts, m.time))}${mid ? ` · <a href="javascript:void(0)" style="color:var(--danger)" onclick="deletePortalMessage('${mid}')">${L('মুছুন', 'Del')}</a>` : ''}</small>
+        </div>
+      </div>`;
+    }).join('');
+    return `<div style="padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap">
+        <strong>👤 ${esc(grp.customerName)}</strong>
+        <span class="badge-admin" style="font-size:10px">${grp.items.length} ${L('টি মেসেজ', 'msg(s)')}</span>
+      </div>
+      <div style="max-height:170px;overflow-y:auto;padding-right:4px;margin-bottom:8px">${itemsHtml}</div>
+      ${grp.portalKey ? `<form onsubmit="event.preventDefault();sendPortalAdminReply('${epk}', '${inpId}')" style="display:flex;gap:6px;align-items:center"><input id="${inpId}" type="text" placeholder="${L('ক্লায়েন্টকে দ্রুত রিপ্লাই লিখুন...', 'Type quick reply to client...')}" style="flex:1;margin:0;min-height:34px;padding:6px 10px" required><button type="submit" class="sm" style="margin:0;background:var(--brand)">↩ ${L('পাঠান', 'Send')}</button></form>` : ''}
+    </div>`;
+  }).join('');
+  hosts.forEach(h => { h.innerHTML = html; });
+}
+window.sendPortalAdminReply = async (portalKey, inputId) => {
+  const inp = $(inputId);
+  const text = String(inp?.value || '').trim();
+  if (!text || !serverAuthToken) return;
+  try {
+    const r = await serverFetch('/api/portal-inbox/reply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ portalKey, text }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Failed');
+    if (j.message) portalMessages.unshift(j.message);
+    if (inp) inp.value = '';
+    renderPortalMessages();
+    toast(L('রিপ্লাই পাঠানো হয়েছে — ক্লায়েন্ট পোর্টালে দেখতে পাবে!', 'Reply sent to client portal!'));
+  } catch (err) { toast(err.message || L('রিপ্লাই পাঠানো যায়নি!', 'Reply failed!'), 'error'); }
+};
+window.deletePortalMessage = async id => {
+  if (!id || !(await askConfirm(L('এই মেসেজটি মুছে ফেলবেন?', 'Delete this message?')))) return;
+  try {
+    if (serverAuthToken) {
+      await serverFetch('/api/portal-inbox/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'message', id }) });
+    }
+    portalMessages = portalMessages.filter(x => x.id !== id);
+    renderPortalMessages();
+  } catch (_) {}
+};
 function renderPortalPayments() {
   updatePortalInboxBadge();
   const rowsHtml = portalPayments.map(p => {
@@ -6033,17 +6329,27 @@ window.approvePortalPayment = async key => {
   save(); logActivity(L(`পোর্টাল পেমেন্ট অনুমোদন: ${p.customerName} (${money(p.amount)})`, `Portal payment approved: ${p.customerName} (${money(p.amount)})`)); renderPortalPayments(); renderAdminPanel(); updateNotifications();
   const cust = db.customers.find(x => x.id === cid);
   if (cust?.portalToken) syncCustomerPortalIfLinked(cid);
-  toast(L('পেমেন্ট অনুমোদিত, কাস্টমারের হিসাবে জমা ও পোর্টাল ব্যালেন্স আপডেট হয়েছে!', 'Payment approved & portal balance refreshed!'));
+  const bal = clientBalance(cid);
+  const balLine = bal < 0 ? L(`বর্তমান বকেয়া: ${money(-bal)}`, `Current Due: ${money(-bal)}`) : (bal > 0 ? L(`অ্যাডভান্স ব্যালেন্স: ${money(bal)}`, `Advance Balance: ${money(bal)}`) : L('হিসাব সম্পূর্ণ সমন্বিত (৳0)', 'Account Fully Settled (৳0)'));
   const wa = normalizeBdPhone(cust?.phone || p.phone);
-  if (wa.length >= 11 && await askConfirm(L(`${cust?.name || p.customerName}-কে WhatsApp-এ পেমেন্ট প্রাপ্তির ধন্যবাদ মেসেজ পাঠাবেন?`, `Send WhatsApp payment thank-you to ${cust?.name || p.customerName}?`))) {
-    const bal = clientBalance(cid);
-    const balLine = bal < 0 ? L(`বর্তমান বকেয়া: ${money(-bal)}`, `Current Due: ${money(-bal)}`) : (bal > 0 ? L(`অ্যাডভান্স ব্যালেন্স: ${money(bal)}`, `Advance Balance: ${money(bal)}`) : L('হিসাব সম্পূর্ণ সমন্বিত (৳0)', 'Account Fully Settled (৳0)'));
-    const msg = L(
-      `আসসালামু আলাইকুম ${cust?.name || p.customerName},\nআপনার ${money(p.amount)} (${p.method || 'bKash'}${p.trxId ? `, TrxID: ${p.trxId}` : ''}) পেমেন্টটি সফলভাবে গ্রহণ ও হিসাবে জমা করা হয়েছে ✅\n${balLine}\n\nধন্যবাদ!\n— ${getAgencyDisplayName()}`,
-      `Hello ${cust?.name || p.customerName},\nYour payment of ${money(p.amount)} (${p.method || 'bKash'}${p.trxId ? `, TrxID: ${p.trxId}` : ''}) has been received and credited ✅\n${balLine}\n\nThank you!\n— ${getAgencyDisplayName()}`
-    );
-    openExternalUrl(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`);
+  const waMsg = L(
+    `আসসালামু আলাইকুম ${cust?.name || p.customerName},\nআপনার ${money(p.amount)} (${p.method || 'bKash'}${p.trxId ? `, TrxID: ${p.trxId}` : ''}) পেমেন্টটি সফলভাবে গ্রহণ ও হিসাবে জমা করা হয়েছে ✅\n${balLine}\n\nধন্যবাদ!\n— ${getAgencyDisplayName()}`,
+    `Hello ${cust?.name || p.customerName},\nYour payment of ${money(p.amount)} (${p.method || 'bKash'}${p.trxId ? `, TrxID: ${p.trxId}` : ''}) has been received and credited ✅\n${balLine}\n\nThank you!\n— ${getAgencyDisplayName()}`
+  );
+  const bar = $('portalApprovedReceiptBar');
+  if (bar) {
+    bar.style.display = 'block';
+    const waUrl = wa.length >= 11 ? `https://wa.me/${wa}?text=${encodeURIComponent(waMsg)}` : '';
+    bar.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <div><strong class="good">✅ ${L('পেমেন্ট অনুমোদিত ও হিসাবে জমা হয়েছে!', 'Payment approved & credited!')}</strong><br><small><strong>${esc(cust?.name || p.customerName)}</strong> · ${money(p.amount)} (${esc(p.method || 'bKash')}${p.trxId ? ` · TrxID: <code>${esc(p.trxId)}</code>` : ''}) · ${esc(balLine)}</small></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${waUrl ? `<button type="button" class="sm" style="margin:0;background:#16a34a" onclick="openExternalUrl('${esc(waUrl).replace(/'/g, "\\'")}')">📲 ${L('WhatsApp রিসিপ্ট', 'WhatsApp Receipt')}</button>` : ''}
+        <button type="button" class="secondary sm" style="margin:0" onclick="openInvoice('${esc(cid).replace(/'/g, "\\'")}')">📄 ${L('ইনভয়েস', 'Invoice')}</button>
+        <button type="button" class="secondary sm" style="margin:0" onclick="if($('portalApprovedReceiptBar'))$('portalApprovedReceiptBar').style.display='none'">✕</button>
+      </div>
+    </div>`;
   }
+  toast(L('পেমেন্ট অনুমোদিত! সাথে সাথে WhatsApp রিসিপ্ট পাঠানোর বাটন তৈরি হয়েছে।', 'Payment approved! 1-click WhatsApp receipt is ready.'));
 };
 window.deletePortalPayment = async key => {
   if (!(await requireMasterPin(L('পোর্টাল পেমেন্ট ক্লেইম ডিলিট', 'Delete Portal Payment Claim')))) return;
@@ -6059,6 +6365,9 @@ window.deletePortalPayment = async key => {
 };
 window.convertPortalOrderToWork = key => {
   const o = portalOrders.find(x => x.key === key); if (!o) return;
+  if (o.fromServer && (o.status || 'pending') === 'pending') {
+    updatePortalOrderStatus(key, 'running');
+  }
   if ($('portalInboxModal')) $('portalInboxModal').style.display = 'none';
   goToSection('works');
   if ($('wPlatform')) $('wPlatform').value = AD_PLATFORMS.includes(o.platform) ? o.platform : 'Meta';
@@ -6066,7 +6375,7 @@ window.convertPortalOrderToWork = key => {
   $('wName').value = o.campName || L('ক্লায়েন্ট পোর্টাল অর্ডার', 'Client Portal Order'); $('wDays').value = num(o.days) || 7;
   $('wDollar').value = num(o.budget) || 0; $('wRate').value = effectiveRateFor(o.customerId, today()) || num(db.agency?.defaultRate) || 125;
   $('wNote').value = o.note || L('ক্লায়েন্ট পোর্টাল থেকে', 'From Client Portal'); updateWorkPreview();
-  toast(L('পোর্টাল অর্ডার কাজের ফর্মে বসানো হয়েছে — যাচাই করে সেভ করুন!', 'Portal order loaded into form — review and save!'));
+  toast(L('পোর্টাল অর্ডার কাজের ফর্মে বসানো হয়েছে ও স্ট্যাটাস "চালু হয়েছে" সেট করা হয়েছে!', 'Portal order loaded & marked Running!'));
 };
 window.deletePortalOrder = async key => {
   if (!(await requireMasterPin(L('পোর্টাল অর্ডার ডিলিট', 'Delete Portal Order')))) return;
@@ -6257,9 +6566,11 @@ window.performLocalLogout = reasonMsg => {
   if ($('settingsMenuLogoutBtn')) $('settingsMenuLogoutBtn').textContent = L('↪ লগ আউট', '↪ Sign Out');
   if ($('headerPlanBtn')) $('headerPlanBtn').style.display = 'none';
   localStorage.removeItem(REMEMBER_LOGIN_KEY); sessionStorage.removeItem(SESSION_ACC_KEY); sessionStorage.removeItem('ads_hisab_last_tab_v82'); activeAccount = null; realSuperAdmin = null;
-  portalOrders = []; portalPayments = []; portalPollInitialized = false;
+  portalOrders = []; portalPayments = []; portalMessages = []; portalApprovals = []; portalPollInitialized = false;
   if (typeof renderPortalOrders === 'function') renderPortalOrders();
   if (typeof renderPortalPayments === 'function') renderPortalPayments();
+  if (typeof renderPortalApprovals === 'function') renderPortalApprovals();
+  if (typeof renderPortalMessages === 'function') renderPortalMessages();
   if (typeof agencySubAccountsCache !== 'undefined') agencySubAccountsCache = [];
   if (typeof communityPublicProfilesMap !== 'undefined') communityPublicProfilesMap = {};
   if (typeof communityState !== 'undefined' && communityState && typeof communityState === 'object') {
@@ -8502,7 +8813,7 @@ window.syncMetaAdAccounts = async btn => {
       } catch (e) { lastErr = e.message || 'Network error'; }
     }
     if (updated) { save(); toast(L(`${updated}টি Meta Ad Account আপডেট হয়েছে!`, `Updated ${updated} Meta Ad Account(s)!`)); }
-    else toast(lastErr ? `Meta API: ${lastErr}` : L('Meta API থেকে ডাটা পাওয়া যায়নি!', 'No data returned from Meta API!'), 'error');
+    else toast(lastErr ? `Meta API: ${lastErr}` : L('Meta API থেকে ডেটা পাওয়া যায়নি!', 'No data returned from Meta API!'), 'error');
   });
 };
 window.importMetaAdAccountsList = async btn => {
@@ -8613,6 +8924,7 @@ if ($('customerForm')) $('customerForm').onsubmit = e => {
     pkgName: $('custPkgName')?.value.trim() || '',
     pkgEnd: $('custPkgEnd')?.value || '',
     referredBy: $('custReferredBy')?.value || '',
+    assignedStaff: $('custAssignedStaff')?.value || '',
     note: $('custNote').value.trim()
   };
   let linkedExisting = null;
@@ -8666,6 +8978,10 @@ window.openEditCustomerModal = custId => {
     fillSelect('editCustReferredBy', db.customers.filter(x => x.id !== custId), L('কেউ না / সরাসরি', 'None / Direct'));
     $('editCustReferredBy').value = c.referredBy || '';
   }
+  if ($('editCustAssignedStaff')) {
+    fillStaffSelect('editCustAssignedStaff');
+    $('editCustAssignedStaff').value = c.assignedStaff || '';
+  }
   $('editCustNote').value = c.note || '';
   if ($('ecChkPage')) $('ecChkPage').checked = Boolean(chk.pageAccess);
   if ($('ecChkBm')) $('ecChkBm').checked = Boolean(chk.bmLinked);
@@ -8685,6 +9001,7 @@ if ($('editCustomerForm')) $('editCustomerForm').onsubmit = e => {
     c.pkgName = $('editCustPkgName')?.value.trim() || '';
     c.pkgEnd = $('editCustPkgEnd')?.value || '';
     c.referredBy = $('editCustReferredBy')?.value || '';
+    c.assignedStaff = $('editCustAssignedStaff')?.value || '';
     c.note = $('editCustNote').value.trim();
     c.checklist = { pageAccess: Boolean($('ecChkPage')?.checked), bmLinked: Boolean($('ecChkBm')?.checked), pixelReady: Boolean($('ecChkPixel')?.checked), creativeReady: Boolean($('ecChkCreative')?.checked), advancePaid: Boolean($('ecChkAdvance')?.checked) };
     c.updatedAt = Date.now(); save(); closeModal('editCustomerModal'); toast(L('কাস্টমার আপডেট হয়েছে!', 'Customer updated!'));
@@ -8752,15 +9069,65 @@ window.deleteCustomer = async custId => {
   delete db.reminderLogs[custId]; if (db.reminderDates) delete db.reminderDates[custId]; save(); logActivity(L(`কাস্টমার ট্র্যাশে: ${c.name}`, `Customer trashed: ${c.name}`)); toast(L('রিসাইকেল বিনে পাঠানো হয়েছে', 'Moved to Recycle Bin'), 'warn');
 };
 
+function fillPageAdAccountPicker(selectId, platformId, currentVal) {
+  const el = $(selectId); if (!el) return;
+  const targetPlat = $(platformId)?.value || 'Meta';
+  const saved = (db.adAccounts || []).filter(a => String(a.adId || '').trim());
+  const sorted = [...saved].sort((a, b) => {
+    const aMatch = (a.platform || 'Meta') === targetPlat ? 0 : 1;
+    const bMatch = (b.platform || 'Meta') === targetPlat ? 0 : 1;
+    if (aMatch !== bMatch) return aMatch - bMatch;
+    return String(a.name || '').localeCompare(String(b.name || ''));
+  });
+  const placeholder = saved.length
+    ? L('— নিজের সেভ করা অ্যাড অ্যাকাউন্ট থেকে বাছুন (ঐচ্ছিক) —', '— Pick from saved Ad Accounts (Optional) —')
+    : L('— আগে অ্যাড অ্যাকাউন্টস মেনুতে সেভ করুন / নিচে লিখুন —', '— Save accounts in Ad Accounts menu / type below —');
+  el.innerHTML = `<option value="">${placeholder}</option>` + sorted.map(a => {
+    const idVal = String(a.adId || '').trim();
+    const statusTag = (a.status || 'Active') !== 'Active' ? ` [${translateStatus(a.status)}]` : '';
+    return `<option value="${esc(idVal)}">[${esc(a.platform || 'Meta')}] ${esc(a.name)} (${esc(idVal)})${statusTag}</option>`;
+  }).join('');
+  if (currentVal && sorted.some(a => String(a.adId || '').trim() === currentVal)) {
+    el.value = currentVal;
+  } else {
+    el.value = '';
+  }
+}
+function fillPageAdAccountPickers() {
+  fillPageAdAccountPicker('pageAdAccountPick', 'pagePlatform', $('pageAdId')?.value.trim() || '');
+  fillPageAdAccountPicker('editPageAdAccountPick', 'editPagePlatform', $('editPageAdId')?.value.trim() || '');
+}
+if ($('pageAdAccountPick')) $('pageAdAccountPick').addEventListener('change', () => {
+  const v = $('pageAdAccountPick').value.trim();
+  if (v && $('pageAdId')) $('pageAdId').value = v;
+});
+if ($('editPageAdAccountPick')) $('editPageAdAccountPick').addEventListener('change', () => {
+  const v = $('editPageAdAccountPick').value.trim();
+  if (v && $('editPageAdId')) $('editPageAdId').value = v;
+});
+if ($('pagePlatform')) $('pagePlatform').addEventListener('change', () => fillPageAdAccountPicker('pageAdAccountPick', 'pagePlatform', $('pageAdId')?.value.trim() || ''));
+if ($('editPagePlatform')) $('editPagePlatform').addEventListener('change', () => fillPageAdAccountPicker('editPageAdAccountPick', 'editPagePlatform', $('editPageAdId')?.value.trim() || ''));
+if ($('pageAdId')) $('pageAdId').addEventListener('input', () => {
+  const el = $('pageAdAccountPick'); if (!el) return;
+  const v = $('pageAdId').value.trim();
+  el.value = [...el.options].some(o => o.value === v) ? v : '';
+});
+if ($('editPageAdId')) $('editPageAdId').addEventListener('input', () => {
+  const el = $('editPageAdAccountPick'); if (!el) return;
+  const v = $('editPageAdId').value.trim();
+  el.value = [...el.options].some(o => o.value === v) ? v : '';
+});
+
 if ($('pageForm')) $('pageForm').onsubmit = e => {
   e.preventDefault(); const n = $('pageName').value.trim(), plat = $('pagePlatform')?.value || 'Meta';
   db.pages.push({ id: uid(), updatedAt: Date.now(), customerId: $('pageCustomer').value, platform: plat, name: n, link: $('pageLink').value.trim(), adId: $('pageAdId').value.trim(), pixelId: $('pagePixelId').value.trim() });
-  save(); e.target.reset(); toast(L('পেজ / চ্যানেল সেভ হয়েছে!', 'Page / Channel saved!'));
+  save(); e.target.reset(); if ($('pageAdAccountPick')) $('pageAdAccountPick').value = ''; toast(L('পেজ / চ্যানেল সেভ হয়েছে!', 'Page / Channel saved!'));
 };
 window.openEditPageModal = pageId => {
   if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const p = db.pages.find(x => x.id === pageId); if (!p) return;
   $('editPageId').value = p.id; if ($('editPagePlatform')) $('editPagePlatform').value = AD_PLATFORMS.includes(p.platform) ? p.platform : 'Meta';
   $('editPageName').value = p.name; $('editPageLink').value = p.link || ''; $('editPageAdId').value = p.adId || ''; $('editPagePixelId').value = p.pixelId || '';
+  fillPageAdAccountPicker('editPageAdAccountPick', 'editPagePlatform', p.adId || '');
   $('editPageModal').style.display = 'flex';
 };
 if ($('editPageForm')) $('editPageForm').onsubmit = e => {
@@ -8810,10 +9177,10 @@ function buildClientPortalPayload(c) {
   return {
     updatedAt: new Date().toLocaleString('en-US'), updatedAtTs: Date.now(), customerId: c.id, agencyName: ag.name || 'Ads Hisab Manager', agencyContact: agencyContactLine(ag),
     payInfo: ag.payInfo || '', fullPayText: getAgencyFullPayText(ag), payChannels, qrUrl: ag.qrUrl || '', customerName: c.name, customerPhone: c.phone || '', totalBill: billed(c.id), totalPaid: paid(c.id), balance: bal,
-    overdueDays: aging.days, dueLimit: num(c.dueLimit), promiseDate: c.promiseDate || '',
+    overdueDays: aging.days, dueLimit: num(c.dueLimit), lowAdvLimit: c.lowAdvLimit === undefined ? 1000 : num(c.lowAdvLimit), promiseDate: c.promiseDate || '',
     bankAccounts: mergedBankOpts,
     totalReach, totalClicks, totalResults, totalRevenue,
-    works: cW.sort(byDateDesc).map(w => ({ date: w.date, platform: w.platform || 'Meta', name: w.name, page: pname(w.pageId), objective: w.objective || '', budget: num(w.dollar), spentUsd: num(w.actualDollar), refundedUsd: num(w.refundedUsd), bill: bill(w), reach: num(w.reach), clicks: num(w.clicks), results: num(w.conversions), revenue: num(w.revenue), status: w.status })),
+    works: cW.sort(byDateDesc).map(w => ({ id: w.id, date: w.date, days: num(w.days) || 0, platform: w.platform || 'Meta', name: w.name, page: pname(w.pageId), objective: w.objective || '', budget: num(w.dollar), budgetUsd: num(w.dollar), spentUsd: num(w.actualDollar), refundedUsd: num(w.refundedUsd), bill: bill(w), reach: num(w.reach), clicks: num(w.clicks), results: num(w.conversions), revenue: num(w.revenue), status: w.status })),
     payments: db.payments.filter(p => p.customerId === c.id && p.approvalStatus !== 'pending').sort(byDateDesc).map(p => ({ date: p.date, type: p.type === 'refund' ? 'refund' : 'receive', amount: num(p.amount), method: p.method, ref: p.ref || '', verified: true }))
   };
 }
@@ -12306,6 +12673,69 @@ window.sendOverdueBatchReminders = () => {
   toast(L(`⏰ ${targets.length} জন (${minDays}+ দিন ওভারডিউ) ক্লায়েন্টের জন্য রিমাইন্ডার প্রস্তুত হয়েছে!`, `⏰ Reminder ready for ${targets.length} clients (${minDays}+ days overdue)!`));
 };
 
+let lastDueReminderList = [];
+window.openDueReminderListModal = () => {
+  const modal = $('dueReminderListModal');
+  if (!modal) return;
+  const todayS = today();
+  const list = db.customers.map(c => {
+    const bal = clientBalance(c.id);
+    if (bal >= 0) return null;
+    const aging = getClientDueAging(c.id);
+    const prD = c.promiseDate || '';
+    const isPromiseDue = Boolean(prD && prD <= todayS);
+    const sentToday = db.reminderDates?.[c.id] === todayS;
+    return {
+      customer: c,
+      due: -bal,
+      days: aging.days,
+      bucket: aging.bucket,
+      promiseDate: prD,
+      isPromiseDue,
+      sentToday,
+      lastLog: db.reminderLogs?.[c.id] || '',
+      hasPhone: normalizeBdPhone(c.phone).length >= 11
+    };
+  }).filter(Boolean).sort((a, b) => {
+    if (a.isPromiseDue !== b.isPromiseDue) return a.isPromiseDue ? -1 : 1;
+    if (a.days !== b.days) return b.days - a.days;
+    return b.due - a.due;
+  });
+  lastDueReminderList = list;
+  const totalDue = list.reduce((s, x) => s + x.due, 0);
+  const promiseCnt = list.filter(x => x.isPromiseDue).length;
+  const over7Cnt = list.filter(x => x.days >= 7).length;
+  const sentCnt = list.filter(x => x.sentToday).length;
+  if ($('dueReminderSummaryStrip')) {
+    $('dueReminderSummaryStrip').innerHTML = `
+      <span class="badge-danger" style="padding:5px 10px">${L('মোট বকেয়া', 'Total Due')}: ${money(totalDue)} (${list.length} ${L('জন', '')})</span>
+      <span class="badge-warn" style="padding:5px 10px">⏰ ${L('৭+ দিন ওভারডিউ', '7+d Overdue')}: ${over7Cnt}</span>
+      ${promiseCnt ? `<span class="badge-admin" style="padding:5px 10px">🤝 ${L('আজ প্রতিশ্রুতি', 'Promise Due')}: ${promiseCnt}</span>` : ''}
+      <span class="badge-success" style="padding:5px 10px">✓ ${L('আজ পাঠানো', 'Sent Today')}: ${sentCnt}</span>
+    `;
+  }
+  if ($('dueReminderListBody')) {
+    $('dueReminderListBody').innerHTML = list.map((x, idx) => {
+      const cid = esc(x.customer.id).replace(/'/g, "\\'");
+      const ageCls = x.bucket === '30plus' ? 'badge-danger' : (x.bucket === '8to30' ? 'badge-warn' : 'badge-success');
+      return `<tr>
+        <td><strong>#${idx + 1} ${esc(x.customer.name)}</strong>${x.customer.assignedStaff ? ` <small class="muted">(${esc(x.customer.assignedStaff)})</small>` : ''}<br><span class="${ageCls}" style="font-size:10px">⏳ ${x.days} ${L('দিন', 'd')}</span> ${x.isPromiseDue ? `<span class="badge-danger" style="font-size:10px">🤝 ${L('প্রতিশ্রুতি আজ/পার', 'Promise Due')}</span>` : ''}</td>
+        <td>${esc(x.customer.phone || '—')}</td>
+        <td class="bad"><strong>${money(x.due)}</strong></td>
+        <td>${x.promiseDate ? `<span class="${x.isPromiseDue ? 'bad' : 'muted'}" style="font-size:11.5px">🤝 ${esc(x.promiseDate)}</span><br>` : ''}${x.sentToday ? `<span class="badge-success" style="font-size:10px">✓ ${L('আজ পাঠানো', 'Sent Today')}</span>` : (x.lastLog ? `<small class="muted">${esc(x.lastLog)}</small>` : `<small class="muted">${L('এখনো পাঠানো হয়নি', 'Not reminded yet')}</small>`)}</td>
+        <td style="white-space:nowrap">${x.hasPhone ? `<button type="button" class="sm" style="background:#16a34a" onclick="sendWhatsAppReminder('${cid}');setTimeout(openDueReminderListModal,250)">📲 WhatsApp</button>` : `<span class="muted" style="font-size:11px">${L('ফোন নেই', 'No phone')}</span>`} <button type="button" class="secondary sm perm-pay" onclick="closeModal('dueReminderListModal');quickCollectPayment('${cid}')">💰</button></td>
+      </tr>`;
+    }).join('') || `<tr><td colspan="5">${L('আজ কোনো বকেয়া রিমাইন্ডার নেই 🎉', 'No due reminders today 🎉')}</td></tr>`;
+  }
+  modal.style.display = 'flex';
+};
+window.copyAllDueRemindersText = () => {
+  if (!lastDueReminderList.length) return toast(L('কপি করার মতো কোনো বকেয়া তালিকা নেই', 'No due items to copy'), 'warn');
+  const lines = lastDueReminderList.map((x, i) => `${i + 1}. ${x.customer.name}${x.customer.phone ? ` (${x.customer.phone})` : ''} — ${money(x.due)} [${x.days}d${x.isPromiseDue ? ', Promise Due' : ''}${x.sentToday ? ', Sent Today' : ''}]`);
+  const txt = `${L('📋 আজকের বকেয়া রিমাইন্ডার লিস্ট', "📋 Today's Due Reminder List")} (${today()})\n${lines.join('\n')}\n${L('মোট বকেয়া', 'Total Due')}: ${money(lastDueReminderList.reduce((s, x) => s + x.due, 0))}`;
+  copyText(txt, L('রিমাইন্ডার লিস্ট', 'Reminder List'));
+};
+
 // Notifications, Timeline Hub, Platform ROAS Chart & Active Ads
 function getNextCardDueInfo(dueDay, refDate) {
   const dd = Math.round(num(dueDay));
@@ -13055,6 +13485,75 @@ window.saveStaffTargetSettings = () => {
   db.agency.staffBonusPct = Math.max(0, Math.min(50, num($('staffBonusPctInput')?.value)));
   save(); toast(L('স্টাফ লক্ষ্যমাত্রা ও বোনাস হার সেভ হয়েছে!', 'Staff target & bonus saved!'));
 };
+window.saveStaffCollectionTarget = () => {
+  if (!db.agency) db.agency = blank().agency;
+  db.agency.staffCollectionTarget = Math.max(0, num($('staffCollectionTargetInput')?.value));
+  save(); toast(L('মাসিক স্টাফ আদায় টার্গেট সেভ হয়েছে!', 'Monthly collection target saved!'));
+};
+window.editSingleStaffCollectionTarget = async staffName => {
+  if (!db.agency) db.agency = blank().agency;
+  if (!db.agency.staffCollectionTargets || typeof db.agency.staffCollectionTargets !== 'object') db.agency.staffCollectionTargets = {};
+  const cur = db.agency.staffCollectionTargets[staffName] !== undefined ? num(db.agency.staffCollectionTargets[staffName]) : (num(db.agency.staffCollectionTarget) || 100000);
+  const val = await askPrompt(L(`"${staffName}"-এর জন্য মাসিক আদায় টার্গেট (৳) লিখুন (০ = ডিফল্ট):`, `Monthly collection target (৳) for "${staffName}" (0 = default):`), String(cur), L('স্টাফ আদায় টার্গেট', 'Staff Collection Target'), { type: 'number' });
+  if (val === null) return;
+  const n = Math.max(0, num(val));
+  if (n > 0) db.agency.staffCollectionTargets[staffName] = n;
+  else delete db.agency.staffCollectionTargets[staffName];
+  save();
+  toast(L('স্টাফের কাস্টম আদায় টার্গেট আপডেট হয়েছে!', 'Custom collection target updated!'));
+};
+function renderStaffCollectionRanking(lbYm) {
+  const host = $('staffCollectionCards');
+  if (!host) return;
+  const defTarget = db.agency?.staffCollectionTarget === undefined ? 100000 : num(db.agency.staffCollectionTarget);
+  if ($('staffCollectionTargetInput') && document.activeElement !== $('staffCollectionTargetInput')) {
+    $('staffCollectionTargetInput').value = defTarget;
+  }
+  const custById = new Map(db.customers.map(c => [c.id, c]));
+  const latestWorkStaff = new Map();
+  [...db.works].sort(byDateDesc).forEach(w => {
+    if (w.customerId && w.staffName && !latestWorkStaff.has(w.customerId)) {
+      latestWorkStaff.set(w.customerId, w.staffName);
+    }
+  });
+  const colMap = {};
+  const monthPays = db.payments.filter(p => p.type !== 'refund' && p.approvalStatus !== 'pending' && (!lbYm || String(p.date || '').startsWith(lbYm)));
+  monthPays.forEach(p => {
+    const c = custById.get(p.customerId);
+    const staff = c?.assignedStaff || latestWorkStaff.get(p.customerId) || L('অ্যাসাইন নেই', 'Unassigned');
+    if (!colMap[staff]) colMap[staff] = { name: staff, collected: 0, count: 0, clients: new Set() };
+    colMap[staff].collected += num(p.amount);
+    colMap[staff].count++;
+    if (p.customerId) colMap[staff].clients.add(p.customerId);
+  });
+  db.customers.forEach(c => {
+    if (c.assignedStaff && !colMap[c.assignedStaff]) {
+      colMap[c.assignedStaff] = { name: c.assignedStaff, collected: 0, count: 0, clients: new Set([c.id]) };
+    }
+  });
+  const ranked = Object.values(colMap).sort((a, b) => b.collected - a.collected);
+  const medals = ['🥇 #1', '🥈 #2', '🥉 #3'];
+  const customTargets = db.agency?.staffCollectionTargets || {};
+  host.innerHTML = ranked.map((s, idx) => {
+    const isUnassigned = s.name === L('অ্যাসাইন নেই', 'Unassigned');
+    const tgt = (!isUnassigned && customTargets[s.name] !== undefined) ? num(customTargets[s.name]) : defTarget;
+    const pct = tgt > 0 ? Math.min(100, Math.max(0, Math.round((s.collected / tgt) * 100))) : 0;
+    const hit = !isUnassigned && tgt > 0 && s.collected >= tgt;
+    const escN = esc(s.name).replace(/'/g, "\\'");
+    return `<div class="closing-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px">
+        <strong>${medals[idx] || `#${idx + 1}`} ${esc(s.name)}</strong>
+        <span class="${hit ? 'badge-success' : 'badge-admin'}" style="font-size:10px">${hit ? `🎉 ${L('টার্গেট পূর্ণ', 'Target Hit')}` : `${pct}%`}</span>
+      </div>
+      <div style="font-size:12px;line-height:1.55">
+        ${L('আদায়', 'Collected')}: <strong class="good">${money(s.collected)}</strong>${tgt > 0 ? ` / ${money(tgt)}` : ''}<br>
+        ${s.count} ${L('টি পেমেন্ট', 'payments')} · ${s.clients.size} ${L('জন ক্লায়েন্ট', 'clients')}
+        ${!isUnassigned ? ` · <a href="javascript:void(0)" onclick="editSingleStaffCollectionTarget('${escN}')" style="font-size:11px">✏️ ${L('টার্গেট', 'Target')}</a>` : ''}
+      </div>
+      ${tgt > 0 ? `<div class="prog-wrap" style="margin-top:6px"><div class="prog-bar" style="width:${pct}%;background:${hit ? '#10b981' : '#0ea5e9'}"></div></div>` : ''}
+    </div>`;
+  }).join('') || `<div class="muted" style="grid-column:1 / -1">${L('এই মাসে কোনো আদায় রেকর্ড নেই — কাস্টমার ফর্ম থেকে দায়িত্বপ্রাপ্ত স্টাফ সেট করুন।', 'No collections in this month yet — assign staff on customers.')}</div>`;
+}
 function renderAdAccountHealthAndCalendar() {
   const accs = db.adAccounts || [], cards = db.cards || [], cc = id => cards.find(x => x.id === id)?.name || '—';
   const activeCnt = accs.filter(a => (a.status || 'Active') === 'Active').length;
@@ -13172,7 +13671,7 @@ window.exportPnlCsv = () => {
   toast(L('P&L স্টেটমেন্ট CSV ডাউনলোড হয়েছে!', 'P&L statement CSV downloaded!'));
 };
 window.sendOwnerNightlyBrief = async () => {
-  if (isStaff()) return toast(L('শুধু এডমিন/ওনার ব্যবহার করতে পারবেন!', 'Admin/Owner only!'), 'error');
+  if (isStaff()) return toast(L('শুধু অ্যাডমিন/ওনার ব্যবহার করতে পারবেন!', 'Admin/Owner only!'), 'error');
   const todayS = today(), s = computePnlStats(todayS, todayS);
   const allDue = db.customers.reduce((sum, c) => sum + Math.max(0, -clientBalance(c.id)), 0);
   const openTasks = (db.tasks || []).filter(t => !t.done && (!t.dueDate || t.dueDate <= todayS)).length;
@@ -13533,7 +14032,7 @@ function render() {
     const rateTag = num(c.customRate) > 0 ? ` <span class="badge-success" style="font-size:10px">⭐ ৳${num(c.customRate)}</span>` : '';
     const pkgTag = (c.pkgName || c.pkgEnd) ? `<br><span class="badge-status ${c.pkgEnd && c.pkgEnd <= today() ? 'status-paused' : 'status-running'}" style="font-size:10px;margin-top:3px">📦 ${esc(c.pkgName || 'Pkg')}${c.pkgEnd ? ` (${esc(c.pkgEnd)})` : ''}</span>` : '';
     const wCnt = db.works.filter(w => w.customerId === c.id).length;
-    return `<tr><td>#${(custPage - 1) * PAGE_SIZE + idx + 1}</td><td><span class="cp-name-link" onclick="openClientProfile('${c.id}')" title="${L('৩৬০° ক্লায়েন্ট প্রোফাইল খুলুন', 'Open 360° Client Profile')}">${esc(c.name)}</span> ${getClientTrustBadge(c.id)}${rateTag}<br><span class="badge-admin" style="font-size:10px">${esc(translateStatus(c.stage || 'Active Client'))}</span> <small class="muted">· ⚡ ${wCnt} ${L('অ্যাড', 'ads')}</small>${pkgTag}</td><td>${esc(c.phone || '—')}<br><small class="muted">${L('সেটআপ', 'Setup')}: ${doneC}/5 ✓</small></td><td>${db.pages.filter(pg => pg.customerId === c.id).length}</td><td>${money(b)}</td><td>${money(p)}</td><td>${balH}</td><td><button type="button" class="sm perm-edit" style="background:#7c3aed" onclick="startWorkForCustomer('${c.id}')" title="${L('এই কাস্টমারের জন্য নতুন কাজ দিন', 'Start new campaign/work for this customer')}">⚡ ${L('কাজ দিন', 'Work')}</button><button type="button" class="sm perm-pay" style="background:#059669" onclick="quickCollectPayment('${c.id}')" title="${L('পেমেন্ট জমা নিন', 'Collect Payment')}">💰</button><button type="button" class="secondary sm" onclick="openClientProfile('${c.id}')">👤 ${L('প্রোফাইল', 'Profile')}</button><button type="button" class="secondary sm" onclick="openStatementModal('${c.id}')" title="${L('মান্থলি স্টেটমেন্ট', 'Monthly Statement')}">📑</button><button type="button" class="secondary sm" onclick="openInvoice('${c.id}')">📄 ${L('ইনভয়েস', 'Invoice')}</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${c.id}')">💬</button><button type="button" class="secondary sm perm-edit" onclick="openEditCustomerModal('${c.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteCustomer('${c.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
+    return `<tr><td>#${(custPage - 1) * PAGE_SIZE + idx + 1}</td><td><span class="cp-name-link" onclick="openClientProfile('${c.id}')" title="${L('৩৬০° ক্লায়েন্ট প্রোফাইল খুলুন', 'Open 360° Client Profile')}">${esc(c.name)}</span> ${getClientTrustBadge(c.id)}${rateTag}<br><span class="badge-admin" style="font-size:10px">${esc(translateStatus(c.stage || 'Active Client'))}</span> <small class="muted">· ⚡ ${wCnt} ${L('অ্যাড', 'ads')}</small>${c.assignedStaff ? ` <span class="badge-success" style="font-size:10px">👤 ${esc(c.assignedStaff)}</span>` : ''}${pkgTag}</td><td>${esc(c.phone || '—')}<br><small class="muted">${L('সেটআপ', 'Setup')}: ${doneC}/5 ✓</small></td><td>${db.pages.filter(pg => pg.customerId === c.id).length}</td><td>${money(b)}</td><td>${money(p)}</td><td>${balH}</td><td><button type="button" class="sm perm-edit" style="background:#7c3aed" onclick="startWorkForCustomer('${c.id}')" title="${L('এই কাস্টমারের জন্য নতুন কাজ দিন', 'Start new campaign/work for this customer')}">⚡ ${L('কাজ দিন', 'Work')}</button><button type="button" class="sm perm-pay" style="background:#059669" onclick="quickCollectPayment('${c.id}')" title="${L('পেমেন্ট জমা নিন', 'Collect Payment')}">💰</button><button type="button" class="secondary sm" onclick="openClientProfile('${c.id}')">👤 ${L('প্রোফাইল', 'Profile')}</button><button type="button" class="secondary sm" onclick="openStatementModal('${c.id}')" title="${L('মান্থলি স্টেটমেন্ট', 'Monthly Statement')}">📑</button><button type="button" class="secondary sm" onclick="openInvoice('${c.id}')">📄 ${L('ইনভয়েস', 'Invoice')}</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${c.id}')">💬</button><button type="button" class="secondary sm perm-edit" onclick="openEditCustomerModal('${c.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteCustomer('${c.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
   }).join('') || `<tr><td colspan="8">${L('কোনো কাস্টমার নেই', 'No customers yet')}</td></tr>`;
   renderPager('custPager', custPage, fCust.length, 'setCustPage');
 
@@ -13650,6 +14149,7 @@ function render() {
         return `<div class="closing-box"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><strong>${medals[idx] || `#${idx + 1}`} ${esc(s.name)}</strong><span class="${hit ? 'badge-success' : 'badge-admin'}" style="font-size:10px">${hit ? `🎉 ${L('টার্গেট পূর্ণ', 'Target Hit')}` : `${pct}%`}</span></div><div style="font-size:12px;line-height:1.55">${L('লাভ', 'Profit')}: <strong class="${s.profit >= 0 ? 'good' : 'bad'}">${money(s.profit)}</strong> · ROAS: <strong>${roas}</strong><br>${L('স্পেন্ড', 'Spend')}: ${usd(s.usd)} (${s.count} ${L('কাজ', 'ads')})${bonus > 0 ? ` · <span class="good">${L('বোনাস', 'Bonus')}: +${money(bonus)}</span>` : ''}</div>${sTarget > 0 ? `<div class="prog-wrap" style="margin-top:6px"><div class="prog-bar" style="width:${pct}%;background:${hit ? '#10b981' : '#3157e8'}"></div></div>` : ''}</div>`;
       }).join('') || `<div class="muted" style="grid-column:1 / -1">${L('এই মাসে কোনো স্টাফ অ্যাসাইন করা ক্যাম্পেইন নেই — কাজ যোগ করার সময় স্টাফ সিলেক্ট করুন।', 'No staff-assigned campaigns in this month yet.')}</div>`;
     }
+    if (typeof renderStaffCollectionRanking === 'function') renderStaffCollectionRanking(lbYm);
     if ($('staffCommRows')) {
       const sMap = {};
       db.works.forEach(w => {
@@ -15246,12 +15746,74 @@ if ($('printBtn')) $('printBtn').onclick = () => window.print();
 })();
 
 // Upgraded Interactive Client Portal (?portal=ID_TOKEN)
+let activePortalReceiptCtx = null;
+window.printPortalReceipt = () => {
+  const body = $('portalReceiptBody');
+  if (!body) return;
+  const old = document.getElementById('portalPrintIframe');
+  if (old) old.remove();
+  const ifr = document.createElement('iframe');
+  ifr.id = 'portalPrintIframe';
+  ifr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(ifr);
+  const titleTxt = esc($('portalReceiptTitle')?.textContent || 'Receipt');
+  const htmlDoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${titleTxt}</title><style>body{font-family:system-ui,-apple-system,sans-serif;padding:24px;color:#0f172a;max-width:760px;margin:0 auto}table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border:1px solid #cbd5e1;padding:7px 9px;font-size:12.5px;text-align:left}th{background:#f1f5f9}.good{color:#059669;font-weight:700}.bad{color:#dc2626;font-weight:700}@media print{button{display:none}}</style></head><body>${body.innerHTML}</body></html>`;
+  ifr.onload = () => {
+    setTimeout(() => {
+      try { ifr.contentWindow?.focus(); ifr.contentWindow?.print(); } catch (_) { window.print(); }
+      setTimeout(() => { try { ifr.remove(); } catch (_) {} }, 1500);
+    }, 150);
+  };
+  ifr.srcdoc = htmlDoc;
+};
+window.downloadPortalReceiptPng = () => {
+  const ctxData = activePortalReceiptCtx;
+  if (!ctxData || ctxData.kind !== 'receipt') return toast(L('স্টেটমেন্টের জন্য "প্রিন্ট / PDF" ব্যবহার করুন।', 'Use "Print / PDF" for full statements.'), 'warn');
+  const cv = document.createElement('canvas');
+  cv.width = 760; cv.height = 500;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#ffffff'; c.fillRect(0, 0, cv.width, cv.height);
+  c.fillStyle = '#3157e8'; c.fillRect(0, 0, cv.width, 96);
+  c.fillStyle = '#ffffff';
+  c.font = 'bold 28px system-ui, sans-serif'; c.fillText(String(ctxData.agencyName || 'Ads Hisab Manager'), 36, 48);
+  c.font = '15px system-ui, sans-serif'; c.fillStyle = '#e0e7ff'; c.fillText('OFFICIAL MONEY RECEIPT  ·  ' + String(ctxData.receiptNo || ''), 36, 76);
+  c.fillStyle = '#0f172a';
+  const rows = [
+    ['Date / তারিখ', ctxData.date || today()],
+    ['Client / ক্লায়েন্ট', ctxData.customerName || '—'],
+    ['Phone / ফোন', ctxData.customerPhone || '—'],
+    ['Method / মাধ্যম', ctxData.method || '—'],
+    ['Reference / TrxID', ctxData.ref || '—'],
+    ['Type / ধরণ', ctxData.type === 'refund' ? 'Refund' : 'Payment Received'],
+    ['Current Balance', ctxData.balText || '৳0']
+  ];
+  let y = 148;
+  rows.forEach(([k, v]) => {
+    c.font = '600 15px system-ui, sans-serif'; c.fillStyle = '#475569'; c.fillText(k, 36, y);
+    c.font = 'bold 16px system-ui, sans-serif'; c.fillStyle = '#0f172a'; c.fillText(String(v).slice(0, 48), 250, y);
+    c.strokeStyle = '#e2e8f0'; c.beginPath(); c.moveTo(36, y + 12); c.lineTo(724, y + 12); c.stroke();
+    y += 38;
+  });
+  c.fillStyle = '#ecfdf5'; c.fillRect(36, 412, 688, 60);
+  c.strokeStyle = '#10b981'; c.lineWidth = 2; c.strokeRect(36, 412, 688, 60);
+  c.fillStyle = '#065f46'; c.font = 'bold 24px system-ui, sans-serif';
+  c.fillText(`Amount: ${money(ctxData.amount)}   ✓ VERIFIED`, 56, 450);
+  const a = document.createElement('a');
+  a.download = `receipt_${String(ctxData.date || today())}_${String(ctxData.ref || ctxData.receiptNo || 'pay').replace(/[^a-zA-Z0-9_-]/g, '')}.png`;
+  a.href = cv.toDataURL('image/png');
+  a.click();
+  toast(L('রিসিপ্ট PNG ডাউনলোড হয়েছে ✅', 'Receipt PNG downloaded ✅'));
+};
+
 async function checkAndRenderPortal() {
   const portalKey = new URLSearchParams(location.search).get('portal'); if (!portalKey) return false;
   if ($('authOverlay')) $('authOverlay').style.display = 'none'; if ($('clientPortalOverlay')) $('clientPortalOverlay').style.display = 'flex';
   const cfg = readCloudSync(), clean = String(cfg.url || DEFAULT_CLOUD_URL || '').trim().replace(/\/+$/, '');
   const endpoint = `${clean}/ads_hisab_portals/${encodeURIComponent(portalKey)}.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '');
   let usingServerPortal = false;
+  let portalOrdersList = [];
+  let portalMsgsList = [];
+  let portalApprovalsList = [];
   try {
     let d = null;
     try {
@@ -15260,6 +15822,9 @@ async function checkAndRenderPortal() {
         const jSrv = await rSrv.json();
         if (jSrv?.payload?.customerName) {
           d = jSrv.payload;
+          portalOrdersList = Array.isArray(jSrv.orders) ? jSrv.orders : [];
+          portalMsgsList = Array.isArray(jSrv.messages) ? jSrv.messages : [];
+          portalApprovalsList = Array.isArray(jSrv.approvals) ? jSrv.approvals : [];
           usingServerPortal = true;
         }
       }
@@ -15270,6 +15835,7 @@ async function checkAndRenderPortal() {
     }
     if (!d?.customerName) throw new Error('Not found');
     const bal = num(d.balance), balTxt = bal < 0 ? `<span class="bad">${L('বকেয়া বাকি', 'Due Balance')}: ${money(-bal)}</span>` : (bal > 0 ? `<span class="good">${L('অ্যাডভান্স জমা', 'Advance Balance')}: ${money(bal)}</span>` : `<span class="good">৳0.00 (${L('সমন্বিত', 'Settled')})</span>`);
+    const balShortTxt = bal < 0 ? `${L('বকেয়া', 'Due')}: ${money(-bal)}` : (bal > 0 ? `${L('অ্যাডভান্স', 'Advance')}: ${money(bal)}` : L('সমন্বিত (৳0)', 'Settled (৳0)'));
     const totReach = num(d.totalReach || (d.works || []).reduce((s, w) => s + num(w.reach), 0));
     const totClicks = num(d.totalClicks || (d.works || []).reduce((s, w) => s + num(w.clicks), 0));
     const totResults = num(d.totalResults || (d.works || []).reduce((s, w) => s + num(w.results), 0));
@@ -15277,6 +15843,7 @@ async function checkAndRenderPortal() {
     const totRev = num(d.totalRevenue || (d.works || []).reduce((s, w) => s + num(w.revenue), 0));
     const avgCpr = totResults > 0 ? usd(totSpent / totResults) : '—';
     const roasVal = (totRev > 0 && num(d.totalBill) > 0) ? (totRev / num(d.totalBill)).toFixed(2) + 'x' : '—';
+
     const postPortalOrder = async payload => {
       if (usingServerPortal) {
         const r = await fetch(`/api/portal/${encodeURIComponent(portalKey)}/order`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -15293,6 +15860,143 @@ async function checkAndRenderPortal() {
       const payEp = `${clean}/ads_hisab_portal_payments.json` + (cfg.secret ? `?auth=${encodeURIComponent(cfg.secret)}` : '');
       return await fetch(payEp, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     };
+    const renderPortalOrdersTracker = () => {
+      const box = $('portalOrderTrackerBody');
+      if (!box) return;
+      box.innerHTML = portalOrdersList.map(o => `<tr>
+        <td><small>${esc(fmtTs(o.ts, o.time))}</small></td>
+        <td>${platformBadge(o.platform)} <strong>${esc(o.campName)}</strong><br><small class="muted">${usd(o.budget)} · ${num(o.days)} ${L('দিন', 'days')}</small></td>
+        <td>${portalOrderStatusBadge(o.status)}${o.adminReply ? `<br><small class="good">💬 ${esc(o.adminReply)}</small>` : ''}</td>
+      </tr>`).join('') || `<tr><td colspan="3" class="muted">${L('এখনো কোনো অর্ডার স্ট্যাটাস নেই।', 'No order status records yet.')}</td></tr>`;
+    };
+    const renderPortalClientMessages = () => {
+      const box = $('portalClientMsgList');
+      if (!box) return;
+      if (!portalMsgsList.length) {
+        box.innerHTML = `<div class="muted" style="font-size:12.5px;padding:8px">${L('এজেন্সিকে যেকোনো প্রশ্ন বা আপডেট জানাতে নিচে মেসেজ লিখুন।', 'Send a quick message or question to your agency below.')}</div>`;
+        return;
+      }
+      box.innerHTML = [...portalMsgsList].reverse().map(m => {
+        const isMe = m.sender === 'client';
+        return `<div style="display:flex;flex-direction:column;align-items:${isMe ? 'flex-end' : 'flex-start'};margin-bottom:6px">
+          <div style="max-width:85%;padding:8px 11px;border-radius:10px;background:${isMe ? 'rgba(49,87,232,.12)' : 'var(--soft)'};border:1px solid ${isMe ? 'rgba(49,87,232,.28)' : 'var(--line)'};font-size:13px">
+            <strong style="font-size:11px;color:${isMe ? 'var(--brand)' : '#059669'}">${esc(isMe ? L('আপনি', 'You') : (m.senderName || getAgencyDisplayName(d.agencyName)))}</strong>
+            <div style="margin-top:2px;white-space:pre-wrap">${esc(m.text)}</div>
+            <small class="muted" style="font-size:10px">${esc(fmtTs(m.ts, m.time))}</small>
+          </div>
+        </div>`;
+      }).join('');
+      box.scrollTop = box.scrollHeight;
+    };
+    const refreshPortalDynamicState = async () => {
+      if (!usingServerPortal) return;
+      try {
+        const r = await fetch(`/api/portal/${encodeURIComponent(portalKey)}?_t=${Date.now()}`, { cache: 'no-store' });
+        if (r.ok) {
+          const j = await r.json();
+          if (Array.isArray(j.orders)) portalOrdersList = j.orders;
+          if (Array.isArray(j.messages)) portalMsgsList = j.messages;
+          if (Array.isArray(j.approvals)) portalApprovalsList = j.approvals;
+          renderPortalOrdersTracker();
+          renderPortalClientMessages();
+        }
+      } catch (_) {}
+    };
+
+    window.openPortalReceipt = idx => {
+      const p = (d.payments || [])[idx]; if (!p) return;
+      const rNo = `RCP-${String(p.date || today()).replace(/-/g, '')}-${idx + 1}`;
+      activePortalReceiptCtx = {
+        kind: 'receipt',
+        receiptNo: rNo,
+        agencyName: getAgencyDisplayName(d.agencyName),
+        customerName: d.customerName,
+        customerPhone: d.customerPhone || '',
+        date: p.date,
+        method: p.method,
+        ref: p.ref || '—',
+        type: p.type,
+        amount: num(p.amount),
+        balText: balShortTxt
+      };
+      if ($('portalReceiptTitle')) $('portalReceiptTitle').textContent = `🧾 ${L('মানি রিসিপ্ট', 'Money Receipt')} (${rNo})`;
+      if ($('portalReceiptPngBtn')) $('portalReceiptPngBtn').style.display = 'inline-flex';
+      if ($('portalReceiptBody')) {
+        $('portalReceiptBody').innerHTML = `<div style="border:1.5px solid var(--brand);border-radius:12px;padding:18px;background:var(--surface)">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid var(--brand);padding-bottom:10px;margin-bottom:14px;flex-wrap:wrap;gap:8px">
+            <div><h3 style="margin:0;color:var(--brand)">${esc(getAgencyDisplayName(d.agencyName))}</h3><small class="muted">${esc(d.agencyContact || '')}</small></div>
+            <div style="text-align:right"><strong>${L('মানি রিসিপ্ট', 'MONEY RECEIPT')}</strong><br><small class="muted">${esc(rNo)}</small></div>
+          </div>
+          <table>
+            <tr><th>${L('তারিখ', 'Date')}</th><td>${esc(p.date)}</td></tr>
+            <tr><th>${L('ক্লায়েন্ট', 'Client')}</th><td><strong>${esc(d.customerName)}</strong>${d.customerPhone ? ` (${esc(d.customerPhone)})` : ''}</td></tr>
+            <tr><th>${L('পেমেন্ট মাধ্যম', 'Method')}</th><td>${esc(translateStatus(p.method))}</td></tr>
+            <tr><th>${L('রেফারেন্স / TrxID', 'Reference / TrxID')}</th><td><code>${esc(p.ref || '—')}</code></td></tr>
+            <tr><th>${L('ধরণ', 'Type')}</th><td>${p.type === 'refund' ? L('রিফান্ড', 'Refund') : L('পেমেন্ট জমা', 'Payment Received')}</td></tr>
+            <tr><th>${L('পরিমাণ', 'Amount')}</th><td class="good" style="font-size:18px">${money(p.amount)} ✓ ${L('ভেরিফাইড', 'Verified')}</td></tr>
+            <tr><th>${L('বর্তমান ব্যালেন্স', 'Current Balance')}</th><td><strong>${esc(balShortTxt)}</strong></td></tr>
+          </table>
+          <small class="muted">${L('এটি একটি ডিজিটালভাবে যাচাইকৃত পেমেন্ট রসিদ।', 'This is a digitally verified payment receipt.')}</small>
+        </div>`;
+      }
+      if ($('portalReceiptModal')) $('portalReceiptModal').style.display = 'flex';
+    };
+    window.openPortalStatement = () => {
+      activePortalReceiptCtx = { kind: 'statement' };
+      if ($('portalReceiptTitle')) $('portalReceiptTitle').textContent = `📄 ${L('সম্পূর্ণ হিসাব স্টেটমেন্ট', 'Full Account Statement')}`;
+      if ($('portalReceiptPngBtn')) $('portalReceiptPngBtn').style.display = 'none';
+      const wRows = (d.works || []).map(w => `<tr><td>${esc(w.date)}</td><td>${esc(w.platform || 'Meta')} · ${esc(w.name)}</td><td>${usd(w.spentUsd)}</td><td>${money(w.bill)}</td><td>${esc(translateStatus(w.status))}</td></tr>`).join('') || `<tr><td colspan="5">${L('কোনো কাজ নেই', 'No campaigns')}</td></tr>`;
+      const pRows = (d.payments || []).map(p => `<tr><td>${esc(p.date)}</td><td>${esc(translateStatus(p.method))}</td><td>${esc(p.ref || '—')}</td><td class="good">${money(p.amount)}</td></tr>`).join('') || `<tr><td colspan="4">${L('কোনো পেমেন্ট নেই', 'No payments')}</td></tr>`;
+      if ($('portalReceiptBody')) {
+        $('portalReceiptBody').innerHTML = `<div>
+          <div style="display:flex;justify-content:space-between;border-bottom:2px solid var(--brand);padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap;gap:8px">
+            <div><h3 style="margin:0;color:var(--brand)">${esc(getAgencyDisplayName(d.agencyName))}</h3><small class="muted">${esc(d.agencyContact || '')}</small></div>
+            <div style="text-align:right"><strong>${esc(d.customerName)}</strong><br><small class="muted">${esc(d.customerPhone || '')} · ${esc(d.updatedAt || today())}</small></div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px">
+            <div style="padding:10px;background:var(--soft);border-radius:8px"><small>${L('মোট বিল', 'Total Bill')}</small><br><strong>${money(d.totalBill)}</strong></div>
+            <div style="padding:10px;background:var(--soft);border-radius:8px"><small>${L('মোট জমা', 'Total Paid')}</small><br><strong class="good">${money(d.totalPaid)}</strong></div>
+            <div style="padding:10px;background:var(--soft);border-radius:8px"><small>${L('ব্যালেন্স', 'Balance')}</small><br><strong>${esc(balShortTxt)}</strong></div>
+          </div>
+          <h4 style="margin:8px 0 4px">${L('ক্যাম্পেইন তালিকা', 'Campaigns')}</h4>
+          <table><thead><tr><th>${L('তারিখ', 'Date')}</th><th>${L('ক্যাম্পেইন', 'Campaign')}</th><th>${L('খরচ $', 'Spent $')}</th><th>${L('বিল', 'Bill')}</th><th>${L('স্ট্যাটাস', 'Status')}</th></tr></thead><tbody>${wRows}</tbody></table>
+          <h4 style="margin:14px 0 4px">${L('পেমেন্ট ইতিহাস', 'Payment History')}</h4>
+          <table><thead><tr><th>${L('তারিখ', 'Date')}</th><th>${L('মাধ্যম', 'Method')}</th><th>${L('TrxID / রেফ', 'TrxID / Ref')}</th><th>${L('পরিমাণ', 'Amount')}</th></tr></thead><tbody>${pRows}</tbody></table>
+        </div>`;
+      }
+      if ($('portalReceiptModal')) $('portalReceiptModal').style.display = 'flex';
+    };
+
+    window.portalApproveCampaign = async (idx, decision) => {
+      const w = (d.works || [])[idx]; if (!w) return;
+      if (!usingServerPortal) return toast(L('অ্যাপ্রুভাল ফিচারের জন্য সার্ভার পোর্টাল প্রয়োজন।', 'Campaign approval requires server portal.'), 'warn');
+      let feedback = '';
+      if (decision === 'changes_requested') {
+        const inp = await askPrompt(L(`"${w.name}" ক্যাম্পেইনে কী সংশোধন চান লিখুন:`, `What changes do you want for "${w.name}"?`), '', L('সংশোধন রিকোয়েস্ট', 'Request Changes'));
+        if (inp === null) return;
+        feedback = inp.trim();
+        if (!feedback) return toast(L('অনুগ্রহ করে সংশোধনের বিবরণ লিখুন!', 'Please describe the requested change!'), 'error');
+      }
+      const workKey = w.id || `${w.date}_${w.name}`;
+      try {
+        const r = await fetch(`/api/portal/${encodeURIComponent(portalKey)}/approve`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workKey, campName: w.name, decision, feedback })
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'Failed');
+        portalApprovalsList = portalApprovalsList.filter(a => a.workKey !== workKey);
+        if (j.approval) portalApprovalsList.unshift(j.approval);
+        const badgeEl = $('pWorkAppr_' + idx);
+        if (badgeEl) {
+          badgeEl.innerHTML = decision === 'approved'
+            ? `<span class="badge-success" style="font-size:10px">✅ ${L('আপনি অনুমোদন করেছেন', 'Approved by you')}</span>`
+            : `<span class="badge-danger" style="font-size:10px">✏️ ${L('সংশোধন চেয়েছেন', 'Changes Requested')}</span><br><small class="muted">${esc(feedback)}</small>`;
+        }
+        toast(decision === 'approved' ? L('ক্যাম্পেইন অনুমোদিত ✅', 'Campaign approved ✅') : L('সংশোধন রিকোয়েস্ট পাঠানো হয়েছে ✅', 'Change request sent ✅'));
+      } catch (err) { toast(err.message || L('পাঠাতে সমস্যা হয়েছে!', 'Failed to submit!'), 'error'); }
+    };
+
     window.portalQuickWorkRequest = async (action, idx) => {
       const w = (d.works || [])[idx]; if (!w) return;
       let extraUsd = 0, reqTitle = '', reqNote = '';
@@ -15318,26 +16022,47 @@ async function checkAndRenderPortal() {
         const r = await postPortalOrder({ customerId: d.customerId || '', customerName: d.customerName, phone: d.customerPhone || '', platform: w.platform || 'Meta', campName: reqTitle, budget: extraUsd, days: num(w.days) || 7, note: reqNote, ts: Date.now(), time: new Date().toLocaleString('en-US') });
         if (!r.ok) throw new Error('Failed');
         toast(action === 'topup' ? L('বাজেট বাড়ানোর রিকোয়েস্ট এজেন্সির কাছে পাঠানো হয়েছে ✅', 'Budget top-up request sent to agency ✅') : (action === 'renew' ? L('রিনিউ রিকোয়েস্ট এজেন্সির কাছে পাঠানো হয়েছে ✅', 'Renewal request sent to agency ✅') : L('ক্যাম্পেইন পজ করার রিকোয়েস্ট পাঠানো হয়েছে ✅', 'Pause request sent to agency ✅')));
+        refreshPortalDynamicState();
       } catch (err) { toast(L('রিকোয়েস্ট পাঠাতে সমস্যা হয়েছে!', 'Failed to send request!'), 'error'); }
     };
+
     const pToday = new Date(); pToday.setHours(0, 0, 0, 0);
+    let hasEndingSoonCamp = false;
     const portalWorksRows = (d.works || []).map((w, idx) => {
       const budgetLim = num(w.budgetUsd || w.spentUsd), pctUsed = budgetLim > 0 ? Math.min(100, Math.round((num(w.spentUsd) / budgetLim) * 100)) : 0;
       let expWarn = '';
       if (w.status === 'running' && w.date && w.days) {
         const sd = new Date(w.date), exp = new Date(sd); exp.setDate(sd.getDate() + Math.max(1, num(w.days))); exp.setHours(0, 0, 0, 0);
         const remD = Math.ceil((exp - pToday) / 86400000);
+        if (remD <= 2) hasEndingSoonCamp = true;
         if (remD <= 1) expWarn += `<br><span class="badge-danger" style="font-size:10px">⏳ ${remD < 0 ? L('মেয়াদ শেষ', 'Expired') : L('আজ/কাল শেষ', 'Ends Soon')}</span>`;
       }
       if (w.status === 'running' && pctUsed >= 85 && budgetLim > 0) {
+        hasEndingSoonCamp = true;
         expWarn += `<br><span class="badge-warn" style="font-size:10px">🔥 ${L(`বাজেট ${pctUsed}% শেষ`, `Budget ${pctUsed}% Used`)}</span>`;
       }
-      return `<tr><td>${esc(w.date)}</td><td>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong><br><small class="muted">${esc(w.page || '')}</small></td><td>${usd(w.spentUsd)}${budgetLim > num(w.spentUsd) ? `<br><small class="muted">${L('বাজেট', 'Budget')}: ${usd(budgetLim)}</small>` : ''}${num(w.refundedUsd) > 0 ? `<br><span class="badge-warn" style="font-size:10px">↩️ -${usd(w.refundedUsd)}</span>` : ''}</td><td>${money(w.bill)}</td><td><small>R: ${num(w.reach).toLocaleString()} · C: ${num(w.clicks).toLocaleString()} · <strong>Res: ${num(w.results)}</strong></small></td><td>${esc(translateStatus(w.status))}${expWarn}</td><td><div style="display:flex;gap:4px;flex-wrap:wrap"><button type="button" class="secondary sm" onclick="portalQuickWorkRequest('topup', ${idx})">+${L('বাজেট', 'Budget')}</button><button type="button" class="secondary sm" onclick="portalQuickWorkRequest('renew', ${idx})">🔄 ${L('রিনিউ', 'Renew')}</button><button type="button" class="warn sm" onclick="portalQuickWorkRequest('pause', ${idx})">⏸ ${L('পজ', 'Pause')}</button></div></td></tr>`;
+      const wKey = w.id || `${w.date}_${w.name}`;
+      const appr = portalApprovalsList.find(a => a.workKey === wKey);
+      const apprHtml = appr
+        ? (appr.decision === 'approved'
+          ? `<span class="badge-success" style="font-size:10px">✅ ${L('অনুমোদিত', 'Approved')}</span>`
+          : (appr.resolved
+            ? `<span class="badge-success" style="font-size:10px">✓ ${L('সংশোধন সম্পন্ন', 'Changes Resolved')}</span>`
+            : `<span class="badge-danger" style="font-size:10px">✏️ ${L('সংশোধন চেয়েছেন', 'Changes Requested')}</span>${appr.feedback ? `<br><small class="muted">${esc(appr.feedback)}</small>` : ''}`))
+        : '';
+      return `<tr><td>${esc(w.date)}</td><td>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong><br><small class="muted">${esc(w.page || '')}</small><div id="pWorkAppr_${idx}" style="margin-top:3px">${apprHtml}</div></td><td>${usd(w.spentUsd)}${budgetLim > num(w.spentUsd) ? `<br><small class="muted">${L('বাজেট', 'Budget')}: ${usd(budgetLim)}</small>` : ''}${num(w.refundedUsd) > 0 ? `<br><span class="badge-warn" style="font-size:10px">↩️ -${usd(w.refundedUsd)}</span>` : ''}</td><td>${money(w.bill)}</td><td><small>R: ${num(w.reach).toLocaleString()} · C: ${num(w.clicks).toLocaleString()} · <strong>Res: ${num(w.results)}</strong></small></td><td>${esc(translateStatus(w.status))}${expWarn}</td><td><div style="display:flex;gap:4px;flex-wrap:wrap"><button type="button" class="secondary sm" onclick="portalQuickWorkRequest('topup', ${idx})">+${L('বাজেট', 'Budget')}</button><button type="button" class="secondary sm" onclick="portalQuickWorkRequest('renew', ${idx})">🔄 ${L('রিনিউ', 'Renew')}</button><button type="button" class="warn sm" onclick="portalQuickWorkRequest('pause', ${idx})">⏸ ${L('পজ', 'Pause')}</button>${usingServerPortal ? `<button type="button" class="sm" style="background:#059669" onclick="portalApproveCampaign(${idx}, 'approved')">✅ ${L('Approve', 'Approve')}</button><button type="button" class="secondary sm" onclick="portalApproveCampaign(${idx}, 'changes_requested')">✏️ ${L('সংশোধন', 'Changes')}</button>` : ''}</div></td></tr>`;
     }).join('');
+
+    const lowLim = d.lowAdvLimit === undefined ? 1000 : num(d.lowAdvLimit);
+    const showRenewCta = bal < 0 || (bal >= 0 && bal < lowLim) || hasEndingSoonCamp;
+
     $('portalBody').innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid var(--brand);padding-bottom:12px;margin-bottom:16px;flex-wrap:wrap;gap:10px">
         <div><h2 style="margin:0;color:var(--brand)">${esc(getAgencyDisplayName(d.agencyName))}</h2><small class="muted">${esc(d.agencyContact || '')}<br>${L('ক্লায়েন্ট লাইভ পোর্টাল · আপডেট:', 'Client Live Portal · Updated:')} ${esc(d.updatedAt || '')}</small></div>
-        <div style="text-align:right"><strong>👤 ${esc(d.customerName)}</strong></div>
+        <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+          <strong>👤 ${esc(d.customerName)}</strong>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openPortalStatement()">📄 ${L('স্টেটমেন্ট ডাউনলোড', 'Download Statement')}</button>
+        </div>
       </div>
       <div class="metrics-grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
         <div class="metric-card m2"><small>${L('মোট বিল', 'Total Bill')}</small><strong>${money(d.totalBill)}</strong></div>
@@ -15351,6 +16076,15 @@ async function checkAndRenderPortal() {
         ${totRev > 0 ? `<div class="metric-card m1" style="padding:12px"><small>📈 ${L('আয় / ROAS', 'Revenue / ROAS')}</small><strong>${roasVal}</strong><span class="trend">${L('বিক্রি:', 'Sales:')} ${money(totRev)}</span></div>` : ''}
       </div>
       <div style="margin-bottom:14px">${balTxt}</div>
+      ${showRenewCta ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:13px 16px;margin-bottom:14px;border-radius:12px;background:linear-gradient(135deg,rgba(49,87,232,.11),rgba(16,185,129,.12));border:1px solid rgba(49,87,232,.28)">
+        <div>
+          <strong style="color:var(--brand);font-size:14px">🚀 ${bal < 0 ? L('আপনার অ্যাকাউন্টে বকেয়া আছে — নিরবচ্ছিন্ন অ্যাডের জন্য পেমেন্ট করুন', 'Balance due — add payment to keep ads running') : (hasEndingSoonCamp ? L('আপনার চলমান বুস্ট শীঘ্রই শেষ হচ্ছে — ১ ক্লিকে রিনিউ করুন!', 'A campaign is ending soon — renew in 1 click!') : L('ব্যালেন্স কম আছে — আগেভাগে টপ-আপ করুন!', 'Balance is running low — top up now!'))}</strong>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="sm" style="margin:0;background:#059669" onclick="const amt=$('ppAmount');if(amt&&${bal < 0 ? 'true' : 'false'})amt.value='${Math.max(0, -bal).toFixed(2)}';$('portalPayForm')?.scrollIntoView({behavior:'smooth'});setTimeout(()=>$('ppTrxId')?.focus(),300)">💳 ${L('ব্যালেন্স যোগ করুন', 'Add Balance')}</button>
+          <button type="button" class="sm" style="margin:0;background:var(--brand)" onclick="$('portalOrderForm')?.scrollIntoView({behavior:'smooth'});setTimeout(()=>$('poCampName')?.focus(),300)">🔄 ${L('রিনিউ / নতুন বুস্ট', 'Renew / New Boost')}</button>
+        </div>
+      </div>` : ''}
       ${(() => {
         const dueAmt = bal < 0 ? -bal : 0;
         const ovDays = num(d.overdueDays);
@@ -15373,7 +16107,24 @@ async function checkAndRenderPortal() {
       <h3>⚡ ${L('ক্যাম্পেইন ও রেজাল্টসমূহ', 'Campaigns & Results')} (${(d.works || []).length})</h3>
       <div class="tablewrap" style="margin-bottom:18px"><table><thead><tr><th>${L('তারিখ', 'Date')}</th><th>${L('প্ল্যাটফর্ম ও ক্যাম্পেইন', 'Platform & Campaign')}</th><th>${L('ব্যবহৃত $', 'Spent $')}</th><th>${L('মোট বিল', 'Total Bill')}</th><th>${L('রিচ / ক্লিক / রেজাল্ট', 'Reach / Clicks / Results')}</th><th>${L('স্ট্যাটাস', 'Status')}</th><th>${L('দ্রুত অ্যাকশন', 'Quick Actions')}</th></tr></thead><tbody>${portalWorksRows || `<tr><td colspan="7">${L('কোনো কাজ নেই', 'No campaigns yet')}</td></tr>`}</tbody></table></div>
       <h3>💰 ${L('পেমেন্ট হিস্ট্রি', 'Payment History')} (${(d.payments || []).length})</h3>
-      <div class="tablewrap" style="margin-bottom:20px"><table><thead><tr><th>${L('তারিখ', 'Date')}</th><th>${L('পরিমাণ', 'Amount')}</th><th>${L('মাধ্যম', 'Method')}</th><th>${L('রেফারেন্স ও স্ট্যাটাস', 'Reference & Status')}</th></tr></thead><tbody>${(d.payments || []).map(p => `<tr><td>${esc(p.date)}</td><td class="good">${money(p.amount)}</td><td>${esc(translateStatus(p.method))}</td><td>${esc(p.ref || '—')} <span class="badge-success" style="font-size:10px">✓ ${L('ভেরিফাইড', 'Verified')}</span></td></tr>`).join('') || `<tr><td colspan="4">${L('কোনো পেমেন্ট নেই', 'No payments yet')}</td></tr>`}</tbody></table></div>
+      <div class="tablewrap" style="margin-bottom:20px"><table><thead><tr><th>${L('তারিখ', 'Date')}</th><th>${L('পরিমাণ', 'Amount')}</th><th>${L('মাধ্যম', 'Method')}</th><th>${L('রেফারেন্স ও স্ট্যাটাস', 'Reference & Status')}</th><th>${L('রিসিপ্ট', 'Receipt')}</th></tr></thead><tbody>${(d.payments || []).map((p, idx) => `<tr><td>${esc(p.date)}</td><td class="good">${money(p.amount)}</td><td>${esc(translateStatus(p.method))}</td><td>${esc(p.ref || '—')} <span class="badge-success" style="font-size:10px">✓ ${L('ভেরিফাইড', 'Verified')}</span></td><td><button type="button" class="secondary sm" style="margin:0" onclick="openPortalReceipt(${idx})">🧾 ${L('রিসিপ্ট', 'Receipt')}</button></td></tr>`).join('') || `<tr><td colspan="5">${L('কোনো পেমেন্ট নেই', 'No payments yet')}</td></tr>`}</tbody></table></div>
+      ${usingServerPortal ? `<div class="grid" style="margin-bottom:18px">
+        <div class="card-add-box" style="margin:0">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <h3 style="margin:0">🛒 ${L('আমার অর্ডার ও স্ট্যাটাস ট্র্যাকার', 'My Order Status Tracker')}</h3>
+            <button type="button" class="secondary sm" style="margin:0" id="portalTrackRefreshBtn">🔄</button>
+          </div>
+          <div class="tablewrap" style="margin:0;max-height:240px"><table><thead><tr><th>${L('সময়', 'Time')}</th><th>${L('ক্যাম্পেইন', 'Campaign')}</th><th>${L('স্ট্যাটাস ও নোট', 'Status & Note')}</th></tr></thead><tbody id="portalOrderTrackerBody"></tbody></table></div>
+        </div>
+        <div class="card-add-box" style="margin:0">
+          <h3 style="margin:0 0 8px">💬 ${L('এজেন্সির সাথে কুইক মেসেজ', 'Quick Message Agency')}</h3>
+          <div id="portalClientMsgList" style="max-height:195px;overflow-y:auto;padding:6px;border:1px solid var(--line);border-radius:10px;background:var(--surface);margin-bottom:8px"></div>
+          <form id="portalClientMsgForm" style="display:flex;gap:6px;align-items:center">
+            <input id="portalClientMsgInput" type="text" required placeholder="${L('প্রশ্ন বা নির্দেশনা লিখুন...', 'Type a question or note...')}" style="flex:1;margin:0;min-height:36px">
+            <button type="submit" class="sm" style="margin:0;background:var(--brand)">📩 ${L('পাঠান', 'Send')}</button>
+          </form>
+        </div>
+      </div>` : ''}
       <div class="grid" style="margin-bottom:0">
         <div class="card-add-box" style="margin:0">
           <h3 style="margin:0 0 10px">💳 ${L('পেমেন্ট / TrxID জমা দিন', 'Submit Payment / TrxID')}</h3>
@@ -15395,6 +16146,24 @@ async function checkAndRenderPortal() {
           </form>
         </div>
       </div>`;
+    renderPortalOrdersTracker();
+    renderPortalClientMessages();
+    if ($('portalTrackRefreshBtn')) $('portalTrackRefreshBtn').onclick = () => refreshPortalDynamicState().then(() => toast(L('আপডেট হয়েছে!', 'Refreshed!')));
+    if ($('portalClientMsgForm')) $('portalClientMsgForm').onsubmit = async e => {
+      e.preventDefault();
+      const inp = $('portalClientMsgInput');
+      const text = String(inp?.value || '').trim();
+      if (!text) return;
+      try {
+        const r = await fetch(`/api/portal/${encodeURIComponent(portalKey)}/message`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'Failed');
+        if (j.message) portalMsgsList.unshift(j.message);
+        if (inp) inp.value = '';
+        renderPortalClientMessages();
+        toast(L('মেসেজ এজেন্সির কাছে পাঠানো হয়েছে ✅', 'Message sent to agency ✅'));
+      } catch (err) { toast(err.message || L('মেসেজ পাঠানো যায়নি!', 'Failed to send message!'), 'error'); }
+    };
     if ($('ppMethod')) {
       syncPayPickerFromMethod('portalPayInfoBox', $('ppMethod').value);
       $('ppMethod').onchange = () => syncPayPickerFromMethod('portalPayInfoBox', $('ppMethod').value);
@@ -15424,6 +16193,7 @@ async function checkAndRenderPortal() {
         const r = await postPortalOrder({ customerId: d.customerId || '', customerName: d.customerName, phone: d.customerPhone || '', platform: $('poPlatform')?.value || 'Meta', campName: $('poCampName').value.trim(), budget: num($('poBudget').value), days: num($('poDays').value), note: $('poNote').value.trim(), ts: Date.now(), time: new Date().toLocaleString('en-US') });
         if (!r.ok) throw new Error('Failed');
         e.target.reset(); toast(L('আপনার অর্ডার রিকোয়েস্টটি এজেন্সির কাছে পাঠানো হয়েছে!', 'Your order request has been sent to the agency!'));
+        refreshPortalDynamicState();
       } catch (err) { toast(L('রিকোয়েস্ট পাঠাতে সমস্যা হয়েছে!', 'Failed to send request!'), 'error'); }
     };
   } catch (err) { $('portalBody').innerHTML = `<h3 style="color:var(--danger)">${L('দুঃখিত, এই ক্লায়েন্ট পোর্টাল লিংকটি পাওয়া যায়নি বা মেয়াদ শেষ হয়েছে।', 'Sorry, this client portal link was not found or has expired.')}</h3>`; }
@@ -16246,7 +17016,7 @@ window.deletePackage = async id => {
 
 // Daily Brief Clipboard & User Plan Request
 window.copyDailyBriefText = () => {
-  if (isStaff()) return toast(L('শুধু এডমিন/ওনার ব্যবহার করতে পারবেন!', 'Admin/Owner only!'), 'error');
+  if (isStaff()) return toast(L('শুধু অ্যাডমিন/ওনার ব্যবহার করতে পারবেন!', 'Admin/Owner only!'), 'error');
   const todayS = today(), s = computePnlStats(todayS, todayS);
   const allDue = db.customers.reduce((sum, c) => sum + Math.max(0, -clientBalance(c.id)), 0);
   const activeGfx = (db.graphicsOrders || []).filter(g => !['Approved', 'Delivered'].includes(g.status)).length;
@@ -21142,29 +21912,95 @@ function updateAdSyncSelectionCount() {
   }
 }
 
+function autoMatchAdSyncCampaign(campaignId, campaignName, platform) {
+  const cNameLow = String(campaignName || '').toLowerCase();
+  const cleanId = String(campaignId || '').trim();
+  const defCust = $('metaSyncCustomer')?.value || db.customers?.[0]?.id || '';
+  if (cleanId && cleanId !== 'synced') {
+    const byCampId = (db.works || []).find(w => w.customerId && String(w.note || '').includes(`Campaign ID: ${cleanId}`));
+    if (byCampId && (db.customers || []).some(c => c.id === byCampId.customerId)) {
+      return { customerId: byCampId.customerId, pageId: byCampId.pageId || '', matchedBy: 'history' };
+    }
+  }
+  const exactPrefix = `[${platform === 'Google' ? 'google ads' : 'meta api'}] ${cNameLow}`;
+  const byWorkName = (db.works || []).find(w => w.customerId && String(w.name || '').toLowerCase() === exactPrefix);
+  if (byWorkName && (db.customers || []).some(c => c.id === byWorkName.customerId)) {
+    return { customerId: byWorkName.customerId, pageId: byWorkName.pageId || '', matchedBy: 'history' };
+  }
+  const pagesSorted = [...(db.pages || [])].filter(p => String(p.name || '').trim().length >= 3 && p.customerId)
+    .sort((a, b) => String(b.name || '').length - String(a.name || '').length);
+  for (const pg of pagesSorted) {
+    if (cNameLow.includes(String(pg.name || '').trim().toLowerCase()) && (db.customers || []).some(c => c.id === pg.customerId)) {
+      return { customerId: pg.customerId, pageId: pg.id, matchedBy: 'page' };
+    }
+  }
+  const custsSorted = [...(db.customers || [])].filter(c => String(c.name || '').trim().length >= 2)
+    .sort((a, b) => String(b.name || '').length - String(a.name || '').length);
+  for (const c of custsSorted) {
+    if (cNameLow.includes(String(c.name || '').trim().toLowerCase())) {
+      return { customerId: c.id, pageId: '', matchedBy: 'name' };
+    }
+  }
+  return { customerId: defCust, pageId: '', matchedBy: '' };
+}
+
+window.applyDefaultCustToAdSyncRows = () => {
+  const defCust = $('metaSyncCustomer')?.value || '';
+  if (!defCust) return toast(L('আগে ডিফল্ট কাস্টমার সিলেক্ট করুন!', 'Select a default customer first!'), 'warn');
+  document.querySelectorAll('#metaSyncRows .ad-sync-cust-sel').forEach(sel => {
+    sel.value = defCust;
+    const idx = Number(sel.dataset.idx);
+    if (lastAdSyncRows[idx]) {
+      lastAdSyncRows[idx]._matchedBy = '';
+      lastAdSyncRows[idx]._pageId = '';
+    }
+  });
+  document.querySelectorAll('#metaSyncRows .ad-sync-match-badge').forEach(b => { b.style.display = 'none'; });
+  toast(L('সব সারিতে ডিফল্ট কাস্টমার বসানো হয়েছে!', 'Default customer applied to all rows!'));
+};
+
 function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
-  lastAdSyncRows = (Array.isArray(rows) ? rows : []).map(r => ({ ...r, platform: r.platform || defaultPlatform }));
-  const tbody = $('metaSyncRows'), impBtn = $('metaImportAllBtn');
+  lastAdSyncRows = (Array.isArray(rows) ? rows : []).map(r => {
+    const plat = r.platform || defaultPlatform;
+    const m = autoMatchAdSyncCampaign(r.campaignId, r.campaignName, plat);
+    return { ...r, platform: plat, _custId: m.customerId, _pageId: m.pageId, _matchedBy: m.matchedBy };
+  });
+  const tbody = $('metaSyncRows'), impBtn = $('metaImportAllBtn'), applyBtn = $('metaApplyDefCustBtn');
   const existingNames = new Set((db.works || []).map(w => String(w.name || '').toLowerCase()));
+  const custs = db.customers || [];
+  let matchedCount = 0;
   if (tbody) {
     tbody.innerHTML = lastAdSyncRows.map((r, idx) => {
       const roas = r.spend > 0 && r.revenueUsd > 0 ? `${(r.revenueUsd / r.spend).toFixed(2)}x` : '—';
       const dupName = `[${r.platform === 'Google' ? 'Google Ads' : 'Meta API'}] ${r.campaignName}`.toLowerCase();
       const alreadyExists = existingNames.has(dupName);
+      if (r._matchedBy) matchedCount++;
+      const matchLbl = r._matchedBy === 'history'
+        ? L('আগের হিস্ট্রি', 'History')
+        : (r._matchedBy === 'page' ? L('পেজ ম্যাচ', 'Page Match') : (r._matchedBy === 'name' ? L('নাম ম্যাচ', 'Name Match') : ''));
+      const custOpts = custs.map(c => `<option value="${esc(c.id)}"${c.id === r._custId ? ' selected' : ''}>${esc(c.name)}</option>`).join('') || `<option value="">${L('কাস্টমার নেই', 'No customers')}</option>`;
       return `<tr>
         <td><input type="checkbox" class="ad-sync-chk row-chk" data-idx="${idx}" ${alreadyExists ? '' : 'checked'} onchange="updateAdSyncSelectionCount()"></td>
         <td>${platformBadge(r.platform)} <strong>${esc(r.campaignName)}</strong>${alreadyExists ? ` <span class="badge-warn" style="font-size:10px">${L('ডুপ্লিকেট হতে পারে', 'Exists')}</span>` : ''}<br><small class="muted">${esc(r.dateStart || today())}${r.dateStop && r.dateStop !== r.dateStart ? ` → ${esc(r.dateStop)}` : ''}</small></td>
+        <td style="min-width:155px">
+          <select class="ad-sync-cust-sel" data-idx="${idx}" style="min-height:30px;padding:3px 6px;font-size:12px;margin:0;width:100%" onchange="if(lastAdSyncRows[${idx}]){lastAdSyncRows[${idx}]._custId=this.value;}">${custOpts}</select>
+          ${matchLbl ? `<span class="badge-success ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">✨ ${matchLbl}</span>` : `<span class="badge-warn ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${L('ম্যাচ হয়নি — যাচাই করুন', 'Check client')}</span>`}
+        </td>
         <td>$${num(r.spend).toFixed(2)}</td>
         <td>${num(r.impressions).toLocaleString()}</td>
         <td>${num(r.clicks).toLocaleString()}</td>
         <td>${num(r.results)}</td>
         <td>${roas}</td>
       </tr>`;
-    }).join('') || `<tr><td colspan="7" class="muted">${L('এই সময়ে কোনো ক্যাম্পেইন খরচ পাওয়া যায়নি', 'No campaign spend found for this period')}</td></tr>`;
+    }).join('') || `<tr><td colspan="8" class="muted">${L('এই সময়ে কোনো ক্যাম্পেইন খরচ পাওয়া যায়নি', 'No campaign spend found for this period')}</td></tr>`;
   }
   if ($('adSyncSelectAll')) $('adSyncSelectAll').checked = lastAdSyncRows.length > 0;
   if (impBtn) impBtn.style.display = lastAdSyncRows.length ? 'inline-flex' : 'none';
+  if (applyBtn) applyBtn.style.display = lastAdSyncRows.length ? 'inline-flex' : 'none';
   updateAdSyncSelectionCount();
+  if (lastAdSyncRows.length && matchedCount > 0) {
+    toast(L(`✨ ${matchedCount}/${lastAdSyncRows.length}টি ক্যাম্পেইন অটো-ম্যাচ হয়েছে! যাচাই করে ইমপোর্ট করুন।`, `✨ Auto-matched ${matchedCount}/${lastAdSyncRows.length} campaigns! Review & import.`));
+  }
 }
 
 window.openMetaSyncModal = (defaultTab = 'meta') => {
@@ -21191,6 +22027,7 @@ window.openMetaSyncModal = (defaultTab = 'meta') => {
   if ($('metaSyncStatus')) $('metaSyncStatus').textContent = '';
   if ($('gadsSyncStatus')) $('gadsSyncStatus').textContent = '';
   if ($('metaImportAllBtn')) $('metaImportAllBtn').style.display = lastAdSyncRows.length ? 'inline-flex' : 'none';
+  if ($('metaApplyDefCustBtn')) $('metaApplyDefCustBtn').style.display = lastAdSyncRows.length ? 'inline-flex' : 'none';
   switchAdSyncTab(defaultTab);
   if ($('metaSyncModal')) $('metaSyncModal').style.display = 'flex';
 };
@@ -21297,17 +22134,26 @@ window.parseGoogleAdsCsvToRows = () => {
 };
 
 window.importMetaRowsToWorks = () => {
-  const customerId = $('metaSyncCustomer')?.value || db.customers?.[0]?.id || '';
-  const rate = num($('metaSyncRate')?.value) || 125;
+  const defaultCustId = $('metaSyncCustomer')?.value || db.customers?.[0]?.id || '';
+  const defaultRate = num($('metaSyncRate')?.value) || 125;
   const importStatus = $('metaImportStatus')?.value || 'running';
-  if (!customerId) return toast(L('আগে অন্তত ১ জন কাস্টমার নির্বাচন করুন!', 'Select at least 1 customer first!'), 'error');
+  if (!defaultCustId) return toast(L('আগে অন্তত ১ জন কাস্টমার নির্বাচন করুন!', 'Select at least 1 customer first!'), 'error');
   const selectedIndices = [...document.querySelectorAll('#metaSyncRows .ad-sync-chk:checked')].map(c => Number(c.dataset.idx));
-  const selectedRows = selectedIndices.length ? selectedIndices.map(i => lastAdSyncRows[i]).filter(Boolean) : lastAdSyncRows;
-  if (!selectedRows.length) return toast(L('ইমপোর্ট করার জন্য সারি নির্বাচন করুন!', 'Select rows to import!'), 'warn');
+  const indicesToImport = selectedIndices.length ? selectedIndices : lastAdSyncRows.map((_, i) => i);
+  if (!indicesToImport.length) return toast(L('ইমপোর্ট করার জন্য সারি নির্বাচন করুন!', 'Select rows to import!'), 'warn');
 
   const rawMetaAcc = ($('metaAdAccInput')?.value || '').trim().replace(/^act_/i, '');
   const rawGadsAcc = ($('gadsCustomerId')?.value || '').replace(/\D/g, '');
-  selectedRows.forEach(r => {
+  const touchedCustIds = new Set();
+  let importedCnt = 0;
+  indicesToImport.forEach(i => {
+    const r = lastAdSyncRows[i];
+    if (!r) return;
+    const rowSel = document.querySelector(`#metaSyncRows .ad-sync-cust-sel[data-idx="${i}"]`);
+    const customerId = rowSel?.value || r._custId || defaultCustId;
+    if (!customerId) return;
+    const cust = (db.customers || []).find(c => c.id === customerId);
+    const effRate = (cust && num(cust.customRate) > 0) ? num(cust.customRate) : defaultRate;
     const plat = r.platform === 'Google' ? 'Google' : 'Meta';
     const matchedAa = (db.adAccounts || []).find(a => {
       const cleanId = String(a.adId || '').trim();
@@ -21316,25 +22162,27 @@ window.importMetaRowsToWorks = () => {
         : cleanId.replace(/^act_/i, '') && cleanId.replace(/^act_/i, '') === rawMetaAcc;
     });
     const matchedCardId = !isStaff() && matchedAa?.cardId ? matchedAa.cardId : '';
-    const actRate = (matchedCardId ? cardAvgRate(matchedCardId) : 0) || rateFor(today()) || rate;
+    const actRate = (matchedCardId ? cardAvgRate(matchedCardId) : 0) || rateFor(today()) || effRate;
     const usdSpend = num(r.spend);
-    const revTk = num(r.revenueUsd) * rate;
+    const revTk = num(r.revenueUsd) * effRate;
     const prefix = plat === 'Google' ? '[Google Ads]' : '[Meta API]';
     db.works.push({
       id: uid(), createdAt: Date.now(), updatedAt: Date.now(),
-      date: r.dateStop || today(), platform: plat, customerId, pageId: '', adAccountId: matchedAa?.id || '',
+      date: r.dateStop || today(), platform: plat, customerId, pageId: r._pageId || '', adAccountId: matchedAa?.id || '',
       name: `${prefix} ${r.campaignName}`, days: 1, dollar: usdSpend, actualDollar: usdSpend,
-      rate, actualRate: actRate, feePct: num(db.agency?.defaultFeePct) || 0,
+      rate: effRate, actualRate: actRate, feePct: num(db.agency?.defaultFeePct) || 0,
       otherCost: 0, serviceFee: 0, serviceFeeType: 'fixed', discount: 0, taxPct: 0,
       cardId: matchedCardId, staffName: activeAccount?.name || 'Admin', commPct: 0,
       reach: num(r.impressions), clicks: num(r.clicks), conversions: num(r.results), revenue: revTk,
       creativeLink: '', status: importStatus, proofImg: '', note: `${plat} Campaign ID: ${r.campaignId || 'synced'}`
     });
+    touchedCustIds.add(customerId);
+    importedCnt++;
   });
   save();
-  syncCustomerPortalIfLinked(customerId);
+  touchedCustIds.forEach(cid => syncCustomerPortalIfLinked(cid));
   closeModal('metaSyncModal');
-  toast(L(`✅ ${selectedRows.length}টি ক্যাম্পেইন কাজের হিসাবে যুক্ত হয়েছে!`, `✅ Imported ${selectedRows.length} campaigns into works!`));
+  toast(L(`✅ ${importedCnt}টি ক্যাম্পেইন ${touchedCustIds.size} জন কাস্টমারের হিসাবে যুক্ত হয়েছে!`, `✅ Imported ${importedCnt} campaigns across ${touchedCustIds.size} customer(s)!`));
 };
 
 let cachedWebhookPayments = [];
@@ -25052,7 +25900,7 @@ window.loadAgencySubAccounts = async (showNotice = false) => {
         d.subAccounts.forEach(sa => { if (sa?.id) byId.set(sa.id, { ...(byId.get(sa.id) || {}), ...sa }); });
         localStorage.setItem(ACCOUNTSKEY, JSON.stringify(Array.from(byId.values())));
         if (typeof fillStaffSelect === 'function') {
-          ['wStaff', 'ewStaff', 'tkAssignee', 'wfAssignee', 'wfFilterAssignee'].forEach(id => fillStaffSelect(id));
+          ['wStaff', 'ewStaff', 'tkAssignee', 'wfAssignee', 'wfFilterAssignee', 'custAssignedStaff', 'editCustAssignedStaff'].forEach(id => fillStaffSelect(id));
         }
         renderAgencyTeamPanel();
         if (showNotice) toast(L('✅ অফিস টিম ও সাব-অ্যাকাউন্ট তালিকা আপডেট হয়েছে', '✅ Office team & sub-accounts refreshed'));
@@ -26010,7 +26858,7 @@ window.sendAiAdStudioWhatsApp = function() {
   const text = $('aiAdResultBox')?.innerText || '';
   if (!text) return;
   const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
-  window.open(url, '_blank');
+  openExternalUrl(url);
 };
 
 // --- FULL SOFTWARE & WORKSPACE RECYCLE BIN (SOFT WIPE + 1-CLICK RESTORE) ---
