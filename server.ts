@@ -10272,7 +10272,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
       app.use(express.static(publicDir, staticOpts));
       app.use("/public", express.static(publicDir, staticOpts));
     }
-    const ROOT_PUBLIC_ALLOWLIST = new Set(["/app.js", "/style.css", "/sw.js", "/manifest.json", "/ads-park-video.html", "/assets/mp4-muxer.js", "/firebase-applet-config.json"]);
+    const ROOT_PUBLIC_ALLOWLIST = new Set(["/app.js", "/style.css", "/sw.js", "/manifest.json", "/icon.svg", "/pwa-192x192.png", "/pwa-512x512.png", "/pwa-maskable-512x512.png", "/apple-touch-icon.png", "/ads-park-video.html", "/assets/mp4-muxer.js", "/firebase-applet-config.json"]);
     app.get("*", (req, res) => {
       if (req.path.startsWith("/api/")) {
         res.status(404).json({ error: "API route not found" });
