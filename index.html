@@ -1662,6 +1662,7 @@
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
         <button type="button" id="metaFetchBtn" onclick="fetchMetaCampaignInsights()">🔄 Meta লাইভ ডেটা আনুন</button>
+        <button type="button" id="metaSyncAllAccBtn" style="background:linear-gradient(135deg,#059669,#0d9488)" onclick="syncAllMetaAdAccountsInsights()">⚡ সব Ad Account এক ক্লিকে সিঙ্ক</button>
         <span id="metaSyncStatus" class="muted" style="font-size:12px"></span>
       </div>
     </div>
@@ -1803,6 +1804,74 @@
     </div>
     <div id="dueReminderSummaryStrip" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"></div>
     <div class="tablewrap" style="margin:0"><table><thead><tr><th>কাস্টমার ও অগ্রাধিকার</th><th>ফোন</th><th>বকেয়া</th><th>প্রতিশ্রুতি / শেষ রিমাইন্ডার</th><th>অ্যাকশন</th></tr></thead><tbody id="dueReminderListBody"></tbody></table></div>
+  </div>
+</div>
+
+<!-- MODAL: QUICK NOTEBOOK / SCRATCHPAD -->
+<div class="modal-overlay" id="quickNoteModal">
+  <div class="modal-box" style="width:min(560px,100%);max-height:88vh;overflow-y:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap">
+      <div>
+        <h3 style="margin:0">📒 কুইক নোট</h3>
+        <small class="muted">যেকোনো জরুরি তথ্য লিখে সেভ করুন — ফোন ও ওয়েবসাইটে অটো সিঙ্ক থাকবে</small>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button type="button" class="secondary sm" style="margin:0" onclick="closeModal('quickNoteModal');goToSection('notebook')">📖 সব নোট</button>
+        <button type="button" class="secondary sm" style="margin:0" onclick="closeModal('quickNoteModal')">✕ বন্ধ</button>
+      </div>
+    </div>
+    <form id="quickNoteForm">
+      <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+        <div class="field"><label>নোটের শিরোনাম (ঐচ্ছিক)</label><input id="qnTitle" placeholder="যেমন: আজকের অ্যাড আইডিয়া"></div>
+        <div class="field"><label>ক্যাটাগরি</label><select id="qnCategory"><option value="general">📝 সাধারণ</option><option value="customer">👥 কাস্টমার</option><option value="idea">💡 অ্যাড আইডিয়া</option><option value="urgent">🚨 জরুরি</option><option value="meeting">🤝 মিটিং</option></select></div>
+        <div class="field"><label>কাস্টমার (ঐচ্ছিক)</label><select id="qnCustomer"><option value="">সাধারণ / কোনো কাস্টমার নয়</option></select></div>
+        <div class="field"><label>রঙ / থিম</label><select id="qnColor"><option value="blue">🔵 নীল</option><option value="green">🟢 সবুজ</option><option value="amber">🟡 হলুদ</option><option value="red">🔴 লাল</option><option value="purple">🟣 বেগুনি</option><option value="slate">⚪ সাধারণ</option></select></div>
+      </div>
+      <div class="field"><label>নোট লিখুন</label><textarea id="qnBody" rows="4" placeholder="এখানে আপনার নোট, লিংক, আইডিয়া বা নির্দেশনা লিখুন..."></textarea></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-size:13px;cursor:pointer"><input type="checkbox" id="qnPinned" style="width:auto;margin:0"> 📌 উপরে পিন করে রাখুন</label>
+        <button type="submit" style="margin:0;background:#059669">💾 নোট সেভ করুন</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: CLIENT PAYMENT SMS AUTO-PARSER -->
+<div class="modal-overlay" id="paySmsModal">
+  <div class="modal-box" style="width:min(620px,100%);max-height:90vh;overflow-y:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap">
+      <div>
+        <h3 style="margin:0">📩 bKash / Nagad / Rocket SMS → অটো পেমেন্ট</h3>
+        <small class="muted">পেমেন্ট SMS পেস্ট করলেই TrxID, টাকা ও কাস্টমার অটো বের হবে — ১ ক্লিকে জমা করুন</small>
+      </div>
+      <button type="button" class="secondary sm" style="margin:0" onclick="closeModal('paySmsModal')">✕ বন্ধ</button>
+    </div>
+    <div class="field">
+      <label>পেমেন্ট SMS পেস্ট করুন</label>
+      <textarea id="paySmsRawInput" rows="3" placeholder="যেমন: You have received Tk 5,000.00 from 017XXXXXXXX. TrxID ABC123XYZ..." oninput="parseClientPaymentSms()"></textarea>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
+        <button type="button" class="secondary sm" style="margin:0" onclick="parseClientPaymentSms(true)">⚡ SMS বিশ্লেষণ করুন</button>
+        <span id="clientSmsParseStatus" class="muted" style="font-size:12px"></span>
+      </div>
+    </div>
+    <form id="paySmsForm">
+      <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+        <div class="field"><label>কাস্টমার *</label><select id="paySmsCustomer" required></select></div>
+        <div class="field"><label>তারিখ</label><input id="paySmsDate" type="date" required></div>
+        <div class="field"><label>পরিমাণ (৳) *</label><input id="paySmsAmount" type="number" min="1" step=".01" required></div>
+        <div class="field"><label>মাধ্যম</label><select id="paySmsMethod"><option value="bKash">bKash</option><option value="Nagad">Nagad</option><option value="Rocket">Rocket</option><option value="Upay">Upay</option><option value="Bank">Bank</option><option value="Cash">Cash</option></select></div>
+        <div class="field"><label>TrxID</label><input id="paySmsTrxId" placeholder="ABC123XYZ"></div>
+        <div class="field"><label>প্রেরক নম্বর</label><input id="paySmsSender" placeholder="017XXXXXXXX"></div>
+      </div>
+      <div class="field"><label>নোট</label><input id="paySmsNote" placeholder="SMS অটো পেমেন্ট"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
+        <button type="submit" style="margin:0;background:#059669">✓ পেমেন্ট জমা করুন</button>
+      </div>
+    </form>
+    <div id="paySmsReceiptBar" style="display:none;margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.35);justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <span id="paySmsReceiptText" style="font-size:12.5px;font-weight:600"></span>
+      <button type="button" id="paySmsReceiptWaBtn" class="wa-btn sm" style="margin:0">📲 WhatsApp রিসিপ্ট পাঠান</button>
+    </div>
   </div>
 </div>
 
@@ -2315,10 +2384,11 @@
         <button type="button" class="nav-folder-head" onclick="toggleNavFolder('system')">
           <span class="hub-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></span>
           <span id="nfSystemLbl">সেটিংস ও সহায়তা</span>
-          <span class="hub-count">4</span>
+          <span class="hub-count">5</span>
           <span class="nav-folder-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
         </button>
         <div class="nav-folder-body">
+          <button data-tab="notebook" id="navNotebook">📒 নোটবুক ও চেকলিস্ট</button>
           <button data-tab="settings" id="navSet">⚙ সেটিংস</button>
           <button type="button" onclick="startAppTour()">🧭 সফটওয়্যার ট্যুর (Guide)</button>
           <button type="button" id="navAiGuide" onclick="openAiGuideModal()">🤖 AI গাইড চ্যাট</button>
@@ -2355,6 +2425,7 @@
       <button type="button" id="syncStatusBtn" class="icon-btn sync-pill" data-tip="সিঙ্ক স্ট্যাটাস: লোকাল" data-tip-en="Sync Status: Local" aria-label="Sync Status">⚪<span class="sync-txt">Local</span></button>
       <button type="button" class="icon-btn" id="usdCalcBtn" data-tip="USD ↔ BDT ও VAT ক্যালকুলেটর" data-tip-en="USD ↔ BDT & VAT Calculator" aria-label="USD Calculator" onclick="openUsdCalcModal()">💱</button>
       <button type="button" class="icon-btn" id="funnelPlannerHeadBtn" data-tip="অ্যাড বাজেট ও ফানেল প্ল্যানার" data-tip-en="Ad Budget & Funnel Planner" aria-label="Funnel Planner" onclick="openFunnelPlannerModal()">🎯</button>
+      <button type="button" class="icon-btn" id="notebookHeadBtn" data-tip="কুইক নোটবুক" data-tip-en="Quick Notebook" aria-label="Quick Notebook" onclick="openQuickNoteModal()">📒</button>
       <button type="button" class="icon-btn" id="taskBoardBtn" data-tip="মিডিয়া বায়ার টাস্ক বোর্ড" data-tip-en="Media Buyer Task Board" aria-label="Task Board" onclick="openTaskBoardModal()">✅</button>
       <button type="button" class="icon-btn" id="gfxHubHeadBtn" data-tip="গ্রাফিক্স ও পোস্টার স্টুডিও" data-tip-en="Graphics & Poster Studio" aria-label="Graphics Studio" onclick="goToSection('graphicsHub')">🎨</button>
       <button type="button" class="icon-btn" id="newsFeedHeadBtn" data-tip="নিউজ ফিড ও কমিউনিটি" data-tip-en="News Feed & Community" aria-label="News Feed" onclick="goToSection('newsFeed')">📰</button>
@@ -2706,6 +2777,26 @@
         <div class="card-add-box" style="margin:0"><h3 style="margin:0 0 10px;font-size:14px">🔄 কার্ড ট্রান্সফার</h3><form id="cardTransferForm"><div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="field"><label>থেকে *</label><select id="trFromCard" required></select></div><div class="field"><label>প্রতি *</label><select id="trToCard" required></select></div><div class="field"><label>তারিখ</label><input id="trDate" type="date" required></div><div class="field"><label>ডলার ($)</label><input id="trAmount" type="number" min="0.01" step=".01" required></div></div><div class="field"><label>নোট</label><input id="trNote"></div><button type="submit" class="secondary">ট্রান্সফার</button></form></div>
         <div class="card-add-box" style="margin:0"><h3 style="margin:0 0 10px;font-size:14px">↩️ Meta/Google/TikTok ডলার রিফান্ড</h3><form id="cardRefundForm"><div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="field"><label>কার্ড *</label><select id="rfCard" required></select></div><div class="field"><label>তারিখ</label><input id="rfDate" type="date" required></div><div class="field"><label>রিফান্ড ($)</label><input id="rfAmount" type="number" min="0.01" step=".01" required></div><div class="field"><label>নোট</label><input id="rfNote"></div></div><button type="submit" class="secondary">রিফান্ড যোগ</button></form></div>
       </div>
+      <div class="card-add-box" id="pendingRefundBox" style="margin-top:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <div>
+            <h3 style="margin:0;font-size:14.5px">⏳ পেন্ডিং রিফান্ড ট্র্যাকার (রিজেক্ট / ডিজেবল অ্যাকাউন্ট)</h3>
+            <small class="muted">যে ডলার এখনো কার্ডে ফেরত আসেনি তা লিখে রাখুন — ফেরত এলে ১ ক্লিকে কার্ড ব্যালেন্সে যোগ হবে</small>
+          </div>
+          <span id="pendingRefundSummaryBadge" class="badge-warn">0 Pending · $0.00</span>
+        </div>
+        <form id="pendingRefundForm" style="margin-bottom:12px">
+          <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr))">
+            <div class="field"><label>তারিখ</label><input id="pendRfDate" type="date" required></div>
+            <div class="field"><label>কার্ড *</label><select id="prfCard" required></select></div>
+            <div class="field"><label>অ্যাড অ্যাকাউন্ট (ঐচ্ছিক)</label><select id="prfAdAccount"></select></div>
+            <div class="field"><label>প্রত্যাশিত রিফান্ড ($) *</label><input id="prfAmount" type="number" min="0.01" step=".01" required placeholder="যেমন: 35.50"></div>
+            <div class="field"><label>কারণ / নোট</label><input id="prfReason" placeholder="যেমন: Account Restricted"></div>
+          </div>
+          <button type="submit" class="secondary sm">+ পেন্ডিং রিফান্ড যোগ</button>
+        </form>
+        <div class="tablewrap" style="max-height:220px;margin:0"><table><thead><tr><th>তারিখ</th><th>কার্ড ও অ্যাকাউন্ট</th><th>ডলার ($)</th><th>কারণ</th><th>স্ট্যাটাস</th><th>অ্যাকশন</th></tr></thead><tbody id="pendingRefundRows"></tbody></table></div>
+      </div>
       <h2 style="margin-top:24px">কার্ড ব্যালেন্স, গড় রেট ও পাসপোর্ট কোটা</h2>
       <div class="tablewrap"><table><thead><tr><th>কার্ড ও পাসপোর্ট</th><th>মোট জমা ($)</th><th>মোট টাকা ও ব্যাংক ফি</th><th>গড় রেট</th><th>খরচ / আউট ($)</th><th>অবশিষ্ট ($)</th><th>অ্যাকশন</th></tr></thead><tbody id="cardBalanceRows"></tbody></table></div>
       <h2 style="margin-top:24px">🤝 কার্ড ওনার / পার্টনার প্রফিট শেয়ারিং</h2>
@@ -2821,6 +2912,7 @@
         <span id="workPrepaidAlertText">⚠️ লো-অ্যাডভান্স অ্যালার্ট</span>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" id="workPrepaidAlertTopupBtn" class="sm perm-pay" style="display:none;margin:0;background:#059669" onclick="openPrepaidTopupModal(this.dataset.cid)">💰 + টপ-আপ</button><a id="workPrepaidAlertWaLink" href="#" target="_blank" rel="noopener noreferrer" style="display:none;text-decoration:none"><button type="button" class="wa-btn sm" style="margin:0">📲 WhatsApp রিচার্জ রিমাইন্ডার</button></a><button type="button" class="secondary sm" onclick="$('workPrepaidAlertBanner').style.display='none'">✕</button></div>
       </div>
+      <div id="expiringWorksAlertBox" class="card-add-box noprint" style="display:none;margin-bottom:14px;border-left:4px solid #f59e0b"></div>
       <form id="workForm">
         <div class="grid">
           <div class="field"><label>তারিখ</label><input id="wDate" type="date" required></div>
@@ -3162,6 +3254,7 @@
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
         <h2 style="margin:0">💰 পেমেন্ট গ্রহণ ও মোবাইল ওয়ালেট ক্যাশবুক</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="secondary sm perm-pay" style="margin:0" onclick="openPaySmsModal()">📩 SMS → পেমেন্ট</button>
           <button type="button" class="secondary sm perm-pay" style="margin:0" onclick="openPortalInboxModal()">🌐 পোর্টাল ইনবক্স <span id="portalInboxBadgeCount" class="badge-admin" style="margin-left:3px">0</span></button>
           <button type="button" id="paymentsWebhookBtn" class="secondary sm perm-pay" style="margin:0" onclick="openWebhookClaimModal()">⚡ ওয়েবহুক / SMS ক্লেইম</button>
           <button type="button" class="sm perm-pay" style="margin:0;background:#059669" onclick="openBulkPaymentModal()">⚡ একসাথে অনেকগুলো পেমেন্ট (Bulk Entry)</button>
@@ -4532,6 +4625,61 @@
       </div>
     </section>
 
+    <!-- 16B: NOTEBOOK & CHECKLIST -->
+    <section id="notebook">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+        <div>
+          <h2 style="margin:0">📒 নোটবুক ও চেকলিস্ট</h2>
+          <small class="muted">আইডিয়া, কাস্টমারের নির্দেশনা, লিংক ও প্রতিদিনের টু-ডু লিখে রাখুন — ওয়েবসাইট ও APK দুটোতেই সিঙ্ক হবে</small>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="secondary sm" style="margin:0" onclick="exportNotebookTxt()">📥 TXT ডাউনলোড</button>
+          <button type="button" class="sm" style="margin:0;background:var(--brand)" onclick="resetNotebookEditor();$('nbTitle')?.focus()">+ নতুন নোট</button>
+        </div>
+      </div>
+      <div id="nbStatsStrip" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div>
+      <div class="card-add-box" style="margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px">
+          <h3 id="nbFormTitle" style="margin:0;font-size:15px">✍️ নতুন নোট লিখুন</h3>
+          <small class="muted">🛡️ নিরাপত্তার জন্য আসল ব্যাংক বা কার্ড পাসওয়ার্ড এখানে লিখবেন না</small>
+        </div>
+        <form id="notebookForm">
+          <input type="hidden" id="nbEditId">
+          <div class="grid">
+            <div class="field"><label>নোটের শিরোনাম (ঐচ্ছিক)</label><input id="nbTitle" placeholder="যেমন: ঈদ অফার অ্যাড প্ল্যান"></div>
+            <div class="field"><label>ক্যাটাগরি</label><select id="nbCategory"><option value="general">📝 সাধারণ</option><option value="customer">👥 কাস্টমার</option><option value="idea">💡 অ্যাড আইডিয়া</option><option value="urgent">🚨 জরুরি</option><option value="meeting">🤝 মিটিং</option></select></div>
+            <div class="field"><label>কাস্টমার (ঐচ্ছিক)</label><select id="nbCustomer"><option value="">সাধারণ / কোনো কাস্টমার নয়</option></select></div>
+            <div class="field"><label>রঙ / থিম</label><select id="nbColor"><option value="blue">🔵 নীল</option><option value="green">🟢 সবুজ</option><option value="amber">🟡 হলুদ</option><option value="red">🔴 লাল</option><option value="purple">🟣 বেগুনি</option><option value="slate">⚪ সাধারণ</option></select></div>
+          </div>
+          <div class="field"><label>নোটের বিবরণ</label><textarea id="nbBody" rows="4" placeholder="এখানে আপনার নোট, লিংক, আইডিয়া বা নির্দেশনা লিখুন..."></textarea></div>
+          <div class="field">
+            <label>চেকলিস্ট / টু-ডু আইটেম (ঐচ্ছিক)</label>
+            <div style="display:flex;gap:6px;margin-bottom:8px">
+              <input id="nbCheckInput" type="text" placeholder="যেমন: ব্যানার রেডি করা, কাস্টমারকে কল..." style="flex:1;margin:0" onkeydown="if(event.key==='Enter'){event.preventDefault();addNotebookDraftCheck();}">
+              <button type="button" class="secondary sm" style="margin:0" onclick="addNotebookDraftCheck()">+ আইটেম</button>
+            </div>
+            <div id="nbChecklistDraft" style="display:flex;flex-direction:column;gap:6px"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <label style="display:inline-flex;align-items:center;gap:6px;margin:0;font-size:13px;cursor:pointer"><input type="checkbox" id="nbPinned" style="width:auto;margin:0"> 📌 উপরে পিন করে রাখুন</label>
+            <div style="display:flex;gap:6px">
+              <button type="button" id="nbCancelEditBtn" class="secondary sm" style="display:none;margin:0" onclick="resetNotebookEditor()">বাতিল</button>
+              <button type="submit" id="nbSaveBtn" style="margin:0;background:#059669">💾 নোট সেভ করুন</button>
+            </div>
+          </div>
+        </form>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <input id="nbSearch" type="text" placeholder="🔍 নোট, শিরোনাম বা চেকলিস্ট খুঁজুন..." style="flex:1;min-width:200px;margin:0" oninput="renderNotebook()">
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <select id="nbCatFilter" style="width:auto;min-width:130px;margin:0" onchange="renderNotebook()"><option value="">সব ক্যাটাগরি</option><option value="general">📝 সাধারণ</option><option value="customer">👥 কাস্টমার</option><option value="idea">💡 অ্যাড আইডিয়া</option><option value="urgent">🚨 জরুরি</option><option value="meeting">🤝 মিটিং</option></select>
+          <select id="nbCustFilter" style="width:auto;min-width:140px;margin:0" onchange="renderNotebook()"><option value="">সব কাস্টমার</option></select>
+          <button type="button" id="nbPinOnlyBtn" class="secondary sm" style="margin:0" onclick="toggleNotebookPinFilter()">📌 শুধু পিন করা</button>
+        </div>
+      </div>
+      <div id="nbListGrid" class="closing-grid" style="grid-template-columns:repeat(auto-fill,minmax(290px,1fr))"></div>
+    </section>
+
     <!-- 17: TRAINING HUB -->
     <section id="training">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px"><h2 style="margin:0">🎓 ব্যবহার নির্দেশিকা (Training Hub)</h2><input id="trainingSearch" type="text" placeholder="🔍 সাহায্য খুঁজুন..." style="width:240px"></div>
@@ -4573,6 +4721,6 @@ document.addEventListener('click', function(e) {
 }, true);
 </script>
 <script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-113';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-113';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-118" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-118';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-121" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-121';document.body.appendChild(_s);}"></script>
 </body>
 </html>

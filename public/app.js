@@ -824,7 +824,8 @@ const SA_CONFIGURABLE_TABS = [
   { key: 'agencyTeam', get label() { return L('🏢 টিম ও সাব-অ্যাকাউন্ট', '🏢 Team & Sub-Accounts'); } },
   { key: 'teamBoard', get label() { return L('📋 টিম টাস্ক ও অ্যাপ্রুভাল বোর্ড', '📋 Team Task & Approval Board'); } },
   { key: 'newsFeed', get label() { return L('📰 নিউজ ফিড ও পোস্ট', '📰 News Feed & Posts'); } },
-  { key: 'liveChat', get label() { return L('💬 টিম চ্যাট ও ভয়েস', '💬 Team Chat & Voice'); } }
+  { key: 'liveChat', get label() { return L('💬 টিম চ্যাট ও ভয়েস', '💬 Team Chat & Voice'); } },
+  { key: 'notebook', get label() { return L('📒 নোটবুক ও চেকলিস্ট', '📒 Notebook & Checklist'); } }
 ];
 function isTabHiddenForCurrentUser(tabKey) {
   if (!activeAccount || isSuperAdmin()) return false;
@@ -1141,7 +1142,7 @@ const blank = () => ({
   rates: [], rateSlabs: [], customers: [], pages: [], works: [], payments: [], trades: [], quotations: [], packages: [], referralRewards: [],
   cardDeposits: [], cardTransfers: [], cardRefunds: [],  cardRentals: [], walletTransfers: [], recurringBills: [], recurringWorks: [], tasks: [],
   adAccounts: [], cashAdjustments: [], cards: [], expenses: [], expenseBudgets: {}, riskLogs: [], dailyClosings: [], creatives: [], graphicsOrders: [],
-  leads: [], contentCalendar: [], staffAttendance: [], brandKits: [], makerRequests: [],
+  leads: [], contentCalendar: [], staffAttendance: [], brandKits: [], makerRequests: [], notes: [], pendingRefunds: [],
   trash: [], broadcastLogs: [], reminderLogs: {}, reminderDates: {}, activityLogs: [],
   agency: { name: 'Ads Hisab Manager', tagline: 'Agency OS · Pro v81', phone: '', email: '', address: '', defaultRate: 125, defaultFeePct: 0, monthlyGoal: 100000, monthlyBillGoal: 500000, monthlyUsdGoal: 4000, staffProfitTarget: 50000, staffBonusPct: 5, staffCollectionTarget: 100000, staffCollectionTargets: {}, backupFreqDays: 1, logoUrl: '', coverUrl: '', qrUrl: '', signText: '', termsText: '', payInfo: '', bkash: '', nagad: '', rocket: '', payBankAccounts: [], metaPageName: '', metaToken: '', waBusinessPhone: '', waAutoReplyTpl: '', waApiUrl: '', waApiToken: '', waTemplate: '', bcTemplates: DEFAULT_BC_TEMPLATES() }
 });
@@ -1212,6 +1213,8 @@ function normalizeDb(raw) {
     staffAttendance: Array.isArray(parsed.staffAttendance) ? parsed.staffAttendance : [],
     brandKits: Array.isArray(parsed.brandKits) ? parsed.brandKits : [],
     makerRequests: Array.isArray(parsed.makerRequests) ? parsed.makerRequests : [],
+    notes: Array.isArray(parsed.notes) ? parsed.notes : [],
+    pendingRefunds: Array.isArray(parsed.pendingRefunds) ? parsed.pendingRefunds : [],
     trash: Array.isArray(parsed.trash) ? parsed.trash : [],
     broadcastLogs: Array.isArray(parsed.broadcastLogs) ? parsed.broadcastLogs : [],
     reminderLogs: (parsed.reminderLogs && typeof parsed.reminderLogs === 'object') ? parsed.reminderLogs : {},
@@ -1983,7 +1986,7 @@ window.restoreTrash = trashId => {
   if (item.type === 'full_workspace' && d && typeof d === 'object') {
     const rest = normalizeDb(d);
     const keepTrash = (db.trash || []).filter(x => x.id !== trashId);
-    const cols = ['bankAccounts', 'rates', 'rateSlabs', 'customers', 'pages', 'works', 'payments', 'trades', 'quotations', 'packages', 'referralRewards', 'cardDeposits', 'cardTransfers', 'cardRefunds', 'cardRentals', 'walletTransfers', 'recurringBills', 'recurringWorks', 'tasks', 'adAccounts', 'cashAdjustments', 'cards', 'expenses', 'riskLogs', 'dailyClosings', 'creatives', 'graphicsOrders', 'leads', 'contentCalendar', 'staffAttendance', 'brandKits', 'makerRequests', 'broadcastLogs'];
+    const cols = ['bankAccounts', 'rates', 'rateSlabs', 'customers', 'pages', 'works', 'payments', 'trades', 'quotations', 'packages', 'referralRewards', 'cardDeposits', 'cardTransfers', 'cardRefunds', 'cardRentals', 'walletTransfers', 'recurringBills', 'recurringWorks', 'tasks', 'adAccounts', 'cashAdjustments', 'cards', 'expenses', 'riskLogs', 'dailyClosings', 'creatives', 'graphicsOrders', 'leads', 'contentCalendar', 'staffAttendance', 'brandKits', 'makerRequests', 'notes', 'pendingRefunds', 'broadcastLogs'];
     cols.forEach(c => {
       const merged = new Map();
       (rest[c] || []).forEach(it => { if (it?.id) merged.set(it.id, unmark(it)); });
@@ -2179,6 +2182,7 @@ const DYNAMIC_I18N_SKIP_IDS = new Set([
   'saInspKpis','saInspClients','saInspWorks','saInspSubAccRows','saInspLogRows','subInvoiceBody','saTrustedIpChips','saWebhookLogRows','saServerHealthGrid','saSnapshotRows','saAnnouncementRows',
   'dashLowCardAlert','dashRecurringQueueBox','cardsLowAlertBox','recurringWorkRows','recurringDueBadge','userReferralRows','userReferralStats','uRefCodePill','uRefBonusDaysLabel','sec2faRecoveryGrid','sec2faStatusText','sec2faBadge','sec2faManualKey','saReferralRows',
   'portalModalApprovalRows','portalApprovalRows','portalModalMsgList','portalMsgList','portalApprovedReceiptBar','dueReminderListBody','dueReminderSummaryStrip','staffCollectionCards','portalReceiptBody','portalReceiptTitle',
+  'nbStatsStrip','nbListGrid','nbChecklistDraft','nbFormTitle','pendingRefundRows','pendingRefundSummaryBadge','expiringWorksAlertBox','clientSmsParseStatus','paySmsReceiptText',
   'wfKanbanBoard','wfKanbanSummaryBadge','saCohortStats','saCohortUserRows','prepaidTopupMeta','payModalWebhookRows','saSmsVerifyStatus','gadsSyncStatus','adSyncSelectionHint','portalOverdueBanner',
   'subAccRows','subAccAuditRows','agencyAuditStats','saPlatformNav','saOwnerFilterText','agencyTeamScopeText','agencyTeamQuotaBadge','subAccAuditFilter','subAccVisibleTabsGrid','saSingleAgencySelect','platformTrashRows',
   'saPart1Title','saPart1Sub','saPart1Kicker','saPart1Icon','saMobileModeBtn','saSideApprovalsBadge','saSideHelpBadge','saSideModBadge',
@@ -4458,7 +4462,67 @@ const UI_BN_TO_EN = {
   "↑ সব সারিতে ডিফল্ট কাস্টমার": "↑ Apply Default to All Rows",
   "কাস্টমার (অটো-ম্যাচ)": "Customer (Auto-Match)",
   "নির্বাচন করুন (ঐচ্ছিক)": "Select (Optional)",
-  "➕ নতুন কাস্টমার (নিজে লিখুন)": "➕ New Customer (Type Below)"
+  "➕ নতুন কাস্টমার (নিজে লিখুন)": "➕ New Customer (Type Below)",
+  "📒 নোটবুক ও চেকলিস্ট": "📒 Notebook & Checklist",
+  "📒 কুইক নোট": "📒 Quick Note",
+  "যেকোনো জরুরি তথ্য লিখে সেভ করুন — ফোন ও ওয়েবসাইটে অটো সিঙ্ক থাকবে": "Write & save anything — auto-synced across phone & web",
+  "📖 সব নোট": "📖 All Notes",
+  "নোটের শিরোনাম (ঐচ্ছিক)": "Note Title (Optional)",
+  "যেমন: আজকের অ্যাড আইডিয়া": "e.g. Today's Ad Idea",
+  "ক্যাটাগরি": "Category",
+  "📝 সাধারণ": "📝 General",
+  "👥 কাস্টমার": "👥 Customer",
+  "💡 অ্যাড আইডিয়া": "💡 Ad Idea",
+  "🚨 জরুরি": "🚨 Urgent",
+  "🤝 মিটিং": "🤝 Meeting",
+  "কাস্টমার (ঐচ্ছিক)": "Customer (Optional)",
+  "রঙ / থিম": "Color / Theme",
+  "🔵 নীল": "🔵 Blue",
+  "🟢 সবুজ": "🟢 Green",
+  "🟡 হলুদ": "🟡 Amber",
+  "🔴 লাল": "🔴 Red",
+  "🟣 বেগুনি": "🟣 Purple",
+  "⚪ সাধারণ": "⚪ Neutral",
+  "নোট লিখুন": "Write Note",
+  "এখানে আপনার নোট, লিংক, আইডিয়া বা নির্দেশনা লিখুন...": "Write your note, links, ideas or instructions here...",
+  "📌 উপরে পিন করে রাখুন": "📌 Pin to Top",
+  "💾 নোট সেভ করুন": "💾 Save Note",
+  "আইডিয়া, কাস্টমারের নির্দেশনা, লিংক ও প্রতিদিনের টু-ডু লিখে রাখুন — ওয়েবসাইট ও APK দুটোতেই সিঙ্ক হবে": "Save ideas, client notes, links & daily to-dos — synced across web & APK",
+  "📥 TXT ডাউনলোড": "📥 Export TXT",
+  "+ নতুন নোট": "+ New Note",
+  "✍️ নতুন নোট লিখুন": "✍️ Write a New Note",
+  "যেমন: ঈদ অফার অ্যাড প্ল্যান": "e.g. Eid Offer Ad Plan",
+  "নোটের বিবরণ": "Note Details",
+  "চেকলিস্ট / টু-ডু আইটেম (ঐচ্ছিক)": "Checklist / To-Do Items (Optional)",
+  "যেমন: ব্যানার রেডি করা, কাস্টমারকে কল...": "e.g. Prepare banner, call client...",
+  "+ আইটেম": "+ Item",
+  "🔍 নোট, শিরোনাম বা চেকলিস্ট খুঁজুন...": "🔍 Search notes, title or checklist...",
+  "সব ক্যাটাগরি": "All Categories",
+  "📌 শুধু পিন করা": "📌 Pinned Only",
+  "সাধারণ / কোনো কাস্টমার নয়": "General / No Customer",
+  "🛡️ নিরাপত্তার জন্য আসল ব্যাংক বা কার্ড পাসওয়ার্ড এখানে লিখবেন না": "🛡️ For security, never store real bank or card passwords here",
+  "⚡ সব Ad Account এক ক্লিকে সিঙ্ক": "⚡ Sync All Ad Accounts (1-Click)",
+  "📩 SMS → পেমেন্ট": "📩 SMS → Payment",
+  "📩 bKash / Nagad / Rocket SMS → অটো পেমেন্ট": "📩 bKash / Nagad / Rocket SMS → Auto Payment",
+  "পেমেন্ট SMS পেস্ট করলেই TrxID, টাকা ও কাস্টমার অটো বের হবে — ১ ক্লিকে জমা করুন": "Paste payment SMS to auto-extract TrxID, amount & client — save in 1 click",
+  "পেমেন্ট SMS পেস্ট করুন": "Paste Payment SMS",
+  "যেমন: You have received Tk 5,000.00 from 017XXXXXXXX. TrxID ABC123XYZ...": "e.g. You have received Tk 5,000.00 from 017XXXXXXXX. TrxID ABC123XYZ...",
+  "⚡ SMS বিশ্লেষণ করুন": "⚡ Parse SMS",
+  "প্রেরক নম্বর": "Sender Phone",
+  "SMS অটো পেমেন্ট": "SMS Auto Payment",
+  "✓ পেমেন্ট জমা করুন": "✓ Save Payment",
+  "📲 WhatsApp রিসিপ্ট পাঠান": "📲 Send WhatsApp Receipt",
+  "⏳ পেন্ডিং রিফান্ড ট্র্যাকার (রিজেক্ট / ডিজেবল অ্যাকাউন্ট)": "⏳ Pending Refund Tracker (Rejected / Disabled Accounts)",
+  "যে ডলার এখনো কার্ডে ফেরত আসেনি তা লিখে রাখুন — ফেরত এলে ১ ক্লিকে কার্ড ব্যালেন্সে যোগ হবে": "Track expected refunds not yet returned — add to card balance in 1 click when received",
+  "অ্যাড অ্যাকাউন্ট (ঐচ্ছিক)": "Ad Account (Optional)",
+  "প্রত্যাশিত রিফান্ড ($) *": "Expected Refund ($) *",
+  "যেমন: 35.50": "e.g. 35.50",
+  "কারণ / নোট": "Reason / Note",
+  "যেমন: Account Restricted": "e.g. Account Restricted",
+  "+ পেন্ডিং রিফান্ড যোগ": "+ Add Pending Refund",
+  "কার্ড ও অ্যাকাউন্ট": "Card & Account",
+  "কারণ": "Reason",
+  "স্ট্যাটাস": "Status"
 };
 
 const BN_PHRASES_EN = [
@@ -5563,6 +5627,7 @@ window.activateMainSection = (tabName, opts = {}) => {
   if (targetTab === 'newsFeed') { if (typeof renderNewsFeed === 'function') renderNewsFeed(); if (typeof loadCommunityState === 'function') loadCommunityState(false); }
   if (targetTab === 'liveChat') { refreshOnlineChat(); if (typeof renderTeamVoicePeers === 'function') renderTeamVoicePeers(); }
   if (targetTab === 'agencyLeaderboard') { if (typeof renderAgencyLeaderboard === 'function') renderAgencyLeaderboard(); }
+  if (targetTab === 'notebook') { if (typeof renderNotebook === 'function') renderNotebook(); }
   if (typeof syncSaModeUi === 'function') syncSaModeUi(true);
   if (typeof emitActiveTabSync === 'function') emitActiveTabSync();
 };
@@ -5641,14 +5706,15 @@ function fillStaffSelect(id) {
   if (old) el.value = old;
 }
 function refresh() {
-  ['wCard','ewCard','aaCard','eaaCard','qaaCard','trFromCard','trToCard','rfCard','csvImpCard','cardRentCard'].forEach(id => fillSelect(id, db.cards, L('কার্ড নির্বাচন', 'Select Card')));
+  ['wCard','ewCard','aaCard','eaaCard','qaaCard','trFromCard','trToCard','rfCard','prfCard','csvImpCard','cardRentCard'].forEach(id => fillSelect(id, db.cards, L('কার্ড নির্বাচন', 'Select Card')));
   const activeAdAccounts = (db.adAccounts || []).filter(a => (a.status || 'Active') === 'Active');
   ['wAdAccount', 'ewAdAccount', 'csvImpAdAccount'].forEach(id => fillSelect(id, activeAdAccounts, L('অ্যাড অ্যাকাউন্ট নির্বাচন (ঐচ্ছিক)', 'Select Ad Account (Optional)'), a => `[${a.platform || 'Meta'}] ${a.name}${a.adId ? ` (${a.adId})` : ''}`));
+  fillSelect('prfAdAccount', db.adAccounts, L('অ্যাড অ্যাকাউন্ট (ঐচ্ছিক)', 'Ad Account (Optional)'), a => `[${a.platform || 'Meta'}] ${a.name}${a.adId ? ` (${a.adId})` : ''}`);
   fillSelect('workAdAccountFilter', db.adAccounts, L('সব অ্যাড অ্যাকাউন্ট', 'All Ad Accounts'), a => `[${a.platform || 'Meta'}] ${a.name}${a.adId ? ` (${a.adId})` : ''}${(a.status || 'Active') !== 'Active' ? ` [${translateStatus(a.status)}]` : ''}`);
   if (typeof fillPageAdAccountPickers === 'function') fillPageAdAccountPickers();
   fillSelect('trdCard', db.cards, L('কার্ড নেই (বাইরের উৎস)', 'No Card (External Source)'));
   fillSelect('depositCard', db.cards, db.cards.length ? '' : L('প্রথমে কার্ড যোগ করুন', 'Add a Card First'));
-  ['pageCustomer','qpCustomer','wCustomer','ewCustomer','pCustomer','epCustomer','rlCustomer','csvImpCustomer','stmtCustomer','crCustomer','agreeCustomer','goCustomer','csrCustomer','rwCustomer'].forEach(id => fillSelect(id, db.customers, L('কাস্টমার নির্বাচন', 'Select Customer')));
+  ['pageCustomer','qpCustomer','wCustomer','ewCustomer','pCustomer','epCustomer','rlCustomer','csvImpCustomer','stmtCustomer','crCustomer','agreeCustomer','goCustomer','csrCustomer','rwCustomer','paySmsCustomer'].forEach(id => fillSelect(id, db.customers, L('কাস্টমার নির্বাচন', 'Select Customer')));
   if ($('rwNextDate') && !$('rwNextDate').value) $('rwNextDate').value = today();
   fillSelect('calCustomer', db.customers, L('সর্বসাধারণ / এজেন্সি', 'General / Agency'));
   fillSelect('gfxPosterCust', db.customers, L('জেনারেল / এজেন্সি নিজের পোস্টার', 'Agency / General Poster'));
@@ -5656,6 +5722,9 @@ function refresh() {
   if (typeof refreshCustFromQuoteSelect === 'function') refreshCustFromQuoteSelect();
   fillSelect('tkCustomer', db.customers, L('সাধারণ / কোনো কাস্টমার নয়', 'General / No Customer'));
   fillSelect('wfCustomer', db.customers, L('সাধারণ / কোনো কাস্টমার নয়', 'General / No Customer'));
+  fillSelect('nbCustomer', db.customers, L('সাধারণ / কোনো কাস্টমার নয়', 'General / No Customer'));
+  fillSelect('qnCustomer', db.customers, L('সাধারণ / কোনো কাস্টমার নয়', 'General / No Customer'));
+  fillSelect('nbCustFilter', db.customers, L('সব কাস্টমার', 'All Customers'));
   fillSelect('wfFilterCustomer', db.customers, L('সব ক্লায়েন্ট', 'All Clients'));
   fillSelect('whClaimCustSelect', db.customers, L('কাস্টমার নির্বাচন করুন', 'Select Customer'));
   fillSelect('workCustomerFilter', db.customers, L('সব কাস্টমার', 'All Customers'));
@@ -8846,6 +8915,11 @@ window.importMetaAdAccountsList = async btn => {
         })).filter(a => a.adId);
       }
       if (!accounts.length) return toast(L('এই Meta টোকেনে কোনো Ad Account পাওয়া যায়নি।', 'No Ad Accounts found on this Meta token.'), 'warn');
+      if (inputToken && inputToken !== String(db.agency?.metaToken || '').trim()) {
+        if (!db.agency) db.agency = {};
+        db.agency.metaToken = inputToken;
+        if ($('metaConnToken')) $('metaConnToken').value = inputToken;
+      }
       let added = 0, updated = 0;
       const normId = v => String(v || '').trim().toLowerCase().replace(/^act_/, '');
       accounts.forEach(item => {
@@ -8864,7 +8938,7 @@ window.importMetaAdAccountsList = async btn => {
       });
       save();
       if ($('adAccountOverviewModal')?.style.display === 'flex') renderAdAccountOverviewModal();
-      toast(L(`✅ Meta থেকে ${added}টি নতুন ও ${updated}টি আপডেট সহ মোট ${accounts.length}টি অ্যাড অ্যাকাউন্ট পাওয়া গেছে!`, `✅ Imported ${added} new and updated ${updated} Meta Ad Account(s)!`));
+      toast(L(`✅ Meta থেকে ${added}টি নতুন ও ${updated}টি আপডেট সহ মোট ${accounts.length}টি অ্যাড অ্যাকাউন্ট পাওয়া গেছে! টোকেনও সেভ হয়ে গেছে।`, `✅ Imported ${added} new and updated ${updated} Meta Ad Account(s)! Token auto-saved.`));
     } catch (err) {
       if (String(err.message || '').includes('Token')) goToSection('settings');
       toast(err.message || L('Meta API সংযোগ ব্যর্থ', 'Meta API failed'), 'error');
@@ -10560,11 +10634,18 @@ function renderCards() {
   }
   if ($('cardsLowAlertBox')) {
     const lowCards = totals.map(c => ({ ...c, info: getCardRunwayInfo(c.id) })).filter(c => c.info.isLow);
-    if (lowCards.length) {
+    const threshAas = (db.adAccounts || []).filter(a => (num(a.threshold) > 0 && num(a.unpaid) >= num(a.threshold) * 0.8) || (a.status && a.status !== 'Active'));
+    const pendRefList = (db.pendingRefunds || []).filter(r => (r.status || 'pending') === 'pending');
+    const pendRefUsd = pendRefList.reduce((s, r) => s + num(r.amount), 0);
+    if (lowCards.length || threshAas.length || pendRefList.length) {
+      const parts = [];
+      if (lowCards.length) parts.push(`<strong>⚠️ ${L(`${lowCards.length}টি কার্ডে লো-ব্যালেন্স`, `${lowCards.length} Low Card(s)`)}</strong>: ${lowCards.map(c => `${esc(c.name)} (<strong>${usd(c.balance)}</strong>${c.info.runwayDays !== null ? ` · ~${c.info.runwayDays}${L('দিন', 'd')}` : ''})`).join(', ')}`);
+      if (threshAas.length) parts.push(`<strong>🚨 ${L(`${threshAas.length}টি অ্যাড অ্যাকাউন্টে থ্রেশহোল্ড/হোল্ড`, `${threshAas.length} Threshold/Hold Account(s)`)}</strong>: ${threshAas.slice(0, 4).map(a => `${esc(a.name)} (${num(a.unpaid) > 0 ? usd(a.unpaid) : translateStatus(a.status)})`).join(', ')}`);
+      if (pendRefList.length) parts.push(`<strong>⏳ ${L(`পেন্ডিং রিফান্ড: ${pendRefList.length}টি (${usd(pendRefUsd)})`, `Pending Refunds: ${pendRefList.length} (${usd(pendRefUsd)})`)}</strong>`);
       $('cardsLowAlertBox').style.display = 'flex';
       $('cardsLowAlertBox').innerHTML = `
-        <div style="flex:1;min-width:220px"><strong>⚠️ ${L(`${lowCards.length}টি কার্ডে লো-ব্যালেন্স সতর্কতা`, `${lowCards.length} Card(s) Below Alert Threshold`)}</strong><br><small class="muted">${lowCards.map(c => `${esc(c.name)}: <strong>${usd(c.balance)}</strong> (<${usd(c.info.threshold)})${c.info.runwayDays !== null ? ` · ~${c.info.runwayDays}${L('দিন', 'd')}` : ''}`).join(' · ')}</small></div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">${lowCards.slice(0, 4).map(c => `<button type="button" class="sm" style="margin:0;background:#d97706" onclick="jumpCardDeposit('${esc(c.id)}')">+ ${esc(c.name)}</button>`).join('')}</div>
+        <div style="flex:1;min-width:220px;line-height:1.5">${parts.join('<br>')}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${lowCards.slice(0, 3).map(c => `<button type="button" class="sm" style="margin:0;background:#d97706" onclick="jumpCardDeposit('${esc(c.id)}')">+ ${esc(c.name)}</button>`).join('')}${pendRefList.length ? `<button type="button" class="secondary sm" style="margin:0" onclick="$('pendingRefundBox')?.scrollIntoView({behavior:'smooth'})">⏳ ${L('রিফান্ড দেখুন', 'View Refunds')}</button>` : ''}</div>
       `;
     } else {
       $('cardsLowAlertBox').style.display = 'none';
@@ -11235,7 +11316,9 @@ if ($('workForm')) $('workForm').onsubmit = async e => {
   if (dupWork && !(await askConfirm(L(`সতর্কতা: আজকের তারিখে (${date}) এই ক্লায়েন্টের "${campName}" নামে একটি ক্যাম্পেইন ইতিমধ্যেই আছে! ডুপ্লিকেট হিসেবে সেভ করবেন?`, `Warning: A campaign named "${campName}" for this client on ${date} already exists! Save duplicate?`)))) return;
   if (budDol > 0 && actualDol > budDol * 1.15 && !(await askConfirm(L(`ওভারস্পেন্ড সতর্কতা: ব্যবহৃত ডলার (${usd(actualDol)}) নির্ধারিত বাজেটের (${usd(budDol)}) ১৫% বেশি! নিশ্চিতভাবে সেভ করবেন?`, `Overspend Warning: Spent (${usd(actualDol)}) exceeds budget (${usd(budDol)}) by >15%! Save anyway?`)))) return;
   if (!isStaff() && actualDol > 0 && actRate > 0 && profit(testW) < 0 && !(await askConfirm(L(`লস গার্ড সতর্কতা: এই ক্যাম্পেইনে নিট লস ${money(profit(testW))} হচ্ছে! তবুও সেভ করবেন?`, `Loss Guard Alert: This campaign results in ${money(profit(testW))} net loss! Save anyway?`)))) return;
-  const selCard = $('wCard')?.value || '', selAdAcc = $('wAdAccount')?.value || '';
+  const selAdAcc = $('wAdAccount')?.value || '';
+  const linkedAaCard = !isStaff() && selAdAcc ? ((db.adAccounts || []).find(a => a.id === selAdAcc)?.cardId || '') : '';
+  const selCard = $('wCard')?.value || linkedAaCard;
   if (!isStaff() && selCard && actualDol > 0) {
     const cSt = getCardStats(selCard);
     if (cSt.balance < actualDol && !(await askConfirm(L(`কার্ড ব্যালেন্স সতর্কতা: নির্বাচিত কার্ডে বর্তমানে ${usd(cSt.balance)} আছে, কিন্তু খরচ ${usd(actualDol)}! তবুও সেভ করবেন?`, `Card Balance Alert: Selected card has ${usd(cSt.balance)}, but spend is ${usd(actualDol)}! Save anyway?`)))) return;
@@ -11469,19 +11552,24 @@ window.confirmCsvImport = () => {
   const plat = $('csvImpPlatform')?.value || 'Meta', defRate = num($('csvImpRate')?.value) || rateFor(today()) || 125;
   const adAccountId = $('csvImpAdAccount')?.value || '', matchedAa = (db.adAccounts || []).find(x => x.id === adAccountId);
   const cardId = isStaff() ? '' : ($('csvImpCard')?.value || matchedAa?.cardId || ''), actRate = cardId ? (cardAvgRate(cardId) || 0) : 0, st = $('csvImpStatus')?.value || 'running';
+  const touchedCustIds = new Set();
   chosen.forEach(r => {
     const cid = r.customerId || $('csvImpCustomer')?.value || '';
+    const autoPageId = r.pageId || (cid ? ((db.pages || []).find(p => p.customerId === cid)?.id || '') : '');
     const rate = effectiveRateFor(cid, r.date) || defRate;
     db.works.push({
-      id: uid(), createdAt: Date.now(), updatedAt: Date.now(), date: r.date, platform: plat, customerId: cid, pageId: r.pageId || '', adAccountId,
-      name: r.name, days: 7, dollar: r.spent, rate, actualDollar: r.spent, serviceFee: 0, serviceFeeType: 'fixed', discount: 0, taxPct: 0,
+      id: uid(), createdAt: Date.now(), updatedAt: Date.now(), date: r.date, platform: plat, customerId: cid, pageId: autoPageId, adAccountId,
+      name: r.name, days: 7, dollar: r.spent, rate, actualDollar: r.spent, refundedUsd: 0, serviceFee: 0, serviceFeeType: 'fixed', discount: 0, taxPct: 0,
       cardId, actualRate: actRate, feePct: num(db.agency?.defaultFeePct) || 0, other: 0, staffName: '', commPct: 0,
       reach: r.reach, clicks: r.clicks, conversions: r.conversions, revenue: r.revenue,
       creativeLink: '', status: st, note: 'CSV Auto-Import', proofImg: '', objective: 'Sales', targetLoc: '', targetAge: '', postUrl: '', policyIssue: 'None', audience: '', adCopy: ''
     });
+    if (cid) touchedCustIds.add(cid);
   });
-  save(); logActivity(L(`CSV ইমপোর্ট (${plat}): ${chosen.length}টি কাজ`, `CSV import (${plat}): ${chosen.length} campaigns`)); closeModal('csvImportModal');
-  toast(L(`✅ ${chosen.length}টি ক্যাম্পেইন সফলভাবে ইমপোর্ট হয়েছে!`, `✅ Imported ${chosen.length} campaigns!`));
+  save();
+  touchedCustIds.forEach(cid => syncCustomerPortalIfLinked(cid));
+  logActivity(L(`CSV ইমপোর্ট (${plat}): ${chosen.length}টি কাজ`, `CSV import (${plat}): ${chosen.length} campaigns`)); closeModal('csvImportModal');
+  toast(L(`✅ ${chosen.length}টি ক্যাম্পেইন সফলভাবে ইমপোর্ট ও পোর্টালে সিঙ্ক হয়েছে!`, `✅ Imported & synced ${chosen.length} campaigns!`));
 };
 
 // Day-End Cash & Ledger Closing + Staff Commission Payroll
@@ -13294,9 +13382,15 @@ function renderDashHealthAlerts() {
     $('dashLowCardAlert').style.display = 'none';
   }
   const disabledAa = (db.adAccounts || []).filter(a => a.status && a.status !== 'Active').length;
+  const threshAa = (db.adAccounts || []).filter(a => num(a.threshold) > 0 && num(a.unpaid) >= num(a.threshold) * 0.8).length;
   const issueWorks = (db.works || []).filter(w => w.policyIssue && w.policyIssue !== 'None').length;
-  if (disabledAa || issueWorks) {
-    pills.push(`<span class="health-pill danger" onclick="goToSection('pixelGen')">⚠️ ${L(`${disabledAa + issueWorks}টি পলিসি/অ্যাকাউন্ট সতর্কতা`, `${disabledAa + issueWorks} Policy/Account Alert(s)`)}</span>`);
+  if (disabledAa || issueWorks || threshAa) {
+    pills.push(`<span class="health-pill danger" onclick="goToSection('cards')">⚠️ ${L(`${disabledAa + issueWorks + threshAa}টি থ্রেশহোল্ড/পলিসি সতর্কতা`, `${disabledAa + issueWorks + threshAa} Threshold/Policy Alert(s)`)}</span>`);
+  }
+  const pendRefs = (db.pendingRefunds || []).filter(r => (r.status || 'pending') === 'pending');
+  if (pendRefs.length && !isStaff()) {
+    const pUsd = pendRefs.reduce((s, r) => s + num(r.amount), 0);
+    pills.push(`<span class="health-pill warn" onclick="goToSection('cards');setTimeout(()=>$('pendingRefundBox')?.scrollIntoView({behavior:'smooth'}),150)">⏳ ${L(`${pendRefs.length}টি পেন্ডিং রিফান্ড (${usd(pUsd)})`, `${pendRefs.length} Pending Refund (${usd(pUsd)})`)}</span>`);
   }
   const urgentWorks = (db.works || []).filter(w => {
     if ((w.status || 'running') !== 'running') return false;
@@ -13928,7 +14022,7 @@ if ($('taskForm')) $('taskForm').onsubmit = e => {
 // Main Render
 function render() {
   if (typeof updateTradingVisibility === 'function') updateTradingVisibility();
-  refresh(); renderCards(); renderTrades(); renderQuotations(); renderPackages(); renderRateSlabs(); renderRecurringBills(); renderRecurringWorks(); renderWalletTransfers(); renderReferralHub(); renderWinBackRows(); updateNotifications(); renderMonthlyChart(); renderTopClients(); renderActiveCampaignsMonitor(); renderGraphicsOrders(); renderDashHealthAlerts(); renderProfitRadar(); renderCashflowRunway(); updateStorageMeter(); if (typeof renderTeamKanban === 'function') renderTeamKanban();
+  refresh(); renderCards(); renderTrades(); renderQuotations(); renderPackages(); renderRateSlabs(); renderRecurringBills(); renderRecurringWorks(); renderWalletTransfers(); renderReferralHub(); renderWinBackRows(); updateNotifications(); renderMonthlyChart(); renderTopClients(); renderActiveCampaignsMonitor(); renderGraphicsOrders(); renderDashHealthAlerts(); renderProfitRadar(); renderCashflowRunway(); updateStorageMeter(); if (typeof renderTeamKanban === 'function') renderTeamKanban(); if (typeof renderPendingRefunds === 'function') renderPendingRefunds(); if (typeof renderExpiringWorksAlert === 'function') renderExpiringWorksAlert();
 
   const todayS = today(), tW = db.works.filter(w => w.date === todayS), tE = db.expenses.filter(e => e.approvalStatus !== 'pending' && e.date === todayS).reduce((s, e) => s + num(e.amount), 0), tPF = db.payments.filter(p => p.approvalStatus !== 'pending' && p.date === todayS).reduce((s, p) => s + num(p.fee), 0), tWtF = (db.walletTransfers || []).filter(wt => wt.date === todayS).reduce((s, wt) => s + num(wt.fee), 0);
   const tB = tW.reduce((s, w) => s + bill(w), 0), tS = tW.reduce((s, w) => s + actual(w) + num(w.other), 0);
@@ -14211,6 +14305,7 @@ function render() {
     }
   }
   renderDues();
+  if (typeof renderNotebook === 'function') renderNotebook();
 }
 
 function getFilteredWorks() {
@@ -15163,7 +15258,7 @@ function renderAdminPanel() {
 function mergeArrayById(arrA, arrB, delM) { const map = new Map(), put = it => { if (!it?.id) return; const dt = num(delM[it.id]), itT = num(it.updatedAt); if (dt > 0 && dt >= itT) return; const pv = map.get(it.id); if (!pv || itT >= num(pv.updatedAt)) map.set(it.id, it); }; (arrA || []).forEach(put); (arrB || []).forEach(put); return Array.from(map.values()); }
 function mergeDbObjects(lR, rR) {
   const L = normalizeDb(lR), R = normalizeDb(rR), del = { ...L.deletedIds }; Object.entries(R.deletedIds).forEach(([k, v]) => { del[k] = Math.max(num(del[k]), num(v)); });
-  const cols = ['bankAccounts', 'rates', 'rateSlabs', 'customers', 'pages', 'works', 'payments', 'trades', 'quotations', 'packages', 'referralRewards', 'cardDeposits', 'cardTransfers', 'cardRefunds', 'cardRentals', 'walletTransfers', 'recurringBills', 'recurringWorks', 'tasks', 'adAccounts', 'cashAdjustments', 'cards', 'expenses', 'riskLogs', 'dailyClosings', 'creatives', 'graphicsOrders', 'leads', 'contentCalendar', 'staffAttendance', 'brandKits', 'makerRequests', 'trash', 'broadcastLogs'];
+  const cols = ['bankAccounts', 'rates', 'rateSlabs', 'customers', 'pages', 'works', 'payments', 'trades', 'quotations', 'packages', 'referralRewards', 'cardDeposits', 'cardTransfers', 'cardRefunds', 'cardRentals', 'walletTransfers', 'recurringBills', 'recurringWorks', 'tasks', 'adAccounts', 'cashAdjustments', 'cards', 'expenses', 'riskLogs', 'dailyClosings', 'creatives', 'graphicsOrders', 'leads', 'contentCalendar', 'staffAttendance', 'brandKits', 'makerRequests', 'notes', 'pendingRefunds', 'trash', 'broadcastLogs'];
   const m = blank(); m.updatedAt = Math.max(L.updatedAt, R.updatedAt); m._resetEpoch = Math.max(num(L._resetEpoch), num(R._resetEpoch)); m.deletedIds = del; m.wallets = [...new Set([...(L.wallets || []), ...(R.wallets || [])])];
   cols.forEach(c => { m[c] = mergeArrayById(L[c], R[c], del); }); m.reminderLogs = { ...R.reminderLogs, ...L.reminderLogs }; m.reminderDates = { ...R.reminderDates, ...L.reminderDates }; m.expenseBudgets = L.updatedAt >= R.updatedAt ? { ...R.expenseBudgets, ...L.expenseBudgets } : { ...L.expenseBudgets, ...R.expenseBudgets }; m.agency = L.updatedAt >= R.updatedAt ? L.agency : R.agency;
   const ls = new Set(); m.activityLogs = [...L.activityLogs, ...R.activityLogs].filter(l => { const k = `${l.time}|${l.text}`; if (ls.has(k)) return false; ls.add(k); return true; }).slice(0, 150); return m;
@@ -21966,22 +22061,29 @@ function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
     return { ...r, platform: plat, _custId: m.customerId, _pageId: m.pageId, _matchedBy: m.matchedBy };
   });
   const tbody = $('metaSyncRows'), impBtn = $('metaImportAllBtn'), applyBtn = $('metaApplyDefCustBtn');
-  const existingNames = new Set((db.works || []).map(w => String(w.name || '').toLowerCase()));
+  const existingWorks = db.works || [];
   const custs = db.customers || [];
   let matchedCount = 0;
   if (tbody) {
     tbody.innerHTML = lastAdSyncRows.map((r, idx) => {
       const roas = r.spend > 0 && r.revenueUsd > 0 ? `${(r.revenueUsd / r.spend).toFixed(2)}x` : '—';
+      const rDate = r.dateStop || today();
       const dupName = `[${r.platform === 'Google' ? 'Google Ads' : 'Meta API'}] ${r.campaignName}`.toLowerCase();
-      const alreadyExists = existingNames.has(dupName);
+      const cidStr = String(r.campaignId || '').trim();
+      const willUpdate = existingWorks.some(w =>
+        w.date === rDate && (
+          (cidStr && cidStr !== 'synced' && String(w.note || '').includes(`Campaign ID: ${cidStr}`)) ||
+          String(w.name || '').toLowerCase() === dupName
+        )
+      );
       if (r._matchedBy) matchedCount++;
       const matchLbl = r._matchedBy === 'history'
         ? L('আগের হিস্ট্রি', 'History')
         : (r._matchedBy === 'page' ? L('পেজ ম্যাচ', 'Page Match') : (r._matchedBy === 'name' ? L('নাম ম্যাচ', 'Name Match') : ''));
       const custOpts = custs.map(c => `<option value="${esc(c.id)}"${c.id === r._custId ? ' selected' : ''}>${esc(c.name)}</option>`).join('') || `<option value="">${L('কাস্টমার নেই', 'No customers')}</option>`;
       return `<tr>
-        <td><input type="checkbox" class="ad-sync-chk row-chk" data-idx="${idx}" ${alreadyExists ? '' : 'checked'} onchange="updateAdSyncSelectionCount()"></td>
-        <td>${platformBadge(r.platform)} <strong>${esc(r.campaignName)}</strong>${alreadyExists ? ` <span class="badge-warn" style="font-size:10px">${L('ডুপ্লিকেট হতে পারে', 'Exists')}</span>` : ''}<br><small class="muted">${esc(r.dateStart || today())}${r.dateStop && r.dateStop !== r.dateStart ? ` → ${esc(r.dateStop)}` : ''}</small></td>
+        <td><input type="checkbox" class="ad-sync-chk row-chk" data-idx="${idx}" checked onchange="updateAdSyncSelectionCount()"></td>
+        <td>${platformBadge(r.platform)}${r._adAccountName ? ` <span class="badge-admin" style="font-size:9.5px">${esc(r._adAccountName)}</span>` : ''} <strong>${esc(r.campaignName)}</strong>${willUpdate ? ` <span class="badge-admin" style="font-size:10px">${L('আপডেট হবে', 'Will Update')}</span>` : ''}<br><small class="muted">${esc(r.dateStart || today())}${r.dateStop && r.dateStop !== r.dateStart ? ` → ${esc(r.dateStop)}` : ''}</small></td>
         <td style="min-width:155px">
           <select class="ad-sync-cust-sel" data-idx="${idx}" style="min-height:30px;padding:3px 6px;font-size:12px;margin:0;width:100%" onchange="if(lastAdSyncRows[${idx}]){lastAdSyncRows[${idx}]._custId=this.value;}">${custOpts}</select>
           ${matchLbl ? `<span class="badge-success ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">✨ ${matchLbl}</span>` : `<span class="badge-warn ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${L('ম্যাচ হয়নি — যাচাই করুন', 'Check client')}</span>`}
@@ -22142,10 +22244,35 @@ window.importMetaRowsToWorks = () => {
   const indicesToImport = selectedIndices.length ? selectedIndices : lastAdSyncRows.map((_, i) => i);
   if (!indicesToImport.length) return toast(L('ইমপোর্ট করার জন্য সারি নির্বাচন করুন!', 'Select rows to import!'), 'warn');
 
-  const rawMetaAcc = ($('metaAdAccInput')?.value || '').trim().replace(/^act_/i, '');
-  const rawGadsAcc = ($('gadsCustomerId')?.value || '').replace(/\D/g, '');
+  const rawMetaInput = ($('metaAdAccInput')?.value || '').trim();
+  const rawMetaAcc = rawMetaInput.replace(/^act_/i, '');
+  const rawGadsInput = ($('gadsCustomerId')?.value || '').trim();
+  const rawGadsAcc = rawGadsInput.replace(/\D/g, '');
+  const ensureSavedAdAccount = plat => {
+    if (!Array.isArray(db.adAccounts)) db.adAccounts = [];
+    const targetRaw = plat === 'Google' ? rawGadsAcc : rawMetaAcc;
+    if (!targetRaw) return null;
+    let found = db.adAccounts.find(a => {
+      const cleanId = String(a.adId || '').trim();
+      return plat === 'Google'
+        ? cleanId.replace(/\D/g, '') === rawGadsAcc
+        : cleanId.replace(/^act_/i, '') === rawMetaAcc;
+    });
+    if (!found) {
+      found = {
+        id: uid(), updatedAt: Date.now(), platform: plat,
+        name: plat === 'Google' ? `Google Ads (${rawGadsInput})` : `Meta Account (${rawMetaAcc})`,
+        adId: plat === 'Google' ? rawGadsInput : (rawMetaInput.startsWith('act_') ? rawMetaInput : `act_${rawMetaAcc}`),
+        bm: '', cardId: '', threshold: 25, unpaid: 0, dailyLimit: 0, billingDay: 0, status: 'Active'
+      };
+      db.adAccounts.push(found);
+      autoRegisteredAcc = true;
+    }
+    return found;
+  };
+  let autoRegisteredAcc = false;
   const touchedCustIds = new Set();
-  let importedCnt = 0;
+  let importedCnt = 0, updatedCnt = 0;
   indicesToImport.forEach(i => {
     const r = lastAdSyncRows[i];
     if (!r) return;
@@ -22155,34 +22282,58 @@ window.importMetaRowsToWorks = () => {
     const cust = (db.customers || []).find(c => c.id === customerId);
     const effRate = (cust && num(cust.customRate) > 0) ? num(cust.customRate) : defaultRate;
     const plat = r.platform === 'Google' ? 'Google' : 'Meta';
-    const matchedAa = (db.adAccounts || []).find(a => {
-      const cleanId = String(a.adId || '').trim();
-      return plat === 'Google'
-        ? cleanId.replace(/\D/g, '') && cleanId.replace(/\D/g, '') === rawGadsAcc
-        : cleanId.replace(/^act_/i, '') && cleanId.replace(/^act_/i, '') === rawMetaAcc;
-    });
+    const matchedAa = (r._adAccountId ? (db.adAccounts || []).find(a => a.id === r._adAccountId) : null) || ensureSavedAdAccount(plat);
     const matchedCardId = !isStaff() && matchedAa?.cardId ? matchedAa.cardId : '';
     const actRate = (matchedCardId ? cardAvgRate(matchedCardId) : 0) || rateFor(today()) || effRate;
     const usdSpend = num(r.spend);
     const revTk = num(r.revenueUsd) * effRate;
     const prefix = plat === 'Google' ? '[Google Ads]' : '[Meta API]';
-    db.works.push({
-      id: uid(), createdAt: Date.now(), updatedAt: Date.now(),
-      date: r.dateStop || today(), platform: plat, customerId, pageId: r._pageId || '', adAccountId: matchedAa?.id || '',
-      name: `${prefix} ${r.campaignName}`, days: 1, dollar: usdSpend, actualDollar: usdSpend,
-      rate: effRate, actualRate: actRate, feePct: num(db.agency?.defaultFeePct) || 0,
-      otherCost: 0, serviceFee: 0, serviceFeeType: 'fixed', discount: 0, taxPct: 0,
-      cardId: matchedCardId, staffName: activeAccount?.name || 'Admin', commPct: 0,
-      reach: num(r.impressions), clicks: num(r.clicks), conversions: num(r.results), revenue: revTk,
-      creativeLink: '', status: importStatus, proofImg: '', note: `${plat} Campaign ID: ${r.campaignId || 'synced'}`
-    });
+    const workDate = r.dateStop || today();
+    const workName = `${prefix} ${r.campaignName}`;
+    const cidStr = String(r.campaignId || '').trim();
+    const existing = (db.works || []).find(w =>
+      w.date === workDate && (
+        (cidStr && cidStr !== 'synced' && String(w.note || '').includes(`Campaign ID: ${cidStr}`)) ||
+        (w.customerId === customerId && String(w.name || '').toLowerCase() === workName.toLowerCase())
+      )
+    );
+    if (existing) {
+      existing.customerId = customerId;
+      if (!existing.pageId && r._pageId) existing.pageId = r._pageId;
+      if (!existing.adAccountId && matchedAa?.id) existing.adAccountId = matchedAa.id;
+      if (!existing.cardId && matchedCardId) existing.cardId = matchedCardId;
+      existing.dollar = usdSpend;
+      existing.actualDollar = usdSpend;
+      existing.reach = num(r.impressions);
+      existing.clicks = num(r.clicks);
+      existing.conversions = num(r.results);
+      existing.revenue = revTk;
+      existing.status = importStatus;
+      existing.updatedAt = Date.now();
+      updatedCnt++;
+    } else {
+      db.works.push({
+        id: uid(), createdAt: Date.now(), updatedAt: Date.now(),
+        date: workDate, platform: plat, customerId, pageId: r._pageId || '', adAccountId: matchedAa?.id || '',
+        name: workName, days: 1, dollar: usdSpend, actualDollar: usdSpend, refundedUsd: 0,
+        rate: effRate, actualRate: actRate, feePct: num(db.agency?.defaultFeePct) || 0,
+        other: 0, serviceFee: 0, serviceFeeType: 'fixed', discount: 0, taxPct: 0,
+        cardId: matchedCardId, staffName: activeAccount?.name || 'Admin', commPct: 0,
+        reach: num(r.impressions), clicks: num(r.clicks), conversions: num(r.results), revenue: revTk,
+        creativeLink: '', status: importStatus, proofImg: '', note: `${plat} Campaign ID: ${r.campaignId || 'synced'}`
+      });
+      importedCnt++;
+    }
     touchedCustIds.add(customerId);
-    importedCnt++;
   });
   save();
   touchedCustIds.forEach(cid => syncCustomerPortalIfLinked(cid));
   closeModal('metaSyncModal');
-  toast(L(`✅ ${importedCnt}টি ক্যাম্পেইন ${touchedCustIds.size} জন কাস্টমারের হিসাবে যুক্ত হয়েছে!`, `✅ Imported ${importedCnt} campaigns across ${touchedCustIds.size} customer(s)!`));
+  const parts = [];
+  if (importedCnt) parts.push(L(`${importedCnt}টি নতুন যোগ`, `${importedCnt} added`));
+  if (updatedCnt) parts.push(L(`${updatedCnt}টি আপডেট`, `${updatedCnt} updated`));
+  const aaNote = autoRegisteredAcc ? L(' (অ্যাড অ্যাকাউন্টও অটো-সেভ হয়েছে)', ' (Ad Account auto-saved)') : '';
+  toast(L(`✅ ${parts.join(', ')} — ${touchedCustIds.size} জন কাস্টমারের সব হিসাব ও পোর্টালে অটো সিঙ্ক হয়েছে!${aaNote}`, `✅ ${parts.join(', ')} — synced across ${touchedCustIds.size} customer(s)!${aaNote}`));
 };
 
 let cachedWebhookPayments = [];
@@ -27376,3 +27527,574 @@ window.prevAppTourStep = () => {
     renderAppTourStep();
   }
 };
+
+// ===== NOTEBOOK & CHECKLIST (Synced across Web & APK via db.notes) =====
+let nbDraftChecks = [];
+let nbPinOnlyFilter = false;
+const NB_CAT_META = {
+  general: { bn: 'সাধারণ', en: 'General', icon: '📝' },
+  customer: { bn: 'কাস্টমার', en: 'Customer', icon: '👥' },
+  idea: { bn: 'অ্যাড আইডিয়া', en: 'Ad Idea', icon: '💡' },
+  urgent: { bn: 'জরুরি', en: 'Urgent', icon: '🚨' },
+  meeting: { bn: 'মিটিং', en: 'Meeting', icon: '🤝' }
+};
+const NB_COLORS = {
+  blue: { border: '#3b82f6', bg: 'rgba(59,130,246,.08)' },
+  green: { border: '#10b981', bg: 'rgba(16,185,129,.08)' },
+  amber: { border: '#f59e0b', bg: 'rgba(245,158,11,.10)' },
+  red: { border: '#ef4444', bg: 'rgba(239,68,68,.08)' },
+  purple: { border: '#8b5cf6', bg: 'rgba(139,92,246,.08)' },
+  slate: { border: 'var(--line)', bg: 'var(--surface)' }
+};
+function nbCatLabel(cat) {
+  const m = NB_CAT_META[cat] || NB_CAT_META.general;
+  return `${m.icon} ${L(m.bn, m.en)}`;
+}
+function renderNbDraftChecks() {
+  const box = $('nbChecklistDraft');
+  if (!box) return;
+  box.innerHTML = nbDraftChecks.map((it, idx) => `<div style="display:flex;align-items:center;gap:8px;padding:5px 9px;background:var(--soft);border:1px solid var(--line);border-radius:8px;font-size:12.5px">
+    <input type="checkbox" ${it.done ? 'checked' : ''} style="width:auto;margin:0" onchange="if(nbDraftChecks[${idx}])nbDraftChecks[${idx}].done=this.checked;">
+    <span style="flex:1;${it.done ? 'text-decoration:line-through;opacity:.65' : ''}">${esc(it.text)}</span>
+    <button type="button" class="danger sm" style="margin:0;padding:2px 7px" onclick="nbDraftChecks.splice(${idx},1);renderNbDraftChecks()">✕</button>
+  </div>`).join('');
+}
+window.addNotebookDraftCheck = () => {
+  const inp = $('nbCheckInput');
+  const txt = String(inp?.value || '').trim();
+  if (!txt) return;
+  nbDraftChecks.push({ id: uid(), text: txt, done: false });
+  if (inp) inp.value = '';
+  renderNbDraftChecks();
+  inp?.focus();
+};
+window.resetNotebookEditor = () => {
+  if ($('nbEditId')) $('nbEditId').value = '';
+  if ($('nbTitle')) $('nbTitle').value = '';
+  if ($('nbBody')) $('nbBody').value = '';
+  if ($('nbCategory')) $('nbCategory').value = 'general';
+  if ($('nbCustomer')) $('nbCustomer').value = '';
+  if ($('nbColor')) $('nbColor').value = 'blue';
+  if ($('nbPinned')) $('nbPinned').checked = false;
+  if ($('nbCheckInput')) $('nbCheckInput').value = '';
+  nbDraftChecks = [];
+  renderNbDraftChecks();
+  if ($('nbFormTitle')) $('nbFormTitle').textContent = L('✍️ নতুন নোট লিখুন', '✍️ Write a New Note');
+  if ($('nbSaveBtn')) $('nbSaveBtn').textContent = L('💾 নোট সেভ করুন', '💾 Save Note');
+  if ($('nbCancelEditBtn')) $('nbCancelEditBtn').style.display = 'none';
+};
+window.toggleNotebookPinFilter = () => {
+  nbPinOnlyFilter = !nbPinOnlyFilter;
+  const b = $('nbPinOnlyBtn');
+  if (b) {
+    b.style.background = nbPinOnlyFilter ? 'var(--brand)' : '';
+    b.style.color = nbPinOnlyFilter ? '#fff' : '';
+  }
+  renderNotebook();
+};
+window.openQuickNoteModal = () => {
+  fillSelect('qnCustomer', db.customers, L('সাধারণ / কোনো কাস্টমার নয়', 'General / No Customer'));
+  if ($('qnTitle')) $('qnTitle').value = '';
+  if ($('qnBody')) $('qnBody').value = '';
+  if ($('qnCategory')) $('qnCategory').value = 'general';
+  if ($('qnCustomer')) $('qnCustomer').value = '';
+  if ($('qnColor')) $('qnColor').value = 'blue';
+  if ($('qnPinned')) $('qnPinned').checked = false;
+  if ($('quickNoteModal')) $('quickNoteModal').style.display = 'flex';
+  setTimeout(() => $('qnBody')?.focus(), 80);
+};
+if ($('quickNoteForm')) $('quickNoteForm').onsubmit = e => {
+  e.preventDefault();
+  const title = ($('qnTitle')?.value || '').trim();
+  const body = ($('qnBody')?.value || '').trim();
+  if (!title && !body) return toast(L('নোটের শিরোনাম বা বিবরণ লিখুন!', 'Write a title or note text!'), 'warn');
+  if (!Array.isArray(db.notes)) db.notes = [];
+  const now = Date.now();
+  db.notes.unshift({
+    id: uid(),
+    title: title || body.split('\n')[0].slice(0, 50),
+    body,
+    category: $('qnCategory')?.value || 'general',
+    customerId: $('qnCustomer')?.value || '',
+    color: $('qnColor')?.value || 'blue',
+    pinned: Boolean($('qnPinned')?.checked),
+    checklist: [],
+    createdAt: now,
+    updatedAt: now
+  });
+  save();
+  closeModal('quickNoteModal');
+  toast(L('📒 নোট সেভ ও সিঙ্ক হয়েছে!', '📒 Note saved & synced!'));
+};
+if ($('notebookForm')) $('notebookForm').onsubmit = e => {
+  e.preventDefault();
+  const editId = ($('nbEditId')?.value || '').trim();
+  const title = ($('nbTitle')?.value || '').trim();
+  const body = ($('nbBody')?.value || '').trim();
+  const pendingCheck = ($('nbCheckInput')?.value || '').trim();
+  if (pendingCheck) {
+    nbDraftChecks.push({ id: uid(), text: pendingCheck, done: false });
+    if ($('nbCheckInput')) $('nbCheckInput').value = '';
+  }
+  if (!title && !body && !nbDraftChecks.length) {
+    return toast(L('নোটের শিরোনাম, বিবরণ বা চেকলিস্ট আইটেম দিন!', 'Enter a title, text, or checklist item!'), 'warn');
+  }
+  if (!Array.isArray(db.notes)) db.notes = [];
+  const now = Date.now();
+  const payload = {
+    title: title || (body ? body.split('\n')[0].slice(0, 55) : L('চেকলিস্ট নোট', 'Checklist Note')),
+    body,
+    category: $('nbCategory')?.value || 'general',
+    customerId: $('nbCustomer')?.value || '',
+    color: $('nbColor')?.value || 'blue',
+    pinned: Boolean($('nbPinned')?.checked),
+    checklist: nbDraftChecks.map(x => ({ id: x.id || uid(), text: String(x.text || '').trim(), done: Boolean(x.done) })).filter(x => x.text),
+    updatedAt: now
+  };
+  if (editId) {
+    const existing = db.notes.find(n => n.id === editId);
+    if (existing) Object.assign(existing, payload);
+    toast(L('নোট আপডেট হয়েছে!', 'Note updated!'));
+  } else {
+    db.notes.unshift({ id: uid(), createdAt: now, ...payload });
+    toast(L('📒 নতুন নোট সেভ হয়েছে!', '📒 New note saved!'));
+  }
+  resetNotebookEditor();
+  save();
+};
+window.editNotebookNote = id => {
+  const n = (db.notes || []).find(x => x.id === id);
+  if (!n) return;
+  if ($('nbEditId')) $('nbEditId').value = n.id;
+  if ($('nbTitle')) $('nbTitle').value = n.title || '';
+  if ($('nbBody')) $('nbBody').value = n.body || '';
+  if ($('nbCategory')) $('nbCategory').value = n.category || 'general';
+  if ($('nbCustomer')) $('nbCustomer').value = n.customerId || '';
+  if ($('nbColor')) $('nbColor').value = n.color || 'blue';
+  if ($('nbPinned')) $('nbPinned').checked = Boolean(n.pinned);
+  nbDraftChecks = Array.isArray(n.checklist) ? n.checklist.map(c => ({ ...c })) : [];
+  renderNbDraftChecks();
+  if ($('nbFormTitle')) $('nbFormTitle').textContent = L('✏️ নোট এডিট করুন', '✏️ Edit Note');
+  if ($('nbSaveBtn')) $('nbSaveBtn').textContent = L('✓ আপডেট করুন', '✓ Update Note');
+  if ($('nbCancelEditBtn')) $('nbCancelEditBtn').style.display = 'inline-flex';
+  $('notebookForm')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  setTimeout(() => $('nbTitle')?.focus(), 200);
+};
+window.toggleNotebookPin = id => {
+  const n = (db.notes || []).find(x => x.id === id);
+  if (!n) return;
+  n.pinned = !n.pinned;
+  n.updatedAt = Date.now();
+  save();
+  toast(n.pinned ? L('📌 নোট পিন করা হয়েছে', '📌 Note pinned') : L('পিন সরানো হয়েছে', 'Note unpinned'));
+};
+window.toggleNotebookCheckItem = (noteId, itemIdx) => {
+  const n = (db.notes || []).find(x => x.id === noteId);
+  if (!n || !Array.isArray(n.checklist) || !n.checklist[itemIdx]) return;
+  n.checklist[itemIdx].done = !n.checklist[itemIdx].done;
+  n.updatedAt = Date.now();
+  save();
+};
+window.deleteNotebookNote = async id => {
+  if (!(await askConfirm(L('এই নোটটি মুছে ফেলবেন?', 'Delete this note?')))) return;
+  if (!db.deletedIds) db.deletedIds = {};
+  db.deletedIds[id] = Date.now();
+  db.notes = (db.notes || []).filter(x => x.id !== id);
+  if ($('nbEditId')?.value === id) resetNotebookEditor();
+  save();
+  toast(L('নোট মুছে ফেলা হয়েছে', 'Note deleted'), 'warn');
+};
+function formatNotebookText(n) {
+  const lines = [];
+  if (n.title) lines.push(n.title);
+  if (n.customerId) lines.push(`${L('কাস্টমার', 'Customer')}: ${cname(n.customerId)}`);
+  if (n.body) lines.push(n.body);
+  if (Array.isArray(n.checklist) && n.checklist.length) {
+    lines.push(n.checklist.map(c => `${c.done ? '[✓]' : '[ ]'} ${c.text}`).join('\n'));
+  }
+  return lines.join('\n');
+}
+window.copyNotebookNote = id => {
+  const n = (db.notes || []).find(x => x.id === id);
+  if (!n) return;
+  copyText(formatNotebookText(n), L('নোট', 'Note'));
+};
+window.shareNotebookWa = id => {
+  const n = (db.notes || []).find(x => x.id === id);
+  if (!n) return;
+  const txt = formatNotebookText(n);
+  const c = n.customerId ? (db.customers || []).find(x => x.id === n.customerId) : null;
+  const wa = c ? normalizeBdPhone(c.phone) : '';
+  const url = wa.length >= 11
+    ? `https://wa.me/${wa}?text=${encodeURIComponent(txt)}`
+    : `https://api.whatsapp.com/send?text=${encodeURIComponent(txt)}`;
+  openExternalUrl(url);
+};
+window.exportNotebookTxt = () => {
+  const list = Array.isArray(db.notes) ? db.notes : [];
+  if (!list.length) return toast(L('এক্সপোর্ট করার মতো কোনো নোট নেই!', 'No notes to export!'), 'warn');
+  const content = list.map((n, i) => `--- #${i + 1} [${nbCatLabel(n.category)}] (${fmtTs(n.updatedAt || n.createdAt)}) ---\n${formatNotebookText(n)}\n`).join('\n');
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `notebook_${today()}.txt`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast(L('📥 নোটবুক TXT ডাউনলোড হয়েছে!', '📥 Notebook exported as TXT!'));
+};
+window.renderNotebook = () => {
+  const host = $('nbListGrid');
+  if (!host) return;
+  const all = Array.isArray(db.notes) ? db.notes : [];
+  const todayS = today();
+  const pinnedCnt = all.filter(n => n.pinned).length;
+  const pendingTodoCnt = all.reduce((s, n) => s + (Array.isArray(n.checklist) ? n.checklist.filter(c => !c.done).length : 0), 0);
+  const todayCnt = all.filter(n => n.updatedAt && new Date(n.updatedAt).toISOString().slice(0, 10) === todayS).length;
+  if ($('nbStatsStrip')) {
+    $('nbStatsStrip').innerHTML = `
+      <span class="badge-admin" style="padding:5px 10px">📒 ${L('মোট নোট', 'Total Notes')}: ${all.length}</span>
+      <span class="badge-warn" style="padding:5px 10px">📌 ${L('পিন করা', 'Pinned')}: ${pinnedCnt}</span>
+      <span class="badge-danger" style="padding:5px 10px">☑️ ${L('বাকি টু-ডু', 'Pending To-Dos')}: ${pendingTodoCnt}</span>
+      <span class="badge-success" style="padding:5px 10px">🕒 ${L('আজ আপডেট', 'Updated Today')}: ${todayCnt}</span>
+    `;
+  }
+  const q = ($('nbSearch')?.value || '').trim().toLowerCase();
+  const cf = $('nbCatFilter')?.value || '';
+  const custF = $('nbCustFilter')?.value || '';
+  const filtered = all.filter(n => {
+    if (nbPinOnlyFilter && !n.pinned) return false;
+    if (cf && (n.category || 'general') !== cf) return false;
+    if (custF && (n.customerId || '') !== custF) return false;
+    if (q) {
+      const hay = `${n.title || ''} ${n.body || ''} ${n.customerId ? cname(n.customerId) : ''} ${(n.checklist || []).map(c => c.text).join(' ')}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  }).sort((a, b) => {
+    if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+    return num(b.updatedAt || b.createdAt) - num(a.updatedAt || a.createdAt);
+  });
+  host.innerHTML = filtered.map(n => {
+    const col = NB_COLORS[n.color] || NB_COLORS.blue;
+    const eid = esc(n.id).replace(/'/g, "\\'");
+    const chkList = Array.isArray(n.checklist) ? n.checklist : [];
+    const doneCnt = chkList.filter(c => c.done).length;
+    const chkHtml = chkList.length
+      ? `<div style="display:flex;flex-direction:column;gap:4px;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)">
+          <small class="muted" style="font-weight:600">☑️ ${doneCnt}/${chkList.length} ${L('সম্পন্ন', 'done')}</small>
+          ${chkList.map((it, idx) => `<label style="display:flex;align-items:flex-start;gap:7px;font-size:12.5px;margin:0;cursor:pointer">
+            <input type="checkbox" ${it.done ? 'checked' : ''} style="width:auto;margin:2px 0 0" onchange="toggleNotebookCheckItem('${eid}', ${idx})">
+            <span style="${it.done ? 'text-decoration:line-through;opacity:.6' : ''}">${esc(it.text)}</span>
+          </label>`).join('')}
+        </div>`
+      : '';
+    return `<div style="padding:13px 14px;border-radius:12px;border:1.5px solid ${col.border};background:${col.bg};display:flex;flex-direction:column;gap:6px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+        <div style="min-width:0">
+          <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-bottom:4px">
+            <span class="badge-admin" style="font-size:10px">${nbCatLabel(n.category)}</span>
+            ${n.pinned ? `<span class="badge-warn" style="font-size:10px">📌 ${L('পিন', 'Pinned')}</span>` : ''}
+            ${n.customerId ? `<span class="badge-success" style="font-size:10px">👤 ${esc(cname(n.customerId))}</span>` : ''}
+          </div>
+          <strong style="font-size:14.5px;word-break:break-word">${esc(n.title || L('শিরোনামহীন নোট', 'Untitled Note'))}</strong>
+        </div>
+        <button type="button" class="secondary sm" style="margin:0;padding:3px 7px" onclick="toggleNotebookPin('${eid}')" title="${L('পিন / আনপিন', 'Pin / Unpin')}">${n.pinned ? '📌' : '📍'}</button>
+      </div>
+      ${n.body ? `<div style="font-size:13px;white-space:pre-wrap;word-break:break-word;line-height:1.5">${esc(n.body)}</div>` : ''}
+      ${chkHtml}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:8px;border-top:1px solid rgba(148,163,184,.25)">
+        <small class="muted" style="font-size:10.5px">${esc(fmtTs(n.updatedAt || n.createdAt))}</small>
+        <div style="display:flex;gap:4px;flex-wrap:wrap">
+          <button type="button" class="secondary sm" style="margin:0;padding:3px 7px" onclick="editNotebookNote('${eid}')" title="${L('এডিট', 'Edit')}">✏️</button>
+          <button type="button" class="secondary sm" style="margin:0;padding:3px 7px" onclick="copyNotebookNote('${eid}')" title="${L('কপি', 'Copy')}">📋</button>
+          <button type="button" class="sm" style="margin:0;padding:3px 7px;background:#16a34a" onclick="shareNotebookWa('${eid}')" title="WhatsApp">📲</button>
+          <button type="button" class="danger sm" style="margin:0;padding:3px 7px" onclick="deleteNotebookNote('${eid}')" title="${L('মুছুন', 'Delete')}">🗑️</button>
+        </div>
+      </div>
+    </div>`;
+  }).join('') || `<div class="muted" style="grid-column:1 / -1;padding:18px;text-align:center;border:1px dashed var(--line);border-radius:12px">${L('এখনো কোনো নোট নেই — উপরে ফর্ম থেকে আপনার প্রথম নোট লিখে সেভ করুন! 📒', 'No notes yet — write your first note above! 📒')}</div>`;
+};
+
+// ===== 1-CLICK SYNC ALL SAVED META AD ACCOUNTS =====
+window.syncAllMetaAdAccountsInsights = async () => {
+  const btn = $('metaSyncAllAccBtn');
+  const st = $('metaSyncStatus');
+  const metaAccs = (db.adAccounts || []).filter(a => (a.platform || 'Meta') === 'Meta' && String(a.adId || '').trim());
+  if (!metaAccs.length) {
+    return toast(L('আগে অন্তত ১টি Meta Ad Account সেভ বা ইমপোর্ট করুন!', 'Save or import at least 1 Meta Ad Account first!'), 'warn');
+  }
+  const datePreset = $('metaDatePreset')?.value || 'today';
+  const token = db.agency?.metaToken || '';
+  if (btn) btn.disabled = true;
+  const combined = [];
+  let okCount = 0, failCount = 0;
+  try {
+    for (let i = 0; i < metaAccs.length; i++) {
+      const acc = metaAccs[i];
+      if (st) st.textContent = L(`⏳ সিঙ্ক হচ্ছে ${i + 1}/${metaAccs.length}: ${acc.name}...`, `⏳ Syncing ${i + 1}/${metaAccs.length}: ${acc.name}...`);
+      try {
+        const res = await serverFetch('/api/meta/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ adAccountId: acc.adId, datePreset, metaToken: token })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        (data.rows || []).forEach(r => combined.push({ ...r, platform: 'Meta', _adAccountId: acc.id, _adAccountName: acc.name }));
+        okCount++;
+      } catch (_) {
+        failCount++;
+      }
+    }
+    renderAdSyncPreviewRows(combined, 'Meta');
+    const summary = L(
+      `✅ ${okCount}/${metaAccs.length} অ্যাকাউন্ট সিঙ্ক হয়েছে · মোট ${combined.length}টি ক্যাম্পেইন${failCount ? ` (${failCount}টি ব্যর্থ)` : ''}`,
+      `✅ Synced ${okCount}/${metaAccs.length} accounts · ${combined.length} campaigns${failCount ? ` (${failCount} failed)` : ''}`
+    );
+    if (st) st.textContent = summary;
+    toast(summary, failCount && !okCount ? 'error' : 'success');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
+
+// ===== CLIENT PAYMENT SMS AUTO-PARSER (bKash / Nagad / Rocket / Upay) =====
+window.openPaySmsModal = () => {
+  fillSelect('paySmsCustomer', db.customers, L('কাস্টমার নির্বাচন', 'Select Customer'));
+  if ($('paySmsRawInput')) $('paySmsRawInput').value = '';
+  if ($('clientSmsParseStatus')) $('clientSmsParseStatus').textContent = '';
+  if ($('paySmsDate')) $('paySmsDate').value = today();
+  if ($('paySmsAmount')) $('paySmsAmount').value = '';
+  if ($('paySmsTrxId')) $('paySmsTrxId').value = '';
+  if ($('paySmsSender')) $('paySmsSender').value = '';
+  if ($('paySmsNote')) $('paySmsNote').value = '';
+  if ($('paySmsReceiptBar')) $('paySmsReceiptBar').style.display = 'none';
+  if ($('paySmsModal')) $('paySmsModal').style.display = 'flex';
+  setTimeout(() => $('paySmsRawInput')?.focus(), 80);
+};
+window.parseClientPaymentSms = (notify = false) => {
+  const raw = ($('paySmsRawInput')?.value || '').trim();
+  const st = $('clientSmsParseStatus');
+  if (!raw) {
+    if (st) st.textContent = '';
+    if (notify) toast(L('আগে পেমেন্ট SMS পেস্ট করুন!', 'Paste a payment SMS first!'), 'warn');
+    return;
+  }
+  const low = raw.toLowerCase();
+  let method = 'bKash';
+  if (/nagad|নগদ/.test(low)) method = 'Nagad';
+  else if (/rocket|dbbl|রকেট/.test(low)) method = 'Rocket';
+  else if (/upay|উপায়/.test(low)) method = 'Upay';
+  else if (/bank|brac|city|ebl|islami|dutch|npsb|eft|beftn/.test(low)) method = 'Bank';
+  const amtM = raw.match(/(?:tk|bdt|৳|amount|amt|received|deposited)\s*[:.]?\s*([\d,]+(?:\.\d{1,2})?)/i)
+    || raw.match(/([\d,]+(?:\.\d{1,2})?)\s*(?:tk|bdt|৳)/i);
+  const amount = amtM ? num(String(amtM[1]).replace(/,/g, '')) : 0;
+  const trxM = raw.match(/(?:trxid|txnid|trx\s*id|txn\s*id|trans(?:action)?\s*id|ref)\s*[:#]?\s*([A-Z0-9]{6,20})/i);
+  const trxId = trxM ? trxM[1].toUpperCase() : '';
+  const phoneM = raw.match(/(?:\+?88)?(01[3-9]\d{8})/);
+  const sender = phoneM ? phoneM[1] : '';
+  if ($('paySmsMethod')) $('paySmsMethod').value = method;
+  if (amount > 0 && $('paySmsAmount')) $('paySmsAmount').value = amount;
+  if (trxId && $('paySmsTrxId')) $('paySmsTrxId').value = trxId;
+  if (sender && $('paySmsSender')) $('paySmsSender').value = sender;
+  let matchedCust = null;
+  if (sender) {
+    const tail = sender.slice(-10);
+    matchedCust = (db.customers || []).find(c => String(c.phone || '').replace(/\D/g, '').endsWith(tail));
+  }
+  if (!matchedCust) {
+    const sorted = [...(db.customers || [])].filter(c => String(c.name || '').trim().length >= 3).sort((a, b) => b.name.length - a.name.length);
+    matchedCust = sorted.find(c => low.includes(String(c.name).trim().toLowerCase()));
+  }
+  if (matchedCust && $('paySmsCustomer')) $('paySmsCustomer').value = matchedCust.id;
+  if ($('paySmsNote')) $('paySmsNote').value = `${method} SMS${trxId ? ` · TrxID: ${trxId}` : ''}${sender ? ` · From: ${sender}` : ''}`;
+  const isDup = trxId && (db.payments || []).some(p => String(p.trxId || p.note || '').toUpperCase().includes(trxId));
+  if (st) {
+    if (isDup) st.textContent = L(`⚠️ সতর্কতা: TrxID ${trxId} আগে থেকেই এন্ট্রি করা আছে!`, `⚠️ Warning: TrxID ${trxId} already exists!`);
+    else if (amount > 0) st.textContent = L(`✅ ${method} · ${money(amount)}${trxId ? ` · ${trxId}` : ''}${matchedCust ? ` · 👤 ${matchedCust.name}` : ' · কাস্টমার বেছে নিন'}`, `✅ ${method} · ${money(amount)}${trxId ? ` · ${trxId}` : ''}${matchedCust ? ` · 👤 ${matchedCust.name}` : ' · pick customer'}`);
+    else st.textContent = L('টাকার পরিমাণ পাওয়া যায়নি — হাতে লিখে নিন', 'Amount not found — enter manually');
+  }
+  if (notify && amount > 0) toast(L('SMS বিশ্লেষণ সম্পন্ন! যাচাই করে জমা করুন।', 'SMS parsed! Verify and save.'));
+};
+if ($('paySmsForm')) $('paySmsForm').onsubmit = async e => {
+  e.preventDefault();
+  if (!hasPerm('canPay') && !hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  const customerId = $('paySmsCustomer')?.value || '';
+  const amount = num($('paySmsAmount')?.value);
+  const date = $('paySmsDate')?.value || today();
+  const method = $('paySmsMethod')?.value || 'bKash';
+  const trxId = ($('paySmsTrxId')?.value || '').trim().toUpperCase();
+  const sender = ($('paySmsSender')?.value || '').trim();
+  const note = ($('paySmsNote')?.value || '').trim() || `${method} SMS${trxId ? ` · ${trxId}` : ''}`;
+  if (!customerId || amount <= 0) return toast(L('কাস্টমার ও সঠিক পরিমাণ দিন!', 'Select customer and valid amount!'), 'warn');
+  if (trxId && (db.payments || []).some(p => String(p.trxId || p.note || '').toUpperCase().includes(trxId))) {
+    if (!(await askConfirm(L(`TrxID "${trxId}" আগে থেকেই আছে! তবুও ডুপ্লিকেট হিসেবে জমা করবেন?`, `TrxID "${trxId}" already exists! Save anyway?`)))) return;
+  }
+  if (!Array.isArray(db.payments)) db.payments = [];
+  db.payments.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), date, customerId, amount, method, trxId, senderPhone: sender, note });
+  save();
+  syncCustomerPortalIfLinked(customerId);
+  const cust = (db.customers || []).find(c => c.id === customerId);
+  const bal = clientBalance(customerId);
+  const bar = $('paySmsReceiptBar'), txtEl = $('paySmsReceiptText'), waBtn = $('paySmsReceiptWaBtn');
+  if (bar && txtEl && waBtn && cust) {
+    txtEl.textContent = L(`✅ ${cust.name}-এর ${money(amount)} জমা হয়েছে!`, `✅ Saved ${money(amount)} for ${cust.name}!`);
+    waBtn.onclick = () => {
+      const wa = normalizeBdPhone(cust.phone);
+      const msg = L(
+        `✅ পেমেন্ট প্রাপ্তি রিসিপ্ট\nকাস্টমার: ${cust.name}\nপরিমাণ: ${money(amount)}\nমাধ্যম: ${method}${trxId ? `\nTrxID: ${trxId}` : ''}\nতারিখ: ${date}\nবর্তমান ব্যালেন্স: ${bal < 0 ? `বকেয়া ${money(-bal)}` : `অ্যাডভান্স ${money(bal)}`}\nধন্যবাদ — ${getAgencyDisplayName()}`,
+        `✅ Payment Receipt\nClient: ${cust.name}\nAmount: ${money(amount)}\nMethod: ${method}${trxId ? `\nTrxID: ${trxId}` : ''}\nDate: ${date}\nBalance: ${bal < 0 ? `Due ${money(-bal)}` : `Advance ${money(bal)}`}\nThank you — ${getAgencyDisplayName()}`
+      );
+      openExternalUrl(wa.length >= 11 ? `https://wa.me/${wa}?text=${encodeURIComponent(msg)}` : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`);
+    };
+    bar.style.display = 'flex';
+  }
+  if ($('paySmsRawInput')) $('paySmsRawInput').value = '';
+  if ($('paySmsAmount')) $('paySmsAmount').value = '';
+  if ($('paySmsTrxId')) $('paySmsTrxId').value = '';
+  if ($('clientSmsParseStatus')) $('clientSmsParseStatus').textContent = '';
+  toast(L(`💰 ${money(amount)} পেমেন্ট জমা ও পোর্টালে সিঙ্ক হয়েছে!`, `💰 Saved ${money(amount)} & synced to portal!`));
+};
+
+// ===== PENDING REFUND TRACKER (Rejected / Disabled Ad Accounts) =====
+if ($('pendRfDate') && !$('pendRfDate').value) $('pendRfDate').value = today();
+if ($('pendingRefundForm')) $('pendingRefundForm').onsubmit = e => {
+  e.preventDefault();
+  const cardId = $('prfCard')?.value || '';
+  const amount = num($('prfAmount')?.value);
+  if (!cardId || amount <= 0) return toast(L('কার্ড ও ডলার পরিমাণ দিন!', 'Select card and USD amount!'), 'warn');
+  if (!Array.isArray(db.pendingRefunds)) db.pendingRefunds = [];
+  db.pendingRefunds.unshift({
+    id: uid(),
+    date: $('pendRfDate')?.value || today(),
+    cardId,
+    adAccountId: $('prfAdAccount')?.value || '',
+    amount,
+    reason: ($('prfReason')?.value || '').trim(),
+    status: 'pending',
+    createdAt: Date.now(),
+    updatedAt: Date.now()
+  });
+  save();
+  e.target.reset();
+  if ($('pendRfDate')) $('pendRfDate').value = today();
+  toast(L('⏳ পেন্ডিং রিফান্ড যোগ হয়েছে!', '⏳ Pending refund added!'));
+};
+window.renderPendingRefunds = () => {
+  const tbody = $('pendingRefundRows'), badge = $('pendingRefundSummaryBadge');
+  if (!tbody) return;
+  const list = Array.isArray(db.pendingRefunds) ? db.pendingRefunds : [];
+  const pend = list.filter(r => (r.status || 'pending') === 'pending');
+  const pendUsd = pend.reduce((s, r) => s + num(r.amount), 0);
+  if (badge) {
+    badge.textContent = L(`${pend.length} পেন্ডিং · ${usd(pendUsd)}`, `${pend.length} Pending · ${usd(pendUsd)}`);
+    badge.className = pend.length ? 'badge-warn' : 'badge-success';
+  }
+  const cardNm = id => (db.cards || []).find(c => c.id === id)?.name || 'Card';
+  const aaNm = id => { const a = (db.adAccounts || []).find(x => x.id === id); return a ? a.name : ''; };
+  tbody.innerHTML = [...list].sort((a, b) => ((a.status || 'pending') === 'pending' ? -1 : 1) - ((b.status || 'pending') === 'pending' ? -1 : 1) || num(b.updatedAt) - num(a.updatedAt)).map(r => {
+    const isPend = (r.status || 'pending') === 'pending';
+    const eid = esc(r.id).replace(/'/g, "\\'");
+    return `<tr>
+      <td>${esc(r.date || today())}</td>
+      <td><strong>${esc(cardNm(r.cardId))}</strong>${r.adAccountId ? `<br><small class="muted">${esc(aaNm(r.adAccountId))}</small>` : ''}</td>
+      <td><strong class="${isPend ? 'bad' : 'good'}">${usd(r.amount)}</strong></td>
+      <td>${esc(r.reason || '—')}</td>
+      <td><span class="${isPend ? 'badge-warn' : 'badge-success'}">${isPend ? L('⏳ পেন্ডিং', '⏳ Pending') : L('✅ ফেরত এসেছে', '✅ Received')}</span></td>
+      <td>${isPend ? `<button type="button" class="sm" style="margin:0;background:#059669" onclick="receivePendingRefund('${eid}')">✓ ${L('ফেরত এসেছে', 'Mark Received')}</button> ` : ''}<button type="button" class="danger sm perm-del" style="margin:0" onclick="deletePendingRefund('${eid}')">${L('মুছুন', 'Del')}</button></td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="6" class="muted">${L('কোনো পেন্ডিং রিফান্ড নেই', 'No pending refunds')}</td></tr>`;
+};
+window.receivePendingRefund = async id => {
+  const r = (db.pendingRefunds || []).find(x => x.id === id);
+  if (!r || r.status === 'received') return;
+  if (!(await askConfirm(L(`${usd(r.amount)} রিফান্ডটি কার্ড ব্যালেন্সে যোগ করবেন?`, `Add ${usd(r.amount)} refund to card balance?`)))) return;
+  r.status = 'received';
+  r.receivedDate = today();
+  r.updatedAt = Date.now();
+  if (!Array.isArray(db.cardRefunds)) db.cardRefunds = [];
+  db.cardRefunds.push({
+    id: uid(),
+    cardId: r.cardId,
+    date: today(),
+    amount: num(r.amount),
+    note: L(`পেন্ডিং রিফান্ড প্রাপ্ত${r.reason ? ` (${r.reason})` : ''}`, `Pending refund received${r.reason ? ` (${r.reason})` : ''}`),
+    createdAt: Date.now(),
+    updatedAt: Date.now()
+  });
+  save();
+  toast(L(`✅ ${usd(r.amount)} কার্ড ব্যালেন্সে যুক্ত হয়েছে!`, `✅ ${usd(r.amount)} added to card balance!`));
+};
+window.deletePendingRefund = async id => {
+  if (!(await askConfirm(L('এই পেন্ডিং রিফান্ড এন্ট্রি মুছবেন?', 'Delete this pending refund entry?')))) return;
+  if (!db.deletedIds) db.deletedIds = {};
+  db.deletedIds[id] = Date.now();
+  db.pendingRefunds = (db.pendingRefunds || []).filter(x => x.id !== id);
+  save();
+  toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn');
+};
+
+// ===== EXPIRING CAMPAIGNS RENEW LIST (<= 2 Days Left / Overdue) =====
+window.renderExpiringWorksAlert = () => {
+  const box = $('expiringWorksAlertBox');
+  if (!box) return;
+  const tD = new Date(); tD.setHours(0, 0, 0, 0);
+  const items = (db.works || []).filter(w => (w.status || 'running') === 'running' && w.date && num(w.days) > 0).map(w => {
+    const sD = new Date(w.date);
+    const exp = new Date(sD); exp.setDate(sD.getDate() + Math.max(1, num(w.days))); exp.setHours(0, 0, 0, 0);
+    const leftDays = Math.ceil((exp - tD) / 86400000);
+    return { w, leftDays, expStr: exp.toISOString().slice(0, 10) };
+  }).filter(x => x.leftDays <= 2).sort((a, b) => a.leftDays - b.leftDays);
+  if (!items.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  box.style.display = 'block';
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <strong style="font-size:13.5px">⏰ ${L(`রিনিউ রিমাইন্ডার: ${items.length}টি ক্যাম্পেইন শেষের পথে (≤২ দিন)`, `Renew Reminder: ${items.length} Campaign(s) Ending Soon (≤2d)`)}</strong>
+      <small class="muted">${L('১ ক্লিকে WhatsApp বা নতুন কাজে রিনিউ করুন', 'Send WhatsApp or renew to form in 1 click')}</small>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      ${items.slice(0, 8).map(({ w, leftDays, expStr }) => {
+        const eid = esc(w.id).replace(/'/g, "\\'");
+        const tag = leftDays < 0
+          ? `<span class="badge-danger" style="font-size:10px">${L(`${Math.abs(leftDays)} দিন পার হয়েছে`, `${Math.abs(leftDays)}d overdue`)}</span>`
+          : (leftDays === 0 ? `<span class="badge-danger" style="font-size:10px">${L('আজকে শেষ!', 'Ends Today!')}</span>` : `<span class="badge-warn" style="font-size:10px">${L(`${leftDays} দিন বাকি`, `${leftDays}d left`)}</span>`);
+        return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 10px;border-radius:8px;background:var(--soft);border:1px solid var(--line);font-size:12.5px">
+          <div>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong> · <span class="muted">${esc(cname(w.customerId))} (${esc(expStr)})</span> ${tag}</div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap">
+            <button type="button" class="wa-btn sm" style="margin:0;padding:3px 8px" onclick="sendRenewWa('${eid}')">📲 WhatsApp</button>
+            <button type="button" class="sm" style="margin:0;padding:3px 8px;background:#2563eb" onclick="renewCampaignToForm('${eid}')">🔄 ${L('রিনিউ', 'Renew')}</button>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+  `;
+};
+window.sendRenewWa = workId => {
+  const w = (db.works || []).find(x => x.id === workId); if (!w) return;
+  const c = (db.customers || []).find(x => x.id === w.customerId);
+  const wa = c ? normalizeBdPhone(c.phone) : '';
+  const msg = L(
+    `আসসালামু আলাইকুম ${c?.name || ''}, আপনার "${w.name}" (${w.platform || 'Meta'}) ক্যাম্পেইনের মেয়াদ শেষ হচ্ছে। বিজ্ঞাপন চালু রাখতে চাইলে অনুগ্রহ করে জানাবেন — বাজেট ${usd(w.dollar || w.actualDollar)} (${w.days || 7} দিন)। ধন্যবাদ — ${getAgencyDisplayName()}`,
+    `Hello ${c?.name || ''}, your "${w.name}" (${w.platform || 'Meta'}) campaign is ending soon. Please confirm if you'd like to renew (${usd(w.dollar || w.actualDollar)} for ${w.days || 7} days). Thank you — ${getAgencyDisplayName()}`
+  );
+  openExternalUrl(wa.length >= 11 ? `https://wa.me/${wa}?text=${encodeURIComponent(msg)}` : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`);
+};
+window.renewCampaignToForm = workId => {
+  const w = (db.works || []).find(x => x.id === workId); if (!w) return;
+  goToSection('works');
+  if ($('wDate')) $('wDate').value = today();
+  if ($('wPlatform')) $('wPlatform').value = AD_PLATFORMS.includes(w.platform) ? w.platform : 'Meta';
+  if ($('wCustomer')) { $('wCustomer').value = w.customerId || ''; updatePages(); }
+  if ($('wPage')) $('wPage').value = w.pageId || '';
+  if ($('wAdAccount')) $('wAdAccount').value = w.adAccountId || '';
+  if ($('wCard') && !isStaff()) $('wCard').value = w.cardId || '';
+  if ($('wName')) $('wName').value = w.name || '';
+  if ($('wDays')) $('wDays').value = num(w.days) || 7;
+  if ($('wDollar')) $('wDollar').value = num(w.dollar || w.actualDollar) || 0;
+  if ($('wRate')) $('wRate').value = num(w.rate) || effectiveRateFor(w.customerId, today());
+  if ($('wActualDollar')) $('wActualDollar').value = 0;
+  updateWorkPreview();
+  $('workForm')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  toast(L('🔄 ক্যাম্পেইন তথ্য ফর্মে বসেছে — যাচাই করে সেভ করুন!', '🔄 Campaign loaded into form — review & save!'));
+};
+
