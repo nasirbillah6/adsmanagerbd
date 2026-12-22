@@ -1147,8 +1147,8 @@ const blank = () => ({
   cardDeposits: [], cardTransfers: [], cardRefunds: [],  cardRentals: [], walletTransfers: [], recurringBills: [], recurringWorks: [], tasks: [],
   adAccounts: [], cashAdjustments: [], cards: [], expenses: [], expenseBudgets: {}, riskLogs: [], dailyClosings: [], creatives: [], graphicsOrders: [],
   leads: [], contentCalendar: [], staffAttendance: [], brandKits: [], makerRequests: [], notes: [], pendingRefunds: [],
-  trash: [], broadcastLogs: [], reminderLogs: {}, reminderDates: {}, activityLogs: [],
-  agency: { name: 'Ads Hisab Manager', tagline: 'Agency OS · Pro v81', phone: '', email: '', address: '', defaultRate: 125, defaultFeePct: 0, monthlyGoal: 100000, monthlyBillGoal: 500000, monthlyUsdGoal: 4000, staffProfitTarget: 50000, staffBonusPct: 5, staffCollectionTarget: 100000, staffCollectionTargets: {}, backupFreqDays: 1, logoUrl: '', coverUrl: '', qrUrl: '', signText: '', termsText: '', payInfo: '', bkash: '', nagad: '', rocket: '', payBankAccounts: [], metaPageName: '', metaToken: '', waBusinessPhone: '', waAutoReplyTpl: '', waApiUrl: '', waApiToken: '', waTemplate: '', bcTemplates: DEFAULT_BC_TEMPLATES() }
+  trash: [], broadcastLogs: [], reminderLogs: {}, reminderDates: {}, activityLogs: [], businessDocs: [],
+  agency: { name: 'Ads Hisab Manager', tagline: 'Agency OS · Pro v81', phone: '', email: '', address: '', defaultRate: 125, defaultFeePct: 0, monthlyGoal: 100000, monthlyBillGoal: 500000, monthlyUsdGoal: 4000, staffProfitTarget: 50000, staffBonusPct: 5, staffCollectionTarget: 100000, staffCollectionTargets: {}, backupFreqDays: 1, logoUrl: '', coverUrl: '', qrUrl: '', signText: '', termsText: '', payInfo: '', bkash: '', nagad: '', rocket: '', payBankAccounts: [], metaPageName: '', metaToken: '', waBusinessPhone: '', waAutoReplyTpl: '', waApiUrl: '', waApiToken: '', waTemplate: '', bcTemplates: DEFAULT_BC_TEMPLATES(), bizProfile: {} }
 });
 let db = blank();
 const cardWalletKey = c => {
@@ -1228,7 +1228,8 @@ function normalizeDb(raw) {
     reminderLogs: (parsed.reminderLogs && typeof parsed.reminderLogs === 'object') ? parsed.reminderLogs : {},
     reminderDates: (parsed.reminderDates && typeof parsed.reminderDates === 'object') ? parsed.reminderDates : {},
     activityLogs: Array.isArray(parsed.activityLogs) ? parsed.activityLogs : [],
-    agency: { ...b.agency, ...rawAg, payBankAccounts: Array.isArray(rawAg.payBankAccounts) ? rawAg.payBankAccounts : [], bcTemplates: { ...DEFAULT_BC_TEMPLATES(), ...(rawAg.bcTemplates && typeof rawAg.bcTemplates === 'object' ? rawAg.bcTemplates : {}) } }
+    businessDocs: Array.isArray(parsed.businessDocs) ? parsed.businessDocs : [],
+    agency: { ...b.agency, ...rawAg, payBankAccounts: Array.isArray(rawAg.payBankAccounts) ? rawAg.payBankAccounts : [], bcTemplates: { ...DEFAULT_BC_TEMPLATES(), ...(rawAg.bcTemplates && typeof rawAg.bcTemplates === 'object' ? rawAg.bcTemplates : {}) }, bizProfile: (rawAg.bizProfile && typeof rawAg.bizProfile === 'object' && !Array.isArray(rawAg.bizProfile)) ? rawAg.bizProfile : {} }
   };
 }
 function buildDemoDb() {
@@ -1321,7 +1322,7 @@ function loadDb() {
 loadDb();
 
 function markDeleted(id) { if (!id) return; db.deletedIds[id] = Date.now(); const c = Date.now() - 45 * 86400000; Object.keys(db.deletedIds).forEach(k => { if (db.deletedIds[k] < c) delete db.deletedIds[k]; }); }
-function toast(msg, type = 'success') { if (isDemoMode() && type === 'success' && (Date.now() - lastDemoBlockTs) < 500) return; const h = $('toastContainer'); if (!h) return; const el = document.createElement('div'); el.className = `toast ${type}`; el.textContent = autoLocalizeText(msg); h.appendChild(el); setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; setTimeout(() => el.remove(), 260); }, 3200); }
+function toast(msg, type = 'success') { if (isDemoMode() && type === 'success' && (Date.now() - lastDemoBlockTs) < 500) return; const h = $('toastContainer'); if (!h) return; const el = document.createElement('div'); el.className = `toast ${type}`; el.textContent = autoLocalizeText(msg); h.appendChild(el); if (typeof maybePlayToastSound === 'function') maybePlayToastSound(type); setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; setTimeout(() => el.remove(), 260); }, 3200); }
 function closeModal(id) {
   if (id === 'aiGuideModal' && typeof stopAiGuideSpeech === 'function') stopAiGuideSpeech();
   if ($(id)) $(id).style.display = 'none';
@@ -2254,11 +2255,14 @@ const DYNAMIC_I18N_SKIP_IDS = new Set([
   'subAccRows','subAccAuditRows','agencyAuditStats','saPlatformNav','saOwnerFilterText','agencyTeamScopeText','agencyTeamQuotaBadge','subAccAuditFilter','subAccVisibleTabsGrid','saSingleAgencySelect','platformTrashRows',
   'saPart1Title','saPart1Sub','saPart1Kicker','saPart1Icon','saMobileModeBtn','saSideApprovalsBadge','saSideHelpBadge','saSideModBadge',
   'saOverviewKpis','saOverviewActions','saOverviewBuyerRows','saOverviewPlanMix','saOverviewQueueList','saOverviewLogRows','saPlatDashLbl','headerHoverTip',
-  'saOnlineUsersStrip','saOnlineBarTitle','saHeaderOnlineCountLbl','saOuTitle','saOuSubtitle','saOuTelemetry','saOuActionGroups','sideLogoutBtn','platformTrashRows',
+  'saOnlineUsersStrip','saOnlineBarTitle','saHeaderOnlineCountLbl','saOuTitle','saOuSubtitle','saOuTelemetry','saOuActionGroups','sideLogoutBtn',
   'agHeroDisplayName','agHeroTagline','sideBrandTitle','sideBrandSub','agencyLeaderboardCards',
   'secDeletePinBadge','secDeletePinStatusText','secDeletePinMsg','condMasterPinStatus',
   'masterPinModalTitle','masterPinModalLabel','masterPinInputLabel','masterPinModalErr',
-  'radarBoxTitle','radarBoxSub','radarScorePane','radarFindingsList','radarToggleBtn','radarCopyBriefBtn'
+  'radarBoxTitle','radarBoxSub','radarScorePane','radarFindingsList','radarToggleBtn','radarCopyBriefBtn',
+  'custInvSummaryStrip','custInvPaymentRows','custInvSummaryRows','invActivePlanCard','invSummaryStrip','settingsInvoiceRows',
+  'bizDocProgressText','bizDocChecklist','bizVerifyStatusBadge','bizDocCountBadge','bizDocsGrid',
+  'browserNotifPermText','supOnlineBadge','supportContactCards','dispFontSizeLabel','notifVolumeLabel','supAppVersion'
 ]);
 
 const UI_BN_TO_EN = {
@@ -4627,7 +4631,259 @@ const UI_BN_TO_EN = {
   "🗑️ এডিট, অ্যাপ্রুভ ও ডিলিট": "🗑️ Edit, Approve & Delete",
   "🔍 নাম, টাকা, ক্যাশ-আউট বা কাজের নাম...": "🔍 Name, amount, cash-out or action...",
   "সময় ও তারিখ": "Date & Time",
-  "কাজের সম্পূর্ণ বিবরণ": "Full Action Details"
+  "কাজের সম্পূর্ণ বিবরণ": "Full Action Details",
+  "সুপার অ্যাডমিন লগইনের জন্য দ্বিতীয় সিক্রেট পাসওয়ার্ড দিন (১ সংখ্যা বা তার বেশি)": "Enter the secondary secret password for Super Admin login (1+ characters)",
+  "🛡️ আসল Gmail বা বৈধ ইমেইল দিন": "🛡️ Enter a real Gmail or valid email address",
+  "ধাপ ১ / ৬": "Step 1 / 6",
+  "Ads হিসাব ম্যানেজার Pro-তে আপনাকে স্বাগতম। এই ট্যুরের মাধ্যমে আপনি খুব সহজেই সব ফিচার ধাপে ধাপে বুঝে নিতে পারবেন।": "Welcome to Ads Hisab Manager Pro. This tour will walk you through every feature step by step.",
+  "কার্সার দিয়ে নতুন ঘর আঁকুন, বক্সের ভেতরে ধরে সরান অথবা কোণা/পাশ টেনে যতটুকু চান সেট করুন": "Drag to draw a crop box, drag inside to move it, or pull corners/edges to resize",
+  "বিজ্ঞাপনের ইনবক্স ও WhatsApp থেকে আসা লিডগুলোর অটো রিপ্লাই ও মেসেজ সিঙ্ক সেটআপ করুন": "Set up auto-replies and message sync for leads from ad inbox and WhatsApp",
+  "কোড না এলে Google দিয়ে Gmail যাচাই করুন": "Verify Gmail with Google if you don't receive the code",
+  "ভুলে ক্যাশ-আউট বা খরচ হয়ে গেছে?": "Accidentally recorded a cash-out or expense?",
+  "নিচের তালিকা থেকে সেই এন্ট্রির ডান পাশের": "Click the",
+  "↩️ বাতিল": "↩️ Undo",
+  "বাটনে ক্লিক করলে টাকা সাথে সাথে ওয়ালেটে ফেরত চলে আসবে।": "button on the right of that entry below to instantly restore the amount to your wallet.",
+  "এই কাজটি সম্পন্ন করতে আপনার সিক্রেট পাসওয়ার্ড / PIN দিন।": "Enter your secret password / PIN to complete this action.",
+  "সিক্রেট পাসওয়ার্ড পরিবর্তন বা বন্ধ করতে চান?": "Want to change or disable the secret password?",
+  "সেটিংস ও সহায়তা": "Settings & Help",
+  "কোথায় লাভ কমছে, কোন বকেয়া ক্লায়েন্টের অ্যাড চলছে বা কোন কাজ রিনিউয়ের সময় হয়েছে — সব এক নজরে ও ১ ক্লিকে সমাধান": "See margin leaks, overdue active clients, and renewals due — all at a glance with 1-click fixes",
+  "💼 মোট ওয়ালেট: ৳0": "💼 Total Wallet: ৳0",
+  "ভুল ক্যাশ-আউট হলে হিস্ট্রি থেকে": "If a cash-out was entered by mistake, click",
+  "করলেই টাকা ওয়ালেটে ফেরত আসবে": "from History to restore funds to your wallet",
+  "· ডানে $/দিন": "· $/day on right",
+  "পণ্যের বিবরণ লিখে জেমিনি এআই থেকে আকর্ষণীয় ফেসবুক/গুগল অ্যাড কপি এবং সম্ভাব্য রিটার্ন অন ইনভেস্টমেন্ট (ROI) ও কনভার্শন রেট জেনে নিন।": "Enter product details to generate high-converting Facebook/Google ad copy plus estimated ROI and conversion rate.",
+  "এখানে আপনার জেমিনি এআই জেনারেটেড অ্যাড কপি, হুক, বডি টেক্সট, CTA এবং সম্ভাব্য ROI পূর্বাভাস প্রদর্শিত হবে...": "Your generated ad copy, hook, body text, CTA, and estimated ROI forecast will appear here...",
+  "💡 খরচ বা ক্যাশ-আউট ভুল হলে তালিকা থেকে": "💡 If an expense or cash-out was added by mistake, click Delete in the list",
+  "অথবা হিস্ট্রি থেকে": "or click",
+  "করুন — টাকা ওয়ালেটে ফেরত যাবে।": "from History — the money will return to your wallet.",
+  "🌐 পোর্টাল ইনবক্স": "🌐 Portal Inbox",
+  "📜 ওয়ালেটে জমা (+), ক্যাশ-আউট (-) ও সব ট্রান্সফারের সম্পূর্ণ ইতিহাস নিচ থেকেও দেখতে ও ভুল হলে": "📜 View full wallet deposits (+), cash-outs (-), and transfers below, or click",
+  "করতে পারবেন।": "if entered by mistake.",
+  "🪪 বিজনেস ডকুমেন্ট ও NID": "🪪 Business Docs & NID",
+  "🧾 ইনভয়েস ও বিলিং": "🧾 Invoices & Billing",
+  "🔤 টেক্সট ও ডিসপ্লে": "🔤 Text & Display",
+  "🔔 নোটিফিকেশন ও সাউন্ড": "🔔 Notifications & Sound",
+  "🆘 সাপোর্ট ও সহায়তা": "🆘 Support & Help",
+  "📧 Gmail ভেরিফাইড": "📧 Gmail Verified",
+  "📱 মোবাইল ভেরিফাইড": "📱 Phone Verified",
+  "🏢 এজেন্সি কভার ফটো যোগ করুন": "🏢 Add Agency Cover Photo",
+  "🖼️ এজেন্সি প্রোফাইল / লোগো": "🖼️ Agency Profile / Logo",
+  "🌆 এজেন্সি কভার ফটো": "🌆 Agency Cover Photo",
+  "বর্তমান ইউজারনেম:": "Current Username:",
+  "🔐 আপনার নিজস্ব ডিলিট ও রিসেট সিক্রেট পাসওয়ার্ড (শুধু আপনার অ্যাকাউন্টের জন্য)": "🔐 Your Personal Delete & Reset Secret Password (Only for Your Account)",
+  "অন্যান্য ইউজারের সাথে এটি মিশবে না — আপনার ডিলিট ও রিসেট পাসওয়ার্ড সম্পূর্ণ আলাদা থাকবে": "Not shared with other users — your delete & reset password stays completely separate",
+  "🔒 চালু আছে": "🔒 Active",
+  "আমার নিজের অ্যাকাউন্টে ডিলিট বা রিসেট করার আগে সিক্রেট পাসওয়ার্ড চাইবে (সক্রিয় রাখুন)": "Require secret password before delete or reset on my account (keep enabled)",
+  "পুরোনো সিক্রেট পাসওয়ার্ড মুছে ফেলুন": "Remove existing secret password",
+  "🛡️ অ্যাডমিন লগইন সিক্রেট পাসওয়ার্ড (শুধু Super Admin লগইনে চাইবে)": "🛡️ Admin Login Secret Password (Super Admin Login Only)",
+  "লগইনের সময় মূল পাসওয়ার্ড দেওয়ার পর এই দ্বিতীয় সিক্রেট পাসওয়ার্ড চাইবে (১ সংখ্যা থেকে শুরু করে যেকোনো দৈর্ঘ্যের)": "Prompts for this secondary secret password after the main password during login (1+ characters)",
+  "🔓 সেট করা নেই": "🔓 Not Set",
+  "সিক্রেট লগইন পাসওয়ার্ড মুছে বন্ধ করুন": "Remove and disable secret login password",
+  "🔤 টেক্সট ও ডিসপ্লে সেটিংস": "🔤 Text & Display Settings",
+  "ফন্ট, লেখার সাইজ, বোল্ড টেক্সট, লাইন স্পেসিং, কনট্রাস্ট ও টেবিল ঘনত্ব নিজের পছন্দমতো সাজিয়ে নিন": "Customize font, text size, bold text, line spacing, contrast, and table density to your liking",
+  "↺ ডিফল্টে ফেরত যান": "↺ Reset to Default",
+  "📊 লাইভ প্রিভিউ — Ads হিসাব ম্যানেজার": "📊 Live Preview — Ads Hisab Manager",
+  "৳ 12,450.00": "৳ 12,450.00",
+  "এটি একটি নমুনা লেখা। বাংলা ও English সংখ্যা ($100.00 × 125 = ৳12,500) কেমন দেখাবে তা এখানে সাথে সাথে দেখতে পারবেন।": "This is sample text. Preview how Bengali & English numbers ($100.00 × 125 = ৳12,500) look right here.",
+  "কাস্টমার পেমেন্ট, ক্যাশ-আউট হিস্ট্রি ও ড্যাশবোর্ডের সব জায়গায় এই সেটিংস স্বয়ংক্রিয়ভাবে প্রযোজ্য হবে।": "These settings apply automatically across customer payments, cash-out history, and the dashboard.",
+  "ফন্ট স্টাইল (Font Family)": "Font Family",
+  "সিস্টেম ডিফল্ট (System Default)": "System Default",
+  "Hind Siliguri (ক্লিন বাংলা ও ইংরেজি)": "Hind Siliguri (Clean Bangla & English)",
+  "Noto Sans Bengali (স্পষ্ট ও আধুনিক)": "Noto Sans Bengali (Clear & Modern)",
+  "Tiro Bangla (ক্লাসিক বাংলা)": "Tiro Bangla (Classic Bangla)",
+  "Poppins (মডার্ন স্টাইল)": "Poppins (Modern Style)",
+  "Roboto (পরিষ্কার বিজনেস)": "Roboto (Clean Business)",
+  "Monospace (হিসাব ও সংখ্যা স্পষ্ট)": "Monospace (Crisp Accounting Numbers)",
+  "লাইন স্পেসিং (Line Spacing)": "Line Spacing",
+  "কম্প্যাক্ট (ঘন - 1.35)": "Compact (1.35)",
+  "স্বাভাবিক (Normal - 1.55)": "Normal (1.55)",
+  "আরামদায়ক (Comfortable - 1.75)": "Comfortable (1.75)",
+  "অক্ষরের ফাঁকা (Letter Spacing)": "Letter Spacing",
+  "চাপা (Tight)": "Tight",
+  "স্বাভাবিক (Normal)": "Normal",
+  "প্রশস্ত (Wide)": "Wide",
+  "ডিসপ্লে থিম (Theme)": "Display Theme",
+  "☀️ লাইট মোড (Light Mode)": "☀️ Light Mode",
+  "🌙 ডার্ক মোড (Dark Mode)": "🌙 Dark Mode",
+  "🔠 লেখার সাইজ (Text Size)": "🔠 Text Size",
+  "ছোট (13px)": "Small (13px)",
+  "স্বাভাবিক (14.5px)": "Normal (14.5px)",
+  "বড় (16px)": "Large (16px)",
+  "অনেক বড় (18px)": "Extra Large (18px)",
+  "🅱️ বোল্ড টেক্সট (Bold Text)": "🅱️ Bold Text",
+  "অ্যাপের সব লেখা ও লেবেল আরও গাঢ় ও স্পষ্ট দেখাবে": "Makes all text and labels heavier and easier to read",
+  "🔆 হাই কনট্রাস্ট / শার্প টেক্সট": "🔆 High Contrast / Sharp Text",
+  "হালকা লেখাগুলো আরও পরিষ্কার ও সহজে পড়া যাবে": "Makes subtle labels darker/brighter for sharper readability",
+  "📏 কম্প্যাক্ট টেবিল ও কার্ড": "📏 Compact Tables & Cards",
+  "এক স্ক্রিনে বেশি হিসাবের সারি দেখানোর জন্য ফাঁকা জায়গা কমাবে": "Reduces padding so more accounting rows fit on screen",
+  "🔢 সমান-প্রস্থ সংখ্যা (Tabular Numbers)": "🔢 Tabular Numbers",
+  "টাকা ও ডলারের সংখ্যাগুলো এক লাইনে সুন্দরভাবে সাজিয়ে রাখবে": "Aligns currency and dollar amounts neatly in columns",
+  "🐢 অ্যানিমেশন কমান (Reduce Motion)": "🐢 Reduce Motion",
+  "ধীরগতির মোবাইল/ডিভাইসে অ্যাপ আরও ফাস্ট ও স্মুথ চালাবে": "Disables heavy animations for smoother performance on slower devices",
+  "🧾 ইনভয়েস ও পেমেন্ট হিস্ট্রি": "🧾 Invoices & Payment History",
+  "কাস্টমারদের পেমেন্ট রিসিপ্ট ও ইনভয়েস হিস্ট্রি এবং আপনার সফটওয়্যার সাবস্ক্রিপশন বিল আলাদাভাবে দেখুন": "View customer payment receipts/invoices and your software subscription bills separately",
+  "👥 কাস্টমার ইনভয়েস ও পেমেন্ট হিস্ট্রি": "👥 Customer Invoices & Payment History",
+  "💎 আমার সফটওয়্যার বিল ও ইনভয়েস": "💎 My Software Bills & Invoices",
+  "খুঁজুন (নাম / মাধ্যম / Trx)": "Search (Name / Method / Trx)",
+  "↺ সব দেখুন": "↺ Show All",
+  "💰 কবে, কোন কাস্টমার কত টাকা দিল (পেমেন্ট ও রিসিপ্ট হিস্ট্রি)": "💰 Customer Payment & Receipt History",
+  "মাধ্যম ও রেফারেন্স": "Method & Reference",
+  "রিসিপ্ট / ইনভয়েস": "Receipt / Invoice",
+  "📄 কাস্টমারভিত্তিক মোট বিল, জমা ও বকেয়া সারাংশ": "📄 Customer-Wise Total Bill, Paid & Due Summary",
+  "সর্বশেষ পেমেন্ট": "Last Payment",
+  "মোট জমা": "Total Paid",
+  "💳 প্ল্যান নবায়ন / আপগ্রেড": "💳 Renew / Upgrade Plan",
+  "সব ইনভয়েস": "All Invoices",
+  "অনুমোদিত / পরিশোধিত": "Approved / Paid",
+  "অপেক্ষমান": "Pending",
+  "সব মেয়াদ (দিন/মাস/বছর)": "All Cycles (Day/Month/Year)",
+  "Daily (দৈনিক)": "Daily",
+  "Weekly (সাপ্তাহিক)": "Weekly",
+  "Monthly (মাসিক)": "Monthly",
+  "Yearly (বাৎসরিক)": "Yearly",
+  "সব ইউজারের ইনভয়েস দেখান": "Show all users' invoices",
+  "ইনভয়েস ও তারিখ": "Invoice & Date",
+  "মাধ্যম ও TrxID": "Method & TrxID",
+  "💡 বিলিং সাইকেল নির্দেশিকা": "💡 Billing Cycle Guide",
+  "যাঁরা এই সফটওয়্যার ব্যবহার করবেন তাঁরা দৈনিক (Daily), সাপ্তাহিক (Weekly), মাসিক (Monthly), বাৎসরিক (Yearly) অথবা লাইফটাইম (Lifetime) প্ল্যানে বিল পরিশোধ করতে পারবেন। প্রতিটি পেমেন্ট অনুমোদিত হওয়ার সাথে সাথে এখান থেকে ১-ক্লিকে প্রিন্ট বা PDF ইনভয়েস ডাউনলোড করা যাবে।": "Subscribers can pay on Daily, Weekly, Monthly, Yearly, or Lifetime plans. Once approved, printable PDF invoices are available right here with 1 click.",
+  "🪪 বিজনেস ডকুমেন্ট ও এজেন্সি ভেরিফিকেশন": "🪪 Business Documents & Agency Verification",
+  "ব্যবসা পরিচালনা ও এজেন্সি অ্যাকাউন্ট নেওয়ার জন্য NID, ট্রেড লাইসেন্স, e-TIN, BIN ও প্রয়োজনীয় কাগজপত্র সংরক্ষণ করুন": "Store NID, Trade License, e-TIN, BIN, and required papers for running your business and verifying your agency",
+  "অসম্পূর্ণ": "Incomplete",
+  "📋 এজেন্সি ডকুমেন্ট প্রস্তুতি অগ্রগতি": "📋 Agency Document Readiness Progress",
+  "🏢 ব্যবসার আইনি তথ্য ও নিবন্ধন বিবরণ": "🏢 Business Legal & Registration Details",
+  "প্রতিষ্ঠানের আইনি নাম": "Legal Business Name",
+  "মালিক / প্রোপ্রাইটরের নাম": "Owner / Proprietor Name",
+  "ব্যবসার ধরন": "Business Type",
+  "একক মালিকানা (Sole Proprietorship)": "Sole Proprietorship",
+  "অংশীদারি (Partnership)": "Partnership",
+  "প্রাইভেট লিমিটেড (Pvt. Ltd.)": "Private Limited (Pvt. Ltd.)",
+  "এজেন্সি / ফ্রিল্যান্সার": "Agency / Freelancer",
+  "NID / পাসপোর্ট নম্বর *": "NID / Passport Number *",
+  "ট্রেড লাইসেন্স নম্বর": "Trade License Number",
+  "ট্রেড লাইসেন্স মেয়াদ": "Trade License Expiry",
+  "e-TIN নম্বর": "e-TIN Number",
+  "BIN / VAT নম্বর (ঐচ্ছিক)": "BIN / VAT Number (Optional)",
+  "ব্যাংক নাম ও শাখা": "Bank Name & Branch",
+  "ব্যবসায়িক ব্যাংক A/C নম্বর": "Business Bank A/C Number",
+  "নিবন্ধিত অফিসের ঠিকানা": "Registered Office Address",
+  "💾 ব্যবসার তথ্য সেভ করুন": "💾 Save Business Profile",
+  "📤 এজেন্সি ভেরিফিকেশনের জন্য জমা দিন": "📤 Submit for Agency Verification",
+  "📎 নতুন ডকুমেন্ট / ID কার্ড আপলোড করুন": "📎 Upload New Document / ID Card",
+  "NID (সামনে ও পেছনে), পাসপোর্ট, ট্রেড লাইসেন্স, e-TIN, BIN/VAT, ব্যাংক সলভেন্সি, অফিস চুক্তিপত্র ও অন্যান্য কাগজ নিরাপদে সংরক্ষণ করুন। ছবি স্বয়ংক্রিয়ভাবে কমপ্রেস হয়ে সেভ হবে।": "Securely store NID (front & back), Passport, Trade License, e-TIN, BIN/VAT, Bank Solvency, Office Deed, and other papers. Images are compressed automatically.",
+  "ডকুমেন্টের ধরন *": "Document Type *",
+  "🪪 NID কার্ড (সামনের দিক) — বাধ্যতামূলক": "🪪 NID Card (Front) — Required",
+  "🪪 NID কার্ড (পেছনের দিক) — বাধ্যতামূলক": "🪪 NID Card (Back) — Required",
+  "📜 ট্রেড লাইসেন্স — প্রয়োজনীয়": "📜 Trade License — Recommended",
+  "🛂 পাসপোর্ট / ড্রাইভিং লাইসেন্স": "🛂 Passport / Driving License",
+  "🧾 e-TIN সার্টিফিকেট": "🧾 e-TIN Certificate",
+  "🏛️ BIN / VAT সার্টিফিকেট": "🏛️ BIN / VAT Certificate",
+  "🏦 ব্যাংক সলভেন্সি / চেকপাতা": "🏦 Bank Solvency / Cheque",
+  "🏠 অফিস চুক্তিপত্র / ইউটিলিটি বিল": "🏠 Office Deed / Utility Bill",
+  "✍️ এজেন্সি এগ্রিমেন্ট": "✍️ Agency Agreement",
+  "📁 অন্যান্য কাগজপত্র": "📁 Other Documents",
+  "ডকুমেন্টের শিরোনাম (ঐচ্ছিক)": "Document Title (Optional)",
+  "নম্বর / রেফারেন্স": "Number / Reference",
+  "মেয়াদ শেষের তারিখ (ঐচ্ছিক)": "Expiry Date (Optional)",
+  "ছবি আপলোড করুন (JPG/PNG/WebP) *": "Upload Image (JPG/PNG/WebP) *",
+  "⬆️ ডকুমেন্ট আপলোড ও সংরক্ষণ করুন": "⬆️ Upload & Save Document",
+  "🗂️ সংরক্ষিত ডকুমেন্ট ভল্ট (": "🗂️ Saved Document Vault (",
+  "🔔 নোটিফিকেশন ও সাউন্ড সেটিংস": "🔔 Notifications & Sound Settings",
+  "বিজ্ঞপ্তি অন/অফ, সাউন্ড টোন, ভলিউম, ভাইব্রেশন ও ব্রাউজার পুশ অ্যালার্ট নিয়ন্ত্রণ করুন": "Control alerts on/off, sound tone, volume, vibration, and browser push notifications",
+  "🔊 টেস্ট সাউন্ড": "🔊 Test Sound",
+  "🔔 সব নোটিফিকেশন চালু রাখুন": "🔔 Enable All Notifications",
+  "বন্ধ করলে অ্যাপের ভেতরে নতুন পপ-আপ নোটিফিকেশন ও অ্যালার্ট সাউন্ড বন্ধ থাকবে": "Turning off mutes in-app unread notification badges and alert sounds",
+  "🔊 নোটিফিকেশন সাউন্ড": "🔊 Notification Sound",
+  "নতুন পেমেন্ট, অ্যালার্ট বা বার্তা এলে মৃদু সাউন্ড বাজবে": "Plays a gentle sound for new payments, alerts, or messages",
+  "📳 ভাইব্রেশন (মোবাইল)": "📳 Vibration (Mobile)",
+  "সমর্থিত মোবাইলে গুরুত্বপূর্ণ অ্যালার্টে হালকা ভাইব্রেট করবে": "Gently vibrates supported phones on important alerts",
+  "সাউন্ড টোন (Notification Tone)": "Notification Tone",
+  "🎵 চাইম (Chime — মিষ্টি)": "🎵 Chime (Pleasant)",
+  "🔔 বেল (Bell — স্পষ্ট)": "🔔 Bell (Clear)",
+  "💧 পপ (Pop — ছোট ও দ্রুত)": "💧 Pop (Short & Crisp)",
+  "🌙 সফট (Soft — হালকা)": "🌙 Soft (Gentle)",
+  "ভলিউম:": "Volume:",
+  "📂 কোন কোন বিষয়ে নোটিফিকেশন পাবেন": "📂 Notification Categories",
+  "💰 পেমেন্ট ও ওয়ালেট অ্যালার্ট": "💰 Payment & Wallet Alerts",
+  "নতুন পেমেন্ট, ক্যাশ-আউট ও ব্যালেন্স আপডেট": "New payments, cash-outs, and balance updates",
+  "🧾 বিলিং ও মেয়াদ রিমাইন্ডার": "🧾 Billing & Expiry Reminders",
+  "সাবস্ক্রিপশন ও কার্ড বিল ডেটের সতর্কবার্তা": "Subscription renewal and card due-date reminders",
+  "💬 টিম চ্যাট ও DM বার্তা": "💬 Team Chat & DM Messages",
+  "ইনবক্সে নতুন মেসেজ ও মেনশন": "New inbox messages and mentions",
+  "🛡️ অ্যাপ্রুভাল ও সিস্টেম আপডেট": "🛡️ Approvals & System Updates",
+  "ভেরিফিকেশন, অ্যাপ্রুভাল ও নিরাপত্তা বার্তা": "Verification, approval, and security messages",
+  "🌐 ব্রাউজার পুশ নোটিফিকেশন": "🌐 Browser Push Notifications",
+  "অবস্থা যাচাই করা হচ্ছে...": "Checking status...",
+  "🔔 পারমিশন চালু করুন": "🔔 Enable Permission",
+  "🆘 সাপোর্ট ও সহায়তা কেন্দ্র": "🆘 Support & Help Center",
+  "যেকোনো সমস্যা, বিলিং প্রশ্ন, এজেন্সি ভেরিফিকেশন বা পরামর্শের জন্য সরাসরি যোগাযোগ করুন": "Contact us directly for any issue, billing question, agency verification, or suggestion",
+  "📩 সরাসরি সাপোর্ট টিকেট / মেসেজ পাঠান": "📩 Send Support Ticket / Message",
+  "বিষয় *": "Topic *",
+  "💰 হিসাব ও ওয়ালেট সমস্যা": "💰 Accounting & Wallet Issue",
+  "↩️ ভুল ক্যাশ-আউট / লেনদেন বাতিল": "↩️ Accidental Cash-Out / Undo Entry",
+  "🧾 বিলিং ও ইনভয়েস সহায়তা": "🧾 Billing & Invoice Help",
+  "🪪 এজেন্সি ও NID ভেরিফিকেশন": "🪪 Agency & NID Verification",
+  "🔑 লগইন বা পাসওয়ার্ড সমস্যা": "🔑 Login or Password Issue",
+  "💡 ফিচার রিকোয়েস্ট / অন্যান্য": "💡 Feature Request / Other",
+  "যোগাযোগ নম্বর / ইমেইল": "Contact Phone / Email",
+  "📤 সাপোর্ট টিকেট পাঠান": "📤 Submit Support Ticket",
+  "❓ সাধারণ প্রশ্ন ও উত্তর (FAQ)": "❓ Frequently Asked Questions (FAQ)",
+  "ভুল করে ক্যাশ-আউট বা খরচ হয়ে গেলে কীভাবে ঠিক করবো?": "How do I fix an accidental cash-out or expense?",
+  "হিস্ট্রি / ক্যাশ-আউট হিস্ট্রি উইন্ডো খুলে ওই লেনদেনের পাশে থাকা": "Open History / Cash-Out History and click",
+  "বাটনে ক্লিক করুন। সাথে সাথে লেনদেনটি মুছে টাকা আপনার ওয়ালেটে ফেরত চলে আসবে।": "next to that entry. The entry will be removed and the money returned to your wallet immediately.",
+  "এজেন্সি নিতে ও ব্যবসা চালাতে কী কী কাগজপত্র লাগবে?": "What documents are required to run or verify an agency?",
+  "প্রাথমিকভাবে মালিকের": "Initially, the owner's",
+  "NID কার্ড (সামনে ও পেছনে)": "NID Card (Front & Back)",
+  "বাধ্যতামূলক। এছাড়া ট্রেড লাইসেন্স, e-TIN, BIN/VAT, ব্যাংক সলভেন্সি বা অফিস চুক্তিপত্র সেটিংসের": "is required. You can also upload Trade License, e-TIN, BIN/VAT, Bank Solvency, or Office Deed under Settings →",
+  "অংশে আপলোড করে ভেরিফিকেশনের জন্য জমা দিতে পারবেন।": "and submit for verification.",
+  "মাসিক, দৈনিক বা বাৎসরিক বিল ও ইনভয়েস কোথায় পাবো?": "Where can I find daily, monthly, or yearly bills and invoices?",
+  "সেটিংসের": "Under Settings →",
+  "ট্যাবে আপনার বর্তমান প্ল্যান, মেয়াদ এবং আগের সব পেমেন্টের তালিকা ও প্রিন্টযোগ্য ইনভয়েস পাবেন।": "you can view your current plan, expiry, and printable invoices for all past payments.",
+  "ডিলিট সিক্রেট পাসওয়ার্ড ভুলে গেলে কী করবো?": "What if I forget my delete secret password?",
+  "সেটিংস →": "Go to Settings →",
+  "অংশ থেকে নিজের ডিলিট সিক্রেট পাসওয়ার্ড আপডেট করতে পারেন, অথবা উপরের সাপোর্ট টিকেটের মাধ্যমে অ্যাডমিনের সহায়তা নিন।": "to update your delete secret password, or submit a support ticket above for admin help.",
+  "ফন্ট, লেখার সাইজ বা বোল্ড টেক্সট বদলালে কোথায় কাজ করবে?": "Where do font, text size, and bold text changes apply?",
+  "থেকে যে কোনো পরিবর্তন সাথে সাথেই পুরো অ্যাপের ড্যাশবোর্ড, টেবিল ও ফর্মে প্রযোজ্য হয় এবং ব্রাউজারে সেভ থাকে।": "changes apply instantly across the dashboard, tables, and forms, and are saved in your browser.",
+  "Ads হিসাব ম্যানেজার Pro ·": "Ads Hisab Manager Pro ·",
+  "আপনার ডিভাইসে অ্যাপের সর্বশেষ সংস্করণ ও ক্যাশ যাচাই করুন": "Check the latest app version and refresh cached files on this device",
+  "🧭 সফটওয়্যার ট্যুর": "🧭 Software Tour",
+  "🔄 আপডেট চেক / রিফ্রেশ": "🔄 Check Update / Refresh",
+  "ডিলিট সিক্রেট মুছুন": "Remove Delete Secret",
+  "লগইন সিক্রেট মুছুন": "Remove Login Secret",
+  "🔐 শুধু সুপার অ্যাডমিনের ডিলিট বা রিসেট করার আগে সিক্রেট পাসওয়ার্ড চাইবে (সবার সাথে আলাদা)": "🔐 Require secret password before Super Admin delete or reset (separate from others)",
+  "এক ক্লিকে পুরো সফটওয়্যারের সকল ডেটা (কাস্টমার, কাজ, পেমেন্ট, কার্ড, ইউজার, পোস্ট, সেটিংস) রিসেট করে রিসাইকেল বিনে জমা রাখুন — প্রয়োজন হলে ১ ক্লিকেই সম্পূর্ণ ফেরত আনতে পারবেন।": "Reset all software data (customers, works, payments, cards, users, posts, settings) to Recycle Bin in 1 click — fully restorable anytime.",
+  "অন্য সব এজেন্সি ও লগইন অ্যাকাউন্ট ঠিক রেখে যেকোনো একটি নির্দিষ্ট এজেন্সি রিসেট করুন — আগের সকল ডেটা রিসাইকেল বিনে জমা থাকবে ও ১ ক্লিকেই ফেরত আনতে পারবেন।": "Reset a single agency without affecting other agencies or logins — all data stays safely restorable in Recycle Bin.",
+  "এজেন্সির নাম, লোগো ও কভার ছবিও রিসেট করুন (না দিলে শুধু হিসাব/ক্লায়েন্ট ডেটা রিসেট হবে)": "Also reset agency name, logo, and cover photo (otherwise only accounting/client data resets)",
+  "ডিলিট করা পুরো সফটওয়্যার বা ওয়ার্কস্পেসের ব্যাকআপ এখান থেকে যেকোনো সময় ফেরত আনুন": "Restore deleted full software or workspace backups anytime from here",
+  "কার পারফরম্যান্স ও রেজাল্ট সবচেয়ে ভালো? সকল এজেন্সির লাইভ র‍্যাংক (1st, 2nd, 3rd...) এখানে সবার জন্য দৃশ্যমান।": "Who is performing best? Live agency rankings (1st, 2nd, 3rd...) visible to everyone.",
+  "দেখুন/লুকান": "Show/Hide",
+  "পার্ট ১: সফটওয়্যার ও ক্রেতা নিয়ন্ত্রণ": "Part 1: Software & Buyer Control",
+  "পার্ট ২: নিজের কাজের পার্ট": "Part 2: My Agency Workspace",
+  "পার্ট বদলান": "Switch Mode",
+  "WhatsApp ব্রডকাস্ট — সব কাস্টমারকে মেসেজ পাঠান": "WhatsApp Broadcast — Message all customers",
+  "সাবস্ক্রিপশন ও প্ল্যান": "Subscription & Plans",
+  "অ্যাপ ইনস্টল করুন": "Install App",
+  "সিঙ্ক স্ট্যাটাস: লোকাল": "Sync Status: Local",
+  "USD ↔ BDT ও VAT ক্যালকুলেটর": "USD ↔ BDT & VAT Calculator",
+  "হিস্ট্রি, ক্যাশ-আউট ও সব কাজের লগ": "History, Cash-Out & Activity Log",
+  "কুইক নোটবুক": "Quick Notebook",
+  "প্রাইভেসি ব্লার মোড (টাকা ও লাভ লুকান)": "Privacy Blur Mode (Hide amounts & profit)",
+  "স্ক্রিন লক করুন": "Lock Screen",
+  "ডার্ক / লাইট থিম": "Dark / Light Theme",
+  "প্রোফাইল ও সেটিংস": "Profile & Settings",
+  "দৈনিক ডলার লিখলে দিন × দৈনিক ডলার = মোট বাজেট অটো হিসাব হবে": "Enter daily dollar budget to auto-calculate Days × Daily = Total Budget",
+  "নম্বর থেকে অটো QR তৈরি করুন": "Auto-generate QR from payment numbers",
+  "খুঁজুন...": "Search...",
+  "যেমন: ABC Digital Agency Ltd.": "e.g., ABC Digital Agency Ltd.",
+  "NID অনুযায়ী পূর্ণ নাম": "Full name as on NID",
+  "যেমন: 1995XXXXXXXXX": "e.g., 1995XXXXXXXXX",
+  "১২ সংখ্যার TIN": "12-digit TIN",
+  "১৩ সংখ্যার BIN": "13-digit BIN",
+  "যেমন: City Bank, Banani": "e.g., City Bank, Banani",
+  "বাসা, রোড, এলাকা, শহর, পোস্ট কোড": "House, road, area, city, postal code",
+  "যেমন: ২০২৬ ট্রেড লাইসেন্স কপি": "e.g., 2026 Trade License Copy",
+  "সনদ বা সিরিয়াল নম্বর": "Certificate or serial number",
+  "আপনার WhatsApp বা ইমেইল": "Your WhatsApp or email",
+  "আপনার সমস্যাটি সংক্ষেপে লিখুন...": "Briefly describe your issue..."
 };
 
 const BN_PHRASES_EN = [
@@ -5160,6 +5416,15 @@ function translateStaticDom(lang) {
     if (el.dataset.origAria === undefined) el.dataset.origAria = el.getAttribute('aria-label') || '';
     el.setAttribute('aria-label', lang === 'en' ? translateBnStringToEn(el.dataset.origAria) : translateEnStringToBn(el.dataset.origAria));
   });
+  document.querySelectorAll('[data-tip]').forEach(el => {
+    if (el.dataset.origTip === undefined) el.dataset.origTip = el.getAttribute('data-tip') || '';
+    if (lang === 'en') {
+      const tipEn = el.getAttribute('data-tip-en') || translateBnStringToEn(el.dataset.origTip);
+      el.setAttribute('data-tip', tipEn);
+    } else {
+      el.setAttribute('data-tip', el.dataset.origTip);
+    }
+  });
 }
 
 function applyLanguage(lang) {
@@ -5250,6 +5515,11 @@ function applyLanguage(lang) {
     if (typeof renderDmModal === 'function' && $('dmModal')?.style.display === 'flex') renderDmModal();
     if (typeof renderAiGuideMessages === 'function' && $('aiGuideModal')?.style.display === 'flex') renderAiGuideMessages();
   }
+  if (typeof syncDisplaySettingsUi === 'function') syncDisplaySettingsUi();
+  if (typeof renderInvoicesSettingsPanel === 'function') renderInvoicesSettingsPanel();
+  if (typeof renderBusinessDocsPanel === 'function') renderBusinessDocsPanel(true);
+  if (typeof syncNotifSettingsUi === 'function') syncNotifSettingsUi();
+  if (typeof renderSupportPanel === 'function') renderSupportPanel();
 }
 function updateLiveClock() {
   const tEl = $('headerClockTime'), sEl = $('headerClockSec'), apEl = $('headerClockAmPm'), dEl = $('headerClockDate');
@@ -5382,6 +5652,7 @@ function setTheme(isDark) {
     $('themeToggleBtn').setAttribute('data-tip-en', isDark ? 'Switch to Light Theme' : 'Switch to Dark Theme');
   }
   localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+  if ($('dispThemeQuickSelect')) $('dispThemeQuickSelect').value = isDark ? 'dark' : 'light';
 }
 if ($('themeToggleBtn')) $('themeToggleBtn').onclick = () => setTheme(!document.body.classList.contains('dark'));
 if (localStorage.getItem(THEME_KEY) === 'dark') setTheme(true);
@@ -5772,6 +6043,11 @@ document.querySelectorAll('[data-settings-panel]').forEach(b => b.addEventListen
     if (typeof refreshMySecurity2faUi === 'function') refreshMySecurity2faUi();
     if (typeof refreshDeleteSecretUi === 'function') refreshDeleteSecretUi();
   }
+  if (b.dataset.settingsPanel === 'textDisplayPanel' && typeof syncDisplaySettingsUi === 'function') syncDisplaySettingsUi();
+  if (b.dataset.settingsPanel === 'invoicesPanel' && typeof renderInvoicesSettingsPanel === 'function') renderInvoicesSettingsPanel();
+  if (b.dataset.settingsPanel === 'businessDocsPanel' && typeof renderBusinessDocsPanel === 'function') renderBusinessDocsPanel();
+  if (b.dataset.settingsPanel === 'notifSettingsPanel' && typeof syncNotifSettingsUi === 'function') syncNotifSettingsUi();
+  if (b.dataset.settingsPanel === 'supportPanel' && typeof renderSupportPanel === 'function') renderSupportPanel();
 }));
 
 // Selects
@@ -13131,8 +13407,18 @@ function updateNotifications() {
       });
     });
   }
-  const st = readNotifState(), vis = items.filter(i => !st.dismissed.includes(i.key)); currentNotifKeys = vis.map(i => i.key);
-  const unread = vis.filter(i => !st.seen.includes(i.key)).length; nc.style.display = unread > 0 ? 'flex' : 'none'; if (unread > 0) nc.textContent = unread;
+  const st = readNotifState(), vis = items.filter(i => !st.dismissed.includes(i.key));
+  const newArrivedKeys = vis.map(i => i.key).filter(k => !st.seen.includes(k) && !currentNotifKeys.includes(k));
+  currentNotifKeys = vis.map(i => i.key);
+  const np = (typeof readNotifSettings === 'function') ? readNotifSettings() : { enabled: true };
+  const unread = vis.filter(i => !st.seen.includes(i.key)).length;
+  nc.style.display = (unread > 0 && np.enabled !== false) ? 'flex' : 'none';
+  if (unread > 0 && np.enabled !== false) nc.textContent = unread;
+  if (newArrivedKeys.length > 0 && window._notifBooted && np.enabled !== false && typeof playNotifSound === 'function') {
+    playNotifSound(np.tone);
+    if (np.vibrate && navigator.vibrate) { try { navigator.vibrate(120); } catch (_) {} }
+  }
+  window._notifBooted = true;
   nl.innerHTML = vis.length ? vis.map(i => `<div class="notif-item" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px" onclick="${i.onClick ? i.onClick : `goToSection('${i.tab}');${i.subTab ? `switchAdminSubTab('${i.subTab}');` : ''}`};$('notifBox').style.display='none'"><span>${esc(i.text)}</span><button type="button" class="secondary sm" style="padding:1px 6px;margin:0;flex-shrink:0" onclick="dismissNotif(event,'${esc(i.key)}')">✕</button></div>`).join('') : `<div class="notif-item">${L('কোনো নতুন বিজ্ঞপ্তি নেই', 'No new notifications')}</div>`;
 }
 
@@ -15407,7 +15693,7 @@ function renderAdminPanel() {
 function mergeArrayById(arrA, arrB, delM) { const map = new Map(), put = it => { if (!it?.id) return; const dt = num(delM[it.id]), itT = num(it.updatedAt); if (dt > 0 && dt >= itT) return; const pv = map.get(it.id); if (!pv || itT >= num(pv.updatedAt)) map.set(it.id, it); }; (arrA || []).forEach(put); (arrB || []).forEach(put); return Array.from(map.values()); }
 function mergeDbObjects(lR, rR) {
   const L = normalizeDb(lR), R = normalizeDb(rR), del = { ...L.deletedIds }; Object.entries(R.deletedIds).forEach(([k, v]) => { del[k] = Math.max(num(del[k]), num(v)); });
-  const cols = ['bankAccounts', 'rates', 'rateSlabs', 'customers', 'pages', 'works', 'payments', 'trades', 'quotations', 'packages', 'referralRewards', 'cardDeposits', 'cardTransfers', 'cardRefunds', 'cardRentals', 'walletTransfers', 'recurringBills', 'recurringWorks', 'tasks', 'adAccounts', 'cashAdjustments', 'cards', 'expenses', 'riskLogs', 'dailyClosings', 'creatives', 'graphicsOrders', 'leads', 'contentCalendar', 'staffAttendance', 'brandKits', 'makerRequests', 'notes', 'pendingRefunds', 'trash', 'broadcastLogs'];
+  const cols = ['bankAccounts', 'rates', 'rateSlabs', 'customers', 'pages', 'works', 'payments', 'trades', 'quotations', 'packages', 'referralRewards', 'cardDeposits', 'cardTransfers', 'cardRefunds', 'cardRentals', 'walletTransfers', 'recurringBills', 'recurringWorks', 'tasks', 'adAccounts', 'cashAdjustments', 'cards', 'expenses', 'riskLogs', 'dailyClosings', 'creatives', 'graphicsOrders', 'leads', 'contentCalendar', 'staffAttendance', 'brandKits', 'makerRequests', 'notes', 'pendingRefunds', 'trash', 'broadcastLogs', 'businessDocs'];
   const m = blank(); m.updatedAt = Math.max(L.updatedAt, R.updatedAt); m._resetEpoch = Math.max(num(L._resetEpoch), num(R._resetEpoch)); m.deletedIds = del; m.wallets = [...new Set([...(L.wallets || []), ...(R.wallets || [])])];
   cols.forEach(c => { m[c] = mergeArrayById(L[c], R[c], del); }); m.reminderLogs = { ...R.reminderLogs, ...L.reminderLogs }; m.reminderDates = { ...R.reminderDates, ...L.reminderDates }; m.expenseBudgets = L.updatedAt >= R.updatedAt ? { ...R.expenseBudgets, ...L.expenseBudgets } : { ...L.expenseBudgets, ...R.expenseBudgets }; m.agency = L.updatedAt >= R.updatedAt ? L.agency : R.agency;
   const ls = new Set(); m.activityLogs = [...L.activityLogs, ...R.activityLogs].filter(l => { const k = `${l.time}|${l.text}`; if (ls.has(k)) return false; ls.add(k); return true; }).slice(0, 500); return m;
@@ -28497,5 +28783,724 @@ window.renderWalletLedgerModal = () => {
     <td style="white-space:nowrap"><button type="button" class="secondary sm" style="margin:0;padding:2px 7px" onclick="jumpFromWalletLedger('${esc(x.tab)}')" title="${L('এই সেকশনে যান', 'Go to section')}">🔍</button>${canUndo && x.kind && x.recId ? ` <button type="button" class="danger sm perm-del" style="margin:0;padding:2px 7px" onclick="undoWalletLedgerEntry('${esc(x.kind)}','${esc(x.recId)}')" title="${L('ভুল হলে বাতিল করুন (টাকা ওয়ালেটে ফেরত যাবে)', 'Undo / Cancel entry (restores wallet balance)')}">↩️ ${L('বাতিল', 'Undo')}</button>` : ''}</td>
   </tr>`).join('') || `<tr><td colspan="6" class="muted">${entries.length ? L('ফিল্টারে কোনো লেনদেন মেলেনি', 'No matching transactions for this filter') : L('এই ওয়ালেটে এখনো কোনো লেনদেন নেই', 'No transactions in this wallet yet')}</td></tr>`;
 };
+
+// ============================================================================
+// Settings Pro Modules (v82-132):
+// 1. Text & Display  2. Invoices & Billing  3. Business Docs & Agency NID
+// 4. Notifications & Sound (Web Audio API)  5. Support & Help Center
+// ============================================================================
+const DISPLAY_PREFS_KEY = 'ads_hisab_display_prefs_v1';
+const NOTIF_PREFS_KEY = 'ads_hisab_notif_prefs_v1';
+const DEFAULT_DISPLAY_PREFS = () => ({
+  font: 'system',
+  fontSize: 14.5,
+  bold: false,
+  lineHeight: 'normal',
+  letterSpacing: 'normal',
+  highContrast: false,
+  compact: false,
+  tabularNums: true,
+  reduceMotion: false
+});
+const FONT_STACK_MAP = {
+  system: '',
+  hind: "'Hind Siliguri', 'Noto Sans Bengali', system-ui, sans-serif",
+  noto: "'Noto Sans Bengali', 'Hind Siliguri', system-ui, sans-serif",
+  tiro: "'Tiro Bangla', 'Noto Sans Bengali', Georgia, serif",
+  poppins: "'Poppins', 'Hind Siliguri', 'Noto Sans Bengali', sans-serif",
+  roboto: "'Roboto', 'Noto Sans Bengali', system-ui, sans-serif",
+  mono: "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace"
+};
+const LINE_HEIGHT_MAP = { compact: '1.35', normal: '1.55', comfortable: '1.75' };
+const LETTER_SPACE_MAP = { tight: '-0.015em', normal: '0px', wide: '0.025em' };
+
+function readDisplaySettings() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DISPLAY_PREFS_KEY) || '{}');
+    return { ...DEFAULT_DISPLAY_PREFS(), ...(raw && typeof raw === 'object' ? raw : {}) };
+  } catch (_) {
+    return DEFAULT_DISPLAY_PREFS();
+  }
+}
+function saveDisplaySettings(prefs) {
+  try { localStorage.setItem(DISPLAY_PREFS_KEY, JSON.stringify(prefs)); } catch (_) {}
+}
+window.applyDisplaySettings = (prefsInput) => {
+  const p = prefsInput || readDisplaySettings();
+  const body = document.body;
+  if (!body) return p;
+  const fs = Math.min(20, Math.max(12, Number(p.fontSize) || 14.5));
+  const fStack = FONT_STACK_MAP[p.font] || '';
+  if (fStack) {
+    body.style.setProperty('--app-font', fStack);
+    body.classList.add('disp-custom-font');
+  } else {
+    body.style.removeProperty('--app-font');
+    body.classList.remove('disp-custom-font');
+  }
+  if (Math.abs(fs - 14.5) > 0.01) {
+    body.style.setProperty('--app-fs', `${fs}px`);
+    body.classList.add('disp-custom-size');
+  } else {
+    body.style.removeProperty('--app-fs');
+    body.classList.remove('disp-custom-size');
+  }
+  if (p.lineHeight && p.lineHeight !== 'normal' && LINE_HEIGHT_MAP[p.lineHeight]) {
+    body.style.setProperty('--app-lh', LINE_HEIGHT_MAP[p.lineHeight]);
+    body.classList.add('disp-custom-lh');
+  } else {
+    body.style.removeProperty('--app-lh');
+    body.classList.remove('disp-custom-lh');
+  }
+  if (p.letterSpacing && p.letterSpacing !== 'normal' && LETTER_SPACE_MAP[p.letterSpacing]) {
+    body.style.setProperty('--app-ls', LETTER_SPACE_MAP[p.letterSpacing]);
+    body.classList.add('disp-custom-ls');
+  } else {
+    body.style.removeProperty('--app-ls');
+    body.classList.remove('disp-custom-ls');
+  }
+  body.classList.toggle('disp-bold', Boolean(p.bold));
+  body.classList.toggle('disp-contrast', Boolean(p.highContrast));
+  body.classList.toggle('disp-compact-table', Boolean(p.compact));
+  body.classList.toggle('disp-tabular', p.tabularNums !== false);
+  body.classList.toggle('disp-reduce-motion', Boolean(p.reduceMotion));
+  return p;
+};
+window.syncDisplaySettingsUi = () => {
+  const p = readDisplaySettings();
+  const fs = Math.min(20, Math.max(12, Number(p.fontSize) || 14.5));
+  if ($('dispFontSelect')) $('dispFontSelect').value = p.font || 'system';
+  if ($('dispLineHeightSelect')) $('dispLineHeightSelect').value = p.lineHeight || 'normal';
+  if ($('dispLetterSpacingSelect')) $('dispLetterSpacingSelect').value = p.letterSpacing || 'normal';
+  if ($('dispThemeQuickSelect')) $('dispThemeQuickSelect').value = document.body.classList.contains('dark') ? 'dark' : 'light';
+  if ($('dispFontSizeRange')) $('dispFontSizeRange').value = String(fs);
+  if ($('dispFontSizeLabel')) $('dispFontSizeLabel').textContent = `${fs}px`;
+  if ($('dispBoldToggle')) $('dispBoldToggle').checked = Boolean(p.bold);
+  if ($('dispContrastToggle')) $('dispContrastToggle').checked = Boolean(p.highContrast);
+  if ($('dispCompactToggle')) $('dispCompactToggle').checked = Boolean(p.compact);
+  if ($('dispTabularToggle')) $('dispTabularToggle').checked = p.tabularNums !== false;
+  if ($('dispReduceMotionToggle')) $('dispReduceMotionToggle').checked = Boolean(p.reduceMotion);
+};
+window.updateDisplaySetting = (key, val) => {
+  const p = readDisplaySettings();
+  if (key === 'fontSize') p.fontSize = Math.min(20, Math.max(12, Number(val) || 14.5));
+  else p[key] = val;
+  saveDisplaySettings(p);
+  applyDisplaySettings(p);
+  syncDisplaySettingsUi();
+};
+window.resetDisplaySettings = () => {
+  const def = DEFAULT_DISPLAY_PREFS();
+  saveDisplaySettings(def);
+  applyDisplaySettings(def);
+  syncDisplaySettingsUi();
+  toast(L('ডিসপ্লে সেটিংস ডিফল্টে ফেরত এসেছে!', 'Display settings reset to default!'));
+};
+
+// 2. Notifications & Sound Preferences (Offline Web Audio API)
+const DEFAULT_NOTIF_PREFS = () => ({
+  enabled: true,
+  sound: true,
+  vibrate: true,
+  tone: 'chime',
+  volume: 70,
+  catPayment: true,
+  catBilling: true,
+  catChat: true,
+  catSystem: true
+});
+let _lastToastSoundTs = 0;
+function readNotifSettings() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(NOTIF_PREFS_KEY) || '{}');
+    return { ...DEFAULT_NOTIF_PREFS(), ...(raw && typeof raw === 'object' ? raw : {}) };
+  } catch (_) {
+    return DEFAULT_NOTIF_PREFS();
+  }
+}
+function saveNotifSettings(prefs) {
+  try { localStorage.setItem(NOTIF_PREFS_KEY, JSON.stringify(prefs)); } catch (_) {}
+}
+window.playNotifSound = (toneOverride) => {
+  try {
+    const p = readNotifSettings();
+    const vol = Math.min(100, Math.max(0, Number(p.volume ?? 70))) / 100;
+    if (vol <= 0) return false;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return false;
+    if (!window._adsAudioCtx) window._adsAudioCtx = new AudioCtx();
+    const ctx = window._adsAudioCtx;
+    if (ctx.state === 'suspended' && ctx.resume) ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const tone = toneOverride || p.tone || 'chime';
+    const playNote = (freq, start, dur, gainMul = 1, type = 'sine') => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.18 * vol * gainMul, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + dur + 0.03);
+    };
+    if (tone === 'bell') {
+      playNote(880, now, 0.35, 1.0, 'triangle');
+      playNote(1320, now + 0.02, 0.25, 0.5, 'sine');
+    } else if (tone === 'pop') {
+      playNote(520, now, 0.09, 0.9, 'sine');
+      playNote(780, now + 0.055, 0.1, 0.65, 'sine');
+    } else if (tone === 'soft') {
+      playNote(440, now, 0.28, 0.55, 'sine');
+    } else {
+      playNote(587.33, now, 0.2, 0.8, 'sine');
+      playNote(880, now + 0.11, 0.26, 0.85, 'sine');
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+};
+window.maybePlayToastSound = (type) => {
+  const p = readNotifSettings();
+  if (!p.enabled || !p.sound) return;
+  const now = Date.now();
+  if (now - _lastToastSoundTs < 350) return;
+  _lastToastSoundTs = now;
+  if (type === 'error') {
+    playNotifSound('bell');
+    if (p.vibrate && navigator.vibrate) { try { navigator.vibrate([80, 40, 80]); } catch (_) {} }
+  } else if (type === 'warn') {
+    playNotifSound('pop');
+  } else {
+    playNotifSound(p.tone);
+  }
+};
+window.testNotifSound = () => {
+  const p = readNotifSettings();
+  const ok = playNotifSound(p.tone);
+  if (p.vibrate && navigator.vibrate) { try { navigator.vibrate(90); } catch (_) {} }
+  if (!ok) toast(L('এই ব্রাউজারে সাউন্ড প্লে করা যায়নি (ভলিউম চেক করুন)', 'Sound could not be played in this browser (check volume)'), 'warn');
+};
+window.syncNotifSettingsUi = () => {
+  const p = readNotifSettings();
+  if ($('notifMasterToggle')) $('notifMasterToggle').checked = p.enabled !== false;
+  if ($('notifSoundToggle')) $('notifSoundToggle').checked = p.sound !== false;
+  if ($('notifVibrateToggle')) $('notifVibrateToggle').checked = p.vibrate !== false;
+  if ($('notifToneSelect')) $('notifToneSelect').value = p.tone || 'chime';
+  if ($('notifVolumeRange')) $('notifVolumeRange').value = String(p.volume ?? 70);
+  if ($('notifVolumeLabel')) $('notifVolumeLabel').textContent = `${p.volume ?? 70}%`;
+  if ($('notifCatPayment')) $('notifCatPayment').checked = p.catPayment !== false;
+  if ($('notifCatBilling')) $('notifCatBilling').checked = p.catBilling !== false;
+  if ($('notifCatChat')) $('notifCatChat').checked = p.catChat !== false;
+  if ($('notifCatSystem')) $('notifCatSystem').checked = p.catSystem !== false;
+  const permEl = $('browserNotifPermText');
+  if (permEl) {
+    if (typeof Notification === 'undefined') permEl.textContent = L('এই ডিভাইসে ব্রাউজার পুশ সমর্থিত নয়।', 'Browser push notifications are not supported on this device.');
+    else if (Notification.permission === 'granted') permEl.textContent = L('✅ চালু আছে — গুরুত্বপূর্ণ অ্যালার্ট ব্রাউজারেও দেখাবে।', '✅ Enabled — important alerts will appear in browser too.');
+    else if (Notification.permission === 'denied') permEl.textContent = L('⛔ ব্লক করা আছে — ব্রাউজার সেটিংস থেকে Allow করুন।', '⛔ Blocked — allow notifications from browser settings.');
+    else permEl.textContent = L('এখনো চালু করা হয়নি — নিচের বাটনে ক্লিক করে অনুমতি দিন।', 'Not enabled yet — click the button to grant permission.');
+  }
+};
+window.updateNotifSetting = (key, val) => {
+  const p = readNotifSettings();
+  if (key === 'volume') p.volume = Math.min(100, Math.max(0, Number(val) || 0));
+  else p[key] = val;
+  saveNotifSettings(p);
+  syncNotifSettingsUi();
+};
+window.requestBrowserNotifPerm = async () => {
+  if (typeof Notification === 'undefined') return toast(L('এই ব্রাউজার পুশ নোটিফিকেশন সাপোর্ট করে না', 'Browser does not support push notifications'), 'warn');
+  try {
+    const res = await Notification.requestPermission();
+    syncNotifSettingsUi();
+    if (res === 'granted') toast(L('✅ ব্রাউজার নোটিফিকেশন চালু হয়েছে!', '✅ Browser notifications enabled!'));
+    else toast(L('নোটিফিকেশন অনুমতি পাওয়া যায়নি', 'Notification permission was not granted'), 'warn');
+  } catch (_) {
+    toast(L('পারমিশন নেওয়া যায়নি', 'Could not request permission'), 'warn');
+  }
+};
+
+// 3. Invoices & Billing History Panel (Customer Payments + Subscription Billing)
+window.switchInvoicesSubTab = (tab = 'customer') => {
+  const isCust = tab !== 'subscription';
+  if ($('invTabBtnCust')) $('invTabBtnCust').classList.toggle('active', isCust);
+  if ($('invTabBtnSub')) $('invTabBtnSub').classList.toggle('active', !isCust);
+  if ($('invCustomerWrap')) $('invCustomerWrap').style.display = isCust ? 'block' : 'none';
+  if ($('invSubscriptionWrap')) $('invSubscriptionWrap').style.display = isCust ? 'none' : 'block';
+  if (isCust) renderCustomerInvoicesTab();
+};
+window.clearCustomerInvoiceFilters = () => {
+  if ($('custInvCustomerFilter')) $('custInvCustomerFilter').value = '';
+  if ($('custInvFromDate')) $('custInvFromDate').value = '';
+  if ($('custInvToDate')) $('custInvToDate').value = '';
+  if ($('custInvSearch')) $('custInvSearch').value = '';
+  renderCustomerInvoicesTab();
+};
+window.renderCustomerInvoicesTab = () => {
+  const payRows = $('custInvPaymentRows');
+  const sumRows = $('custInvSummaryRows');
+  const kpiBox = $('custInvSummaryStrip');
+  const cSel = $('custInvCustomerFilter');
+  if (!payRows || !sumRows) return;
+  const customers = (Array.isArray(db.customers) ? db.customers : []).filter(c => c && c.id);
+  const works = (Array.isArray(db.works) ? db.works : []).filter(w => w && typeof w === 'object');
+  const payments = (Array.isArray(db.payments) ? db.payments : []).filter(p => p && typeof p === 'object');
+  if (cSel) {
+    const prev = cSel.value;
+    cSel.innerHTML = `<option value="">${L('সব কাস্টমার', 'All Customers')}</option>` +
+      customers.map(c => `<option value="${esc(c.id)}">${esc(c.name || L('নামহীন কাস্টমার', 'Unnamed'))}${c.phone ? ` (${esc(c.phone)})` : ''}</option>`).join('');
+    if (customers.some(c => c.id === prev)) cSel.value = prev;
+  }
+  const fCust = cSel?.value || '';
+  const fFrom = $('custInvFromDate')?.value || '';
+  const fTo = $('custInvToDate')?.value || '';
+  const q = String($('custInvSearch')?.value || '').trim().toLowerCase();
+
+  const filtPays = payments
+    .filter(p => {
+      if (!p) return false;
+      if (fCust && p.customerId !== fCust) return false;
+      if (fFrom && String(p.date || '') < fFrom) return false;
+      if (fTo && String(p.date || '') > fTo) return false;
+      if (q) {
+        const hay = `${cname(p.customerId)} ${p.date || ''} ${p.method || ''} ${p.ref || ''} ${p.note || ''} ${p.amount || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || num(b.updatedAt) - num(a.updatedAt));
+
+  const approvedPays = filtPays.filter(p => p.approvalStatus !== 'pending');
+  const totalIn = approvedPays.filter(p => p.type !== 'refund').reduce((s, p) => s + num(p.amount), 0);
+  const totalRef = approvedPays.filter(p => p.type === 'refund').reduce((s, p) => s + num(p.amount), 0);
+  const netPaid = totalIn - totalRef;
+
+  const filtWorks = works.filter(w => {
+    if (!w) return false;
+    if (fCust && w.customerId !== fCust) return false;
+    if (fFrom && String(w.date || '') < fFrom) return false;
+    if (fTo && String(w.date || '') > fTo) return false;
+    return true;
+  });
+  const totalBilled = filtWorks.reduce((s, w) => s + (typeof bill === 'function' ? bill(w) : num(w.bill)), 0);
+  const totalDue = totalBilled - netPaid;
+
+  if (kpiBox) {
+    kpiBox.innerHTML = `
+      <div class="set-kpi-card"><small>${L('মোট কাস্টমার জমা', 'Total Received')}</small><strong class="good">${money(netPaid)}</strong></div>
+      <div class="set-kpi-card"><small>${L('মোট অ্যাড বিল', 'Total Billed')}</small><strong>${money(totalBilled)}</strong></div>
+      <div class="set-kpi-card"><small>${totalDue < 0 ? L('মোট অ্যাডভান্স', 'Total Advance') : L('মোট বকেয়া', 'Total Due')}</small><strong class="${totalDue > 0 ? 'bad' : 'good'}">${money(Math.abs(totalDue))}</strong></div>
+      <div class="set-kpi-card"><small>${L('মোট রিসিপ্ট', 'Payment Receipts')}</small><strong>${filtPays.length}</strong></div>`;
+  }
+
+  payRows.innerHTML = filtPays.map(p => {
+    const isRef = p.type === 'refund';
+    const isPend = p.approvalStatus === 'pending';
+    const cName = cname(p.customerId);
+    const stBadge = isPend
+      ? `<span class="badge-warn">${L('পেন্ডিং', 'Pending')}</span>`
+      : (isRef ? `<span class="badge-danger">↩️ ${L('রিফান্ড', 'Refund')}</span>` : `<span class="badge-success">✓ ${L('পরিশোধিত', 'Paid')}</span>`);
+    const refText = [p.ref, p.note].filter(Boolean).join(' · ') || '—';
+    return `<tr>
+      <td style="white-space:nowrap">${esc(p.date || '—')}</td>
+      <td>${p.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${esc(p.customerId)}')">${esc(cName)}</span>` : `<strong>${esc(cName)}</strong>`}</td>
+      <td><strong>${esc(p.method || 'Cash')}</strong><br><small class="muted">${esc(refText)}</small></td>
+      <td style="text-align:right;white-space:nowrap"><strong class="${isRef ? 'bad' : 'good'}">${isRef ? '-' : '+'}${money(p.amount)}</strong></td>
+      <td>${stBadge}</td>
+      <td style="white-space:nowrap">
+        <button type="button" class="secondary sm" style="margin:0" onclick="openPaymentReceipt('${esc(p.id)}')">🧾 ${L('রিসিপ্ট', 'Receipt')}</button>
+        ${p.customerId ? `<button type="button" class="secondary sm" style="margin:0" onclick="openInvoice('${esc(p.customerId)}')">📄 ${L('ইনভয়েস', 'Invoice')}</button>` : ''}
+      </td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="6" class="muted" style="text-align:center;padding:18px">${L('এই ফিল্টারে কোনো কাস্টমার পেমেন্ট পাওয়া যায়নি।', 'No customer payments found for this filter.')}</td></tr>`;
+
+  const scopedCusts = fCust ? customers.filter(c => c.id === fCust) : customers;
+  sumRows.innerHTML = scopedCusts
+    .filter(c => {
+      if (!q) return true;
+      return `${c.name || ''} ${c.phone || ''}`.toLowerCase().includes(q);
+    })
+    .map(c => {
+      const cWorks = works.filter(w => w.customerId === c.id);
+      const cPays = payments.filter(p => p.customerId === c.id && p.approvalStatus !== 'pending');
+      const billed = cWorks.reduce((s, w) => s + (typeof bill === 'function' ? bill(w) : num(w.bill)), 0);
+      const paid = cPays.reduce((s, p) => s + (p.type === 'refund' ? -num(p.amount) : num(p.amount)), 0);
+      const bal = billed - paid;
+      const lastPay = [...cPays].filter(p => p.type !== 'refund').sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0];
+      const balHtml = bal > 0.01
+        ? `<span class="bad"><strong>${money(bal)}</strong> <small>(${L('বকেয়া', 'Due')})</small></span>`
+        : (bal < -0.01
+            ? `<span class="good"><strong>${money(Math.abs(bal))}</strong> <small>(${L('অ্যাডভান্স', 'Adv')})</small></span>`
+            : `<span class="good">✓ ${L('পরিশোধিত', 'Settled')}</span>`);
+      return `<tr>
+        <td><span class="cp-name-link" onclick="openClientProfile('${esc(c.id)}')">${esc(c.name || '—')}</span>${c.phone ? `<br><small class="muted">${esc(c.phone)}</small>` : ''}</td>
+        <td>${lastPay ? `${esc(lastPay.date || '—')}<br><small class="good">${money(lastPay.amount)} · ${esc(lastPay.method || 'Cash')}</small>` : `<small class="muted">${L('এখনো পেমেন্ট নেই', 'No payment yet')}</small>`}</td>
+        <td style="text-align:right">${money(billed)}</td>
+        <td style="text-align:right" class="good"><strong>${money(paid)}</strong></td>
+        <td style="text-align:right">${balHtml}</td>
+        <td style="white-space:nowrap">
+          <button type="button" class="secondary sm" style="margin:0" onclick="openInvoice('${esc(c.id)}')">📄 ${L('ইনভয়েস', 'Invoice')}</button>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openStatementModal('${esc(c.id)}')">📑 ${L('স্টেটমেন্ট', 'Statement')}</button>
+        </td>
+      </tr>`;
+    }).join('') || `<tr><td colspan="6" class="muted" style="text-align:center;padding:18px">${L('এখনো কোনো কাস্টমার যুক্ত করা হয়নি।', 'No customers added yet.')}</td></tr>`;
+};
+window.renderInvoicesSettingsPanel = () => {
+  renderCustomerInvoicesTab();
+  const planBox = $('invActivePlanCard');
+  const kpiBox = $('invSummaryStrip');
+  const tbody = $('settingsInvoiceRows');
+  if (!tbody) return;
+  const isSA = isSuperAdmin();
+  const showAll = isSA && Boolean($('invShowAllUsers')?.checked);
+  const stFilter = $('invStatusFilter')?.value || 'all';
+  const cycFilter = $('invCycleFilter')?.value || 'all';
+  const acc = activeAccount || {};
+  const isLife = acc.isLifetime || acc.planKey === 'lifetime' || (isRealSuperAdmin() && acc.id === 'legacy-super-admin');
+  const daysLeft = (!isLife && acc.expiryDate) ? Math.ceil((new Date(`${acc.expiryDate}T23:59:59`).getTime() - Date.now()) / 86400000) : null;
+  const planName = isLife ? L('Lifetime (আজীবন)', 'Lifetime') : planLabelFor(acc.planKey || 'trial', acc.planLabel);
+  if (planBox) {
+    const badge = isLife
+      ? `<span class="badge-success">✓ ${L('সক্রিয় · আজীবন', 'Active · Lifetime')}</span>`
+      : (daysLeft !== null && daysLeft < 0
+          ? `<span class="badge-danger">⛔ ${L('মেয়াদ শেষ', 'Expired')}</span>`
+          : (daysLeft !== null && daysLeft <= 5
+              ? `<span class="badge-warn">⏳ ${daysLeft} ${L('দিন বাকি', 'days left')}</span>`
+              : `<span class="badge-success">✓ ${L('সক্রিয়', 'Active')}${daysLeft !== null ? ` · ${daysLeft} ${L('দিন বাকি', 'days left')}` : ''}</span>`));
+    planBox.innerHTML = `
+      <div>
+        <strong style="font-size:14px;display:block">💎 ${esc(planName)}</strong>
+        <small class="muted">${isLife ? L('কোনো মাসিক বা বাৎসরিক বিল প্রযোজ্য নয়', 'No recurring billing required') : `${L('মেয়াদ শেষ:', 'Expires:')} <strong>${esc(acc.expiryDate || '—')}</strong> · ${L('বিলিং সাইকেল: দৈনিক / সাপ্তাহিক / মাসিক / বাৎসরিক', 'Cycles: Daily / Weekly / Monthly / Yearly')}`}</small>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        ${badge}
+        <button type="button" class="sm" style="margin:0" onclick="openSubscriptionModal()">💳 ${L('রিনিউ / আপগ্রেড', 'Renew / Upgrade')}</button>
+      </div>`;
+  }
+  const allReqs = (Array.isArray(readSubscriptionRequests()) ? readSubscriptionRequests() : []).filter(r => r && typeof r === 'object');
+  const scopedReqs = showAll
+    ? allReqs
+    : allReqs.filter(r => (acc.id && r.userId === acc.id) || (acc.username && String(r.username || '').toLowerCase() === String(acc.username).toLowerCase()));
+  const approvedReqs = scopedReqs.filter(r => r.status === 'approved');
+  const pendingReqs = scopedReqs.filter(r => r.status === 'pending');
+  const totalPaid = approvedReqs.reduce((s, r) => s + num(r.price), 0);
+  if (kpiBox) {
+    kpiBox.innerHTML = `
+      <div class="set-kpi-card"><small>${L('মোট পরিশোধিত', 'Total Paid')}</small><strong class="good">${money(totalPaid)}</strong></div>
+      <div class="set-kpi-card"><small>${L('পরিশোধিত ইনভয়েস', 'Paid Invoices')}</small><strong>${approvedReqs.length}</strong></div>
+      <div class="set-kpi-card"><small>${L('অপেক্ষমান বিল', 'Pending Requests')}</small><strong class="${pendingReqs.length ? 'warn' : ''}">${pendingReqs.length}</strong></div>
+      <div class="set-kpi-card"><small>${L('বর্তমান প্ল্যান', 'Current Plan')}</small><strong style="font-size:13.5px">${esc(planName)}</strong></div>`;
+  }
+  const filtered = scopedReqs
+    .filter(r => stFilter === 'all' || r.status === stFilter)
+    .filter(r => cycFilter === 'all' || String(r.planKey || '').toLowerCase() === cycFilter)
+    .sort((a, b) => num(b.decidedAt || b.createdAt) - num(a.decidedAt || a.createdAt));
+  tbody.innerHTML = filtered.map(r => {
+    const invNo = r.id ? `INV-SUB-${String(r.id).slice(-6).toUpperCase()}` : 'INV-SUB';
+    const stBadge = r.status === 'approved'
+      ? `<span class="badge-success">${L('পরিশোধিত', 'Paid')}</span>`
+      : (r.status === 'rejected'
+          ? `<span class="badge-danger">${L('বাতিল', 'Rejected')}</span>`
+          : `<span class="badge-warn">${L('অপেক্ষমান', 'Pending')}</span>`);
+    return `<tr>
+      <td><code>${esc(invNo)}</code><br><small class="muted">${esc(fmtTs(r.decidedAt || r.createdAt, r.time || ''))}</small>${showAll && r.username ? `<br><small class="muted">@${esc(r.username)}</small>` : ''}</td>
+      <td><strong>${esc(planLabelFor(r.planKey, r.planLabel))}</strong>${num(r.days) > 0 ? `<br><small class="muted">${num(r.days)} ${L('দিন', 'days')}</small>` : ''}</td>
+      <td>${esc(r.method || '—')}<br><small class="muted"><code>${esc(r.trxId || '—')}</code></small></td>
+      <td style="text-align:right"><strong>${money(r.price)}</strong></td>
+      <td>${stBadge}</td>
+      <td>${r.id ? `<button type="button" class="secondary sm" style="margin:0" onclick="openSubInvoiceModal('${esc(r.id)}')">🧾 ${L('ইনভয়েস', 'Invoice')}</button>` : '—'}</td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="6" class="muted" style="text-align:center;padding:18px">${L('এখনো কোনো বিলিং ইনভয়েস পাওয়া যায়নি। প্ল্যান কিনলে বা রিনিউ করলে এখানে ইনভয়েস দেখাবে।', 'No billing invoices yet. Purchased or renewed plans will appear here.')}</td></tr>`;
+};
+
+// 4. Business Documents & Agency NID Verification Vault
+const BIZ_DOC_META = {
+  nid_front: { label: 'NID কার্ড (সামনের দিক)', en: 'NID Card (Front)', required: true, icon: '🪪' },
+  nid_back: { label: 'NID কার্ড (পেছনের দিক)', en: 'NID Card (Back)', required: true, icon: '🪪' },
+  trade_license: { label: 'ট্রেড লাইসেন্স', en: 'Trade License', required: true, icon: '📜' },
+  passport: { label: 'পাসপোর্ট / ড্রাইভিং লাইসেন্স', en: 'Passport / Driving License', required: false, icon: '🛂' },
+  etin: { label: 'e-TIN সার্টিফিকেট', en: 'e-TIN Certificate', required: false, icon: '🧾' },
+  bin_vat: { label: 'BIN / VAT সার্টিফিকেট', en: 'BIN / VAT Certificate', required: false, icon: '🏛️' },
+  bank_solvency: { label: 'ব্যাংক সলভেন্সি / চেকপাতা', en: 'Bank Solvency / Cheque', required: false, icon: '🏦' },
+  office_deed: { label: 'অফিস চুক্তিপত্র / ইউটিলিটি বিল', en: 'Office Deed / Utility Bill', required: false, icon: '🏠' },
+  agreement: { label: 'এজেন্সি এগ্রিমেন্ট', en: 'Agency Agreement', required: false, icon: '✍️' },
+  other: { label: 'অন্যান্য কাগজপত্র', en: 'Other Document', required: false, icon: '📁' }
+};
+const bizDocLabel = type => {
+  const m = BIZ_DOC_META[type] || BIZ_DOC_META.other;
+  return `${m.icon} ${L(m.label, m.en)}`;
+};
+window.renderBusinessDocsPanel = (preserveForm = false) => {
+  if (!db.agency || typeof db.agency !== 'object') db.agency = {};
+  const bp = (db.agency.bizProfile && typeof db.agency.bizProfile === 'object') ? db.agency.bizProfile : {};
+  const docs = (Array.isArray(db.businessDocs) ? db.businessDocs : []).filter(d => d && typeof d === 'object');
+  if (!preserveForm) {
+    if ($('bizLegalName')) $('bizLegalName').value = bp.legalName || db.agency.name || '';
+    if ($('bizOwnerName')) $('bizOwnerName').value = bp.ownerName || '';
+    if ($('bizType')) $('bizType').value = bp.bizType || 'Sole Proprietorship';
+    if ($('bizNidNo')) $('bizNidNo').value = bp.nidNo || '';
+    if ($('bizTradeLicenseNo')) $('bizTradeLicenseNo').value = bp.tradeLicenseNo || '';
+    if ($('bizTradeExpiry')) $('bizTradeExpiry').value = bp.tradeExpiry || '';
+    if ($('bizTinNo')) $('bizTinNo').value = bp.tinNo || '';
+    if ($('bizBinNo')) $('bizBinNo').value = bp.binNo || '';
+    if ($('bizBankName')) $('bizBankName').value = bp.bankName || '';
+    if ($('bizBankAccNo')) $('bizBankAccNo').value = bp.bankAccNo || '';
+    if ($('bizOfficeAddress')) $('bizOfficeAddress').value = bp.officeAddress || db.agency.address || '';
+  }
+
+  const uploadedTypes = new Set(docs.map(d => d.type));
+  const curNidVal = String($('bizNidNo')?.value || bp.nidNo || '').trim();
+  const curLegalVal = String($('bizLegalName')?.value || bp.legalName || '').trim();
+  const checkItems = [
+    { key: 'nid_front', ok: uploadedTypes.has('nid_front'), label: L('NID (সামনে)', 'NID Front') },
+    { key: 'nid_back', ok: uploadedTypes.has('nid_back'), label: L('NID (পেছনে)', 'NID Back') },
+    { key: 'trade_license', ok: uploadedTypes.has('trade_license'), label: L('ট্রেড লাইসেন্স', 'Trade License') },
+    { key: 'etin', ok: uploadedTypes.has('etin'), label: 'e-TIN' },
+    { key: 'nid_no', ok: Boolean(curNidVal), label: L('NID নম্বর', 'NID No') },
+    { key: 'legal_name', ok: Boolean(curLegalVal), label: L('ব্যবসার নাম', 'Business Name') }
+  ];
+  const doneCount = checkItems.filter(x => x.ok).length;
+  const pct = Math.round((doneCount / checkItems.length) * 100);
+  if ($('bizDocProgressText')) $('bizDocProgressText').textContent = `${pct}% (${doneCount}/${checkItems.length})`;
+  if ($('bizDocProgressBar')) {
+    $('bizDocProgressBar').style.width = `${pct}%`;
+    $('bizDocProgressBar').style.background = pct >= 80 ? '#059669' : (pct >= 40 ? '#d97706' : '#3157e8');
+  }
+  if ($('bizDocChecklist')) {
+    $('bizDocChecklist').innerHTML = checkItems.map(x => `<span class="${x.ok ? 'badge-success' : 'badge-warn'}" style="font-size:11px">${x.ok ? '✓' : '○'} ${esc(x.label)}</span>`).join('');
+  }
+  const st = bp.verifyStatus || 'incomplete';
+  const stBadge = $('bizVerifyStatusBadge');
+  if (stBadge) {
+    if (st === 'verified') { stBadge.className = 'badge-success'; stBadge.textContent = L('✓ ভেরিফাইড এজেন্সি', '✓ Verified Agency'); }
+    else if (st === 'submitted') { stBadge.className = 'badge-admin'; stBadge.textContent = L('⏳ যাচাই চলছে (Submitted)', '⏳ Under Review'); }
+    else if (st === 'rejected') { stBadge.className = 'badge-danger'; stBadge.textContent = L('⚠️ সংশোধন প্রয়োজন', '⚠️ Needs Revision'); }
+    else if (uploadedTypes.has('nid_front') && uploadedTypes.has('nid_back')) { stBadge.className = 'badge-success'; stBadge.textContent = L('জমার জন্য প্রস্তুত', 'Ready to Submit'); }
+    else { stBadge.className = 'badge-warn'; stBadge.textContent = L('অসম্পূর্ণ (NID বাকি)', 'Incomplete (NID Required)'); }
+  }
+  if ($('bizDocCountBadge')) $('bizDocCountBadge').textContent = String(docs.length);
+  const grid = $('bizDocsGrid');
+  if (!grid) return;
+  if (!docs.length) {
+    grid.innerHTML = `<div class="muted" style="grid-column:1 / -1;padding:18px;text-align:center;border:1px dashed var(--line);border-radius:10px">${L('এখনো কোনো ডকুমেন্ট আপলোড করা হয়নি। NID কার্ড (সামনে ও পেছনে) ও ট্রেড লাইসেন্স আপলোড করে শুরু করুন।', 'No documents uploaded yet. Start by uploading NID (front & back) and Trade License.')}</div>`;
+    return;
+  }
+  const tNow = today();
+  grid.innerHTML = docs.map(d => {
+    const expired = d.expiry && d.expiry < tNow;
+    const safeSrc = String(d.dataUrl || '');
+    return `<div class="biz-doc-card">
+      ${safeSrc ? `<img src="${esc(safeSrc)}" alt="${esc(d.title || bizDocLabel(d.type))}" class="biz-doc-thumb" onclick="openLightbox(this.src)">` : ''}
+      <div class="biz-doc-body">
+        <span class="badge-admin" style="align-self:flex-start;font-size:10.5px">${esc(bizDocLabel(d.type))}</span>
+        <div class="biz-doc-title">${esc(d.title || bizDocLabel(d.type))}</div>
+        <div class="biz-doc-meta">
+          ${d.refNo ? `${L('নম্বর:', 'Ref:')} <code>${esc(d.refNo)}</code><br>` : ''}
+          ${d.expiry ? `${L('মেয়াদ:', 'Expiry:')} <span class="${expired ? 'bad' : ''}">${esc(d.expiry)}${expired ? ` (${L('মেয়াদোত্তীর্ণ', 'Expired')})` : ''}</span><br>` : ''}
+          ${L('আপলোড:', 'Uploaded:')} ${esc(d.uploadedDate || '—')}
+        </div>
+        <div class="biz-doc-actions">
+          ${safeSrc ? `<a class="secondary sm" href="${esc(safeSrc)}" download="${esc((d.title || d.type || 'document').replace(/[^a-zA-Z0-9_\-]/g, '_'))}.jpg">⬇ ${L('ডাউনলোড', 'Download')}</a>` : ''}
+          <button type="button" class="danger sm" onclick="deleteBusinessDoc('${esc(d.id)}')">🗑️ ${L('মুছুন', 'Delete')}</button>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+};
+window.saveBusinessProfile = () => {
+  if (!db.agency || typeof db.agency !== 'object') db.agency = {};
+  const prev = (db.agency.bizProfile && typeof db.agency.bizProfile === 'object') ? db.agency.bizProfile : {};
+  db.agency.bizProfile = {
+    ...prev,
+    legalName: $('bizLegalName')?.value.trim() || '',
+    ownerName: $('bizOwnerName')?.value.trim() || '',
+    bizType: $('bizType')?.value || 'Sole Proprietorship',
+    nidNo: $('bizNidNo')?.value.trim() || '',
+    tradeLicenseNo: $('bizTradeLicenseNo')?.value.trim() || '',
+    tradeExpiry: $('bizTradeExpiry')?.value || '',
+    tinNo: $('bizTinNo')?.value.trim() || '',
+    binNo: $('bizBinNo')?.value.trim() || '',
+    bankName: $('bizBankName')?.value.trim() || '',
+    bankAccNo: $('bizBankAccNo')?.value.trim() || '',
+    officeAddress: $('bizOfficeAddress')?.value.trim() || '',
+    updatedAt: Date.now()
+  };
+  logActivity('বিজনেস ও আইনি তথ্য আপডেট করা হয়েছে');
+  save();
+  renderBusinessDocsPanel();
+  toast(L('✅ ব্যবসার আইনি তথ্য সেভ হয়েছে!', '✅ Business legal profile saved!'));
+};
+window.uploadBusinessDoc = async () => {
+  const fileEl = $('bizDocFile');
+  const file = fileEl?.files?.[0];
+  if (!file) return toast(L('অনুগ্রহ করে একটি ছবি নির্বাচন করুন!', 'Please select an image file!'), 'warn');
+  if (!String(file.type || '').startsWith('image/')) return toast(L('শুধু JPG, PNG বা WebP ছবি আপলোড করুন!', 'Please upload JPG, PNG or WebP images only!'), 'warn');
+  try {
+    const dataUrl = await compressImageFile(file, 960, 0.72);
+    if (!Array.isArray(db.businessDocs)) db.businessDocs = [];
+    const type = $('bizDocType')?.value || 'other';
+    const doc = {
+      id: uid(),
+      type,
+      title: $('bizDocTitle')?.value.trim() || (BIZ_DOC_META[type] ? L(BIZ_DOC_META[type].label, BIZ_DOC_META[type].en) : 'Document'),
+      refNo: $('bizDocRef')?.value.trim() || '',
+      expiry: $('bizDocExpiry')?.value || '',
+      dataUrl,
+      uploadedDate: today(),
+      updatedAt: Date.now()
+    };
+    db.businessDocs.unshift(doc);
+    logActivity(`বিজনেস ডকুমেন্ট আপলোড: ${doc.title}`);
+    save();
+    $('bizDocUploadForm')?.reset();
+    renderBusinessDocsPanel(true);
+    toast(L('✅ ডকুমেন্ট নিরাপদে সংরক্ষণ করা হয়েছে!', '✅ Document saved securely!'));
+  } catch (err) {
+    toast(L('ছবি প্রসেস করতে সমস্যা হয়েছে, ছোট ছবি দিয়ে চেষ্টা করুন।', 'Could not process image, try a smaller file.'), 'error');
+  }
+};
+window.deleteBusinessDoc = async (docId) => {
+  if (!docId) return;
+  const ok = await askConfirm(L('এই ডকুমেন্টটি ভল্ট থেকে স্থায়ীভাবে মুছে ফেলতে চান?', 'Delete this document from the vault permanently?'));
+  if (!ok) return;
+  db.businessDocs = (db.businessDocs || []).filter(d => d && d.id !== docId);
+  markDeleted(docId);
+  logActivity('বিজনেস ডকুমেন্ট মুছে ফেলা হয়েছে');
+  save();
+  renderBusinessDocsPanel(true);
+  toast(L('ডকুমেন্ট মুছে ফেলা হয়েছে', 'Document deleted'), 'warn');
+};
+window.submitBusinessVerification = () => {
+  if (!db.agency || typeof db.agency !== 'object') db.agency = {};
+  const docs = (Array.isArray(db.businessDocs) ? db.businessDocs : []).filter(d => d && typeof d === 'object');
+  const hasFront = docs.some(d => d.type === 'nid_front');
+  const hasBack = docs.some(d => d.type === 'nid_back');
+  if (!hasFront || !hasBack) {
+    return toast(L('ভেরিফিকেশনের জন্য আগে মালিকের NID (সামনে ও পেছনের দিক) আপলোড করুন!', 'Please upload Owner NID (front & back) before submitting!'), 'warn');
+  }
+  const prev = (db.agency.bizProfile && typeof db.agency.bizProfile === 'object') ? db.agency.bizProfile : {};
+  const nidNo = $('bizNidNo')?.value.trim() || prev.nidNo || '';
+  if (!nidNo) return toast(L('NID / পাসপোর্ট নম্বরটি পূরণ করুন!', 'Please enter the NID / Passport number!'), 'warn');
+  db.agency.bizProfile = {
+    ...prev,
+    legalName: $('bizLegalName')?.value.trim() || prev.legalName || db.agency.name || '',
+    ownerName: $('bizOwnerName')?.value.trim() || prev.ownerName || '',
+    bizType: $('bizType')?.value || prev.bizType || 'Sole Proprietorship',
+    nidNo,
+    tradeLicenseNo: $('bizTradeLicenseNo')?.value.trim() || prev.tradeLicenseNo || '',
+    tradeExpiry: $('bizTradeExpiry')?.value || prev.tradeExpiry || '',
+    tinNo: $('bizTinNo')?.value.trim() || prev.tinNo || '',
+    binNo: $('bizBinNo')?.value.trim() || prev.binNo || '',
+    bankName: $('bizBankName')?.value.trim() || prev.bankName || '',
+    bankAccNo: $('bizBankAccNo')?.value.trim() || prev.bankAccNo || '',
+    officeAddress: $('bizOfficeAddress')?.value.trim() || prev.officeAddress || '',
+    verifyStatus: 'submitted',
+    submittedAt: Date.now(),
+    updatedAt: Date.now()
+  };
+  const arr = readHelpRequests();
+  arr.unshift({
+    id: uid(),
+    ts: Date.now(),
+    time: new Date().toLocaleString('en-US'),
+    target: 'Super Admin',
+    name: activeAccount?.name || db.agency.bizProfile.ownerName || 'Agency Owner',
+    contact: activeAccount?.phone || activeAccount?.email || activeAccount?.username || '',
+    topic: 'এজেন্সি ভেরিফিকেশন আবেদন',
+    message: `প্রতিষ্ঠান: ${db.agency.bizProfile.legalName || '—'} · NID: ${nidNo} · ট্রেড লাইসেন্স: ${db.agency.bizProfile.tradeLicenseNo || 'নেই'} · আপলোডকৃত ডকুমেন্ট: ${docs.length}টি`,
+    status: 'open'
+  });
+  if (arr.length > 100) arr.pop();
+  writeHelpRequests(arr);
+  logActivity('এজেন্সি ভেরিফিকেশনের জন্য ডকুমেন্ট জমা দেওয়া হয়েছে');
+  save();
+  renderBusinessDocsPanel();
+  toast(L('✅ আপনার এজেন্সি ডকুমেন্ট যাচাইয়ের জন্য জমা হয়েছে!', '✅ Agency documents submitted for verification!'));
+};
+
+// 5. Support & Help Center Panel
+window.renderSupportPanel = () => {
+  const cards = $('supportContactCards');
+  const onlineEl = $('supOnlineBadge');
+  if (onlineEl) {
+    onlineEl.className = navigator.onLine ? 'badge-success' : 'badge-warn';
+    onlineEl.textContent = navigator.onLine ? L('অনলাইন', 'Online') : L('অফলাইন', 'Offline');
+  }
+  if ($('supContact') && !$('supContact').value && activeAccount) {
+    $('supContact').value = activeAccount.phone || activeAccount.email || activeAccount.username || '';
+  }
+  if (!cards) return;
+  let masterAg = {};
+  try { masterAg = JSON.parse(localStorage.getItem(MASTER_DB_KEY) || '{}').agency || {}; } catch (_) {}
+  const saMeta = readSuperAdminMeta() || {};
+  const phoneRaw = masterAg.phone || saMeta.phone || db.agency?.phone || '';
+  const emailRaw = masterAg.email || saMeta.email || db.agency?.email || '';
+  const waNum = phoneRaw ? normalizeBdPhone(phoneRaw) : '';
+  const waUrl = waNum ? `https://wa.me/${waNum}?text=${encodeURIComponent(L('আসসালামু আলাইকুম, Ads হিসাব ম্যানেজার Pro সংক্রান্ত সাপোর্ট প্রয়োজন।', 'Hello, I need support regarding Ads Hisab Manager Pro.'))}` : '';
+  cards.innerHTML = `
+    <div class="sup-contact-card">
+      <strong>${L('💬 WhatsApp সাপোর্ট', '💬 WhatsApp Support')}</strong>
+      <small>${phoneRaw ? esc(phoneRaw) : L('সাপোর্ট নম্বর সেট করা নেই (টিকেট পাঠান)', 'No WhatsApp number set (use ticket form)')}</small>
+      ${waUrl ? `<button type="button" class="sm" style="margin:auto 0 0;background:#16a34a" onclick="openExternalUrl('${esc(waUrl)}')">${L('💬 চ্যাট শুরু করুন', '💬 Start Chat')}</button>` : `<button type="button" class="secondary sm" style="margin:auto 0 0" onclick="$('supMessage')?.focus()">${L('📩 টিকেট লিখুন', '📩 Write Ticket')}</button>`}
+    </div>
+    <div class="sup-contact-card">
+      <strong>${L('📧 ইমেইল সাপোর্ট', '📧 Email Support')}</strong>
+      <small>${emailRaw ? esc(emailRaw) : L('ইমেইল সেট করা নেই (টিকেট পাঠান)', 'No email set (use ticket form)')}</small>
+      ${emailRaw ? `<a class="secondary sm" style="margin:auto 0 0;text-align:center;text-decoration:none;display:inline-block" href="mailto:${esc(emailRaw)}">${L('✉️ ইমেইল পাঠান', '✉️ Send Email')}</a>` : `<button type="button" class="secondary sm" style="margin:auto 0 0" onclick="$('supMessage')?.focus()">${L('📩 টিকেট লিখুন', '📩 Write Ticket')}</button>`}
+    </div>
+    <div class="sup-contact-card">
+      <strong>${L('🛡️ ইন-অ্যাপ হেল্প ইনবক্স', '🛡️ In-App Help Inbox')}</strong>
+      <small>${L('যেকোনো সমস্যা সরাসরি অ্যাডমিন ইনবক্সে পাঠান', 'Send any issue directly to Admin Inbox')}</small>
+      <button type="button" class="secondary sm" style="margin:auto 0 0" onclick="$('supMessage')?.focus()">${L('✍️ বার্তা লিখুন', '✍️ Write Message')}</button>
+    </div>`;
+};
+window.submitSettingsSupportTicket = () => {
+  const topic = $('supTopic')?.value || L('সাপোর্ট', 'Support');
+  const contact = $('supContact')?.value.trim() || activeAccount?.phone || activeAccount?.email || activeAccount?.username || '';
+  const msg = $('supMessage')?.value.trim() || '';
+  if (!msg) return toast(L('অনুগ্রহ করে সমস্যার বিস্তারিত লিখুন!', 'Please describe your issue!'), 'warn');
+  const arr = readHelpRequests();
+  arr.unshift({
+    id: uid(),
+    ts: Date.now(),
+    time: new Date().toLocaleString('en-US'),
+    target: 'Super Admin',
+    name: activeAccount?.name || 'User',
+    contact,
+    topic,
+    message: msg,
+    status: 'open'
+  });
+  if (arr.length > 100) arr.pop();
+  writeHelpRequests(arr);
+  if ($('supMessage')) $('supMessage').value = '';
+  if (typeof updateNotifications === 'function') updateNotifications();
+  toast(L('✅ আপনার সাপোর্ট টিকেট অ্যাডমিন ইনবক্সে পাঠানো হয়েছে!', '✅ Support ticket sent to Admin Inbox!'));
+};
+window.refreshAppCacheFromSettings = async () => {
+  try {
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map(k => caches.delete(k)));
+    }
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(r => r.update().catch(() => {})));
+    }
+    toast(L('🔄 ক্যাশ পরিষ্কার হয়েছে, অ্যাপ রিলোড হচ্ছে...', '🔄 Cache cleared, reloading app...'));
+    setTimeout(() => location.reload(), 650);
+  } catch (_) {
+    location.reload();
+  }
+};
+
+// Apply saved Display & Notification settings immediately on boot
+applyDisplaySettings();
+syncDisplaySettingsUi();
+syncNotifSettingsUi();
+
 
 

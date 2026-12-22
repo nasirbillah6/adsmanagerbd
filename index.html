@@ -13,7 +13,10 @@
 <meta property="og:title" content="Ads হিসাব ম্যানেজার Pro">
 <meta property="og:description" content="Manage Meta, Google, YouTube & TikTok Ads clients, USD cards, billing, P&L, and 1-click WhatsApp broadcasts.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="./style.css?v=82-128" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-128';}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Roboto:wght@400;500;700&family=Tiro+Bangla&display=swap" media="all">
+<link rel="stylesheet" href="./style.css?v=82-132" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-132';}">
 <script>if(location.protocol!=='file:'){var _m=document.createElement('link');_m.rel='manifest';_m.href='./manifest.json';document.head.appendChild(_m);}</script>
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
@@ -3523,7 +3526,19 @@
     <section id="settings">
       <h2>⚙ সেটিংস, এজেন্সি ঠিকানা ও প্রোফাইল</h2>
       <div class="settings-layout">
-        <nav class="settings-menu"><button type="button" class="active" data-settings-panel="profilePanel">👤 প্রোফাইল</button><button type="button" data-settings-panel="agencyPanel" class="staff-hide">🏢 এজেন্সি, ঠিকানা, QR ও API</button><button type="button" data-settings-panel="usernamePanel">🔐 ইউজারনেম</button><button type="button" data-settings-panel="passwordPanel">🔑 পাসওয়ার্ড</button><button type="button" data-settings-panel="languagePanel">🌐 ভাষা</button><button type="button" id="settingsMenuLogoutBtn" style="color:var(--danger);border-color:rgba(220,38,38,.3)" onclick="performLocalLogout()">↪ লগ আউট</button></nav>
+        <nav class="settings-menu">
+          <button type="button" class="active" data-settings-panel="profilePanel">👤 প্রোফাইল</button>
+          <button type="button" data-settings-panel="agencyPanel" class="staff-hide">🏢 এজেন্সি, ঠিকানা, QR ও API</button>
+          <button type="button" data-settings-panel="businessDocsPanel" class="staff-hide">🪪 বিজনেস ডকুমেন্ট ও NID</button>
+          <button type="button" data-settings-panel="invoicesPanel">🧾 ইনভয়েস ও বিলিং</button>
+          <button type="button" data-settings-panel="textDisplayPanel">🔤 টেক্সট ও ডিসপ্লে</button>
+          <button type="button" data-settings-panel="notifSettingsPanel">🔔 নোটিফিকেশন ও সাউন্ড</button>
+          <button type="button" data-settings-panel="languagePanel">🌐 ভাষা</button>
+          <button type="button" data-settings-panel="usernamePanel">🔐 ইউজারনেম</button>
+          <button type="button" data-settings-panel="passwordPanel">🔑 পাসওয়ার্ড</button>
+          <button type="button" data-settings-panel="supportPanel">🆘 সাপোর্ট ও সহায়তা</button>
+          <button type="button" id="settingsMenuLogoutBtn" style="color:var(--danger);border-color:rgba(220,38,38,.3)" onclick="performLocalLogout()">↪ লগ আউট</button>
+        </nav>
         <div>
           <div id="profilePanel" class="settings-panel active">
             <h3>প্রোফাইল সেটিংস</h3>
@@ -3798,6 +3813,440 @@
             </div>
           </div>
           <div id="languagePanel" class="settings-panel"><h3>ভাষা সেটিংস</h3><div class="field"><label>ভাষা</label><select id="languageSelect"><option value="bn">বাংলা</option><option value="en">English</option></select></div><button type="button" id="applyLanguageBtn">পরিবর্তন করুন</button></div>
+
+          <!-- Text & Display Panel -->
+          <div id="textDisplayPanel" class="settings-panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+              <div>
+                <h3 style="margin:0">🔤 টেক্সট ও ডিসপ্লে সেটিংস</h3>
+                <small class="muted">ফন্ট, লেখার সাইজ, বোল্ড টেক্সট, লাইন স্পেসিং, কনট্রাস্ট ও টেবিল ঘনত্ব নিজের পছন্দমতো সাজিয়ে নিন</small>
+              </div>
+              <button type="button" class="secondary sm" style="margin:0" onclick="resetDisplaySettings()">↺ ডিফল্টে ফেরত যান</button>
+            </div>
+            <div class="disp-preview-card" id="dispPreviewCard">
+              <div class="disp-preview-head">
+                <strong>📊 লাইভ প্রিভিউ — Ads হিসাব ম্যানেজার</strong>
+                <span class="badge-success" style="margin:0">৳ 12,450.00</span>
+              </div>
+              <p style="margin:6px 0 4px">এটি একটি নমুনা লেখা। বাংলা ও English সংখ্যা ($100.00 × 125 = ৳12,500) কেমন দেখাবে তা এখানে সাথে সাথে দেখতে পারবেন।</p>
+              <small class="muted">কাস্টমার পেমেন্ট, ক্যাশ-আউট হিস্ট্রি ও ড্যাশবোর্ডের সব জায়গায় এই সেটিংস স্বয়ংক্রিয়ভাবে প্রযোজ্য হবে।</small>
+            </div>
+            <div class="grid" style="margin-top:14px">
+              <div class="field">
+                <label>ফন্ট স্টাইল (Font Family)</label>
+                <select id="dispFontSelect" onchange="updateDisplaySetting('font', this.value)">
+                  <option value="system">সিস্টেম ডিফল্ট (System Default)</option>
+                  <option value="hind">Hind Siliguri (ক্লিন বাংলা ও ইংরেজি)</option>
+                  <option value="noto">Noto Sans Bengali (স্পষ্ট ও আধুনিক)</option>
+                  <option value="tiro">Tiro Bangla (ক্লাসিক বাংলা)</option>
+                  <option value="poppins">Poppins (মডার্ন স্টাইল)</option>
+                  <option value="roboto">Roboto (পরিষ্কার বিজনেস)</option>
+                  <option value="mono">Monospace (হিসাব ও সংখ্যা স্পষ্ট)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>লাইন স্পেসিং (Line Spacing)</label>
+                <select id="dispLineHeightSelect" onchange="updateDisplaySetting('lineHeight', this.value)">
+                  <option value="compact">কম্প্যাক্ট (ঘন - 1.35)</option>
+                  <option value="normal">স্বাভাবিক (Normal - 1.55)</option>
+                  <option value="comfortable">আরামদায়ক (Comfortable - 1.75)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>অক্ষরের ফাঁকা (Letter Spacing)</label>
+                <select id="dispLetterSpacingSelect" onchange="updateDisplaySetting('letterSpacing', this.value)">
+                  <option value="tight">চাপা (Tight)</option>
+                  <option value="normal">স্বাভাবিক (Normal)</option>
+                  <option value="wide">প্রশস্ত (Wide)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>ডিসপ্লে থিম (Theme)</label>
+                <select id="dispThemeQuickSelect" onchange="setTheme(this.value === 'dark')">
+                  <option value="light">☀️ লাইট মোড (Light Mode)</option>
+                  <option value="dark">🌙 ডার্ক মোড (Dark Mode)</option>
+                </select>
+              </div>
+            </div>
+            <div class="card-add-box" style="margin:12px 0">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                <strong style="font-size:13.5px">🔠 লেখার সাইজ (Text Size)</strong>
+                <span id="dispFontSizeLabel" class="badge-admin">14.5px</span>
+              </div>
+              <input type="range" id="dispFontSizeRange" min="12" max="20" step="0.5" value="14.5" style="width:100%;padding:0;min-height:28px" oninput="updateDisplaySetting('fontSize', parseFloat(this.value))">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+                <button type="button" class="secondary sm" style="margin:0" onclick="updateDisplaySetting('fontSize', 13)">ছোট (13px)</button>
+                <button type="button" class="secondary sm" style="margin:0" onclick="updateDisplaySetting('fontSize', 14.5)">স্বাভাবিক (14.5px)</button>
+                <button type="button" class="secondary sm" style="margin:0" onclick="updateDisplaySetting('fontSize', 16)">বড় (16px)</button>
+                <button type="button" class="secondary sm" style="margin:0" onclick="updateDisplaySetting('fontSize', 18)">অনেক বড় (18px)</button>
+              </div>
+            </div>
+            <div class="set-toggle-list">
+              <label class="set-toggle-row">
+                <div><strong>🅱️ বোল্ড টেক্সট (Bold Text)</strong><small>অ্যাপের সব লেখা ও লেবেল আরও গাঢ় ও স্পষ্ট দেখাবে</small></div>
+                <input type="checkbox" id="dispBoldToggle" onchange="updateDisplaySetting('bold', this.checked)">
+              </label>
+              <label class="set-toggle-row">
+                <div><strong>🔆 হাই কনট্রাস্ট / শার্প টেক্সট</strong><small>হালকা লেখাগুলো আরও পরিষ্কার ও সহজে পড়া যাবে</small></div>
+                <input type="checkbox" id="dispContrastToggle" onchange="updateDisplaySetting('highContrast', this.checked)">
+              </label>
+              <label class="set-toggle-row">
+                <div><strong>📏 কম্প্যাক্ট টেবিল ও কার্ড</strong><small>এক স্ক্রিনে বেশি হিসাবের সারি দেখানোর জন্য ফাঁকা জায়গা কমাবে</small></div>
+                <input type="checkbox" id="dispCompactToggle" onchange="updateDisplaySetting('compact', this.checked)">
+              </label>
+              <label class="set-toggle-row">
+                <div><strong>🔢 সমান-প্রস্থ সংখ্যা (Tabular Numbers)</strong><small>টাকা ও ডলারের সংখ্যাগুলো এক লাইনে সুন্দরভাবে সাজিয়ে রাখবে</small></div>
+                <input type="checkbox" id="dispTabularToggle" checked onchange="updateDisplaySetting('tabularNums', this.checked)">
+              </label>
+              <label class="set-toggle-row">
+                <div><strong>🐢 অ্যানিমেশন কমান (Reduce Motion)</strong><small>ধীরগতির মোবাইল/ডিভাইসে অ্যাপ আরও ফাস্ট ও স্মুথ চালাবে</small></div>
+                <input type="checkbox" id="dispReduceMotionToggle" onchange="updateDisplaySetting('reduceMotion', this.checked)">
+              </label>
+            </div>
+          </div>
+
+          <!-- Invoices & Billing Panel -->
+          <div id="invoicesPanel" class="settings-panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+              <div>
+                <h3 style="margin:0">🧾 ইনভয়েস ও পেমেন্ট হিস্ট্রি</h3>
+                <small class="muted">কাস্টমারদের পেমেন্ট রিসিপ্ট ও ইনভয়েস হিস্ট্রি এবং আপনার সফটওয়্যার সাবস্ক্রিপশন বিল আলাদাভাবে দেখুন</small>
+              </div>
+              <button type="button" class="secondary sm" style="margin:0" onclick="renderInvoicesSettingsPanel()">🔄 রিফ্রেশ</button>
+            </div>
+
+            <div class="admin-subtabs" style="margin-bottom:14px">
+              <button type="button" id="invTabBtnCust" class="active" onclick="switchInvoicesSubTab('customer')">👥 কাস্টমার ইনভয়েস ও পেমেন্ট হিস্ট্রি</button>
+              <button type="button" id="invTabBtnSub" onclick="switchInvoicesSubTab('subscription')">💎 আমার সফটওয়্যার বিল ও ইনভয়েস</button>
+            </div>
+
+            <!-- Sub-tab 1: Customer Invoices & Payment History -->
+            <div id="invCustomerWrap">
+              <div id="custInvSummaryStrip" class="set-kpi-grid" style="margin-bottom:12px"></div>
+              <div class="card-add-box" style="margin-bottom:12px">
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+                  <div class="field" style="margin:0;min-width:170px;flex:1">
+                    <label>কাস্টমার নির্বাচন</label>
+                    <select id="custInvCustomerFilter" onchange="renderCustomerInvoicesTab()">
+                      <option value="">সব কাস্টমার</option>
+                    </select>
+                  </div>
+                  <div class="field" style="margin:0;min-width:130px">
+                    <label>শুরুর তারিখ</label>
+                    <input type="date" id="custInvFromDate" onchange="renderCustomerInvoicesTab()">
+                  </div>
+                  <div class="field" style="margin:0;min-width:130px">
+                    <label>শেষ তারিখ</label>
+                    <input type="date" id="custInvToDate" onchange="renderCustomerInvoicesTab()">
+                  </div>
+                  <div class="field" style="margin:0;min-width:140px;flex:1">
+                    <label>খুঁজুন (নাম / মাধ্যম / Trx)</label>
+                    <input type="text" id="custInvSearch" placeholder="খুঁজুন..." oninput="renderCustomerInvoicesTab()">
+                  </div>
+                  <button type="button" class="secondary sm" style="margin:0;min-height:38px" onclick="clearCustomerInvoiceFilters()">↺ সব দেখুন</button>
+                </div>
+              </div>
+
+              <div class="card-add-box" style="margin-bottom:14px">
+                <strong style="font-size:13.5px;display:block;margin-bottom:8px">💰 কবে, কোন কাস্টমার কত টাকা দিল (পেমেন্ট ও রিসিপ্ট হিস্ট্রি)</strong>
+                <div class="tablewrap" style="margin:0">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>তারিখ</th>
+                        <th>কাস্টমার</th>
+                        <th>মাধ্যম ও রেফারেন্স</th>
+                        <th style="text-align:right">পরিমাণ</th>
+                        <th>অবস্থা</th>
+                        <th>রিসিপ্ট / ইনভয়েস</th>
+                      </tr>
+                    </thead>
+                    <tbody id="custInvPaymentRows"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="card-add-box">
+                <strong style="font-size:13.5px;display:block;margin-bottom:8px">📄 কাস্টমারভিত্তিক মোট বিল, জমা ও বকেয়া সারাংশ</strong>
+                <div class="tablewrap" style="margin:0">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>কাস্টমার</th>
+                        <th>সর্বশেষ পেমেন্ট</th>
+                        <th style="text-align:right">মোট বিল</th>
+                        <th style="text-align:right">মোট জমা</th>
+                        <th style="text-align:right">বকেয়া / অ্যাডভান্স</th>
+                        <th>অ্যাকশন</th>
+                      </tr>
+                    </thead>
+                    <tbody id="custInvSummaryRows"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sub-tab 2: Software Subscription Billing Invoices -->
+            <div id="invSubscriptionWrap" style="display:none">
+              <div style="display:flex;justify-content:flex-end;margin-bottom:10px">
+                <button type="button" class="sm" style="margin:0" onclick="openSubscriptionModal()">💳 প্ল্যান নবায়ন / আপগ্রেড</button>
+              </div>
+              <div id="invActivePlanCard" class="plan-status-card" style="margin-bottom:12px"></div>
+              <div id="invSummaryStrip" class="set-kpi-grid" style="margin-bottom:14px"></div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                  <select id="invStatusFilter" onchange="renderInvoicesSettingsPanel()" style="width:auto;min-height:36px;margin:0">
+                    <option value="all">সব ইনভয়েস</option>
+                    <option value="approved">অনুমোদিত / পরিশোধিত</option>
+                    <option value="pending">অপেক্ষমান</option>
+                    <option value="rejected">বাতিল</option>
+                  </select>
+                  <select id="invCycleFilter" onchange="renderInvoicesSettingsPanel()" style="width:auto;min-height:36px;margin:0">
+                    <option value="all">সব মেয়াদ (দিন/মাস/বছর)</option>
+                    <option value="daily">Daily (দৈনিক)</option>
+                    <option value="weekly">Weekly (সাপ্তাহিক)</option>
+                    <option value="monthly">Monthly (মাসিক)</option>
+                    <option value="yearly">Yearly (বাৎসরিক)</option>
+                    <option value="lifetime">Lifetime (আজীবন)</option>
+                  </select>
+                </div>
+                <label id="invScopeWrap" class="perm-item superadmin-only" style="margin:0;font-size:12px"><input type="checkbox" id="invShowAllUsers" onchange="renderInvoicesSettingsPanel()"> সব ইউজারের ইনভয়েস দেখান</label>
+              </div>
+              <div class="tablewrap" style="margin:0">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>ইনভয়েস ও তারিখ</th>
+                      <th>প্ল্যান ও মেয়াদ</th>
+                      <th>মাধ্যম ও TrxID</th>
+                      <th style="text-align:right">পরিমাণ</th>
+                      <th>অবস্থা</th>
+                      <th>অ্যাকশন</th>
+                    </tr>
+                  </thead>
+                  <tbody id="settingsInvoiceRows"></tbody>
+                </table>
+              </div>
+              <div class="card-add-box" style="margin-top:14px">
+                <strong style="font-size:13px;display:block;margin-bottom:4px">💡 বিলিং সাইকেল নির্দেশিকা</strong>
+                <small class="muted">যাঁরা এই সফটওয়্যার ব্যবহার করবেন তাঁরা দৈনিক (Daily), সাপ্তাহিক (Weekly), মাসিক (Monthly), বাৎসরিক (Yearly) অথবা লাইফটাইম (Lifetime) প্ল্যানে বিল পরিশোধ করতে পারবেন। প্রতিটি পেমেন্ট অনুমোদিত হওয়ার সাথে সাথে এখান থেকে ১-ক্লিকে প্রিন্ট বা PDF ইনভয়েস ডাউনলোড করা যাবে।</small>
+              </div>
+            </div>
+          </div>
+
+          <!-- Business Documents & Agency Verification Panel -->
+          <div id="businessDocsPanel" class="settings-panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+              <div>
+                <h3 style="margin:0">🪪 বিজনেস ডকুমেন্ট ও এজেন্সি ভেরিফিকেশন</h3>
+                <small class="muted">ব্যবসা পরিচালনা ও এজেন্সি অ্যাকাউন্ট নেওয়ার জন্য NID, ট্রেড লাইসেন্স, e-TIN, BIN ও প্রয়োজনীয় কাগজপত্র সংরক্ষণ করুন</small>
+              </div>
+              <span id="bizVerifyStatusBadge" class="badge-warn">অসম্পূর্ণ</span>
+            </div>
+            <div style="padding:12px;border-radius:11px;background:var(--soft);border:1px solid var(--line);margin-bottom:14px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;margin-bottom:6px">
+                <strong>📋 এজেন্সি ডকুমেন্ট প্রস্তুতি অগ্রগতি</strong>
+                <strong id="bizDocProgressText">0%</strong>
+              </div>
+              <div class="prog-wrap"><div id="bizDocProgressBar" class="prog-bar" style="width:0%;background:var(--brand)"></div></div>
+              <div id="bizDocChecklist" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px"></div>
+            </div>
+
+            <form id="bizProfileForm" class="card-add-box" style="margin-bottom:14px" onsubmit="event.preventDefault();saveBusinessProfile();">
+              <strong style="font-size:13.5px;display:block;margin-bottom:10px">🏢 ব্যবসার আইনি তথ্য ও নিবন্ধন বিবরণ</strong>
+              <div class="grid">
+                <div class="field"><label>প্রতিষ্ঠানের আইনি নাম</label><input id="bizLegalName" placeholder="যেমন: ABC Digital Agency Ltd."></div>
+                <div class="field"><label>মালিক / প্রোপ্রাইটরের নাম</label><input id="bizOwnerName" placeholder="NID অনুযায়ী পূর্ণ নাম"></div>
+                <div class="field">
+                  <label>ব্যবসার ধরন</label>
+                  <select id="bizType">
+                    <option value="Sole Proprietorship">একক মালিকানা (Sole Proprietorship)</option>
+                    <option value="Partnership">অংশীদারি (Partnership)</option>
+                    <option value="Private Limited">প্রাইভেট লিমিটেড (Pvt. Ltd.)</option>
+                    <option value="Agency / Freelancer">এজেন্সি / ফ্রিল্যান্সার</option>
+                  </select>
+                </div>
+                <div class="field"><label>NID / পাসপোর্ট নম্বর *</label><input id="bizNidNo" placeholder="যেমন: 1995XXXXXXXXX"></div>
+                <div class="field"><label>ট্রেড লাইসেন্স নম্বর</label><input id="bizTradeLicenseNo" placeholder="TRAD/DSCC/..."></div>
+                <div class="field"><label>ট্রেড লাইসেন্স মেয়াদ</label><input id="bizTradeExpiry" type="date"></div>
+                <div class="field"><label>e-TIN নম্বর</label><input id="bizTinNo" placeholder="১২ সংখ্যার TIN"></div>
+                <div class="field"><label>BIN / VAT নম্বর (ঐচ্ছিক)</label><input id="bizBinNo" placeholder="১৩ সংখ্যার BIN"></div>
+                <div class="field"><label>ব্যাংক নাম ও শাখা</label><input id="bizBankName" placeholder="যেমন: City Bank, Banani"></div>
+                <div class="field"><label>ব্যবসায়িক ব্যাংক A/C নম্বর</label><input id="bizBankAccNo" placeholder="A/C Number"></div>
+                <div class="field" style="grid-column:1 / -1"><label>নিবন্ধিত অফিসের ঠিকানা</label><input id="bizOfficeAddress" placeholder="বাসা, রোড, এলাকা, শহর, পোস্ট কোড"></div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <button type="submit" style="margin:0">💾 ব্যবসার তথ্য সেভ করুন</button>
+                <button type="button" class="secondary sm" style="margin:0" onclick="submitBusinessVerification()">📤 এজেন্সি ভেরিফিকেশনের জন্য জমা দিন</button>
+              </div>
+            </form>
+
+            <form id="bizDocUploadForm" class="card-add-box" style="margin-bottom:14px" onsubmit="event.preventDefault();uploadBusinessDoc();">
+              <strong style="font-size:13.5px;display:block;margin-bottom:4px">📎 নতুন ডকুমেন্ট / ID কার্ড আপলোড করুন</strong>
+              <small class="muted" style="display:block;margin-bottom:10px">NID (সামনে ও পেছনে), পাসপোর্ট, ট্রেড লাইসেন্স, e-TIN, BIN/VAT, ব্যাংক সলভেন্সি, অফিস চুক্তিপত্র ও অন্যান্য কাগজ নিরাপদে সংরক্ষণ করুন। ছবি স্বয়ংক্রিয়ভাবে কমপ্রেস হয়ে সেভ হবে।</small>
+              <div class="grid">
+                <div class="field">
+                  <label>ডকুমেন্টের ধরন *</label>
+                  <select id="bizDocType" required>
+                    <option value="nid_front">🪪 NID কার্ড (সামনের দিক) — বাধ্যতামূলক</option>
+                    <option value="nid_back">🪪 NID কার্ড (পেছনের দিক) — বাধ্যতামূলক</option>
+                    <option value="trade_license">📜 ট্রেড লাইসেন্স — প্রয়োজনীয়</option>
+                    <option value="passport">🛂 পাসপোর্ট / ড্রাইভিং লাইসেন্স</option>
+                    <option value="etin">🧾 e-TIN সার্টিফিকেট</option>
+                    <option value="bin_vat">🏛️ BIN / VAT সার্টিফিকেট</option>
+                    <option value="bank_solvency">🏦 ব্যাংক সলভেন্সি / চেকপাতা</option>
+                    <option value="office_deed">🏠 অফিস চুক্তিপত্র / ইউটিলিটি বিল</option>
+                    <option value="agreement">✍️ এজেন্সি এগ্রিমেন্ট</option>
+                    <option value="other">📁 অন্যান্য কাগজপত্র</option>
+                  </select>
+                </div>
+                <div class="field"><label>ডকুমেন্টের শিরোনাম (ঐচ্ছিক)</label><input id="bizDocTitle" placeholder="যেমন: ২০২৬ ট্রেড লাইসেন্স কপি"></div>
+                <div class="field"><label>নম্বর / রেফারেন্স</label><input id="bizDocRef" placeholder="সনদ বা সিরিয়াল নম্বর"></div>
+                <div class="field"><label>মেয়াদ শেষের তারিখ (ঐচ্ছিক)</label><input id="bizDocExpiry" type="date"></div>
+                <div class="field" style="grid-column:1 / -1"><label>ছবি আপলোড করুন (JPG/PNG/WebP) *</label><input id="bizDocFile" type="file" accept="image/*" style="padding:6px" required></div>
+              </div>
+              <button type="submit" style="margin:0">⬆️ ডকুমেন্ট আপলোড ও সংরক্ষণ করুন</button>
+            </form>
+
+            <div>
+              <strong style="font-size:13.5px;display:block;margin-bottom:8px">🗂️ সংরক্ষিত ডকুমেন্ট ভল্ট (<span id="bizDocCountBadge">0</span>)</strong>
+              <div id="bizDocsGrid" class="biz-docs-grid"></div>
+            </div>
+          </div>
+
+          <!-- Notifications & Sound Panel -->
+          <div id="notifSettingsPanel" class="settings-panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+              <div>
+                <h3 style="margin:0">🔔 নোটিফিকেশন ও সাউন্ড সেটিংস</h3>
+                <small class="muted">বিজ্ঞপ্তি অন/অফ, সাউন্ড টোন, ভলিউম, ভাইব্রেশন ও ব্রাউজার পুশ অ্যালার্ট নিয়ন্ত্রণ করুন</small>
+              </div>
+              <button type="button" class="sm" style="margin:0" onclick="testNotifSound()">🔊 টেস্ট সাউন্ড</button>
+            </div>
+            <div class="set-toggle-list" style="margin-bottom:14px">
+              <label class="set-toggle-row">
+                <div><strong>🔔 সব নোটিফিকেশন চালু রাখুন</strong><small>বন্ধ করলে অ্যাপের ভেতরে নতুন পপ-আপ নোটিফিকেশন ও অ্যালার্ট সাউন্ড বন্ধ থাকবে</small></div>
+                <input type="checkbox" id="notifMasterToggle" checked onchange="updateNotifSetting('enabled', this.checked)">
+              </label>
+              <label class="set-toggle-row">
+                <div><strong>🔊 নোটিফিকেশন সাউন্ড</strong><small>নতুন পেমেন্ট, অ্যালার্ট বা বার্তা এলে মৃদু সাউন্ড বাজবে</small></div>
+                <input type="checkbox" id="notifSoundToggle" checked onchange="updateNotifSetting('sound', this.checked)">
+              </label>
+              <label class="set-toggle-row">
+                <div><strong>📳 ভাইব্রেশন (মোবাইল)</strong><small>সমর্থিত মোবাইলে গুরুত্বপূর্ণ অ্যালার্টে হালকা ভাইব্রেট করবে</small></div>
+                <input type="checkbox" id="notifVibrateToggle" checked onchange="updateNotifSetting('vibrate', this.checked)">
+              </label>
+            </div>
+            <div class="card-add-box" style="margin-bottom:14px">
+              <div class="grid">
+                <div class="field" style="margin:0">
+                  <label>সাউন্ড টোন (Notification Tone)</label>
+                  <select id="notifToneSelect" onchange="updateNotifSetting('tone', this.value);testNotifSound()">
+                    <option value="chime">🎵 চাইম (Chime — মিষ্টি)</option>
+                    <option value="bell">🔔 বেল (Bell — স্পষ্ট)</option>
+                    <option value="pop">💧 পপ (Pop — ছোট ও দ্রুত)</option>
+                    <option value="soft">🌙 সফট (Soft — হালকা)</option>
+                  </select>
+                </div>
+                <div class="field" style="margin:0">
+                  <label>ভলিউম: <strong id="notifVolumeLabel">70%</strong></label>
+                  <input type="range" id="notifVolumeRange" min="0" max="100" step="5" value="70" style="width:100%;padding:0;min-height:28px" oninput="updateNotifSetting('volume', parseInt(this.value, 10))">
+                </div>
+              </div>
+            </div>
+            <div class="card-add-box" style="margin-bottom:14px">
+              <strong style="font-size:13.5px;display:block;margin-bottom:8px">📂 কোন কোন বিষয়ে নোটিফিকেশন পাবেন</strong>
+              <div class="set-toggle-list">
+                <label class="set-toggle-row">
+                  <div><strong>💰 পেমেন্ট ও ওয়ালেট অ্যালার্ট</strong><small>নতুন পেমেন্ট, ক্যাশ-আউট ও ব্যালেন্স আপডেট</small></div>
+                  <input type="checkbox" id="notifCatPayment" checked onchange="updateNotifSetting('catPayment', this.checked)">
+                </label>
+                <label class="set-toggle-row">
+                  <div><strong>🧾 বিলিং ও মেয়াদ রিমাইন্ডার</strong><small>সাবস্ক্রিপশন ও কার্ড বিল ডেটের সতর্কবার্তা</small></div>
+                  <input type="checkbox" id="notifCatBilling" checked onchange="updateNotifSetting('catBilling', this.checked)">
+                </label>
+                <label class="set-toggle-row">
+                  <div><strong>💬 টিম চ্যাট ও DM বার্তা</strong><small>ইনবক্সে নতুন মেসেজ ও মেনশন</small></div>
+                  <input type="checkbox" id="notifCatChat" checked onchange="updateNotifSetting('catChat', this.checked)">
+                </label>
+                <label class="set-toggle-row">
+                  <div><strong>🛡️ অ্যাপ্রুভাল ও সিস্টেম আপডেট</strong><small>ভেরিফিকেশন, অ্যাপ্রুভাল ও নিরাপত্তা বার্তা</small></div>
+                  <input type="checkbox" id="notifCatSystem" checked onchange="updateNotifSetting('catSystem', this.checked)">
+                </label>
+              </div>
+            </div>
+            <div style="padding:12px 14px;border-radius:11px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <div>
+                <strong style="font-size:13px;display:block">🌐 ব্রাউজার পুশ নোটিফিকেশন</strong>
+                <small id="browserNotifPermText" class="muted">অবস্থা যাচাই করা হচ্ছে...</small>
+              </div>
+              <button type="button" class="secondary sm" style="margin:0" onclick="requestBrowserNotifPerm()">🔔 পারমিশন চালু করুন</button>
+            </div>
+          </div>
+
+          <!-- Support & Help Panel -->
+          <div id="supportPanel" class="settings-panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+              <div>
+                <h3 style="margin:0">🆘 সাপোর্ট ও সহায়তা কেন্দ্র</h3>
+                <small class="muted">যেকোনো সমস্যা, বিলিং প্রশ্ন, এজেন্সি ভেরিফিকেশন বা পরামর্শের জন্য সরাসরি যোগাযোগ করুন</small>
+              </div>
+              <span id="supOnlineBadge" class="badge-success">অনলাইন</span>
+            </div>
+            <div id="supportContactCards" class="sup-contact-grid" style="margin-bottom:14px"></div>
+            <form id="settingsSupportForm" class="card-add-box" style="margin-bottom:14px" onsubmit="event.preventDefault();submitSettingsSupportTicket();">
+              <strong style="font-size:13.5px;display:block;margin-bottom:8px">📩 সরাসরি সাপোর্ট টিকেট / মেসেজ পাঠান</strong>
+              <div class="grid">
+                <div class="field">
+                  <label>বিষয় *</label>
+                  <select id="supTopic" required>
+                    <option value="হিসাব ও ওয়ালেট সমস্যা">💰 হিসাব ও ওয়ালেট সমস্যা</option>
+                    <option value="ভুল ক্যাশ-আউট / লেনদেন বাতিল">↩️ ভুল ক্যাশ-আউট / লেনদেন বাতিল</option>
+                    <option value="বিলিং ও ইনভয়েস সহায়তা">🧾 বিলিং ও ইনভয়েস সহায়তা</option>
+                    <option value="এজেন্সি ও NID ভেরিফিকেশন">🪪 এজেন্সি ও NID ভেরিফিকেশন</option>
+                    <option value="লগইন বা পাসওয়ার্ড সমস্যা">🔑 লগইন বা পাসওয়ার্ড সমস্যা</option>
+                    <option value="ফিচার রিকোয়েস্ট / অন্যান্য">💡 ফিচার রিকোয়েস্ট / অন্যান্য</option>
+                  </select>
+                </div>
+                <div class="field"><label>যোগাযোগ নম্বর / ইমেইল</label><input id="supContact" placeholder="আপনার WhatsApp বা ইমেইল"></div>
+                <div class="field" style="grid-column:1 / -1"><label>বিস্তারিত বার্তা *</label><textarea id="supMessage" rows="3" required placeholder="আপনার সমস্যাটি সংক্ষেপে লিখুন..."></textarea></div>
+              </div>
+              <button type="submit" style="margin:0">📤 সাপোর্ট টিকেট পাঠান</button>
+            </form>
+            <div class="card-add-box" style="margin-bottom:14px">
+              <strong style="font-size:13.5px;display:block;margin-bottom:8px">❓ সাধারণ প্রশ্ন ও উত্তর (FAQ)</strong>
+              <details class="sup-faq-item">
+                <summary>ভুল করে ক্যাশ-আউট বা খরচ হয়ে গেলে কীভাবে ঠিক করবো?</summary>
+                <p>হিস্ট্রি / ক্যাশ-আউট হিস্ট্রি উইন্ডো খুলে ওই লেনদেনের পাশে থাকা <strong>↩️ বাতিল</strong> বাটনে ক্লিক করুন। সাথে সাথে লেনদেনটি মুছে টাকা আপনার ওয়ালেটে ফেরত চলে আসবে।</p>
+              </details>
+              <details class="sup-faq-item">
+                <summary>এজেন্সি নিতে ও ব্যবসা চালাতে কী কী কাগজপত্র লাগবে?</summary>
+                <p>প্রাথমিকভাবে মালিকের <strong>NID কার্ড (সামনে ও পেছনে)</strong> বাধ্যতামূলক। এছাড়া ট্রেড লাইসেন্স, e-TIN, BIN/VAT, ব্যাংক সলভেন্সি বা অফিস চুক্তিপত্র সেটিংসের <strong>🪪 বিজনেস ডকুমেন্ট ও NID</strong> অংশে আপলোড করে ভেরিফিকেশনের জন্য জমা দিতে পারবেন।</p>
+              </details>
+              <details class="sup-faq-item">
+                <summary>মাসিক, দৈনিক বা বাৎসরিক বিল ও ইনভয়েস কোথায় পাবো?</summary>
+                <p>সেটিংসের <strong>🧾 ইনভয়েস ও বিলিং</strong> ট্যাবে আপনার বর্তমান প্ল্যান, মেয়াদ এবং আগের সব পেমেন্টের তালিকা ও প্রিন্টযোগ্য ইনভয়েস পাবেন।</p>
+              </details>
+              <details class="sup-faq-item">
+                <summary>ডিলিট সিক্রেট পাসওয়ার্ড ভুলে গেলে কী করবো?</summary>
+                <p>সেটিংস → <strong>🔑 পাসওয়ার্ড</strong> অংশ থেকে নিজের ডিলিট সিক্রেট পাসওয়ার্ড আপডেট করতে পারেন, অথবা উপরের সাপোর্ট টিকেটের মাধ্যমে অ্যাডমিনের সহায়তা নিন।</p>
+              </details>
+              <details class="sup-faq-item">
+                <summary>ফন্ট, লেখার সাইজ বা বোল্ড টেক্সট বদলালে কোথায় কাজ করবে?</summary>
+                <p>সেটিংস → <strong>🔤 টেক্সট ও ডিসপ্লে</strong> থেকে যে কোনো পরিবর্তন সাথে সাথেই পুরো অ্যাপের ড্যাশবোর্ড, টেবিল ও ফর্মে প্রযোজ্য হয় এবং ব্রাউজারে সেভ থাকে।</p>
+              </details>
+            </div>
+            <div style="padding:12px 14px;border-radius:11px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <div>
+                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-135</span></strong>
+                <small class="muted">আপনার ডিভাইসে অ্যাপের সর্বশেষ সংস্করণ ও ক্যাশ যাচাই করুন</small>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="secondary sm" style="margin:0" onclick="if(typeof startAppTour==='function')startAppTour();else toast(L('ট্যুর লোড হয়নি','Tour not loaded'),'warn');">🧭 সফটওয়্যার ট্যুর</button>
+                <button type="button" class="secondary sm" style="margin:0" onclick="refreshAppCacheFromSettings()">🔄 আপডেট চেক / রিফ্রেশ</button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -4827,6 +5276,6 @@ document.addEventListener('click', function(e) {
 }, true);
 </script>
 <script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-113';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-113';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-131" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-131';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-135" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-135';document.body.appendChild(_s);}"></script>
 </body>
 </html>
