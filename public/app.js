@@ -568,6 +568,7 @@ function askConfirm(message, title) {
     }
     if (titleEl) titleEl.textContent = `⚠️ ${dispTitle}`;
     msgEl.textContent = dispMsg;
+    modal.style.zIndex = '100022';
     modal.style.display = 'flex';
     const done = res => {
       modal.style.display = 'none';
@@ -598,6 +599,7 @@ function askPrompt(message, defaultValue = '', title, opts = {}) {
     inp.type = opts.type || 'text';
     inp.placeholder = autoLocalizeText(opts.placeholder || '');
     inp.value = defaultValue === undefined || defaultValue === null ? '' : String(defaultValue);
+    modal.style.zIndex = '100024';
     modal.style.display = 'flex';
     const done = val => {
       modal.style.display = 'none';
@@ -673,6 +675,7 @@ function requireMasterPin(label) {
     if (eyeBtn) eyeBtn.textContent = '👁️';
     if (errBox) { errBox.style.display = 'none'; errBox.textContent = ''; }
     if (adminHelp) adminHelp.style.display = (!isFirstTimeSetup && guard.canConfigure) ? 'block' : 'none';
+    modal.style.zIndex = '100020';
     modal.style.display = 'flex';
     const done = ok => {
       modal.style.display = 'none';
@@ -717,6 +720,7 @@ function requireMasterPin(label) {
     };
     if (goRulesBtn) goRulesBtn.onclick = () => {
       done(false);
+      document.querySelectorAll('.modal-overlay').forEach(m => { if (m.id !== 'masterPinModal') m.style.display = 'none'; });
       if (isSuperAdmin()) {
         if (typeof goToSection === 'function') goToSection('adminPanel');
         if (typeof openSaPlatformTab === 'function') openSaPlatformTab('rules');

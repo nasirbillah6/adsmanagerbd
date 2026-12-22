@@ -445,7 +445,7 @@ body.dark .task-card.prio-low{background:#0b2618;border-color:#14532d;border-lef
 .float-fab{position:fixed;bottom:24px;right:24px;background:linear-gradient(135deg,#3157e8,#7046e8);color:white;width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:26px;box-shadow:0 10px 25px rgba(49,87,232,0.4);cursor:pointer;z-index:999;transition:transform .2s;border:0}
 .float-fab:hover{transform:scale(1.08)}
 
-#toastContainer{position:fixed;bottom:24px;left:24px;z-index:100005;display:flex;flex-direction:column;gap:8px;max-width:340px;pointer-events:none}
+#toastContainer{position:fixed;bottom:24px;left:24px;z-index:100030;display:flex;flex-direction:column;gap:8px;max-width:340px;pointer-events:none}
 .toast{background:#0f172a;color:#fff;padding:11px 16px;border-radius:11px;font-size:13px;font-weight:600;box-shadow:0 12px 28px rgba(0,0,0,0.22);border-left:4px solid #3157e8;animation:slideUp .22s ease;pointer-events:auto}
 .toast.success{border-left-color:#10b981}
 .toast.error{border-left-color:#ef4444}
