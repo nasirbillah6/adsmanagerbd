@@ -2262,7 +2262,7 @@ const DYNAMIC_I18N_SKIP_IDS = new Set([
   'radarBoxTitle','radarBoxSub','radarScorePane','radarFindingsList','radarToggleBtn','radarCopyBriefBtn',
   'custInvSummaryStrip','custInvPaymentRows','custInvSummaryRows','invActivePlanCard','invSummaryStrip','settingsInvoiceRows',
   'bizDocProgressText','bizDocChecklist','bizVerifyStatusBadge','bizDocCountBadge','bizDocsGrid',
-  'browserNotifPermText','supOnlineBadge','supportContactCards','dispFontSizeLabel','notifVolumeLabel','supAppVersion'
+  'browserNotifPermText','supOnlineBadge','supportContactCards','dispFontSizeLabel','notifVolumeLabel','supAppVersion','saSupOpenCount','saSupTicketRows'
 ]);
 
 const UI_BN_TO_EN = {
@@ -3496,7 +3496,7 @@ const UI_BN_TO_EN = {
   "সর্বকালীন (All Time)": "All Time",
   "সরাসরি আপনার Meta Ad Account থেকে আজকের বা নির্দিষ্ট সময়ের Spend, Impressions, Clicks, Results ও ROAS টেনে এনে": "Pull live Spend, Impressions, Clicks, Results & ROAS from Meta Ad Account and add to",
   "কাজের হিসাবে": "Campaigns",
-  "যুক্ত করুন।": "",
+  "যুক্ত করুন।": "directly.",
   "সময়কাল (Date Preset)": "Date Preset",
   "আজকে (Today)": "Today",
   "গতকাল (Yesterday)": "Yesterday",
@@ -4883,7 +4883,20 @@ const UI_BN_TO_EN = {
   "যেমন: ২০২৬ ট্রেড লাইসেন্স কপি": "e.g., 2026 Trade License Copy",
   "সনদ বা সিরিয়াল নম্বর": "Certificate or serial number",
   "আপনার WhatsApp বা ইমেইল": "Your WhatsApp or email",
-  "আপনার সমস্যাটি সংক্ষেপে লিখুন...": "Briefly describe your issue..."
+  "আপনার সমস্যাটি সংক্ষেপে লিখুন...": "Briefly describe your issue...",
+  "🛠️ সাপোর্ট নম্বর ও ইমেইল সেটআপ (Super Admin)": "🛠️ Support Contact Setup (Super Admin)",
+  "এখানে যা সেভ করবেন তা সব ইউজার/কাস্টমারের সাপোর্ট পেজে সরাসরি দেখাবে": "Anything saved here appears directly on every user's Support page",
+  "সাপোর্ট WhatsApp / হটলাইন নম্বর": "Support WhatsApp / Hotline Number",
+  "সাপোর্ট ইমেইল": "Support Email",
+  "সাপোর্ট সময় / হটলাইন নোট (ঐচ্ছিক)": "Support Hours / Hotline Note (Optional)",
+  "💾 সাপোর্ট তথ্য সেভ করুন": "💾 Save Support Info",
+  "📥 ইউজারদের পাঠানো সাপোর্ট টিকেট ও আবেদন (": "📥 Incoming User Tickets & Requests (",
+  "📂 পূর্ণ ইনবক্স খুলুন": "📂 Open Full Inbox",
+  "প্রেরক ও সময়": "Sender & Time",
+  "বিষয় ও বার্তা": "Topic & Message",
+  "যেমন: 019XXXXXXXX": "e.g., 019XXXXXXXX",
+  "যেমন: support@agency.com": "e.g., support@agency.com",
+  "যেমন: প্রতিদিন সকাল ১০টা – রাত ১০টা": "e.g., Daily 10 AM – 10 PM"
 };
 
 const BN_PHRASES_EN = [
@@ -29177,7 +29190,7 @@ window.renderInvoicesSettingsPanel = () => {
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         ${badge}
-        <button type="button" class="sm" style="margin:0" onclick="openSubscriptionModal()">💳 ${L('রিনিউ / আপগ্রেড', 'Renew / Upgrade')}</button>
+        ${(isLife && isRealSuperAdmin()) ? `<button type="button" class="secondary sm" style="margin:0" onclick="goToSection('adminPanel');switchAdminSubTab('subs')">⚙️ ${L('প্ল্যান সেটিংস', 'Plan Settings')}</button>` : `<button type="button" class="sm" style="margin:0" onclick="openSubscriptionModal()">💳 ${L('রিনিউ / আপগ্রেড', 'Renew / Upgrade')}</button>`}
       </div>`;
   }
   const allReqs = (Array.isArray(readSubscriptionRequests()) ? readSubscriptionRequests() : []).filter(r => r && typeof r === 'object');
@@ -29409,8 +29422,11 @@ window.submitBusinessVerification = () => {
     target: 'Super Admin',
     name: activeAccount?.name || db.agency.bizProfile.ownerName || 'Agency Owner',
     contact: activeAccount?.phone || activeAccount?.email || activeAccount?.username || '',
-    topic: 'এজেন্সি ভেরিফিকেশন আবেদন',
-    message: `প্রতিষ্ঠান: ${db.agency.bizProfile.legalName || '—'} · NID: ${nidNo} · ট্রেড লাইসেন্স: ${db.agency.bizProfile.tradeLicenseNo || 'নেই'} · আপলোডকৃত ডকুমেন্ট: ${docs.length}টি`,
+    topic: L('এজেন্সি ভেরিফিকেশন আবেদন', 'Agency Verification Request'),
+    message: L(
+      `প্রতিষ্ঠান: ${db.agency.bizProfile.legalName || '—'} · NID: ${nidNo} · ট্রেড লাইসেন্স: ${db.agency.bizProfile.tradeLicenseNo || 'নেই'} · আপলোডকৃত ডকুমেন্ট: ${docs.length}টি`,
+      `Business: ${db.agency.bizProfile.legalName || '—'} · NID: ${nidNo} · Trade License: ${db.agency.bizProfile.tradeLicenseNo || 'None'} · Uploaded docs: ${docs.length}`
+    ),
     status: 'open'
   });
   if (arr.length > 100) arr.pop();
@@ -29421,40 +29437,100 @@ window.submitBusinessVerification = () => {
   toast(L('✅ আপনার এজেন্সি ডকুমেন্ট যাচাইয়ের জন্য জমা হয়েছে!', '✅ Agency documents submitted for verification!'));
 };
 
-// 5. Support & Help Center Panel
+// 5. Support & Help Center Panel (Role-Aware: Super Admin Setup/Inbox vs User Ticket Form)
+window.saveSuperAdminSupportInfo = () => {
+  if (!isSuperAdmin()) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  const phone = $('saSupPhone')?.value.trim() || '';
+  const email = $('saSupEmail')?.value.trim() || '';
+  const hours = $('saSupHours')?.value.trim() || '';
+  const meta = readSuperAdminMeta() || {};
+  meta.supportPhone = phone;
+  meta.supportEmail = email;
+  meta.supportHours = hours;
+  if (phone) meta.phone = phone;
+  if (email) meta.email = email;
+  writeSuperAdminMeta(meta);
+  if (!db.agency || typeof db.agency !== 'object') db.agency = {};
+  if (phone) db.agency.phone = phone;
+  if (email) db.agency.email = email;
+  try {
+    const mRaw = JSON.parse(localStorage.getItem(MASTER_DB_KEY) || '{}');
+    if (mRaw && typeof mRaw === 'object') {
+      mRaw.agency = { ...(mRaw.agency || {}), ...(phone ? { phone } : {}), ...(email ? { email } : {}), supportHours: hours };
+      localStorage.setItem(MASTER_DB_KEY, JSON.stringify(mRaw));
+    }
+  } catch (_) {}
+  logActivity('সাপোর্ট যোগাযোগের তথ্য আপডেট করা হয়েছে');
+  save();
+  renderSupportPanel();
+  toast(L('✅ সাপোর্ট নম্বর ও ইমেইল সেভ হয়েছে — এখন সবাই এটি দেখতে পাবে!', '✅ Support contact info saved for all users!'));
+};
 window.renderSupportPanel = () => {
   const cards = $('supportContactCards');
   const onlineEl = $('supOnlineBadge');
+  const isSA = isSuperAdmin();
   if (onlineEl) {
     onlineEl.className = navigator.onLine ? 'badge-success' : 'badge-warn';
     onlineEl.textContent = navigator.onLine ? L('অনলাইন', 'Online') : L('অফলাইন', 'Offline');
   }
-  if ($('supContact') && !$('supContact').value && activeAccount) {
-    $('supContact').value = activeAccount.phone || activeAccount.email || activeAccount.username || '';
-  }
-  if (!cards) return;
+  if ($('saSupportConfigBox')) $('saSupportConfigBox').style.display = isSA ? 'block' : 'none';
+  if ($('saSupportInboxCard')) $('saSupportInboxCard').style.display = isSA ? 'block' : 'none';
+  if ($('settingsSupportForm')) $('settingsSupportForm').style.display = isSA ? 'none' : 'block';
+
   let masterAg = {};
   try { masterAg = JSON.parse(localStorage.getItem(MASTER_DB_KEY) || '{}').agency || {}; } catch (_) {}
   const saMeta = readSuperAdminMeta() || {};
-  const phoneRaw = masterAg.phone || saMeta.phone || db.agency?.phone || '';
-  const emailRaw = masterAg.email || saMeta.email || db.agency?.email || '';
+  const saProf = (() => { try { return typeof readProfile === 'function' ? (readProfile() || {}) : {}; } catch (_) { return {}; } })();
+  const phoneRaw = saMeta.supportPhone || masterAg.phone || saMeta.phone || (isSA ? (db.agency?.phone || saProf.phone || activeAccount?.phone || '') : '');
+  const emailRaw = saMeta.supportEmail || masterAg.email || saMeta.email || (isSA ? (db.agency?.email || saProf.email || activeAccount?.email || '') : '');
+  const hoursRaw = saMeta.supportHours || masterAg.supportHours || '';
+
+  if (isSA) {
+    if ($('saSupPhone') && !$('saSupPhone').value) $('saSupPhone').value = phoneRaw;
+    if ($('saSupEmail') && !$('saSupEmail').value) $('saSupEmail').value = emailRaw;
+    if ($('saSupHours') && !$('saSupHours').value) $('saSupHours').value = hoursRaw;
+    const reqs = (Array.isArray(readHelpRequests()) ? readHelpRequests() : []).filter(h => h && typeof h === 'object');
+    const openCnt = reqs.filter(h => h.status === 'open').length;
+    if ($('saSupOpenCount')) $('saSupOpenCount').textContent = String(openCnt);
+    if ($('saSupTicketRows')) {
+      $('saSupTicketRows').innerHTML = reqs.slice(0, 12).map(h => {
+        const isRes = h.status === 'resolved';
+        return `<tr>
+          <td><strong>${esc(h.name || '—')}</strong><br><small class="muted">${esc(h.contact || '—')}</small><br><small class="muted">${esc(fmtTs(h.ts, h.time || ''))}</small></td>
+          <td><span class="badge-admin" style="font-size:10.5px">${esc(h.topic || 'Support')}</span><br><small>${esc(h.message || '')}</small></td>
+          <td><span class="${isRes ? 'badge-success' : 'badge-warn'}">${isRes ? L('সমাধান', 'Resolved') : L('খোলা', 'Open')}</span></td>
+          <td style="white-space:nowrap">
+            <button type="button" class="secondary sm" style="margin:0" onclick="resolveHelpReq('${esc(h.id)}');renderSupportPanel()">${isRes ? '↺' : '✓'}</button>
+            <button type="button" class="danger sm" style="margin:0" onclick="deleteHelpReq('${esc(h.id)}').then(()=>renderSupportPanel())">🗑️</button>
+          </td>
+        </tr>`;
+      }).join('') || `<tr><td colspan="4" class="muted" style="text-align:center;padding:16px">${L('এখনো কোনো ইউজার সাপোর্ট টিকেট পাঠায়নি।', 'No user support tickets yet.')}</td></tr>`;
+    }
+  } else if ($('supContact') && !$('supContact').value && activeAccount) {
+    $('supContact').value = activeAccount.phone || activeAccount.email || activeAccount.username || '';
+  }
+
+  if (!cards) return;
   const waNum = phoneRaw ? normalizeBdPhone(phoneRaw) : '';
   const waUrl = waNum ? `https://wa.me/${waNum}?text=${encodeURIComponent(L('আসসালামু আলাইকুম, Ads হিসাব ম্যানেজার Pro সংক্রান্ত সাপোর্ট প্রয়োজন।', 'Hello, I need support regarding Ads Hisab Manager Pro.'))}` : '';
+  const fallbackClick = isSA ? "$('saSupPhone')?.focus()" : "$('supMessage')?.focus()";
+  const emailFallbackClick = isSA ? "$('saSupEmail')?.focus()" : "$('supMessage')?.focus()";
+  const openCountNow = (Array.isArray(readHelpRequests()) ? readHelpRequests() : []).filter(h => h && h.status === 'open').length;
   cards.innerHTML = `
     <div class="sup-contact-card">
       <strong>${L('💬 WhatsApp সাপোর্ট', '💬 WhatsApp Support')}</strong>
-      <small>${phoneRaw ? esc(phoneRaw) : L('সাপোর্ট নম্বর সেট করা নেই (টিকেট পাঠান)', 'No WhatsApp number set (use ticket form)')}</small>
-      ${waUrl ? `<button type="button" class="sm" style="margin:auto 0 0;background:#16a34a" onclick="openExternalUrl('${esc(waUrl)}')">${L('💬 চ্যাট শুরু করুন', '💬 Start Chat')}</button>` : `<button type="button" class="secondary sm" style="margin:auto 0 0" onclick="$('supMessage')?.focus()">${L('📩 টিকেট লিখুন', '📩 Write Ticket')}</button>`}
+      <small>${phoneRaw ? `${esc(phoneRaw)}${hoursRaw ? ` · ${esc(hoursRaw)}` : ''}` : L('সাপোর্ট নম্বর সেট করা নেই', 'No WhatsApp number set yet')}</small>
+      ${waUrl ? `<button type="button" class="sm" style="margin:auto 0 0;background:#16a34a" onclick="openExternalUrl('${esc(waUrl)}')">${L('💬 চ্যাট শুরু করুন', '💬 Start Chat')}</button>` : `<button type="button" class="secondary sm" style="margin:auto 0 0" onclick="${fallbackClick}">${isSA ? L('⚙️ নম্বর সেট করুন', '⚙️ Set Number') : L('📩 টিকেট লিখুন', '📩 Write Ticket')}</button>`}
     </div>
     <div class="sup-contact-card">
       <strong>${L('📧 ইমেইল সাপোর্ট', '📧 Email Support')}</strong>
-      <small>${emailRaw ? esc(emailRaw) : L('ইমেইল সেট করা নেই (টিকেট পাঠান)', 'No email set (use ticket form)')}</small>
-      ${emailRaw ? `<a class="secondary sm" style="margin:auto 0 0;text-align:center;text-decoration:none;display:inline-block" href="mailto:${esc(emailRaw)}">${L('✉️ ইমেইল পাঠান', '✉️ Send Email')}</a>` : `<button type="button" class="secondary sm" style="margin:auto 0 0" onclick="$('supMessage')?.focus()">${L('📩 টিকেট লিখুন', '📩 Write Ticket')}</button>`}
+      <small>${emailRaw ? esc(emailRaw) : L('ইমেইল সেট করা নেই', 'No email set yet')}</small>
+      ${emailRaw ? `<a class="secondary sm" style="margin:auto 0 0;text-align:center;text-decoration:none;display:inline-block" href="mailto:${esc(emailRaw)}">${L('✉️ ইমেইল পাঠান', '✉️ Send Email')}</a>` : `<button type="button" class="secondary sm" style="margin:auto 0 0" onclick="${emailFallbackClick}">${isSA ? L('⚙️ ইমেইল সেট করুন', '⚙️ Set Email') : L('📩 টিকেট লিখুন', '📩 Write Ticket')}</button>`}
     </div>
     <div class="sup-contact-card">
       <strong>${L('🛡️ ইন-অ্যাপ হেল্প ইনবক্স', '🛡️ In-App Help Inbox')}</strong>
-      <small>${L('যেকোনো সমস্যা সরাসরি অ্যাডমিন ইনবক্সে পাঠান', 'Send any issue directly to Admin Inbox')}</small>
-      <button type="button" class="secondary sm" style="margin:auto 0 0" onclick="$('supMessage')?.focus()">${L('✍️ বার্তা লিখুন', '✍️ Write Message')}</button>
+      <small>${isSA ? L(`মোট ${openCountNow}টি খোলা টিকেট অপেক্ষমান`, `${openCountNow} open ticket(s) waiting`) : L('যেকোনো সমস্যা সরাসরি অ্যাডমিন ইনবক্সে পাঠান', 'Send any issue directly to Admin Inbox')}</small>
+      ${isSA ? `<button type="button" class="secondary sm" style="margin:auto 0 0" onclick="goToSection('adminPanel');switchAdminSubTab('help')">${L('📥 ইনবক্স দেখুন', '📥 Open Inbox')}</button>` : `<button type="button" class="secondary sm" style="margin:auto 0 0" onclick="$('supMessage')?.focus()">${L('✍️ বার্তা লিখুন', '✍️ Write Message')}</button>`}
     </div>`;
 };
 window.submitSettingsSupportTicket = () => {

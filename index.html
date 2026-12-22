@@ -4194,6 +4194,40 @@
               <span id="supOnlineBadge" class="badge-success">অনলাইন</span>
             </div>
             <div id="supportContactCards" class="sup-contact-grid" style="margin-bottom:14px"></div>
+            <form id="saSupportConfigBox" class="card-add-box superadmin-only" style="margin-bottom:14px;display:none" onsubmit="event.preventDefault();saveSuperAdminSupportInfo();">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                <div>
+                  <strong style="font-size:13.5px;display:block">🛠️ সাপোর্ট নম্বর ও ইমেইল সেটআপ (Super Admin)</strong>
+                  <small class="muted">এখানে যা সেভ করবেন তা সব ইউজার/কাস্টমারের সাপোর্ট পেজে সরাসরি দেখাবে</small>
+                </div>
+                <span class="badge-admin">Super Admin</span>
+              </div>
+              <div class="grid">
+                <div class="field"><label>সাপোর্ট WhatsApp / হটলাইন নম্বর</label><input id="saSupPhone" type="tel" placeholder="যেমন: 019XXXXXXXX"></div>
+                <div class="field"><label>সাপোর্ট ইমেইল</label><input id="saSupEmail" type="email" placeholder="যেমন: support@agency.com"></div>
+                <div class="field" style="grid-column:1 / -1"><label>সাপোর্ট সময় / হটলাইন নোট (ঐচ্ছিক)</label><input id="saSupHours" placeholder="যেমন: প্রতিদিন সকাল ১০টা – রাত ১০টা"></div>
+              </div>
+              <button type="submit" style="margin:0">💾 সাপোর্ট তথ্য সেভ করুন</button>
+            </form>
+            <div id="saSupportInboxCard" class="card-add-box superadmin-only" style="margin-bottom:14px;display:none">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                <strong style="font-size:13.5px">📥 ইউজারদের পাঠানো সাপোর্ট টিকেট ও আবেদন (<span id="saSupOpenCount">0</span>)</strong>
+                <button type="button" class="secondary sm" style="margin:0" onclick="goToSection('adminPanel');switchAdminSubTab('help')">📂 পূর্ণ ইনবক্স খুলুন</button>
+              </div>
+              <div class="tablewrap" style="margin:0;max-height:260px">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>প্রেরক ও সময়</th>
+                      <th>বিষয় ও বার্তা</th>
+                      <th>অবস্থা</th>
+                      <th>অ্যাকশন</th>
+                    </tr>
+                  </thead>
+                  <tbody id="saSupTicketRows"></tbody>
+                </table>
+              </div>
+            </div>
             <form id="settingsSupportForm" class="card-add-box" style="margin-bottom:14px" onsubmit="event.preventDefault();submitSettingsSupportTicket();">
               <strong style="font-size:13.5px;display:block;margin-bottom:8px">📩 সরাসরি সাপোর্ট টিকেট / মেসেজ পাঠান</strong>
               <div class="grid">
@@ -4238,7 +4272,7 @@
             </div>
             <div style="padding:12px 14px;border-radius:11px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
               <div>
-                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-135</span></strong>
+                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-137</span></strong>
                 <small class="muted">আপনার ডিভাইসে অ্যাপের সর্বশেষ সংস্করণ ও ক্যাশ যাচাই করুন</small>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -5276,6 +5310,6 @@ document.addEventListener('click', function(e) {
 }, true);
 </script>
 <script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-113';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-113';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-135" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-135';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-137" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-137';document.body.appendChild(_s);}"></script>
 </body>
 </html>
