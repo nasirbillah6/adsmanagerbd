@@ -301,10 +301,10 @@ window.autoFillPlanExpiry = (planElId, expiryElId) => {
 function platformMeta(p) {
   const key = AD_PLATFORMS.includes(p) ? p : 'Meta';
   return {
-    Meta: { label: 'Meta Ads', short: '📘 Meta', cls: 'plat-meta' },
-    Google: { label: 'Google Ads', short: '🔍 Google', cls: 'plat-google' },
-    YouTube: { label: 'YouTube Ads', short: '▶️ YouTube', cls: 'plat-youtube' },
-    TikTok: { label: 'TikTok Ads', short: '🎵 TikTok', cls: 'plat-tiktok' }
+    Meta: { icon: '📘', label: 'Meta Ads', short: '📘 Meta', cls: 'plat-meta' },
+    Google: { icon: '🔍', label: 'Google Ads', short: '🔍 Google', cls: 'plat-google' },
+    YouTube: { icon: '▶️', label: 'YouTube Ads', short: '▶️ YouTube', cls: 'plat-youtube' },
+    TikTok: { icon: '🎵', label: 'TikTok Ads', short: '🎵 TikTok', cls: 'plat-tiktok' }
   }[key];
 }
 const platformBadge = p => { const m = platformMeta(p); return `<span class="plat-badge ${m.cls}">${m.short}</span>`; };
@@ -1398,7 +1398,7 @@ function logActivity(text) {
 // Calculations
 const cname = id => db.customers.find(x => x.id === id)?.name || L('কাস্টমার নেই', 'Unknown Customer');
 const pname = id => db.pages.find(x => x.id === id)?.name || '';
-const aaname = id => { const a = (db.adAccounts || []).find(x => x.id === id); return a ? `${a.name}${a.adId ? ` (${a.adId})` : ''}` : ''; };
+const aaname = id => { const a = (db.adAccounts || []).find(x => x.id === id); return a ? `${a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account')}${a.adId ? ` (${a.adId})` : ''}` : ''; };
 const pageCustomer = id => db.pages.find(x => x.id === id)?.customerId || '';
 const baseBill = w => num(w.actualDollar) * num(w.rate);
 const workServiceCharge = w => { const f = num(w.serviceFee); return !f ? 0 : (w.serviceFeeType === 'pct' ? baseBill(w) * (f / 100) : f); };
@@ -5775,9 +5775,9 @@ document.querySelectorAll('[data-settings-panel]').forEach(b => b.addEventListen
 }));
 
 // Selects
-function fillSelect(id, items, placeholder, display = x => x.name) {
+function fillSelect(id, items, placeholder, display = x => x.name || x.title || '—') {
   const el = $(id); if (!el) return; const old = el.value;
-  el.innerHTML = (placeholder ? `<option value="">${placeholder}</option>` : '') + items.map(x => `<option value="${x.id}">${esc(display(x))}</option>`).join('');
+  el.innerHTML = (placeholder ? `<option value="">${placeholder}</option>` : '') + items.map(x => `<option value="${x.id}">${esc(display(x) || '—')}</option>`).join('');
   if (items.some(x => x.id === old)) el.value = old;
 }
 function refreshWalletSelects() {
@@ -5814,9 +5814,9 @@ function fillStaffSelect(id) {
 function refresh() {
   ['wCard','ewCard','aaCard','eaaCard','qaaCard','trFromCard','trToCard','rfCard','prfCard','csvImpCard','cardRentCard'].forEach(id => fillSelect(id, db.cards, L('কার্ড নির্বাচন', 'Select Card')));
   const activeAdAccounts = (db.adAccounts || []).filter(a => (a.status || 'Active') === 'Active');
-  ['wAdAccount', 'ewAdAccount', 'csvImpAdAccount'].forEach(id => fillSelect(id, activeAdAccounts, L('অ্যাড অ্যাকাউন্ট নির্বাচন (ঐচ্ছিক)', 'Select Ad Account (Optional)'), a => `[${a.platform || 'Meta'}] ${a.name}${a.adId ? ` (${a.adId})` : ''}`));
-  fillSelect('prfAdAccount', db.adAccounts, L('অ্যাড অ্যাকাউন্ট (ঐচ্ছিক)', 'Ad Account (Optional)'), a => `[${a.platform || 'Meta'}] ${a.name}${a.adId ? ` (${a.adId})` : ''}`);
-  fillSelect('workAdAccountFilter', db.adAccounts, L('সব অ্যাড অ্যাকাউন্ট', 'All Ad Accounts'), a => `[${a.platform || 'Meta'}] ${a.name}${a.adId ? ` (${a.adId})` : ''}${(a.status || 'Active') !== 'Active' ? ` [${translateStatus(a.status)}]` : ''}`);
+  ['wAdAccount', 'ewAdAccount', 'csvImpAdAccount'].forEach(id => fillSelect(id, activeAdAccounts, L('অ্যাড অ্যাকাউন্ট নির্বাচন (ঐচ্ছিক)', 'Select Ad Account (Optional)'), a => `[${a.platform || 'Meta'}] ${a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account')}${a.adId ? ` (${a.adId})` : ''}`));
+  fillSelect('prfAdAccount', db.adAccounts, L('অ্যাড অ্যাকাউন্ট (ঐচ্ছিক)', 'Ad Account (Optional)'), a => `[${a.platform || 'Meta'}] ${a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account')}${a.adId ? ` (${a.adId})` : ''}`);
+  fillSelect('workAdAccountFilter', db.adAccounts, L('সব অ্যাড অ্যাকাউন্ট', 'All Ad Accounts'), a => `[${a.platform || 'Meta'}] ${a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account')}${a.adId ? ` (${a.adId})` : ''}${(a.status || 'Active') !== 'Active' ? ` [${translateStatus(a.status)}]` : ''}`);
   if (typeof fillPageAdAccountPickers === 'function') fillPageAdAccountPickers();
   fillSelect('trdCard', db.cards, L('কার্ড নেই (বাইরের উৎস)', 'No Card (External Source)'));
   fillSelect('depositCard', db.cards, db.cards.length ? '' : L('প্রথমে কার্ড যোগ করুন', 'Add a Card First'));
@@ -5851,10 +5851,10 @@ function refresh() {
 function updatePages() {
   const wc = $('wCustomer'), wp = $('wPage'); if (!wc || !wp) return;
   const cid = wc.value, filtered = db.pages.filter(p => !cid || p.customerId === cid);
-  fillSelect('wPage', filtered, filtered.length ? L('পেজ / চ্যানেল নির্বাচন (ঐচ্ছিক)', 'Select Page / Channel (Optional)') : L('কোনো অ্যাসেট নেই (ঐচ্ছিক)', 'No Assets (Optional)'), p => `[${p.platform || 'Meta'}] ${p.name} — ${cname(p.customerId)}`);
+  fillSelect('wPage', filtered, filtered.length ? L('পেজ / চ্যানেল নির্বাচন (ঐচ্ছিক)', 'Select Page / Channel (Optional)') : L('কোনো অ্যাসেট নেই (ঐচ্ছিক)', 'No Assets (Optional)'), p => `[${p.platform || 'Meta'}] ${p.name || L('পেজ', 'Asset')} — ${cname(p.customerId)}`);
   if (cid && filtered.length === 1 && !wp.value) wp.value = filtered[0].id;
 }
-function updateEditWorkPages() { const wc = $('ewCustomer'); if (!wc) return; fillSelect('ewPage', db.pages.filter(p => !wc.value || p.customerId === wc.value), L('পেজ / চ্যানেল নির্বাচন (ঐচ্ছিক)', 'Select Page / Channel (Optional)'), p => `[${p.platform || 'Meta'}] ${p.name} — ${cname(p.customerId)}`); }
+function updateEditWorkPages() { const wc = $('ewCustomer'); if (!wc) return; fillSelect('ewPage', db.pages.filter(p => !wc.value || p.customerId === wc.value), L('পেজ / চ্যানেল নির্বাচন (ঐচ্ছিক)', 'Select Page / Channel (Optional)'), p => `[${p.platform || 'Meta'}] ${p.name || L('পেজ', 'Asset')} — ${cname(p.customerId)}`); }
 function syncVatBtnState() {
   const btn = $('wVat15Btn'), fEl = $('wFeePct'); if (!btn || !fEl) return;
   const is15 = Math.abs(num(fEl.value) - 15) < 0.01;
@@ -6487,7 +6487,7 @@ window.approvePortalPayment = async key => {
   if (dup && !(await askConfirm(L(`⚠️ সতর্কতা: TrxID "${p.trxId}" ইতিমধ্যে ${dup.customerName} (${money(dup.amount)} · ${dup.date})-এ এন্ট্রি আছে! তবুও অনুমোদন করবেন?`, `⚠️ Warning: TrxID "${p.trxId}" already exists under ${dup.customerName} (${money(dup.amount)} · ${dup.date}). Approve anyway?`)))) return;
   let cid = p.customerId;
   if (!cid || !db.customers.some(c => c.id === cid)) {
-    const match = db.customers.find(c => c.name.toLowerCase() === String(p.customerName || '').trim().toLowerCase());
+    const match = db.customers.find(c => String(c.name || '').trim().toLowerCase() === String(p.customerName || '').trim().toLowerCase());
     cid = match?.id || '';
   }
   if (!cid) return toast(L('কাস্টমার পাওয়া যায়নি—পেমেন্ট সেকশন থেকে ম্যানুয়ালি যোগ করুন', 'Customer not found — add manually in Payments'), 'error');
@@ -8821,7 +8821,7 @@ function renderQuotations() {
   if ($('quoteRows')) $('quoteRows').innerHTML = list.map(x => {
     const linked = Boolean(x.customerId && db.customers.some(c => c.id === x.customerId));
     const toCustBtn = linked ? '' : `<button type="button" class="secondary sm" onclick="convertQuoteToCustomer('${x.id}')" title="${L('আগে কাস্টমার ও CRM-এ যোগ করুন', 'Add to Customers & CRM first')}">👤 ${L('+ কাস্টমার', '+ Client')}</button>`;
-    return `<tr><td>${esc(x.date)}</td><td><strong>${esc(x.custName)}</strong>${linked ? ` <span class="badge-success" style="font-size:10px;padding:1px 5px">✓ CRM</span>` : ''}<br><small class="muted">${esc(x.phone || '—')}</small></td><td>${platformBadge(x.platform)} <strong>${esc(x.title)}</strong> (${x.days} ${L('দিন', 'days')})</td><td>${usd(x.dollar)} × ${money(x.rate)}</td><td><strong>${money(quoteTotal(x))}</strong></td><td><span class="${x.status === 'accepted' ? 'badge-success' : 'badge-admin'}">${x.status === 'accepted' ? L('গৃহীত', 'Accepted') : L('পাঠানো হয়েছে', 'Sent')}</span></td><td><button type="button" class="secondary sm" onclick="openQuoteModal('${x.id}')">👁️ ${L('প্রিভিউ', 'Preview')}</button><button type="button" class="secondary sm" onclick="sendQuoteWhatsApp('${x.id}')">📲</button>${toCustBtn}<button type="button" class="sm" style="background:#059669" onclick="convertQuoteToWork('${x.id}')">⚡ ${L('কাজ বানান', 'To Work')}</button><button type="button" class="danger sm perm-del" onclick="deleteQuote('${x.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
+    return `<tr><td>${esc(x.date || '—')}</td><td><strong>${esc(x.custName || '—')}</strong>${linked ? ` <span class="badge-success" style="font-size:10px;padding:1px 5px">✓ CRM</span>` : ''}<br><small class="muted">${esc(x.phone || '—')}</small></td><td>${platformBadge(x.platform)} <strong>${esc(x.title || '—')}</strong> (${num(x.days)} ${L('দিন', 'days')})</td><td>${usd(x.dollar)} × ${money(x.rate)}</td><td><strong>${money(quoteTotal(x))}</strong></td><td><span class="${x.status === 'accepted' ? 'badge-success' : 'badge-admin'}">${x.status === 'accepted' ? L('গৃহীত', 'Accepted') : L('পাঠানো হয়েছে', 'Sent')}</span></td><td><button type="button" class="secondary sm" onclick="openQuoteModal('${x.id}')">👁️ ${L('প্রিভিউ', 'Preview')}</button><button type="button" class="secondary sm" onclick="sendQuoteWhatsApp('${x.id}')">📲</button>${toCustBtn}<button type="button" class="sm" style="background:#059669" onclick="convertQuoteToWork('${x.id}')">⚡ ${L('কাজ বানান', 'To Work')}</button><button type="button" class="danger sm perm-del" onclick="deleteQuote('${x.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
   }).join('') || `<tr><td colspan="7">${L('কোনো কোটেশন নেই', 'No quotations yet')}</td></tr>`;
 }
 if ($('quoteSearch')) $('quoteSearch').oninput = renderQuotations;
@@ -10794,7 +10794,7 @@ function renderCards() {
       }, 0);
       const pct = Math.max(0, Math.min(100, num(c.ownerSharePct)));
       const shareAmt = Math.max(0, cardNetProf) * (pct / 100);
-      const cnLow = c.name.toLowerCase(), owLow = (c.ownerName || '').toLowerCase();
+      const cnLow = String(c.name || '').toLowerCase(), owLow = (c.ownerName || '').toLowerCase();
       const paidAmt = db.expenses.filter(e => e.approvalStatus !== 'pending' && e.category === 'Partner Share' && ((e.title || '').toLowerCase().includes(cnLow) || (owLow && (e.title || '').toLowerCase().includes(owLow)) || (e.note || '').toLowerCase().includes(cnLow))).reduce((s, e) => s + num(e.amount), 0);
       const payable = Math.max(0, shareAmt - paidAmt);
       return `<tr><td><strong>${esc(c.name)}</strong><br><small class="muted">🤝 ${esc(c.ownerName || L('পার্টনার', 'Partner'))}</small></td><td>${usd(cardSpend)}</td><td class="${cardNetProf >= 0 ? 'good' : 'bad'}"><strong>${money(cardNetProf)}</strong></td><td>${pct}%</td><td style="color:var(--brand);font-weight:700">${money(shareAmt)}</td><td class="good">${money(paidAmt)}</td><td class="${payable > 0 ? 'bad' : 'muted'}"><strong>${money(payable)}</strong></td><td>${payable > 0 ? `<button type="button" class="sm" style="background:#059669" onclick="payPartnerShare('${c.id}',${payable.toFixed(2)})">💸 ${L('পে করুন', 'Pay')}</button>` : `<span class="badge-success">✓ ${L('পেইড', 'Settled')}</span>`}</td></tr>`;
@@ -11418,7 +11418,7 @@ if ($('workForm')) $('workForm').onsubmit = async e => {
   const testW = { actualDollar: actualDol, rate, serviceFee: sFee, serviceFeeType: sType, discount, taxPct, actualRate: actRate, feePct, other };
   if (isStaff() && rules.minBillRate > 0 && rate < rules.minBillRate) return toast(L(`শর্ত ভঙ্গ: মিনিমাম রেট ${money(rules.minBillRate)} হতে হবে!`, `Rule Violation: Minimum rate must be ${money(rules.minBillRate)}!`), 'error');
   if (isStaff() && rules.blockLoss && actRate > 0 && profit(testW) < 0) return toast(L('শর্ত ভঙ্গ: লসে কাজ সেভ করা যাবে না!', 'Rule Violation: Cannot save at a loss!'), 'error');
-  const dupWork = db.works.find(w => w.date === date && w.customerId === custId && w.name.trim().toLowerCase() === campName.toLowerCase());
+  const dupWork = db.works.find(w => w.date === date && w.customerId === custId && String(w.name || '').trim().toLowerCase() === campName.toLowerCase());
   if (dupWork && !(await askConfirm(L(`সতর্কতা: আজকের তারিখে (${date}) এই ক্লায়েন্টের "${campName}" নামে একটি ক্যাম্পেইন ইতিমধ্যেই আছে! ডুপ্লিকেট হিসেবে সেভ করবেন?`, `Warning: A campaign named "${campName}" for this client on ${date} already exists! Save duplicate?`)))) return;
   if (budDol > 0 && actualDol > budDol * 1.15 && !(await askConfirm(L(`ওভারস্পেন্ড সতর্কতা: ব্যবহৃত ডলার (${usd(actualDol)}) নির্ধারিত বাজেটের (${usd(budDol)}) ১৫% বেশি! নিশ্চিতভাবে সেভ করবেন?`, `Overspend Warning: Spent (${usd(actualDol)}) exceeds budget (${usd(budDol)}) by >15%! Save anyway?`)))) return;
   if (!isStaff() && actualDol > 0 && actRate > 0 && profit(testW) < 0 && !(await askConfirm(L(`লস গার্ড সতর্কতা: এই ক্যাম্পেইনে নিট লস ${money(profit(testW))} হচ্ছে! তবুও সেভ করবেন?`, `Loss Guard Alert: This campaign results in ${money(profit(testW))} net loss! Save anyway?`)))) return;
@@ -11633,7 +11633,7 @@ if ($('csvImpFile')) $('csvImpFile').onchange = e => {
       const rawDate = iDate >= 0 ? String(r[iDate] || '').slice(0, 10) : '';
       const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : defDate;
       const lowN = name.toLowerCase();
-      const matchedC = db.customers.find(c => lowN.includes(c.name.toLowerCase()))?.id || defCust;
+      const matchedC = db.customers.find(c => c.name && lowN.includes(String(c.name).toLowerCase()))?.id || defCust;
       const matchedP = db.pages.find(p => p.customerId === matchedC)?.id || '';
       return {
         selected: spent > 0, date, name, customerId: matchedC, pageId: matchedP, spent,
@@ -12263,9 +12263,9 @@ window.openBulkPaymentModal = (presetFilter = null) => {
       const cat = isDue ? 'due' : (isLow ? 'low' : 'ok');
       const defAmt = isDue ? Math.round(-bal) : (isLow ? Math.max(500, Math.round(lowLim - bal)) : 0);
       const balTxt = isDue ? `<span class="bad">${L('বকেয়া', 'Due')}: ${money(-bal)}</span>` : (bal > 0 ? `<span class="good">${L('অ্যাডভান্স', 'Adv')}: ${money(bal)}</span>` : `<span class="muted">৳0</span>`);
-      return `<tr class="bp-row" data-id="${c.id}" data-cat="${cat}" data-search="${esc((c.name + ' ' + (c.phone || '')).toLowerCase())}">
+      return `<tr class="bp-row" data-id="${c.id}" data-cat="${cat}" data-search="${esc((String(c.name || '') + ' ' + (c.phone || '')).toLowerCase())}">
         <td><input type="checkbox" class="bp-chk row-chk" data-id="${c.id}" onchange="updateBulkPayLivePreview()"></td>
-        <td><strong>${esc(c.name)}</strong><br><small>${balTxt}</small></td>
+        <td><strong>${esc(c.name || L('কাস্টমার নেই', 'Unknown'))}</strong><br><small>${balTxt}</small></td>
         <td><input type="number" min="0" step=".01" value="${defAmt > 0 ? defAmt : ''}" placeholder="0" class="bp-amt" data-id="${c.id}" oninput="onBulkPayAmtInput(this)" style="width:105px;min-height:32px;padding:4px 7px;text-align:right"></td>
         <td><select class="bp-method" data-id="${c.id}" style="min-height:32px;padding:4px 6px;width:135px">${optHtml}</select></td>
         <td><input type="text" class="bp-ref" data-id="${c.id}" placeholder="TrxID..." oninput="onBulkPayRefInput(this)" style="min-height:32px;padding:4px 7px;width:125px"><small class="bp-dup bad" style="display:none;font-size:10px"></small></td>
@@ -13321,13 +13321,15 @@ function getCampaignPacing(w, tD = new Date()) {
 function renderActiveCampaignsMonitor() {
   const host = $('dashActiveWorksRows'), expHost = $('dashExpiredWorksRows'), fupHost = $('dashFollowUpRows'), tD = new Date(); tD.setHours(0, 0, 0, 0);
   if (host) host.innerHTML = db.works.filter(w => (w.status || 'running') === 'running').map(w => {
-    const sD = new Date(w.date), exp = new Date(sD); exp.setDate(sD.getDate() + Math.max(1, num(w.days))); exp.setHours(0, 0, 0, 0);
-    const diff = Math.ceil((exp - tD) / 86400000), daily = num(w.days) > 0 ? (num(w.dollar) / num(w.days)) : num(w.dollar);
-    const badge = diff < 0 ? `<span class="badge-danger">${L(`মেয়াদ শেষ (${Math.abs(diff)} দিন আগে)`, `Expired (${Math.abs(diff)}d ago)`)}</span>` : (diff <= 1 ? `<span class="badge-status status-running">${L('আজ/কাল শেষ', 'Ends Today/Tmrw')}</span>` : `<span class="badge-success">${diff} ${L('দিন বাকি', 'days left')}</span>`);
+    const sD = new Date(w.date || today()), hasValidDate = !isNaN(sD.getTime());
+    const exp = hasValidDate ? new Date(sD) : null;
+    if (exp) { exp.setDate(sD.getDate() + Math.max(1, num(w.days))); exp.setHours(0, 0, 0, 0); }
+    const diff = exp ? Math.ceil((exp - tD) / 86400000) : null, daily = num(w.days) > 0 ? (num(w.dollar) / num(w.days)) : num(w.dollar);
+    const badge = diff === null ? `<span class="badge-admin">—</span>` : (diff < 0 ? `<span class="badge-danger">${L(`মেয়াদ শেষ (${Math.abs(diff)} দিন আগে)`, `Expired (${Math.abs(diff)}d ago)`)}</span>` : (diff <= 1 ? `<span class="badge-status status-running">${L('আজ/কাল শেষ', 'Ends Today/Tmrw')}</span>` : `<span class="badge-success">${diff} ${L('দিন বাকি', 'days left')}</span>`));
     const pace = getCampaignPacing(w, tD);
     const aaTxt = aaname(w.adAccountId);
     const aaCell = aaTxt ? `<button type="button" class="secondary sm" style="margin:0;font-size:11px;padding:3px 7px" onclick="filterWorksByAdAccount('${w.adAccountId}')" title="${L('এই অ্যাড অ্যাকাউন্টের সব অ্যাড দেখুন', 'View all ads on this Ad Account')}">📢 ${esc(aaTxt)}</button>` : `<button type="button" class="secondary sm perm-edit" style="margin:0;font-size:11px;padding:3px 7px;opacity:.75" onclick="openEditWorkModal('${w.id}')">+ ${L('অ্যাকাউন্ট দিন', 'Set Account')}</button>`;
-    return `<tr><td><span class="cp-name-link" onclick="openClientProfile('${w.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(w.customerId))}</span> ${platformBadge(w.platform)}<br><small class="muted">${esc(pname(w.pageId))}</small></td><td>${esc(w.name)}</td><td>${aaCell}</td><td>${usd(w.dollar)} / <strong>${usd(w.actualDollar)}</strong>${progressBarHtml(num(w.actualDollar), num(w.dollar))}</td><td>${usd(daily)}/${L('দিন', 'day')}<br>${pace.badge}</td><td>${badge}</td><td><button type="button" class="secondary sm perm-edit" onclick="quickAddSpend('${w.id}')">+$</button><button type="button" class="secondary sm perm-edit" onclick="renewWork('${w.id}')">🔄</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${w.customerId}','${w.id}')">💬</button></td></tr>`;
+    return `<tr><td><span class="cp-name-link" onclick="openClientProfile('${w.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(w.customerId))}</span> ${platformBadge(w.platform)}<br><small class="muted">${esc(pname(w.pageId))}</small></td><td>${esc(w.name || '—')}</td><td>${aaCell}</td><td>${usd(w.dollar)} / <strong>${usd(w.actualDollar)}</strong>${progressBarHtml(num(w.actualDollar), num(w.dollar))}</td><td>${usd(daily)}/${L('দিন', 'day')}<br>${pace.badge}</td><td>${badge}</td><td><button type="button" class="secondary sm perm-edit" onclick="quickAddSpend('${w.id}')">+$</button><button type="button" class="secondary sm perm-edit" onclick="renewWork('${w.id}')">🔄</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${w.customerId}','${w.id}')">💬</button></td></tr>`;
   }).join('') || `<tr><td colspan="7">${L('কোনো চলমান ক্যাম্পেইন নেই', 'No active campaigns')}</td></tr>`;
 
   if (expHost) {
@@ -13434,7 +13436,7 @@ window.renderReportDeliveryModal = () => {
     const isSent = Boolean(c.reportLogs?.[pKey]);
     if (filt === 'pending' && isSent) return false;
     if (filt === 'sent' && !isSent) return false;
-    if (q && !c.name.toLowerCase().includes(q) && !(c.phone || '').includes(q)) return false;
+    if (q && !String(c.name || '').toLowerCase().includes(q) && !(c.phone || '').includes(q)) return false;
     return true;
   });
   if ($('rdListRows')) $('rdListRows').innerHTML = rows.map(c => {
@@ -13778,16 +13780,18 @@ function renderAdAccountHealthAndCalendar() {
   const events = [];
   cards.forEach(c => {
     const dInfo = getNextCardDueInfo(c.dueDay, tD);
-    if (dInfo) events.push({ sortDiff: dInfo.diff, title: `💳 ${c.name}`, sub: `${L('কার্ড বিল ডেট', 'Card Billing')}: ${dInfo.dateStr}`, badge: dInfo.diff === 0 ? L('আজ বিল!', 'Due Today!') : `${dInfo.diff} ${L('দিন বাকি', 'd left')}`, cls: dInfo.diff <= 3 ? 'badge-danger' : 'badge-admin' });
+    if (dInfo) events.push({ sortDiff: dInfo.diff, title: `💳 ${c.name || L('কার্ড', 'Card')}`, sub: `${L('কার্ড বিল ডেট', 'Card Billing')}: ${dInfo.dateStr}`, badge: dInfo.diff === 0 ? L('আজ বিল!', 'Due Today!') : `${dInfo.diff} ${L('দিন বাকি', 'd left')}`, cls: dInfo.diff <= 3 ? 'badge-danger' : 'badge-admin' });
   });
   accs.forEach(a => {
+    const pIcon = platformMeta(a.platform)?.icon || '📢';
+    const aName = a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account');
     const bInfo = getNextCardDueInfo(a.billingDay, tD);
-    if (bInfo) events.push({ sortDiff: bInfo.diff, title: `${platformMeta(a.platform).icon} ${a.name}`, sub: `${L('কার্ড', 'Card')}: ${cc(a.cardId)} · ${L('বিলিং', 'Bill')}: ${bInfo.dateStr}`, badge: bInfo.diff === 0 ? L('আজ চেক!', 'Due Today!') : `${bInfo.diff} ${L('দিন বাকি', 'd left')}`, cls: bInfo.diff <= 3 ? 'badge-warn' : 'badge-admin' });
+    if (bInfo) events.push({ sortDiff: bInfo.diff, title: `${pIcon} ${aName}`, sub: `${L('কার্ড', 'Card')}: ${cc(a.cardId)} · ${L('বিলিং', 'Bill')}: ${bInfo.dateStr}`, badge: bInfo.diff === 0 ? L('আজ চেক!', 'Due Today!') : `${bInfo.diff} ${L('দিন বাকি', 'd left')}`, cls: bInfo.diff <= 3 ? 'badge-warn' : 'badge-admin' });
     if (num(a.threshold) > 0 && num(a.unpaid) >= num(a.threshold) * 0.8) {
-      events.push({ sortDiff: 0, title: `⚡ ${a.name}`, sub: `Unpaid ${usd(a.unpaid)} / ${usd(a.threshold)} (${cc(a.cardId)})`, badge: L('থ্রেশহোল্ড সতর্কতা', 'Near Threshold'), cls: 'badge-danger' });
+      events.push({ sortDiff: 0, title: `⚡ ${aName}`, sub: `Unpaid ${usd(a.unpaid)} / ${usd(a.threshold)} (${cc(a.cardId)})`, badge: L('থ্রেশহোল্ড সতর্কতা', 'Near Threshold'), cls: 'badge-danger' });
     }
     if (a.status && a.status !== 'Active') {
-      events.push({ sortDiff: -1, title: `🚨 ${a.name}`, sub: `${a.platform || 'Meta'} · ${cc(a.cardId)}`, badge: a.status, cls: 'badge-danger' });
+      events.push({ sortDiff: -1, title: `🚨 ${aName}`, sub: `${a.platform || 'Meta'} · ${cc(a.cardId)}`, badge: a.status, cls: 'badge-danger' });
     }
   });
   events.sort((a, b) => a.sortDiff - b.sortDiff);
@@ -14234,7 +14238,7 @@ function render() {
         + (db.cardRentals || []).filter(r => r.date === todayS).reduce((s, r) => s + num(r.paidTk), 0)
         + db.cashAdjustments.filter(a => a.date === todayS && a.type === 'in').reduce((s, a) => s + num(a.amount), 0);
       const cOutToday = db.expenses.filter(ex => ex.approvalStatus !== 'pending' && ex.date === todayS).reduce((s, ex) => s + num(ex.amount), 0)
-        + db.payments.filter(p => p.approvalStatus !== 'pending' && p.type === 'refund' && p.date === todayS).reduce((s, p) => s + num(p.amount) + num(p.fee), 0)
+        + db.payments.filter(p => p.approvalStatus !== 'pending' && p.type === 'refund' && p.date === todayS && !isNonCashWallet(p.method)).reduce((s, p) => s + num(p.amount) + num(p.fee), 0)
         + db.cardDeposits.filter(d => d.date === todayS).reduce((s, d) => s + num(d.taka) + num(d.bankFeeTk), 0)
         + db.trades.filter(t => t.type === 'buy' && t.date === todayS).reduce((s, t) => s + num(t.paidTk), 0)
         + db.cashAdjustments.filter(a => a.date === todayS && a.type === 'out').reduce((s, a) => s + num(a.amount), 0)
@@ -14261,7 +14265,7 @@ function render() {
   }
 
   const cQ = ($('customerSearch')?.value || '').toLowerCase(), cSF = $('custStageFilter')?.value || '';
-  const fCust = db.customers.filter(c => (!cSF || (c.stage || 'Active Client') === cSF) && (c.name.toLowerCase().includes(cQ) || (c.phone || '').includes(cQ)));
+  const fCust = db.customers.filter(c => (!cSF || (c.stage || 'Active Client') === cSF) && (String(c.name || '').toLowerCase().includes(cQ) || (c.phone || '').includes(cQ)));
   const tCP = Math.max(1, Math.ceil(fCust.length / PAGE_SIZE)); if (custPage > tCP) custPage = tCP;
   if ($('customerRows')) $('customerRows').innerHTML = fCust.slice((custPage - 1) * PAGE_SIZE, custPage * PAGE_SIZE).map((c, idx) => {
     const b = billed(c.id), p = paid(c.id), bal = p - b, chk = { ...DEFAULT_CHECKLIST(), ...(c.checklist || {}) }, doneC = Object.values(chk).filter(Boolean).length;
@@ -14273,15 +14277,15 @@ function render() {
   }).join('') || `<tr><td colspan="8">${L('কোনো কাস্টমার নেই', 'No customers yet')}</td></tr>`;
   renderPager('custPager', custPage, fCust.length, 'setCustPage');
 
-  if ($('pageRows')) $('pageRows').innerHTML = db.pages.map((p, i) => `<tr><td>#${i + 1}</td><td>${esc(cname(p.customerId))}</td><td>${platformBadge(p.platform)}</td><td><strong>${esc(p.name)}</strong></td><td>${p.link ? `<a href="${esc(p.link)}" target="_blank">${L('লিংক', 'Link')} ↗</a>` : '—'}</td><td>${p.adId ? `<code>${esc(p.adId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(p.adId).replace(/'/g, "\\'")}','Ad ID')">📋</button>` : '—'}</td><td>${p.pixelId ? `<code>${esc(p.pixelId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(p.pixelId).replace(/'/g, "\\'")}','Pixel/Tag ID')">📋</button>` : '—'}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditPageModal('${p.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deletePage('${p.id}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="8">${L('নেই', 'None')}</td></tr>`;
+  if ($('pageRows')) $('pageRows').innerHTML = db.pages.map((p, i) => `<tr><td>#${i + 1}</td><td>${esc(cname(p.customerId))}</td><td>${platformBadge(p.platform)}</td><td><strong>${esc(p.name || L('পেজ', 'Asset'))}</strong></td><td>${p.link ? `<a href="${esc(p.link)}" target="_blank">${L('লিংক', 'Link')} ↗</a>` : '—'}</td><td>${p.adId ? `<code>${esc(p.adId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(p.adId).replace(/'/g, "\\'")}','Ad ID')">📋</button>` : '—'}</td><td>${p.pixelId ? `<code>${esc(p.pixelId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(p.pixelId).replace(/'/g, "\\'")}','Pixel/Tag ID')">📋</button>` : '—'}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditPageModal('${p.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deletePage('${p.id}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="8">${L('নেই', 'None')}</td></tr>`;
   const cc = id => db.cards.find(x => x.id === id)?.name || '—';
   if ($('adAccountRows')) $('adAccountRows').innerHTML = db.adAccounts.map(a => {
     const aaWorks = db.works.filter(w => w.adAccountId === a.id).sort(byDateDesc);
     const aaRunning = aaWorks.filter(w => (w.status || 'running') === 'running');
     const aaSpend = aaWorks.reduce((s, w) => s + num(w.actualDollar), 0);
-    const previewList = (aaRunning.length ? aaRunning : aaWorks).slice(0, 2).map(w => `<div style="font-size:11px;margin-top:3px;color:var(--muted)">${(w.status || 'running') === 'running' ? '🟢' : '•'} <strong>${esc(w.name)}</strong> (${esc(cname(w.customerId))})</div>`).join('');
+    const previewList = (aaRunning.length ? aaRunning : aaWorks).slice(0, 2).map(w => `<div style="font-size:11px;margin-top:3px;color:var(--muted)">${(w.status || 'running') === 'running' ? '🟢' : '•'} <strong>${esc(w.name || '—')}</strong> (${esc(cname(w.customerId))})</div>`).join('');
     const moreCnt = aaWorks.length > (aaRunning.length ? aaRunning.slice(0, 2).length : aaWorks.slice(0, 2).length) ? `<small class="muted">+${aaWorks.length - 2} ${L('টি আরও', 'more')}</small>` : '';
-    return `<tr><td>${platformBadge(a.platform)}</td><td><strong>${esc(a.name)}</strong><br><small class="muted">${esc(a.bm || '')}${num(a.billingDay) > 0 ? ` · 📅 ${L('বিল', 'Bill')}: ${a.billingDay}` : ''}</small></td><td>${a.adId ? `<code>${esc(a.adId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(a.adId).replace(/'/g, "\\'")}','Ad Account ID')">📋</button>` : '—'}</td><td>${esc(cc(a.cardId))}</td><td><button type="button" class="secondary sm" style="margin:0" onclick="filterWorksByAdAccount('${a.id}')" title="${L('এই অ্যাড অ্যাকাউন্টের সব কাজ দেখুন', 'View all ads on this account')}">📢 ${aaRunning.length} ${L('চলমান', 'live')} / ${aaWorks.length}${L('টি', '')} · ${usd(aaSpend)}</button>${previewList}${moreCnt}</td><td>${usd(a.threshold)} / <span class="${num(a.unpaid) > 0 ? 'bad' : ''}">${usd(a.unpaid)}</span>${num(a.dailyLimit) > 0 ? `<br><small class="muted">${L('ডেইলি লিমিট', 'Daily')}: ${usd(a.dailyLimit)}/${L('দিন', 'day')}</small>` : ''}</td><td><span class="${a.status === 'Active' ? 'badge-success' : (a.status === 'Disabled' ? 'badge-danger' : 'badge-warn')}" style="cursor:pointer" onclick="cycleAdAccountStatus('${a.id}')">${esc(translateStatus(a.status))}</span></td><td><button type="button" class="secondary sm perm-edit" onclick="openEditAdAccountModal('${a.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteAdAccount('${a.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
+    return `<tr><td>${platformBadge(a.platform)}</td><td><strong>${esc(a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account'))}</strong><br><small class="muted">${esc(a.bm || '')}${num(a.billingDay) > 0 ? ` · 📅 ${L('বিল', 'Bill')}: ${a.billingDay}` : ''}</small></td><td>${a.adId ? `<code>${esc(a.adId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(a.adId).replace(/'/g, "\\'")}','Ad Account ID')">📋</button>` : '—'}</td><td>${esc(cc(a.cardId))}</td><td><button type="button" class="secondary sm" style="margin:0" onclick="filterWorksByAdAccount('${a.id}')" title="${L('এই অ্যাড অ্যাকাউন্টের সব কাজ দেখুন', 'View all ads on this account')}">📢 ${aaRunning.length} ${L('চলমান', 'live')} / ${aaWorks.length}${L('টি', '')} · ${usd(aaSpend)}</button>${previewList}${moreCnt}</td><td>${usd(a.threshold)} / <span class="${num(a.unpaid) > 0 ? 'bad' : ''}">${usd(a.unpaid)}</span>${num(a.dailyLimit) > 0 ? `<br><small class="muted">${L('ডেইলি লিমিট', 'Daily')}: ${usd(a.dailyLimit)}/${L('দিন', 'day')}</small>` : ''}</td><td><span class="${a.status === 'Active' ? 'badge-success' : (a.status === 'Disabled' ? 'badge-danger' : 'badge-warn')}" style="cursor:pointer" onclick="cycleAdAccountStatus('${a.id}')">${esc(translateStatus(a.status))}</span></td><td><button type="button" class="secondary sm perm-edit" onclick="openEditAdAccountModal('${a.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteAdAccount('${a.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
   }).join('') || `<tr><td colspan="8">${L('কোনো অ্যাড অ্যাকাউন্ট নেই — উপরে নাম ও নম্বর দিয়ে যোগ করুন', 'No Ad Accounts yet — add Name & Number above')}</td></tr>`;
   renderAdAccountHealthAndCalendar();
   if ($('rateRows')) $('rateRows').innerHTML = [...db.rates].sort(byDateDesc).map(r => `<tr><td>${esc(r.date)}</td><td><strong>${money(r.value)}</strong></td><td>${esc(r.note || '—')}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditRateModal('${r.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteRate('${r.id}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="4">${L('নেই', 'None')}</td></tr>`;
@@ -14316,7 +14320,7 @@ function render() {
     return `<tr><td>${esc(e.date)}</td><td><strong>${esc(e.title)}</strong>${e.approvalStatus === 'pending' ? ` <span class="badge-warn">${L('পেন্ডিং', 'Pending')}</span>` : ''}</td><td><span class="badge-admin">${esc(translateStatus(e.category))}</span> <small class="muted">${esc(e.method || 'Cash')}</small></td><td class="bad">${money(e.amount)}</td><td>${vatCell}${imgCell}</td><td>${esc(e.note || '—')}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditExpenseModal('${e.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteExpense('${e.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
   }).join('') || `<tr><td colspan="7">${L('নেই', 'None')}</td></tr>`;
   if ($('totalExpenseSummary')) $('totalExpenseSummary').textContent = `${L('মোট খরচ', 'Total Expense')}: ${money(fExpsL.reduce((s, e) => s + num(e.amount), 0))}`;
-  if ($('expenseCategorySummary')) { const ct = {}, as = db.expenses.reduce((s, x) => s + num(x.amount), 0); db.expenses.forEach(ex => { ct[ex.category] = (ct[ex.category] || 0) + num(ex.amount); }); $('expenseCategorySummary').innerHTML = Object.entries(ct).sort((a, b) => b[1] - a[1]).map(([c, a]) => `<span class="badge-admin" style="padding:6px 11px;font-size:12px">${esc(translateStatus(c))}: <strong>${money(a)}</strong> (${as > 0 ? ((a / as) * 100).toFixed(0) : 0}%)</span>`).join(''); }
+  if ($('expenseCategorySummary')) { const ct = {}, as = db.expenses.reduce((s, x) => s + num(x.amount), 0); db.expenses.forEach(ex => { const cat = ex.category || 'Others'; ct[cat] = (ct[cat] || 0) + num(ex.amount); }); $('expenseCategorySummary').innerHTML = Object.entries(ct).sort((a, b) => b[1] - a[1]).map(([c, a]) => `<span class="badge-admin" style="padding:6px 11px;font-size:12px">${esc(translateStatus(c))}: <strong>${money(a)}</strong> (${as > 0 ? ((a / as) * 100).toFixed(0) : 0}%)</span>`).join(''); }
   renderExpenseBudgets();
   updatePaymentCustomerStatus(); checkBackupReminder();
 
@@ -14436,7 +14440,7 @@ function render() {
       `;
       const rpFilter = $('repProfitFilter')?.value || 'all', rpSearch = ($('repCustSearch')?.value || '').toLowerCase();
       const filteredC = cStats.filter(x => {
-        if (rpSearch && !x.c.name.toLowerCase().includes(rpSearch) && !(x.c.phone || '').includes(rpSearch)) return false;
+        if (rpSearch && !String(x.c?.name || '').toLowerCase().includes(rpSearch) && !(x.c?.phone || '').includes(rpSearch)) return false;
         if (rpFilter === 'high') return x.b > 0 && x.margin >= 15;
         if (rpFilter === 'low') return x.b > 0 && x.margin > 0 && x.margin < 8;
         if (rpFilter === 'loss') return x.count > 0 && x.pr <= 0;
@@ -14459,7 +14463,7 @@ function getFilteredWorks() {
   return [...db.works].sort(byDateDesc).filter(w => {
     const plat = AD_PLATFORMS.includes(w.platform) ? w.platform : 'Meta';
     const aaTxt = aaname(w.adAccountId).toLowerCase();
-    return inDateRange(w.date, wFrom, wTo) && (w.name.toLowerCase().includes(wQ) || cname(w.customerId).toLowerCase().includes(wQ) || pname(w.pageId).toLowerCase().includes(wQ) || plat.toLowerCase().includes(wQ) || aaTxt.includes(wQ)) && (!sF || (w.status || 'running') === sF) && (!cF || w.customerId === cF) && (!pF || plat === pF) && (!aaF || (w.adAccountId || '') === aaF);
+    return inDateRange(w.date, wFrom, wTo) && (String(w.name || '').toLowerCase().includes(wQ) || cname(w.customerId).toLowerCase().includes(wQ) || pname(w.pageId).toLowerCase().includes(wQ) || plat.toLowerCase().includes(wQ) || aaTxt.includes(wQ)) && (!sF || (w.status || 'running') === sF) && (!cF || w.customerId === cF) && (!pF || plat === pF) && (!aaF || (w.adAccountId || '') === aaF);
   });
 }
 window.setWorkDatePreset = preset => {
@@ -17270,8 +17274,9 @@ window.copyDailyBriefText = () => {
 
 let pendingExpiredSubCreds = null;
 function renderSubscriptionModalCards(cfg, selectedKey) {
+  cfg = cfg || readSubscriptionConfig();
   const grid = $('subPlanCardsGrid'), sel = $('subPlanSelect');
-  const plans = SUB_PLAN_KEYS.map(k => cfg.plans[k]).filter(p => p && p.enabled !== false);
+  const plans = SUB_PLAN_KEYS.map(k => cfg?.plans?.[k]).filter(p => p && p.enabled !== false);
   const activeKey = plans.some(p => p.key === selectedKey) ? selectedKey : (plans[0]?.key || 'monthly');
   if ($('subSelectedPlanKey')) $('subSelectedPlanKey').value = activeKey;
   if (sel) {
@@ -19072,7 +19077,7 @@ function renderPublicProfileBody(uname, fallbackName = '', fallbackRole = 'user'
   }
 
   const pubSnap = getPublicProfileSnapshot(uname) || {};
-  const displayName = pubSnap.name || prof.name || acc?.name || fallbackName || uname;
+  const displayName = pubSnap.name || prof.name || acc?.name || fallbackName || uname || L('ইউজার', 'User');
   const role = acc?.id === 'legacy-super-admin' ? 'super_admin' : (pubSnap.role || acc?.role || fallbackRole || 'user');
   const roleLabel = translateStatus(role);
   const pic = safeClientMediaUrl(pubSnap.pic || prof.pic || acc?.pic || '') || defaultAvatarUrl(displayName);
@@ -20215,7 +20220,7 @@ window.moveLeadStage = (id, delta) => {
 window.convertLeadToCustomer = id => {
   const l = (db.leads || []).find(x => x.id === id);
   if (!l) return;
-  const existing = db.customers.find(c => c.name.trim().toLowerCase() === l.name.trim().toLowerCase() || (l.phone && c.phone === l.phone));
+  const existing = db.customers.find(c => String(c.name || '').trim().toLowerCase() === String(l.name || '').trim().toLowerCase() || (l.phone && c.phone === l.phone));
   let cid = existing?.id || '';
   if (!cid) {
     cid = uid();
@@ -24042,7 +24047,7 @@ function computeProfitRadarSnapshot() {
       findings.push({
         cat: 'risk',
         priority: 82 - (info.runwayDays ?? 0),
-        title: `💳 ${L('কার্ড ডলার স্বল্পতা', 'Low Card USD Runway')}: ${card.name}`,
+        title: `💳 ${L('কার্ড ডলার স্বল্পতা', 'Low Card USD Runway')}: ${card.name || L('কার্ড', 'Card')}`,
         meta: `${L('ব্যালেন্স', 'Balance')}: ${usd(info.balance)}${info.runwayDays !== null ? ` · ${L(`আর ~${info.runwayDays} দিন চলবে`, `~${info.runwayDays}d runway`)}` : ''}`,
         actionsHtml: `<button type="button" class="sm" style="background:#d97706" onclick="jumpCardDeposit('${esc(card.id)}')">+ ${L('টপ-আপ', 'Top Up')}</button>`
       });
@@ -26604,7 +26609,7 @@ window.renderAgencyLeaderboard = function() {
           </div>
           <div style="margin-top:10px;display:flex;gap:6px">
             <button type="button" class="secondary sm" style="flex:1;margin:0" onclick="openPublicProfile('${escUname}','${escName}','${esc(item.role || 'user')}')">👤 ${L('এজেন্সি ও প্রোফাইল দেখুন', 'View Agency & Profile')}</button>
-            <button type="button" class="sm" style="flex:1;margin:0" onclick="openDmModalWithUser('${escUname}','${escName}')">💬 ${L('মেসেজ দিন', 'Message')}</button>
+            <button type="button" class="sm" style="flex:1;margin:0" onclick="openDmModal('${escUname}','${escName}')">💬 ${L('মেসেজ দিন', 'Message')}</button>
           </div>
         </div>
       </div>
@@ -28446,7 +28451,7 @@ window.renderWalletLedgerModal = () => {
       type: L('ওয়ালেট ট্রান্সফার (-)', 'Transfer Out'),
       src: L('🔄 ওয়ালেট ট্রান্সফার', '🔄 Transfer'),
       tab: 'payments',
-      desc: `→ ${wt.to}${wtFee > 0 ? ` · ${L('চার্জ', 'Fee')}: ${money(wtFee)}` : ''}${wt.note ? ` (${wt.note})` : ''}`,
+      desc: `→ ${wLabel(wt.to)}${wtFee > 0 ? ` · ${L('চার্জ', 'Fee')}: ${money(wtFee)}` : ''}${wt.note ? ` (${wt.note})` : ''}`,
       inAmt: 0, outAmt: num(wt.amount) + wtFee, rawFee: wtFee
     });
     if (matchW(wt.to)) entries.push({
@@ -28456,7 +28461,7 @@ window.renderWalletLedgerModal = () => {
       type: L('ট্রান্সফার ইন (+)', 'Transfer In'),
       src: L('🔄 ওয়ালেট ট্রান্সফার', '🔄 Transfer'),
       tab: 'payments',
-      desc: `← ${wt.from}${wt.note ? ` (${wt.note})` : ''}`,
+      desc: `← ${wLabel(wt.from)}${wt.note ? ` (${wt.note})` : ''}`,
       inAmt: num(wt.amount), outAmt: 0, rawFee: 0
     });
   });
