@@ -4590,7 +4590,16 @@ const UI_BN_TO_EN = {
   "এই ওয়ালেটে সব জমা (+) ও খরচ/ট্রান্সফার (-) এর বিস্তারিত হিসাব": "Detailed log of every inflow (+) and outflow (-) in this wallet",
   "বিবরণ / কাস্টমার": "Details / Customer",
   "জমা (+)": "In (+)",
-  "খরচ / আউট (-)": "Out (-)"
+  "খরচ / আউট (-)": "Out (-)",
+  "সব লেনদেন": "All Transactions",
+  "শুধু জমা (+)": "Inflow Only (+)",
+  "শুধু ক্যাশ-আউট / খরচ (-)": "Cash-Out / Expense Only (-)",
+  "🔍 পরিমাণ (300), নাম বা নোট...": "🔍 Amount (300), name or note...",
+  "উৎস ও বিবরণ": "Source & Details",
+  "যান": "Go",
+  "📜 ওয়ালেট ও ক্যাশ-আউট হিস্ট্রি": "📜 Wallet & Cash-Out History",
+  "💼 সব ওয়ালেট ব্যালেন্স": "💼 All Wallet Balances",
+  "📜 সব ওয়ালেট ও ক্যাশ-আউট হিস্ট্রি": "📜 All Wallet & Cash-Out History"
 };
 
 const BN_PHRASES_EN = [
@@ -14168,7 +14177,7 @@ function render() {
       const st = wStats[k] || { inAmt: 0, outAmt: 0 };
       const tag = (isBankWallet(k) && k !== 'Bank') ? ` <span class="badge-admin" style="font-size:9px;padding:1px 5px">${isCardW ? L('ব্যাংক কার্ড', 'Bank Card') : L('ব্যাংক', 'Bank')}</span>` : '';
       const ek = esc(k).replace(/'/g, "\\'");
-      return `<div class="wallet-card" style="cursor:pointer" onclick="openWalletLedgerModal('${ek}')" title="${L('ক্লিক করে এই ওয়ালেটের বিস্তারিত জমা/খরচ দেখুন', 'Click to view detailed In/Out ledger')}"><small>${esc(k)}${tag}</small><strong class="${v < 0 ? 'bad' : 'good'}">${money(v)}</strong><small class="muted" style="display:block;margin-top:4px;font-size:10.5px">+${money(st.inAmt)} · -${money(st.outAmt)}</small></div>`;
+      return `<div class="wallet-card" style="cursor:pointer" onclick="openWalletLedgerModal('${ek}')" title="${L('ক্লিক করে এই ওয়ালেটের বিস্তারিত জমা/খরচ দেখুন', 'Click to view detailed In/Out ledger')}"><small>${esc(k)}${tag}</small><strong class="${v < 0 ? 'bad' : 'good'}">${money(v)}</strong><small class="muted" style="display:block;margin-top:4px;font-size:10.5px">+${money(st.inAmt)} · -${money(st.outAmt)}</small><small style="display:block;margin-top:3px;font-size:10px;color:var(--brand);font-weight:600">📜 ${L('হিস্ট্রি দেখুন →', 'View history →')}</small></div>`;
     }).join('');
     if ($('todayCashflowMetrics')) {
       const cInToday = db.payments.filter(p => p.approvalStatus !== 'pending' && p.type !== 'refund' && p.date === todayS && !isNonCashWallet(p.method)).reduce((s, p) => s + Math.max(0, num(p.amount) - num(p.fee)), 0)
@@ -28189,99 +28198,161 @@ window.renewCampaignToForm = workId => {
 };
 
 // ===== WALLET LEDGER MODAL (Detailed In / Out Breakdown per Wallet) =====
-window.openWalletLedgerModal = walletKey => {
+window.jumpFromWalletLedger = tab => {
+  closeModal('walletLedgerModal');
+  if (tab) goToSection(tab);
+};
+window.openWalletLedgerModal = (walletKey = '__ALL__', flowMode = 'all') => {
   const modal = $('walletLedgerModal');
   if (!modal) return;
   const knownKeys = getAllWalletKeys();
-  const target = resolveWalletKey(walletKey, knownKeys);
-  const matchW = raw => !isNonCashWallet(raw) && resolveWalletKey(raw, knownKeys) === target;
+  const isAll = !walletKey || walletKey === '__ALL__';
+  const target = isAll ? '__ALL__' : resolveWalletKey(walletKey, knownKeys);
+  if ($('wlWalletSelect')) {
+    const opts = knownKeys.includes(target) || isAll ? knownKeys : [...knownKeys, target];
+    $('wlWalletSelect').innerHTML = `<option value="__ALL__">${L('সব ওয়ালেট (একসাথে)', 'All Wallets (Combined)')}</option>`
+      + opts.map(w => `<option value="${esc(w)}">${esc(w)}</option>`).join('');
+    $('wlWalletSelect').value = target;
+  }
+  if ($('wlFlowFilter')) $('wlFlowFilter').value = flowMode || 'all';
+  if ($('wlSearchInput')) $('wlSearchInput').value = '';
+  renderWalletLedgerModal();
+  modal.style.display = 'flex';
+};
+window.renderWalletLedgerModal = () => {
+  const knownKeys = getAllWalletKeys();
+  const selVal = $('wlWalletSelect')?.value || '__ALL__';
+  const isAll = selVal === '__ALL__';
+  const target = isAll ? '__ALL__' : resolveWalletKey(selVal, knownKeys);
+  const flowMode = $('wlFlowFilter')?.value || 'all';
+  const q = ($('wlSearchInput')?.value || '').trim().toLowerCase();
+  const matchW = raw => !isNonCashWallet(raw) && (isAll || resolveWalletKey(raw, knownKeys) === target);
+  const wLabel = raw => resolveWalletKey(raw, knownKeys);
   const entries = [];
   (db.payments || []).filter(p => p.approvalStatus !== 'pending' && matchW(p.method)).forEach(p => {
     const isRef = p.type === 'refund';
+    const feeVal = num(p.fee);
+    const feeTag = feeVal > 0 ? ` · ⚠️ ${L('চার্জ/ফি', 'Fee')}: ${money(feeVal)} (${L('মোট', 'Gross')}: ${money(p.amount)})` : '';
     entries.push({
       date: p.date || '', ts: num(p.updatedAt || p.createdAt),
+      wallet: wLabel(p.method),
       type: isRef ? L('রিফান্ড', 'Refund') : L('কাস্টমার পেমেন্ট', 'Payment'),
-      desc: `${cname(p.customerId)}${p.ref || p.trxId ? ` · ${p.ref || p.trxId}` : ''}${p.note ? ` (${p.note})` : ''}`,
-      inAmt: isRef ? 0 : Math.max(0, num(p.amount) - num(p.fee)),
-      outAmt: isRef ? (num(p.amount) + num(p.fee)) : 0
+      src: L('💰 পেমেন্ট সেকশন', '💰 Payments'),
+      tab: 'payments',
+      desc: `${cname(p.customerId)}${p.ref || p.trxId ? ` · ${p.ref || p.trxId}` : ''}${p.note ? ` (${p.note})` : ''}${feeTag}`,
+      inAmt: isRef ? 0 : Math.max(0, num(p.amount) - feeVal),
+      outAmt: isRef ? (num(p.amount) + feeVal) : 0,
+      rawFee: feeVal
     });
   });
   (db.expenses || []).filter(ex => ex.approvalStatus !== 'pending' && matchW(ex.method)).forEach(ex => {
     entries.push({
       date: ex.date || '', ts: num(ex.updatedAt || ex.createdAt),
-      type: L('খরচ', 'Expense'),
+      wallet: wLabel(ex.method),
+      type: L('অফিস / ক্যাশ-আউট খরচ', 'Expense'),
+      src: L('💸 খরচ সেকশন', '💸 Expenses'),
+      tab: 'expenses',
       desc: `${ex.title || ex.category || 'Expense'}${ex.note ? ` (${ex.note})` : ''}`,
-      inAmt: 0, outAmt: num(ex.amount)
+      inAmt: 0, outAmt: num(ex.amount), rawFee: 0
     });
   });
   (db.cardDeposits || []).filter(d => matchW(d.method || 'Bank')).forEach(d => {
     const cName = (db.cards || []).find(c => c.id === d.cardId)?.name || 'Card';
+    const bFee = num(d.bankFeeTk);
     entries.push({
       date: d.date || '', ts: num(d.updatedAt || d.createdAt),
+      wallet: wLabel(d.method || 'Bank'),
       type: L('কার্ড ডিপোজিট', 'Card Deposit'),
-      desc: `${cName} (${usd(d.amount)})${d.note ? ` · ${d.note}` : ''}`,
-      inAmt: 0, outAmt: num(d.taka) + num(d.bankFeeTk)
+      src: L('💳 কার্ড ডিপোজিট', '💳 Cards'),
+      tab: 'cards',
+      desc: `${cName} (${usd(d.amount)})${bFee > 0 ? ` · ${L('ব্যাংক চার্জ', 'Bank Fee')}: ${money(bFee)}` : ''}${d.note ? ` · ${d.note}` : ''}`,
+      inAmt: 0, outAmt: num(d.taka) + bFee, rawFee: bFee
     });
   });
   (db.cashAdjustments || []).filter(a => matchW(a.method)).forEach(a => {
     entries.push({
       date: a.date || '', ts: num(a.updatedAt || a.createdAt),
-      type: a.type === 'out' ? L('উত্তোলন', 'Withdraw') : L('ম্যানুয়াল জমা', 'Deposit'),
+      wallet: wLabel(a.method),
+      type: a.type === 'out' ? L('ক্যাশ-আউট / উত্তোলন', 'Withdraw') : L('ম্যানুয়াল জমা', 'Deposit'),
+      src: L('🏦 ক্যাশবুক সমন্বয়', '🏦 Cashbook'),
+      tab: 'payments',
       desc: a.note || '—',
       inAmt: a.type === 'out' ? 0 : num(a.amount),
-      outAmt: a.type === 'out' ? num(a.amount) : 0
+      outAmt: a.type === 'out' ? num(a.amount) : 0, rawFee: 0
     });
   });
   (db.trades || []).filter(t => matchW(t.method || 'Cash')).forEach(t => {
     entries.push({
       date: t.date || '', ts: num(t.updatedAt || t.createdAt),
+      wallet: wLabel(t.method || 'Cash'),
       type: t.type === 'sell' ? L('ডলার বিক্রি', 'Dollar Sell') : L('ডলার কেনা', 'Dollar Buy'),
+      src: L('💱 ডলার ট্রেড', '💱 Trading'),
+      tab: 'trading',
       desc: `${t.party || 'Party'} (${usd(t.usd)})`,
       inAmt: t.type === 'sell' ? num(t.paidTk) : 0,
-      outAmt: t.type === 'sell' ? 0 : num(t.paidTk)
+      outAmt: t.type === 'sell' ? 0 : num(t.paidTk), rawFee: 0
     });
   });
   (db.cardRentals || []).filter(r => matchW(r.method || 'Cash')).forEach(r => {
     if (num(r.paidTk) > 0) entries.push({
       date: r.date || '', ts: num(r.updatedAt || r.createdAt),
+      wallet: wLabel(r.method || 'Cash'),
       type: L('কার্ড লেন্ডিং', 'Card Lending'),
+      src: L('💳 কার্ড লেন্ডিং', '💳 Card Lending'),
+      tab: 'cards',
       desc: r.userName || r.user || 'User',
-      inAmt: num(r.paidTk), outAmt: 0
+      inAmt: num(r.paidTk), outAmt: 0, rawFee: 0
     });
   });
   (db.walletTransfers || []).forEach(wt => {
+    const wtFee = num(wt.fee);
     if (matchW(wt.from)) entries.push({
       date: wt.date || '', ts: num(wt.updatedAt || wt.createdAt),
-      type: L('ট্রান্সফার আউট', 'Transfer Out'),
-      desc: `→ ${wt.to}${wt.note ? ` (${wt.note})` : ''}`,
-      inAmt: 0, outAmt: num(wt.amount) + num(wt.fee)
+      wallet: wLabel(wt.from),
+      type: L('ওয়ালেট ট্রান্সফার (-)', 'Transfer Out'),
+      src: L('🔄 ওয়ালেট ট্রান্সফার', '🔄 Transfer'),
+      tab: 'payments',
+      desc: `→ ${wt.to}${wtFee > 0 ? ` · ${L('চার্জ', 'Fee')}: ${money(wtFee)}` : ''}${wt.note ? ` (${wt.note})` : ''}`,
+      inAmt: 0, outAmt: num(wt.amount) + wtFee, rawFee: wtFee
     });
     if (matchW(wt.to)) entries.push({
       date: wt.date || '', ts: num(wt.updatedAt || wt.createdAt),
-      type: L('ট্রান্সফার ইন', 'Transfer In'),
+      wallet: wLabel(wt.to),
+      type: L('ট্রান্সফার ইন (+)', 'Transfer In'),
+      src: L('🔄 ওয়ালেট ট্রান্সফার', '🔄 Transfer'),
+      tab: 'payments',
       desc: `← ${wt.from}${wt.note ? ` (${wt.note})` : ''}`,
-      inAmt: num(wt.amount), outAmt: 0
+      inAmt: num(wt.amount), outAmt: 0, rawFee: 0
     });
   });
   entries.sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.ts - a.ts);
   const totalIn = entries.reduce((s, x) => s + x.inAmt, 0);
   const totalOut = entries.reduce((s, x) => s + x.outAmt, 0);
   const net = totalIn - totalOut;
-  if ($('wlModalTitle')) $('wlModalTitle').textContent = `💼 ${target} — ${L('ওয়ালেট হিসাব', 'Wallet Ledger')}`;
+  const filtered = entries.filter(x => {
+    if (flowMode === 'in' && x.inAmt <= 0) return false;
+    if (flowMode === 'out' && x.outAmt <= 0 && x.rawFee <= 0) return false;
+    if (q) {
+      const hay = `${x.date} ${x.wallet} ${x.type} ${x.src} ${x.desc} ${x.inAmt} ${x.outAmt} ${x.rawFee}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  if ($('wlModalTitle')) $('wlModalTitle').textContent = isAll ? `💼 ${L('সব ওয়ালেট ও ক্যাশ-আউট হিস্ট্রি', 'All Wallets & Cash-Out History')}` : `💼 ${target} — ${L('ওয়ালেট হিসাব', 'Wallet Ledger')}`;
   if ($('wlSummaryStrip')) $('wlSummaryStrip').innerHTML = `
     <span class="badge-success" style="padding:5px 10px">＋ ${L('মোট জমা', 'Total In')}: ${money(totalIn)}</span>
     <span class="badge-danger" style="padding:5px 10px">－ ${L('মোট খরচ/আউট', 'Total Out')}: ${money(totalOut)}</span>
     <span class="${net < 0 ? 'badge-danger' : 'badge-admin'}" style="padding:5px 10px">💰 ${L('বর্তমান ব্যালেন্স', 'Current Balance')}: ${money(net)}</span>
-    <span class="badge-warn" style="padding:5px 10px">🧾 ${L('মোট এন্ট্রি', 'Entries')}: ${entries.length}</span>
+    <span class="badge-warn" style="padding:5px 10px">🧾 ${L('দেখানো হচ্ছে', 'Showing')}: ${filtered.length}/${entries.length}</span>
   `;
-  if ($('wlLedgerRows')) $('wlLedgerRows').innerHTML = entries.map(x => `<tr>
+  if ($('wlLedgerRows')) $('wlLedgerRows').innerHTML = filtered.map(x => `<tr>
     <td>${esc(x.date || '—')}</td>
-    <td><span class="badge-admin" style="font-size:10px">${esc(x.type)}</span></td>
-    <td>${esc(x.desc)}</td>
+    <td><span class="badge-admin" style="font-size:10px">${esc(x.type)}</span>${isAll ? `<br><small class="muted">${esc(x.wallet)}</small>` : ''}</td>
+    <td><small class="muted" style="display:block;font-weight:600">${esc(x.src)}</small>${esc(x.desc)}</td>
     <td class="good">${x.inAmt > 0 ? `+${money(x.inAmt)}` : '—'}</td>
     <td class="bad">${x.outAmt > 0 ? `-${money(x.outAmt)}` : '—'}</td>
-  </tr>`).join('') || `<tr><td colspan="5" class="muted">${L('এই ওয়ালেটে এখনো কোনো লেনদেন নেই', 'No transactions in this wallet yet')}</td></tr>`;
-  modal.style.display = 'flex';
+    <td><button type="button" class="secondary sm" style="margin:0;padding:2px 7px" onclick="jumpFromWalletLedger('${esc(x.tab)}')" title="${L('এই সেকশনে যান', 'Go to section')}">🔍</button></td>
+  </tr>`).join('') || `<tr><td colspan="6" class="muted">${entries.length ? L('ফিল্টারে কোনো লেনদেন মেলেনি', 'No matching transactions for this filter') : L('এই ওয়ালেটে এখনো কোনো লেনদেন নেই', 'No transactions in this wallet yet')}</td></tr>`;
 };
 
 

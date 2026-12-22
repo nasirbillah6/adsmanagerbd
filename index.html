@@ -1877,18 +1877,27 @@
 
 <!-- MODAL: WALLET LEDGER (IN / OUT BREAKDOWN) -->
 <div class="modal-overlay" id="walletLedgerModal">
-  <div class="modal-box" style="width:min(760px,100%);max-height:88vh;overflow-y:auto">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap">
+  <div class="modal-box" style="width:min(820px,100%);max-height:90vh;overflow-y:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:10px;flex-wrap:wrap">
       <div>
         <h3 id="wlModalTitle" style="margin:0">💼 ওয়ালেট হিসাব</h3>
         <small class="muted">এই ওয়ালেটে সব জমা (+) ও খরচ/ট্রান্সফার (-) এর বিস্তারিত হিসাব</small>
       </div>
       <button type="button" class="secondary sm" style="margin:0" onclick="closeModal('walletLedgerModal')">✕ বন্ধ</button>
     </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center">
+      <select id="wlWalletSelect" style="width:170px;margin:0" onchange="renderWalletLedgerModal()"></select>
+      <select id="wlFlowFilter" style="width:185px;margin:0" onchange="renderWalletLedgerModal()">
+        <option value="all">সব লেনদেন</option>
+        <option value="in">শুধু জমা (+)</option>
+        <option value="out">শুধু ক্যাশ-আউট / খরচ (-)</option>
+      </select>
+      <input id="wlSearchInput" type="text" placeholder="🔍 পরিমাণ (300), নাম বা নোট..." style="flex:1;min-width:165px;margin:0" oninput="renderWalletLedgerModal()">
+    </div>
     <div id="wlSummaryStrip" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div>
-    <div class="tablewrap" style="max-height:360px;margin:0">
+    <div class="tablewrap" style="max-height:380px;margin:0">
       <table>
-        <thead><tr><th>তারিখ</th><th>ধরণ</th><th>বিবরণ / কাস্টমার</th><th>জমা (+)</th><th>খরচ / আউট (-)</th></tr></thead>
+        <thead><tr><th>তারিখ</th><th>ধরণ</th><th>উৎস ও বিবরণ</th><th>জমা (+)</th><th>খরচ / আউট (-)</th><th>যান</th></tr></thead>
         <tbody id="wlLedgerRows"></tbody>
       </table>
     </div>
@@ -2622,7 +2631,7 @@
         <div class="chart-box">
           <div class="chart-header"><h3 id="chartTitleTopClients" data-i18n="chartTop">🏆 টপ ক্লায়েন্ট</h3><select id="topClientMode" class="staff-hide" style="width:auto;min-height:30px;padding:3px 8px;font-size:11.5px"><option value="bill">সর্বোচ্চ বিল</option><option value="profit">সর্বোচ্চ লাভ</option></select></div>
           <div id="topClientsList" style="display:flex;flex-direction:column;gap:10px;padding-top:4px"></div>
-          <div class="staff-hide"><hr style="border:0;border-top:1px solid var(--line);margin:14px 0"><h4 style="margin:0 0 8px;font-size:13px">💳 কার্ড ও ওয়ালেট সংক্ষেপ</h4><div id="dashCardSummary" class="priv-blur" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px"></div><div id="dashWalletSummary" class="priv-blur" style="display:flex;flex-wrap:wrap;gap:8px"></div></div>
+          <div class="staff-hide"><hr style="border:0;border-top:1px solid var(--line);margin:14px 0"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><h4 style="margin:0;font-size:13px">💳 কার্ড ও ওয়ালেট সংক্ষেপ</h4><button type="button" class="secondary sm" style="margin:0;padding:3px 9px;font-size:11.5px" onclick="openWalletLedgerModal('__ALL__')">📜 ওয়ালেট ও ক্যাশ-আউট হিস্ট্রি</button></div><div id="dashCardSummary" class="priv-blur" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px"></div><div id="dashWalletSummary" class="priv-blur" style="display:flex;flex-wrap:wrap;gap:8px"></div></div>
           <div id="dashLowPrepaidWrap" style="margin-top:12px;display:none"><hr style="border:0;border-top:1px solid var(--line);margin:10px 0"><h4 style="margin:0 0 6px;font-size:12.5px;color:#d97706">⚠️ লো-অ্যাডভান্স ক্লায়েন্ট</h4><div id="dashLowPrepaidList" style="display:flex;flex-direction:column;gap:6px"></div></div>
         </div>
       </div>
@@ -3284,6 +3293,10 @@
       <div class="dashboard-grid staff-hide" style="margin-bottom:16px">
         <div class="card-add-box" style="margin:0"><h3 style="margin:0 0 10px;font-size:14px">📱 মোবাইল ওয়ালেট যোগ করুন (Rocket, Upay, Mcash...)</h3><form id="addWalletForm" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><input id="newWalletInput" placeholder="যেমন: Rocket / Upay / Mcash" required style="flex:1;min-width:190px"><button type="submit">+ ওয়ালেট যোগ</button></form><div id="walletListChips" style="display:flex;flex-wrap:wrap;gap:7px"></div></div>
         <div class="card-add-box" style="margin:0"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><h3 style="margin:0;font-size:14px">🏦 লিংকড ব্যাংক কার্ড (Cards থেকে অটো)</h3><button type="button" class="secondary sm" style="margin:0" onclick="goToSection('cards')">+ নতুন কার্ড যোগ</button></div><p class="muted" style="margin:0 0 8px;font-size:12px">পেমেন্ট বা খরচে <strong>Bank</strong> সিলেক্ট করলে আপনার তৈরি করা সব ব্যাংক কার্ড দেখাবে এবং পছন্দের কার্ডে টাকা রাখতে পারবেন।</p><div id="bankAccountChips" style="display:flex;flex-wrap:wrap;gap:7px"></div></div>
+      </div>
+      <div class="staff-hide" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 8px">
+        <strong style="font-size:13.5px">💼 সব ওয়ালেট ব্যালেন্স</strong>
+        <button type="button" class="secondary sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__')">📜 সব ওয়ালেট ও ক্যাশ-আউট হিস্ট্রি</button>
       </div>
       <div class="wallet-grid staff-hide priv-blur" id="walletMetrics"></div>
       <div class="dashboard-grid staff-hide">
@@ -4741,6 +4754,6 @@ document.addEventListener('click', function(e) {
 }, true);
 </script>
 <script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-113';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-113';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-124" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-124';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-125" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-125';document.body.appendChild(_s);}"></script>
 </body>
 </html>
