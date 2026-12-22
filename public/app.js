@@ -1181,7 +1181,11 @@ function normalizeDb(raw) {
   const b = blank(), parsed = (raw && typeof raw === 'object') ? raw : {};
   const bankAccounts = Array.isArray(parsed.bankAccounts) ? parsed.bankAccounts.filter(x => x && x.walletKey) : [];
   const rawWallets = Array.isArray(parsed.wallets) && parsed.wallets.length ? parsed.wallets : DEFAULT_WALLETS;
-  const wallets = [...new Set([...rawWallets, ...bankAccounts.map(x => x.walletKey)].map(x => String(x).trim()).filter(Boolean))];
+  const wallets = [];
+  [...rawWallets, ...bankAccounts.map(x => x.walletKey)].forEach(item => {
+    const k = resolveWalletKey(item, wallets);
+    if (k && !wallets.some(w => w.toLowerCase() === k.toLowerCase())) wallets.push(k);
+  });
   const rawAg = (parsed.agency && typeof parsed.agency === 'object') ? parsed.agency : {};
   return {
     updatedAt: num(parsed.updatedAt), _resetEpoch: num(parsed._resetEpoch), deletedIds: (parsed.deletedIds && typeof parsed.deletedIds === 'object') ? parsed.deletedIds : {}, wallets, bankAccounts,
@@ -1498,20 +1502,72 @@ function getAllCardsCombinedStats() {
   };
 }
 
-function getWalletBalances() {
-  const bal = {}; [...(db.wallets || DEFAULT_WALLETS), ...linkedBankChoices().map(x => x.walletKey)].forEach(w => { if (w) bal[w] = 0; });
-  const ensure = k => { const key = k || 'Cash'; if (!Object.prototype.hasOwnProperty.call(bal, key)) bal[key] = 0; return key; };
-  db.payments.filter(p => p.approvalStatus !== 'pending').forEach(p => {
-    const k = ensure(p.method);
-    bal[k] += p.type === 'refund' ? -(num(p.amount) + num(p.fee)) : (num(p.amount) - num(p.fee));
+const isNonCashWallet = k => /^referral\s*credit$/i.test(String(k || '').trim());
+function resolveWalletKey(rawKey, existingKeys) {
+  const cleaned = String(rawKey || '').trim() || 'Cash';
+  const low = cleaned.toLowerCase();
+  const list = Array.isArray(existingKeys) ? existingKeys : [];
+  const exactCi = list.find(k => String(k || '').trim().toLowerCase() === low);
+  if (exactCi) return exactCi;
+  const aliasRules = [
+    [/^(?:📱\s*)?(?:b[-\s]?kash|বিকাশ)(?:\s+(?:personal|merchant|agent|payment|পার্সোনাল|মার্চেন্ট|এজেন্ট|wallet|ওয়ালেট))?$/i, 'bKash'],
+    [/^(?:📱\s*)?(?:nagad|নগদ)(?:\s+(?:personal|merchant|agent|payment|পার্সোনাল|মার্চেন্ট|এজেন্ট|wallet|ওয়ালেট))?$/i, 'Nagad'],
+    [/^(?:📱\s*)?(?:rocket|dbbl|রকেট)(?:\s+(?:personal|merchant|agent|payment|পার্সোনাল|মার্চেন্ট|এজেন্ট|wallet|ওয়ালেট))?$/i, 'Rocket'],
+    [/^(?:📱\s*)?(?:upay|উপায়)(?:\s+(?:personal|merchant|agent|payment|পার্সোনাল|মার্চেন্ট|এজেন্ট|wallet|ওয়ালেট))?$/i, 'Upay'],
+    [/^(?:📱\s*)?(?:m[-\s]?cash|এম\s*ক্যাশ)(?:\s+(?:personal|merchant|agent|wallet|ওয়ালেট))?$/i, 'mCash'],
+    [/^(?:🏦\s*)?(?:bank|ব্যাংক)(?:\s+(?:account|transfer|deposit|অ্যাকাউন্ট|ট্রান্সফার))?$/i, 'Bank'],
+    [/^(?:💵\s*)?(?:cash|ক্যাশ|নগদ\s*ক্যাশ)$/i, 'Cash']
+  ];
+  for (const [re, target] of aliasRules) {
+    if (re.test(cleaned)) {
+      const hit = list.find(k => String(k || '').trim().toLowerCase() === target.toLowerCase());
+      if (hit) return hit;
+    }
+  }
+  return cleaned;
+}
+
+function getAllWalletKeys() {
+  const baseList = db.wallets?.length ? db.wallets : DEFAULT_WALLETS;
+  const bankChoiceKeys = linkedBankChoices().map(x => x.walletKey);
+  const out = [];
+  [...baseList, ...bankChoiceKeys].forEach(w => {
+    const k = String(w || '').trim();
+    if (k && !out.some(x => x.toLowerCase() === k.toLowerCase())) out.push(k);
   });
-  db.expenses.filter(ex => ex.approvalStatus !== 'pending').forEach(ex => { bal[ensure(ex.method)] -= num(ex.amount); });
-  db.cardDeposits.forEach(d => { bal[ensure(d.method || 'Bank')] -= (num(d.taka) + num(d.bankFeeTk)); });
-  db.cashAdjustments.forEach(a => { bal[ensure(a.method)] += a.type === 'out' ? -num(a.amount) : num(a.amount); });
-  db.trades.forEach(t => { bal[ensure(t.method || 'Cash')] += t.type === 'sell' ? num(t.paidTk) : -num(t.paidTk); });
-  (db.cardRentals || []).forEach(r => { bal[ensure(r.method || 'Cash')] += num(r.paidTk); });
-  (db.walletTransfers || []).forEach(wt => { bal[ensure(wt.from)] -= (num(wt.amount) + num(wt.fee)); bal[ensure(wt.to)] += num(wt.amount); });
-  return bal;
+  return out;
+}
+
+function canonicalWallet(rawKey) {
+  return resolveWalletKey(rawKey, getAllWalletKeys());
+}
+
+function getWalletFlowSummary() {
+  const baseKeys = getAllWalletKeys();
+  const bal = {}, stats = {};
+  baseKeys.forEach(w => { bal[w] = 0; stats[w] = { inAmt: 0, outAmt: 0, bal: 0 }; });
+  const ensure = k => {
+    const key = resolveWalletKey(k, Object.keys(bal));
+    if (!Object.prototype.hasOwnProperty.call(bal, key)) { bal[key] = 0; stats[key] = { inAmt: 0, outAmt: 0, bal: 0 }; }
+    return key;
+  };
+  const addIn = (k, amt) => { const v = num(amt); if (v === 0) return; const key = ensure(k); bal[key] += v; stats[key].inAmt += v; stats[key].bal = bal[key]; };
+  const addOut = (k, amt) => { const v = num(amt); if (v === 0) return; const key = ensure(k); bal[key] -= v; stats[key].outAmt += v; stats[key].bal = bal[key]; };
+  db.payments.filter(p => p.approvalStatus !== 'pending' && !isNonCashWallet(p.method)).forEach(p => {
+    if (p.type === 'refund') addOut(p.method, num(p.amount) + num(p.fee));
+    else addIn(p.method, Math.max(0, num(p.amount) - num(p.fee)));
+  });
+  db.expenses.filter(ex => ex.approvalStatus !== 'pending').forEach(ex => addOut(ex.method, num(ex.amount)));
+  db.cardDeposits.forEach(d => addOut(d.method || 'Bank', num(d.taka) + num(d.bankFeeTk)));
+  db.cashAdjustments.forEach(a => { if (a.type === 'out') addOut(a.method, num(a.amount)); else addIn(a.method, num(a.amount)); });
+  db.trades.forEach(t => { if (t.type === 'sell') addIn(t.method || 'Cash', num(t.paidTk)); else addOut(t.method || 'Cash', num(t.paidTk)); });
+  (db.cardRentals || []).forEach(r => addIn(r.method || 'Cash', num(r.paidTk)));
+  (db.walletTransfers || []).forEach(wt => { addOut(wt.from, num(wt.amount) + num(wt.fee)); addIn(wt.to, num(wt.amount)); });
+  return { bal, stats };
+}
+
+function getWalletBalances() {
+  return getWalletFlowSummary().bal;
 }
 
 function updateStorageMeter() {
@@ -1993,7 +2049,14 @@ window.restoreTrash = trashId => {
       (db[c] || []).forEach(it => { if (it?.id && !merged.has(it.id)) merged.set(it.id, it); });
       db[c] = Array.from(merged.values());
     });
-    if (Array.isArray(rest.wallets) && rest.wallets.length) db.wallets = [...new Set([...(db.wallets || []), ...rest.wallets])];
+    if (Array.isArray(rest.wallets) && rest.wallets.length) {
+      const mergedW = [];
+      [...(db.wallets || []), ...rest.wallets].forEach(w => {
+        const k = resolveWalletKey(w, mergedW);
+        if (k && !mergedW.some(x => x.toLowerCase() === k.toLowerCase())) mergedW.push(k);
+      });
+      db.wallets = mergedW;
+    }
     if (rest.agency && typeof rest.agency === 'object') db.agency = rest.agency;
     if (rest.expenseBudgets && typeof rest.expenseBudgets === 'object') db.expenseBudgets = { ...(db.expenseBudgets || {}), ...rest.expenseBudgets };
     if (rest.reminderLogs && typeof rest.reminderLogs === 'object') db.reminderLogs = { ...(db.reminderLogs || {}), ...rest.reminderLogs };
@@ -2182,7 +2245,7 @@ const DYNAMIC_I18N_SKIP_IDS = new Set([
   'saInspKpis','saInspClients','saInspWorks','saInspSubAccRows','saInspLogRows','subInvoiceBody','saTrustedIpChips','saWebhookLogRows','saServerHealthGrid','saSnapshotRows','saAnnouncementRows',
   'dashLowCardAlert','dashRecurringQueueBox','cardsLowAlertBox','recurringWorkRows','recurringDueBadge','userReferralRows','userReferralStats','uRefCodePill','uRefBonusDaysLabel','sec2faRecoveryGrid','sec2faStatusText','sec2faBadge','sec2faManualKey','saReferralRows',
   'portalModalApprovalRows','portalApprovalRows','portalModalMsgList','portalMsgList','portalApprovedReceiptBar','dueReminderListBody','dueReminderSummaryStrip','staffCollectionCards','portalReceiptBody','portalReceiptTitle',
-  'nbStatsStrip','nbListGrid','nbChecklistDraft','nbFormTitle','pendingRefundRows','pendingRefundSummaryBadge','expiringWorksAlertBox','clientSmsParseStatus','paySmsReceiptText',
+  'nbStatsStrip','nbListGrid','nbChecklistDraft','nbFormTitle','pendingRefundRows','pendingRefundSummaryBadge','expiringWorksAlertBox','clientSmsParseStatus','paySmsReceiptText','wlModalTitle','wlSummaryStrip','wlLedgerRows',
   'wfKanbanBoard','wfKanbanSummaryBadge','saCohortStats','saCohortUserRows','prepaidTopupMeta','payModalWebhookRows','saSmsVerifyStatus','gadsSyncStatus','adSyncSelectionHint','portalOverdueBanner',
   'subAccRows','subAccAuditRows','agencyAuditStats','saPlatformNav','saOwnerFilterText','agencyTeamScopeText','agencyTeamQuotaBadge','subAccAuditFilter','subAccVisibleTabsGrid','saSingleAgencySelect','platformTrashRows',
   'saPart1Title','saPart1Sub','saPart1Kicker','saPart1Icon','saMobileModeBtn','saSideApprovalsBadge','saSideHelpBadge','saSideModBadge',
@@ -4522,7 +4585,12 @@ const UI_BN_TO_EN = {
   "+ পেন্ডিং রিফান্ড যোগ": "+ Add Pending Refund",
   "কার্ড ও অ্যাকাউন্ট": "Card & Account",
   "কারণ": "Reason",
-  "স্ট্যাটাস": "Status"
+  "স্ট্যাটাস": "Status",
+  "💼 ওয়ালেট হিসাব": "💼 Wallet Ledger",
+  "এই ওয়ালেটে সব জমা (+) ও খরচ/ট্রান্সফার (-) এর বিস্তারিত হিসাব": "Detailed log of every inflow (+) and outflow (-) in this wallet",
+  "বিবরণ / কাস্টমার": "Details / Customer",
+  "জমা (+)": "In (+)",
+  "খরচ / আউট (-)": "Out (-)"
 };
 
 const BN_PHRASES_EN = [
@@ -5676,9 +5744,8 @@ function fillSelect(id, items, placeholder, display = x => x.name) {
   if (items.some(x => x.id === old)) el.value = old;
 }
 function refreshWalletSelects() {
-  const baseList = db.wallets?.length ? db.wallets : DEFAULT_WALLETS;
   const bankChoiceKeys = linkedBankChoices().map(x => x.walletKey);
-  const list = [...new Set([...baseList, ...bankChoiceKeys])];
+  const list = getAllWalletKeys();
   const bankSet = new Set(bankChoiceKeys);
   const buildOptsHtml = opts => {
     const reg = opts.filter(w => !bankSet.has(w));
@@ -5687,14 +5754,16 @@ function refreshWalletSelects() {
     const bankHtml = banks.length ? `<optgroup label="${L('🏦 ব্যাংক কার্ড (Cards থেকে লিংকড)', '🏦 Linked Bank Cards (from Cards)')}">${banks.map(w => `<option value="${esc(w)}">${esc(w)}</option>`).join('')}</optgroup>` : '';
     return regHtml + bankHtml;
   };
-  ['pMethod','epMethod','ptMethod','expMethod','eeMethod','depositMethod','edMethod','caMethod','trdMethod','cardRentMethod','cardRentActMethod','rbMethod','wtFrom','wtTo'].forEach(id => {
-    const el = $(id); if (!el) return; const old = el.value, opts = old && !list.includes(old) ? [...list, old] : list;
+  ['pMethod','epMethod','ptMethod','paySmsMethod','expMethod','eeMethod','depositMethod','edMethod','caMethod','trdMethod','cardRentMethod','cardRentActMethod','rbMethod','wtFrom','wtTo'].forEach(id => {
+    const el = $(id); if (!el) return;
+    const rawOld = el.value, old = rawOld ? canonicalWallet(rawOld) : '';
+    const opts = old && !list.includes(old) ? [...list, old] : list;
     el.innerHTML = buildOptsHtml(opts);
     if (old && opts.includes(old)) el.value = old;
     else if ((id.includes('deposit') || id === 'wtTo') && opts.includes('Bank')) el.value = 'Bank';
     else if ((id.includes('exp') || id.includes('ca') || id === 'trdMethod' || id === 'cardRentMethod' || id === 'cardRentActMethod' || id === 'rbMethod' || id === 'wtFrom') && list.includes('Cash')) el.value = 'Cash';
   });
-  if ($('payMethodFilter')) { const oldF = $('payMethodFilter').value; $('payMethodFilter').innerHTML = `<option value="">${L('সব ওয়ালেট ও ব্যাংক কার্ড', 'All Wallets & Bank Cards')}</option>` + buildOptsHtml(list); if (oldF && list.includes(oldF)) $('payMethodFilter').value = oldF; }
+  if ($('payMethodFilter')) { const rawF = $('payMethodFilter').value, oldF = rawF ? canonicalWallet(rawF) : ''; $('payMethodFilter').innerHTML = `<option value="">${L('সব ওয়ালেট ও ব্যাংক কার্ড', 'All Wallets & Bank Cards')}</option>` + buildOptsHtml(list); if (oldF && list.includes(oldF)) $('payMethodFilter').value = oldF; }
   [['pMethod', 'pBankQuickWrap'], ['depositMethod', 'depositBankQuickWrap'], ['expMethod', 'expBankQuickWrap'], ['caMethod', 'caBankQuickWrap']].forEach(([s, w]) => syncBankQuickPicker(s, w));
 }
 function fillStaffSelect(id) {
@@ -5910,10 +5979,10 @@ window.openAdAccountOverviewModal = () => {
 };
 
 function updatePaymentWalletHint() {
-  const el = $('pWalletBalHint'), m = $('pMethod')?.value;
+  const el = $('pWalletBalHint'), rawM = $('pMethod')?.value;
   if (!el) return;
-  if (!m) { el.textContent = ''; return; }
-  const b = num(getWalletBalances()[m]);
+  if (!rawM) { el.textContent = ''; return; }
+  const m = canonicalWallet(rawM), b = num(getWalletBalances()[m]);
   const isRefund = $('pType')?.value === 'refund';
   el.innerHTML = `${L('বর্তমান ব্যালেন্স', 'Current Balance')} (${esc(m)}): <strong class="${b < 0 ? 'bad' : 'good'}">${money(b)}</strong>${isRefund ? ` · ${L('রিফান্ড ও ফি এখান থেকে বিয়োগ হবে', 'Refund + fee will be deducted from here')}` : ''}`;
 }
@@ -6385,7 +6454,7 @@ window.approvePortalPayment = async key => {
     cid = match?.id || '';
   }
   if (!cid) return toast(L('কাস্টমার পাওয়া যায়নি—পেমেন্ট সেকশন থেকে ম্যানুয়ালি যোগ করুন', 'Customer not found — add manually in Payments'), 'error');
-  db.payments.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), approvalStatus: 'approved', date: today(), customerId: cid, amount: num(p.amount), method: p.method || 'bKash', fee: 0, ref: p.trxId || 'Portal TrxID', note: p.note || 'Client Portal TrxID Verified' });
+  db.payments.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), approvalStatus: 'approved', date: today(), customerId: cid, amount: num(p.amount), method: canonicalWallet(p.method || 'bKash'), fee: 0, ref: p.trxId || 'Portal TrxID', note: p.note || 'Client Portal TrxID Verified' });
   if (p.fromServer && serverAuthToken) {
     try { await serverFetch('/api/portal-inbox/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'payment', id: p.id || key }) }); } catch (_) {}
   } else {
@@ -10332,7 +10401,7 @@ function queueMakerRequest(kind, summary, amountLabel, payload) {
 if ($('depositForm')) $('depositForm').onsubmit = e => {
   e.preventDefault();
   if (!$('depositCard').value) return toast(L('কার্ড যোগ করুন!', 'Add a card first!'), 'error');
-  const payload = { id: uid(), updatedAt: Date.now(), cardId: $('depositCard').value, date: $('depositDate').value, amount: num($('depositAmount').value), taka: num($('depositTaka').value), bankFeeTk: num($('depositBankFee')?.value), method: $('depositMethod')?.value || 'Bank', note: $('depositNote').value.trim() };
+  const payload = { id: uid(), updatedAt: Date.now(), cardId: $('depositCard').value, date: $('depositDate').value, amount: num($('depositAmount').value), taka: num($('depositTaka').value), bankFeeTk: num($('depositBankFee')?.value), method: canonicalWallet($('depositMethod')?.value || 'Bank'), note: $('depositNote').value.trim() };
   const cName = db.cards.find(x => x.id === payload.cardId)?.name || 'Card';
   if (shouldUseMakerChecker()) {
     queueMakerRequest('deposit', L(`কার্ড ডিপোজিট: ${cName} (${payload.method})`, `Card deposit: ${cName} (${payload.method})`), `${usd(payload.amount)} · ${money(payload.taka)}`, payload);
@@ -10473,7 +10542,7 @@ window.openCardRentalAction = (id, mode) => {
   if ($('cardRentActMode')) $('cardRentActMode').value = mode;
   if ($('cardRentActNote')) $('cardRentActNote').value = '';
   refreshWalletSelects();
-  if ($('cardRentActMethod') && r.method) $('cardRentActMethod').value = r.method;
+  if ($('cardRentActMethod') && r.method) $('cardRentActMethod').value = canonicalWallet(r.method);
   const titleEl = $('cardRentActionTitle'), metaEl = $('cardRentActionMeta'), lblEl = $('cardRentActAmtLabel'), amtEl = $('cardRentActAmt'), mWrap = $('cardRentActMethodWrap');
   if (metaEl) metaEl.innerHTML = `<strong>👤 ${esc(r.userName)}</strong> · 💳 ${esc(cName)}<br>${L('বর্তমান বরাদ্দ', 'Allocated')}: <strong>${usd(r.allocatedUsd)}</strong> · ${L('খরচ', 'Spent')}: <strong>${usd(r.spentUsd)}</strong> · ${L('বাকি ডলার', 'Remaining')}: <strong class="${rem < 0 ? 'bad' : 'good'}">${usd(rem)}</strong><br>${L('বিল', 'Bill')}: <strong>${money(tot)}</strong> · ${L('জমা', 'Paid')}: <strong class="good">${money(r.paidTk)}</strong> · ${due >= 0 ? `${L('বকেয়া', 'Due')}: <strong class="bad">${money(due)}</strong>` : `${L('অ্যাডভান্স', 'Advance')}: <strong class="good">${money(-due)}</strong>`}`;
   if (mode === 'topup') {
@@ -10518,7 +10587,7 @@ if ($('cardRentActionForm')) $('cardRentActionForm').onsubmit = async e => {
     toast(L(`খরচ আপডেট হয়েছে! তার বাকি আছে ${usd(cardRentalRemainingUsd(r))}`, `Spend updated! Remaining: ${usd(cardRentalRemainingUsd(r))}`));
   } else {
     if (amt <= 0) return toast(L('সঠিক টাকার পরিমাণ দিন!', 'Enter a valid payment amount!'), 'error');
-    const method = $('cardRentActMethod')?.value || r.method || 'Cash';
+    const method = canonicalWallet($('cardRentActMethod')?.value || r.method || 'Cash');
     r.paidTk = +(num(r.paidTk) + amt).toFixed(2);
     r.method = method;
     if (extraNote) r.note = [r.note, `${money(amt)} (${method}: ${extraNote})`].filter(Boolean).join(' · ');
@@ -10566,7 +10635,7 @@ if ($('cardRentForm')) $('cardRentForm').onsubmit = async e => {
     allocatedUsd: +allocUsd.toFixed(2), spentUsd: +Math.max(0, spentUsd).toFixed(2),
     billingBasis: $('cardRentBasis')?.value === 'allocated' ? 'allocated' : 'spent',
     rate: +rate.toFixed(2), costRate: +costRate.toFixed(2),
-    paidTk: +Math.max(0, paidTk).toFixed(2), method: $('cardRentMethod')?.value || 'Cash',
+    paidTk: +Math.max(0, paidTk).toFixed(2), method: canonicalWallet($('cardRentMethod')?.value || 'Cash'),
     note: $('cardRentNote')?.value.trim() || ''
   });
   save(); logActivity(L(`কার্ড লেন্ডিং: ${userName} (${usd(allocUsd)})`, `Card lending: ${userName} (${usd(allocUsd)})`));
@@ -10931,13 +11000,13 @@ window.applyMultiCardMixToTarget = () => {
   if (typeof updateWorkPreview === 'function') updateWorkPreview();
   toast(L(`সম্মিলিত গড় রেট ${money(m.blendedRate)} (${usd(m.totalUsd)}) কাজে বসানো হয়েছে!`, 'Blended rate & USD applied!'));
 };
-window.openEditDepositModal = id => { const d = db.cardDeposits.find(x => x.id === id); if (!d) return; fillSelect('edCard', db.cards, ''); refreshWalletSelects(); $('edId').value = d.id; $('edCard').value = d.cardId; $('edDate').value = d.date; $('edAmount').value = d.amount; $('edTaka').value = d.taka; if ($('edBankFee')) $('edBankFee').value = num(d.bankFeeTk); if ($('edMethod')) $('edMethod').value = d.method || 'Bank'; $('edNote').value = d.note || ''; $('editDepositModal').style.display = 'flex'; };
-if ($('editDepositForm')) $('editDepositForm').onsubmit = e => { e.preventDefault(); const d = db.cardDeposits.find(x => x.id === $('edId').value); if (d) { d.cardId = $('edCard').value; d.date = $('edDate').value; d.amount = num($('edAmount').value); d.taka = num($('edTaka').value); d.bankFeeTk = num($('edBankFee')?.value); d.method = $('edMethod')?.value || 'Bank'; d.note = $('edNote').value.trim(); d.updatedAt = Date.now(); save(); closeModal('editDepositModal'); toast(L('আপডেট হয়েছে!', 'Updated!')); } };
+window.openEditDepositModal = id => { const d = db.cardDeposits.find(x => x.id === id); if (!d) return; fillSelect('edCard', db.cards, ''); refreshWalletSelects(); $('edId').value = d.id; $('edCard').value = d.cardId; $('edDate').value = d.date; $('edAmount').value = d.amount; $('edTaka').value = d.taka; if ($('edBankFee')) $('edBankFee').value = num(d.bankFeeTk); if ($('edMethod')) $('edMethod').value = canonicalWallet(d.method || 'Bank'); $('edNote').value = d.note || ''; $('editDepositModal').style.display = 'flex'; };
+if ($('editDepositForm')) $('editDepositForm').onsubmit = e => { e.preventDefault(); const d = db.cardDeposits.find(x => x.id === $('edId').value); if (d) { d.cardId = $('edCard').value; d.date = $('edDate').value; d.amount = num($('edAmount').value); d.taka = num($('edTaka').value); d.bankFeeTk = num($('edBankFee')?.value); d.method = canonicalWallet($('edMethod')?.value || 'Bank'); d.note = $('edNote').value.trim(); d.updatedAt = Date.now(); save(); closeModal('editDepositModal'); toast(L('আপডেট হয়েছে!', 'Updated!')); } };
 
 function updateTradePreview() { const type = $('trdType')?.value || 'sell', u = num($('trdUsd')?.value), br = num($('trdBuyRate')?.value), sr = num($('trdSellRate')?.value), p = num($('trdPaidTk')?.value), tot = type === 'sell' ? u * sr : u * br, due = Math.max(0, tot - p), pr = type === 'sell' ? (sr - br) * u : 0; if ($('trdPreview')) $('trdPreview').innerHTML = type === 'sell' ? `${L('বিক্রি বিল', 'Sale Total')}: <strong>${money(tot)}</strong> · ${L('বাকি', 'Due')}: <strong class="bad">${money(due)}</strong> · ${L('লাভ', 'Profit')}: <strong class="${pr >= 0 ? 'good' : 'bad'}">${money(pr)}</strong>` : `${L('কেনা খরচ', 'Buy Cost')}: <strong>${money(tot)}</strong> · ${L('বাকি', 'Due')}: <strong class="bad">${money(due)}</strong>`; }
 ['trdType', 'trdUsd', 'trdBuyRate', 'trdSellRate', 'trdPaidTk'].forEach(id => { if ($(id)) { $(id).oninput = updateTradePreview; $(id).onchange = updateTradePreview; } });
 if ($('trdCard')) $('trdCard').onchange = () => { const avg = cardAvgRate($('trdCard').value); if (avg > 0 && $('trdBuyRate')) { $('trdBuyRate').value = avg; updateTradePreview(); } };
-if ($('tradeForm')) $('tradeForm').onsubmit = e => { e.preventDefault(); const type = $('trdType').value, u = num($('trdUsd').value); db.trades.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), date: $('trdDate').value || today(), type, party: $('trdParty').value.trim(), phone: $('trdPhone').value.trim(), cardId: $('trdCard').value || '', usd: u, buyRate: num($('trdBuyRate').value), sellRate: num($('trdSellRate').value), paidTk: num($('trdPaidTk').value), method: $('trdMethod')?.value || 'Cash', note: $('trdNote').value.trim() }); save(); e.target.reset(); $('trdDate').value = today(); if ($('trdMethod') && db.wallets.includes('Cash')) $('trdMethod').value = 'Cash'; updateTradePreview(); toast(L('ডলার ট্রেড সেভ হয়েছে!', 'Dollar trade saved!')); };
+if ($('tradeForm')) $('tradeForm').onsubmit = e => { e.preventDefault(); const type = $('trdType').value, u = num($('trdUsd').value); db.trades.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), date: $('trdDate').value || today(), type, party: $('trdParty').value.trim(), phone: $('trdPhone').value.trim(), cardId: $('trdCard').value || '', usd: u, buyRate: num($('trdBuyRate').value), sellRate: num($('trdSellRate').value), paidTk: num($('trdPaidTk').value), method: canonicalWallet($('trdMethod')?.value || 'Cash'), note: $('trdNote').value.trim() }); save(); e.target.reset(); $('trdDate').value = today(); if ($('trdMethod') && db.wallets.includes('Cash')) $('trdMethod').value = 'Cash'; updateTradePreview(); toast(L('ডলার ট্রেড সেভ হয়েছে!', 'Dollar trade saved!')); };
 window.payTradeDue = async id => { const t = db.trades.find(x => x.id === id); if (!t) return; const tot = t.type === 'sell' ? num(t.usd) * num(t.sellRate) : num(t.usd) * num(t.buyRate), rem = Math.max(0, tot - num(t.paidTk)), add = await askPrompt(L(`বাকি ${money(rem)}। কত যোগ করবেন?`, `Due ${money(rem)}. Add payment:`), rem.toFixed(2), L('ট্রেড বকেয়া পরিশোধ', 'Pay Trade Due'), { type: 'number' }); if (add === null) return; const v = num(add); if (v <= 0) return toast(L('সঠিক সংখ্যা দিন!', 'Enter a valid amount!'), 'error'); t.paidTk = +(num(t.paidTk) + v).toFixed(2); t.updatedAt = Date.now(); save(); toast(L('আপডেট হয়েছে!', 'Updated!')); };
 window.sendTradeWhatsApp = id => { const t = db.trades.find(x => x.id === id); if (!t) return; const wa = normalizeBdPhone(t.phone); if (!wa) return toast(L('মোবাইল নম্বর নেই!', 'No mobile number!'), 'error'); const tot = t.type === 'sell' ? num(t.usd) * num(t.sellRate) : num(t.usd) * num(t.buyRate); const msg = L(`আসসালামু আলাইকুম ${t.party}, $${num(t.usd).toFixed(2)} ট্রেডের মোট ${money(tot)}, জমা ${money(t.paidTk)}, বাকি ${money(Math.max(0, tot - num(t.paidTk)))}।`, `Hello ${t.party}, for $${num(t.usd).toFixed(2)} USD trade: Total ${money(tot)}, Paid ${money(t.paidTk)}, Due ${money(Math.max(0, tot - num(t.paidTk)))}.`); openExternalUrl(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`); };
 window.deleteTrade = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); if (!(await requireMasterPin(L('ডলার ট্রেড ডিলিট', 'Delete Dollar Trade')))) return; if (!(await askConfirm(L('মুছবেন?', 'Delete?')))) return; const t = db.trades.find(x => x.id === id); if (t) { moveToTrash('trade', `${L('ট্রেড', 'Trade')}: ${t.party} $${t.usd}`, t); markDeleted(id); db.trades = db.trades.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); } };
@@ -11582,19 +11651,21 @@ function computeDayClosing(dateStr) {
   const dAdj = db.cashAdjustments.filter(x => x.date === d);
   const dWt = (db.walletTransfers || []).filter(x => x.date === d);
   const dTrd = db.trades.filter(t => t.date === d);
+  const dRent = (db.cardRentals || []).filter(r => r.date === d);
   const billTot = dW.reduce((s, w) => s + bill(w), 0), adCost = dW.reduce((s, w) => s + actual(w) + num(w.other), 0);
   const expTot = dE.reduce((s, e) => s + num(e.amount), 0), payIn = dP.reduce((s, p) => s + payNetVal(p), 0), payFee = dP.reduce((s, p) => s + num(p.fee), 0), wtFeeTot = dWt.reduce((s, x) => s + num(x.fee), 0);
   const depTkTot = dDep.reduce((s, x) => s + num(x.taka) + num(x.bankFeeTk), 0), tradeProf = dTrd.reduce((s, t) => s + tradeProfit(t), 0);
   const totalCost = adCost + expTot + payFee + wtFeeTot, netProfit = billTot - totalCost + tradeProf;
   const walletFlows = {};
-  (db.wallets || DEFAULT_WALLETS).forEach(w => { walletFlows[w] = { in: 0, out: 0 }; });
-  const ensureW = k => { const key = k || 'Cash'; if (!walletFlows[key]) walletFlows[key] = { in: 0, out: 0 }; return walletFlows[key]; };
-  dP.forEach(p => { if (p.type === 'refund') ensureW(p.method).out += num(p.amount) + num(p.fee); else ensureW(p.method).in += num(p.amount) - num(p.fee); });
+  getAllWalletKeys().forEach(w => { walletFlows[w] = { in: 0, out: 0 }; });
+  const ensureW = k => { const key = resolveWalletKey(k, Object.keys(walletFlows)); if (!walletFlows[key]) walletFlows[key] = { in: 0, out: 0 }; return walletFlows[key]; };
+  dP.filter(p => !isNonCashWallet(p.method)).forEach(p => { if (p.type === 'refund') ensureW(p.method).out += num(p.amount) + num(p.fee); else ensureW(p.method).in += Math.max(0, num(p.amount) - num(p.fee)); });
   dE.forEach(ex => { ensureW(ex.method).out += num(ex.amount); });
   dDep.forEach(dep => { ensureW(dep.method || 'Bank').out += num(dep.taka) + num(dep.bankFeeTk); });
   dAdj.forEach(a => { if (a.type === 'out') ensureW(a.method).out += num(a.amount); else ensureW(a.method).in += num(a.amount); });
   dWt.forEach(wt => { ensureW(wt.from).out += num(wt.amount) + num(wt.fee); ensureW(wt.to).in += num(wt.amount); });
   dTrd.forEach(t => { if (t.type === 'sell') ensureW(t.method || 'Cash').in += num(t.paidTk); else ensureW(t.method || 'Cash').out += num(t.paidTk); });
+  dRent.forEach(r => { if (num(r.paidTk) > 0) ensureW(r.method || 'Cash').in += num(r.paidTk); });
   return { date: d, billTot, adCost, expTot, payIn, payFee, depTkTot, tradeProf, totalCost, netProfit, walletFlows };
 }
 window.openDayClosingModal = (dateStr = null) => {
@@ -11870,7 +11941,7 @@ window.deleteCreative = async crId => {
 };
 
 // Expenses, Wallets, Cashbook, Payments & Approval
-if ($('addWalletForm')) $('addWalletForm').onsubmit = e => { e.preventDefault(); const n = $('newWalletInput').value.trim(); if (!n) return; if (!Array.isArray(db.wallets)) db.wallets = [...DEFAULT_WALLETS]; if (!db.wallets.some(w => w.toLowerCase() === n.toLowerCase())) { db.wallets.push(n); save(); toast(L(`${n} যুক্ত হয়েছে!`, `${n} added!`)); } else toast(L('আগেই আছে!', 'Already exists!'), 'warn'); $('newWalletInput').value = ''; };
+if ($('addWalletForm')) $('addWalletForm').onsubmit = e => { e.preventDefault(); const n = $('newWalletInput').value.trim(); if (!n) return; if (!Array.isArray(db.wallets)) db.wallets = [...DEFAULT_WALLETS]; const canon = canonicalWallet(n); if (!db.wallets.some(w => w.toLowerCase() === canon.toLowerCase())) { db.wallets.push(canon); save(); toast(L(`${canon} যুক্ত হয়েছে!`, `${canon} added!`)); } else toast(L(`আগেই "${canon}" নামে আছে!`, `Already exists as "${canon}"!`), 'warn'); $('newWalletInput').value = ''; };
 if ($('walletListChips')) $('walletListChips').addEventListener('click', async e => { const btn = e.target.closest('button[data-wallet]'); if (!btn) return; const n = btn.getAttribute('data-wallet'); if (['Cash', 'Bank'].includes(n)) return toast(L('Cash ও Bank মুছা যাবে না', 'Cash & Bank cannot be removed'), 'warn'); if (!(await askConfirm(L(`"${n}" সরাতে চান?`, `Remove "${n}"?`)))) return; db.wallets = db.wallets.filter(w => w !== n); save(); toast(L(`${n} সরানো হয়েছে`, `${n} removed`), 'warn'); });
 if ($('bankAccountChips')) $('bankAccountChips').addEventListener('click', async e => {
   const btn = e.target.closest('button[data-bank-id]');
@@ -11915,13 +11986,13 @@ if ($('eeReceiptFile')) $('eeReceiptFile').onchange = async e => {
     if ($('eeReceiptClearBtn')) $('eeReceiptClearBtn').style.display = 'inline-block';
   } catch (_) { toast(L('ছবি পড়া যায়নি', 'Failed to read image'), 'error'); }
 };
-if ($('expenseForm')) $('expenseForm').onsubmit = e => { e.preventDefault(); if (!hasPerm('canExpenses')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const pend = isStaff() && getRules().requireApproval; const tTitle = $('expTitle').value.trim(), tAmt = num($('expAmount').value); db.expenses.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), approvalStatus: pend ? 'pending' : 'approved', date: $('expDate').value, title: tTitle, category: $('expCategory').value, method: $('expMethod')?.value || 'Cash', amount: tAmt, vatAmount: Math.max(0, num($('expVat')?.value)), receiptImg: pendingExpReceiptImg || '', note: $('expNote').value.trim(), createdByUsername: activeAccount?.username || '', createdByName: activeAccount?.name || '' }); save(); logActivity(L(`খরচ এন্ট্রি: ${tTitle} (${money(tAmt)})`, `Recorded expense: ${tTitle} (${money(tAmt)})`)); e.target.reset(); $('expDate').value = today(); if ($('expVat')) $('expVat').value = 0; clearExpenseReceiptPreview('exp'); if ($('expMethod') && db.wallets.includes('Cash')) $('expMethod').value = 'Cash'; syncBankQuickPicker('expMethod', 'expBankQuickWrap'); toast(pend ? L('খরচ অ্যাপ্রুভালের জন্য পাঠানো হয়েছে!', 'Expense sent for approval!') : L('খরচ সেভ হয়েছে!', 'Expense saved!')); };
+if ($('expenseForm')) $('expenseForm').onsubmit = e => { e.preventDefault(); if (!hasPerm('canExpenses')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const pend = isStaff() && getRules().requireApproval; const tTitle = $('expTitle').value.trim(), tAmt = num($('expAmount').value); db.expenses.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), approvalStatus: pend ? 'pending' : 'approved', date: $('expDate').value, title: tTitle, category: $('expCategory').value, method: canonicalWallet($('expMethod')?.value || 'Cash'), amount: tAmt, vatAmount: Math.max(0, num($('expVat')?.value)), receiptImg: pendingExpReceiptImg || '', note: $('expNote').value.trim(), createdByUsername: activeAccount?.username || '', createdByName: activeAccount?.name || '' }); save(); logActivity(L(`খরচ এন্ট্রি: ${tTitle} (${money(tAmt)})`, `Recorded expense: ${tTitle} (${money(tAmt)})`)); e.target.reset(); $('expDate').value = today(); if ($('expVat')) $('expVat').value = 0; clearExpenseReceiptPreview('exp'); if ($('expMethod') && db.wallets.includes('Cash')) $('expMethod').value = 'Cash'; syncBankQuickPicker('expMethod', 'expBankQuickWrap'); toast(pend ? L('খরচ অ্যাপ্রুভালের জন্য পাঠানো হয়েছে!', 'Expense sent for approval!') : L('খরচ সেভ হয়েছে!', 'Expense saved!')); };
 if ($('recurringBillForm')) $('recurringBillForm').onsubmit = e => {
   e.preventDefault(); if (!hasPerm('canExpenses')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
   const title = $('rbTitle')?.value.trim(), amt = num($('rbAmount')?.value), day = Math.max(1, Math.min(31, Math.round(num($('rbDay')?.value))));
   if (!title || amt <= 0) return toast(L('সঠিক বিলের নাম ও পরিমাণ দিন!', 'Enter valid bill title & amount!'), 'error');
   if (!Array.isArray(db.recurringBills)) db.recurringBills = [];
-  db.recurringBills.push({ id: uid(), updatedAt: Date.now(), title, category: $('rbCategory')?.value || 'Office Rent', method: $('rbMethod')?.value || 'Cash', amount: amt, day, lastPaidYm: '' });
+  db.recurringBills.push({ id: uid(), updatedAt: Date.now(), title, category: $('rbCategory')?.value || 'Office Rent', method: canonicalWallet($('rbMethod')?.value || 'Cash'), amount: amt, day, lastPaidYm: '' });
   save(); logActivity(L(`রিকারিং বিল: ${title} (${money(amt)})`, `Recurring bill: ${title} (${money(amt)})`));
   e.target.reset(); if ($('rbDay')) $('rbDay').value = 5; refreshWalletSelects();
   toast(L('মাসিক রিকারিং বিল সেভ হয়েছে!', 'Monthly recurring bill added!'));
@@ -11932,7 +12003,7 @@ window.payRecurringBill = async id => {
   const ym = today().slice(0, 7);
   if (b.lastPaidYm === ym && !(await askConfirm(L(`"${b.title}" এই মাসে ইতিমধ্যেই পরিশোধিত! আবার যোগ করবেন?`, `"${b.title}" is already paid this month! Pay again?`)))) return;
   const pend = isStaff() && getRules().requireApproval;
-  db.expenses.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), approvalStatus: pend ? 'pending' : 'approved', recurringId: b.id, date: today(), title: b.title, category: b.category || 'Office Rent', method: b.method || 'Cash', amount: num(b.amount), note: `Recurring Bill (${ym})` });
+  db.expenses.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), approvalStatus: pend ? 'pending' : 'approved', recurringId: b.id, date: today(), title: b.title, category: b.category || 'Office Rent', method: canonicalWallet(b.method || 'Cash'), amount: num(b.amount), note: `Recurring Bill (${ym})` });
   b.lastPaidYm = ym; b.updatedAt = Date.now();
   save(); logActivity(L(`রিকারিং বিল পরিশোধ: ${b.title} (${money(b.amount)})`, `Paid recurring bill: ${b.title} (${money(b.amount)})`));
   toast(pend ? L('খরচ অ্যাপ্রুভালের জন্য পাঠানো হয়েছে!', 'Expense sent for approval!') : L(`✅ ${b.title} পরিশোধ হয়ে খরচে যুক্ত হয়েছে!`, `✅ Paid ${b.title} and recorded in expenses!`));
@@ -11993,7 +12064,7 @@ function renderExpenseBudgets() {
 }
 if ($('walletTransferForm')) $('walletTransferForm').onsubmit = e => {
   e.preventDefault();
-  const from = $('wtFrom')?.value || 'Cash', to = $('wtTo')?.value || 'Bank', amt = num($('wtAmount')?.value), fee = Math.max(0, num($('wtFee')?.value));
+  const from = canonicalWallet($('wtFrom')?.value || 'Cash'), to = canonicalWallet($('wtTo')?.value || 'Bank'), amt = num($('wtAmount')?.value), fee = Math.max(0, num($('wtFee')?.value));
   if (from === to) return toast(L('উৎস ও গন্তব্য ওয়ালেট ভিন্ন হতে হবে!', 'From and To wallets must be different!'), 'error');
   if (amt <= 0) return toast(L('সঠিক টাকা দিন!', 'Enter a valid amount!'), 'error');
   const payload = { id: uid(), updatedAt: Date.now(), date: $('wtDate')?.value || today(), from, to, amount: amt, fee, note: $('wtNote')?.value.trim() || '' };
@@ -12018,10 +12089,10 @@ function renderWalletTransfers() {
   if (!$('walletTransferRows')) return;
   $('walletTransferRows').innerHTML = [...(db.walletTransfers || [])].sort(byDateDesc).map(wt => `<tr><td>${esc(wt.date)}</td><td><strong>${esc(wt.from)}</strong> → <strong>${esc(wt.to)}</strong></td><td>${money(wt.amount)}${num(wt.fee) > 0 ? `<br><small class="bad">${L('ফি', 'Fee')}: ${money(wt.fee)}</small>` : ''}</td><td>${esc(wt.note || '—')}</td><td><button type="button" class="danger sm perm-del" onclick="deleteWalletTransfer('${wt.id}')">✕</button></td></tr>`).join('') || `<tr><td colspan="5">${L('কোনো ওয়ালেট ট্রান্সফার নেই', 'No wallet transfers yet')}</td></tr>`;
 }
-window.openEditExpenseModal = id => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const ex = db.expenses.find(x => x.id === id); if (!ex || isLocked24h(ex)) return toast(L('২৪ ঘণ্টার বেশি পুরোনো খরচ এডিট করা যাবে না!', 'Cannot edit expenses older than 24h!'), 'error'); refreshWalletSelects(); $('eeId').value = ex.id; $('eeDate').value = ex.date; $('eeTitle').value = ex.title; $('eeCategory').value = ex.category; if ($('eeMethod')) { if (ex.method && ![...$('eeMethod').options].some(o => o.value === ex.method)) $('eeMethod').add(new Option(ex.method, ex.method)); $('eeMethod').value = ex.method || 'Cash'; } $('eeAmount').value = ex.amount; if ($('eeVat')) $('eeVat').value = num(ex.vatAmount); $('eeNote').value = ex.note || ''; pendingEeReceiptImg = ex.receiptImg || ''; if ($('eeReceiptFile')) $('eeReceiptFile').value = ''; if ($('eeReceiptPreview')) { $('eeReceiptPreview').src = pendingEeReceiptImg; $('eeReceiptPreview').style.display = pendingEeReceiptImg ? 'inline-block' : 'none'; } if ($('eeReceiptClearBtn')) $('eeReceiptClearBtn').style.display = pendingEeReceiptImg ? 'inline-block' : 'none'; $('editExpenseModal').style.display = 'flex'; };
-if ($('editExpenseForm')) $('editExpenseForm').onsubmit = e => { e.preventDefault(); const ex = db.expenses.find(x => x.id === $('eeId').value); if (ex) { ex.date = $('eeDate').value; ex.title = $('eeTitle').value.trim(); ex.category = $('eeCategory').value; ex.method = $('eeMethod')?.value || 'Cash'; ex.amount = num($('eeAmount').value); ex.vatAmount = Math.max(0, num($('eeVat')?.value)); ex.receiptImg = pendingEeReceiptImg || ''; ex.note = $('eeNote').value.trim(); ex.updatedAt = Date.now(); save(); closeModal('editExpenseModal'); toast(L('আপডেট হয়েছে!', 'Updated!')); } };
+window.openEditExpenseModal = id => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const ex = db.expenses.find(x => x.id === id); if (!ex || isLocked24h(ex)) return toast(L('২৪ ঘণ্টার বেশি পুরোনো খরচ এডিট করা যাবে না!', 'Cannot edit expenses older than 24h!'), 'error'); refreshWalletSelects(); $('eeId').value = ex.id; $('eeDate').value = ex.date; $('eeTitle').value = ex.title; $('eeCategory').value = ex.category; if ($('eeMethod')) { const canonM = canonicalWallet(ex.method || 'Cash'); if (![...$('eeMethod').options].some(o => o.value === canonM)) $('eeMethod').add(new Option(canonM, canonM)); $('eeMethod').value = canonM; } $('eeAmount').value = ex.amount; if ($('eeVat')) $('eeVat').value = num(ex.vatAmount); $('eeNote').value = ex.note || ''; pendingEeReceiptImg = ex.receiptImg || ''; if ($('eeReceiptFile')) $('eeReceiptFile').value = ''; if ($('eeReceiptPreview')) { $('eeReceiptPreview').src = pendingEeReceiptImg; $('eeReceiptPreview').style.display = pendingEeReceiptImg ? 'inline-block' : 'none'; } if ($('eeReceiptClearBtn')) $('eeReceiptClearBtn').style.display = pendingEeReceiptImg ? 'inline-block' : 'none'; $('editExpenseModal').style.display = 'flex'; };
+if ($('editExpenseForm')) $('editExpenseForm').onsubmit = e => { e.preventDefault(); const ex = db.expenses.find(x => x.id === $('eeId').value); if (ex) { ex.date = $('eeDate').value; ex.title = $('eeTitle').value.trim(); ex.category = $('eeCategory').value; ex.method = canonicalWallet($('eeMethod')?.value || 'Cash'); ex.amount = num($('eeAmount').value); ex.vatAmount = Math.max(0, num($('eeVat')?.value)); ex.receiptImg = pendingEeReceiptImg || ''; ex.note = $('eeNote').value.trim(); ex.updatedAt = Date.now(); save(); closeModal('editExpenseModal'); toast(L('আপডেট হয়েছে!', 'Updated!')); } };
 window.deleteExpense = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const ex = db.expenses.find(x => x.id === id); if (!ex || isLocked24h(ex)) return toast(L('অনুমতি নেই বা ২৪ ঘণ্টার পুরোনো!', 'No permission or older than 24h!'), 'error'); if (!(await requireMasterPin(L(`খরচ "${ex.title}" ডিলিট`, `Delete expense "${ex.title}"`)))) return; if (!(await askConfirm(L('খরচটি রিসাইকেল বিনে পাঠাবেন?', 'Move expense to Recycle Bin?')))) return; moveToTrash('expense', `${L('খরচ', 'Expense')}: ${ex.title}`, ex); markDeleted(id); db.expenses = db.expenses.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
-if ($('cashAdjustForm')) $('cashAdjustForm').onsubmit = e => { e.preventDefault(); const m = $('caMethod')?.value || 'Cash', a = num($('caAmount')?.value); if (a <= 0) return toast(L('সঠিক পরিমাণ দিন!', 'Enter a valid amount!'), 'error'); db.cashAdjustments.push({ id: uid(), updatedAt: Date.now(), date: $('caDate').value || today(), method: m, type: $('caType').value, amount: a, note: $('caNote').value.trim() }); save(); e.target.reset(); $('caDate').value = today(); if ($('caMethod') && db.wallets.includes('Cash')) $('caMethod').value = 'Cash'; syncBankQuickPicker('caMethod', 'caBankQuickWrap'); toast(L('ক্যাশবুক আপডেট হয়েছে!', 'Cashbook updated!')); };
+if ($('cashAdjustForm')) $('cashAdjustForm').onsubmit = e => { e.preventDefault(); const m = canonicalWallet($('caMethod')?.value || 'Cash'), a = num($('caAmount')?.value); if (a <= 0) return toast(L('সঠিক পরিমাণ দিন!', 'Enter a valid amount!'), 'error'); db.cashAdjustments.push({ id: uid(), updatedAt: Date.now(), date: $('caDate').value || today(), method: m, type: $('caType').value, amount: a, note: $('caNote').value.trim() }); save(); e.target.reset(); $('caDate').value = today(); if ($('caMethod') && db.wallets.includes('Cash')) $('caMethod').value = 'Cash'; syncBankQuickPicker('caMethod', 'caBankQuickWrap'); toast(L('ক্যাশবুক আপডেট হয়েছে!', 'Cashbook updated!')); };
 window.deleteCashAdjust = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); if (!(await requireMasterPin(L('ক্যাশবুক সমন্বয় ডিলিট', 'Delete Cashbook Entry')))) return; if (!(await askConfirm(L('সমন্বয় এন্ট্রি মুছবেন?', 'Delete cashbook entry?')))) return; markDeleted(id); db.cashAdjustments = db.cashAdjustments.filter(x => x.id !== id); save(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn'); };
 function findDuplicateTrx(trxId, excludePayId = '') {
   const clean = String(trxId || '').trim().toLowerCase();
@@ -12066,7 +12137,8 @@ window.parsePaymentSmsToForm = () => {
   if (typeof syncPaymentFormMode === 'function') syncPaymentFormMode();
   if (amount > 0 && $('pAmount')) $('pAmount').value = amount;
   if ($('pMethod')) {
-    const opt = Array.from($('pMethod').options).find(o => o.value.toLowerCase() === method.toLowerCase() || o.text.toLowerCase().includes(method.toLowerCase()));
+    const canon = canonicalWallet(method);
+    const opt = Array.from($('pMethod').options).find(o => o.value.toLowerCase() === canon.toLowerCase() || o.text.toLowerCase().includes(canon.toLowerCase()));
     if (opt) $('pMethod').value = opt.value;
     syncBankQuickPicker('pMethod', 'pBankQuickWrap');
     updatePaymentWalletHint();
@@ -12098,7 +12170,7 @@ if ($('paymentForm')) $('paymentForm').onsubmit = async e => {
   const cid = $('pCustomer')?.value; if (!cid) return toast(L('কাস্টমার নির্বাচন করুন!', 'Select a customer!'), 'error');
   const amt = num($('pAmount')?.value); if (amt <= 0) return toast(L('সঠিক পরিমাণ দিন!', 'Enter a valid amount!'), 'error');
   const type = $('pType')?.value === 'refund' ? 'refund' : 'receive';
-  const method = $('pMethod')?.value || 'Cash', fee = Math.max(0, num($('pFee')?.value));
+  const method = canonicalWallet($('pMethod')?.value || 'Cash'), fee = Math.max(0, num($('pFee')?.value));
   const refVal = String($('pRef')?.value || '').trim();
   const dup = type === 'receive' ? findDuplicateTrx(refVal) : null;
   if (dup && !(await askConfirm(L(`🚨 সতর্কতা: এই TrxID "${refVal}" ইতিমধ্যে ${dup.customerName} (${money(dup.amount)} · ${dup.date})-এ সেভ করা আছে! তবুও কি ডাবল এন্ট্রি করবেন?`, `🚨 Duplicate TrxID "${refVal}" found under ${dup.customerName} (${money(dup.amount)} · ${dup.date}). Save anyway?`)))) return;
@@ -12113,19 +12185,24 @@ if ($('paymentForm')) $('paymentForm').onsubmit = async e => {
   save();
   logActivity(type === 'refund' ? L(`রিফান্ড এন্ট্রি: ${cname(cid)} (${money(amt)} · ${method})`, `Recorded refund: ${cname(cid)} (${money(amt)} · ${method})`) : L(`পেমেন্ট জমা: ${cname(cid)} (${money(amt)} · ${method})`, `Recorded payment: ${cname(cid)} (${money(amt)} · ${method})`));
   if (!pend) syncCustomerPortalIfLinked(cid);
+  const newWBal = num(getWalletBalances()[method]);
   e.target.reset();
   if ($('paySmsInput')) $('paySmsInput').value = '';
   if ($('paySmsStatus')) $('paySmsStatus').textContent = '';
   if ($('pTrxDupWarn')) { $('pTrxDupWarn').style.display = 'none'; $('pTrxDupWarn').textContent = ''; }
   if ($('pType')) $('pType').value = 'receive';
   $('pDate').value = today();
+  if ($('pMethod') && method) $('pMethod').value = method;
   if ($('pFee')) $('pFee').value = 0;
   syncBankQuickPicker('pMethod', 'pBankQuickWrap');
   syncPaymentFormMode();
   updatePaymentCustomerStatus();
+  updatePaymentWalletHint();
   toast(pend
     ? (type === 'refund' ? L('রিফান্ড অ্যাপ্রুভালের জন্য পাঠানো হয়েছে!', 'Refund sent for approval!') : L('পেমেন্ট অ্যাপ্রুভালের জন্য পাঠানো হয়েছে!', 'Payment sent for approval!'))
-    : (type === 'refund' ? L(`↩️ ${method} থেকে ${money(amt)} রিফান্ড সেভ হয়েছে!`, `↩️ Refunded ${money(amt)} from ${method}!`) : L('পেমেন্ট জমা হয়েছে!', 'Payment recorded!')));
+    : (type === 'refund'
+      ? L(`↩️ ${method} থেকে ${money(amt)} রিফান্ড সেভ হয়েছে! (ব্যালেন্স: ${money(newWBal)})`, `↩️ Refunded ${money(amt)} from ${method}! (Balance: ${money(newWBal)})`)
+      : L(`✅ ${method} ওয়ালেটে ${money(amt)} জমা হয়েছে! (ব্যালেন্স: ${money(newWBal)})`, `✅ Added ${money(amt)} to ${method}! (Balance: ${money(newWBal)})`)));
 };
 window.openBulkPaymentModal = (presetFilter = null) => {
   if (!hasPerm('canPayments')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
@@ -12134,8 +12211,7 @@ window.openBulkPaymentModal = (presetFilter = null) => {
   if ($('bpSearchInput')) $('bpSearchInput').value = '';
   if (presetFilter && $('bpFilterSelect')) $('bpFilterSelect').value = presetFilter;
   else if ($('bpFilterSelect')) $('bpFilterSelect').value = 'due';
-  const baseW = db.wallets?.length ? db.wallets : DEFAULT_WALLETS;
-  const wList = [...new Set([...baseW, ...linkedBankChoices().map(x => x.walletKey)])];
+  const wList = getAllWalletKeys();
   const defM = wList.find(w => /bkash/i.test(w)) || wList[0] || 'Cash';
   const optHtml = wList.map(w => `<option value="${esc(w)}">${esc(w)}</option>`).join('');
   if ($('bpDefaultMethod')) { $('bpDefaultMethod').innerHTML = optHtml; $('bpDefaultMethod').value = defM; }
@@ -12224,7 +12300,7 @@ if ($('applyBulkPayConfirmBtn')) $('applyBulkPayConfirmBtn').onclick = () => {
     const ch = r.querySelector('.bp-chk');
     const amt = num(r.querySelector('.bp-amt')?.value);
     if (!ch?.checked || amt <= 0) return;
-    const cid = r.dataset.id, method = r.querySelector('.bp-method')?.value || 'Cash';
+    const cid = r.dataset.id, method = canonicalWallet(r.querySelector('.bp-method')?.value || 'Cash');
     const ref = (r.querySelector('.bp-ref')?.value || '').trim(), note = (r.querySelector('.bp-note')?.value || '').trim();
     db.payments.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), approvalStatus: pend ? 'pending' : 'approved', type: 'receive', date: pDate, customerId: cid, amount: amt, method, fee: 0, ref, note: note || L('বাল্ক কালেকশন', 'Bulk collection') });
     touched.add(cid);
@@ -12237,8 +12313,8 @@ if ($('applyBulkPayConfirmBtn')) $('applyBulkPayConfirmBtn').onclick = () => {
   closeModal('bulkPaymentModal');
   toast(pend ? L(`${c}টি পেমেন্ট অ্যাপ্রুভালের জন্য পাঠানো হয়েছে (${money(sum)})!`, `${c} payment(s) sent for approval (${money(sum)})!`) : L(`✅ ${c}টি পেমেন্ট সফলভাবে জমা হয়েছে (${money(sum)})!`, `✅ Saved ${c} payment(s) totaling ${money(sum)}!`));
 };
-window.openEditPaymentModal = id => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const p = db.payments.find(x => x.id === id); if (!p || isLocked24h(p)) return toast(L('২৪ ঘণ্টার পুরোনো পেমেন্ট এডিট করা যাবে না!', 'Cannot edit payments older than 24h!'), 'error'); refresh(); $('epId').value = p.id; if ($('epType')) $('epType').value = p.type === 'refund' ? 'refund' : 'receive'; $('epDate').value = p.date; $('epCustomer').value = p.customerId; $('epAmount').value = p.amount; if ($('epMethod')) { if (p.method && ![...$('epMethod').options].some(o => o.value === p.method)) $('epMethod').add(new Option(p.method, p.method)); $('epMethod').value = p.method; } if ($('epFee')) $('epFee').value = p.fee || 0; $('epRef').value = p.ref || ''; $('epNote').value = p.note || ''; $('editPaymentModal').style.display = 'flex'; };
-if ($('editPaymentForm')) $('editPaymentForm').onsubmit = e => { e.preventDefault(); const p = db.payments.find(x => x.id === $('epId').value); if (p) { p.type = $('epType')?.value === 'refund' ? 'refund' : 'receive'; p.date = $('epDate').value; p.customerId = $('epCustomer').value; p.amount = num($('epAmount').value); p.method = $('epMethod').value; p.fee = num($('epFee')?.value); p.ref = $('epRef').value.trim(); p.note = $('epNote').value.trim(); p.updatedAt = Date.now(); save(); syncCustomerPortalIfLinked(p.customerId); closeModal('editPaymentModal'); toast(L('আপডেট হয়েছে!', 'Updated!')); } };
+window.openEditPaymentModal = id => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const p = db.payments.find(x => x.id === id); if (!p || isLocked24h(p)) return toast(L('২৪ ঘণ্টার পুরোনো পেমেন্ট এডিট করা যাবে না!', 'Cannot edit payments older than 24h!'), 'error'); refresh(); $('epId').value = p.id; if ($('epType')) $('epType').value = p.type === 'refund' ? 'refund' : 'receive'; $('epDate').value = p.date; $('epCustomer').value = p.customerId; $('epAmount').value = p.amount; if ($('epMethod')) { const canonM = canonicalWallet(p.method || 'Cash'); if (![...$('epMethod').options].some(o => o.value === canonM)) $('epMethod').add(new Option(canonM, canonM)); $('epMethod').value = canonM; } if ($('epFee')) $('epFee').value = p.fee || 0; $('epRef').value = p.ref || ''; $('epNote').value = p.note || ''; $('editPaymentModal').style.display = 'flex'; };
+if ($('editPaymentForm')) $('editPaymentForm').onsubmit = e => { e.preventDefault(); const p = db.payments.find(x => x.id === $('epId').value); if (p) { p.type = $('epType')?.value === 'refund' ? 'refund' : 'receive'; p.date = $('epDate').value; p.customerId = $('epCustomer').value; p.amount = num($('epAmount').value); p.method = isNonCashWallet(p.method) ? p.method : canonicalWallet($('epMethod').value); p.fee = num($('epFee')?.value); p.ref = $('epRef').value.trim(); p.note = $('epNote').value.trim(); p.updatedAt = Date.now(); save(); syncCustomerPortalIfLinked(p.customerId); closeModal('editPaymentModal'); toast(L('আপডেট হয়েছে!', 'Updated!')); } };
 window.deletePayment = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const p = db.payments.find(x => x.id === id); if (!p || isLocked24h(p)) return toast(L('অনুমতি নেই বা ২৪ ঘণ্টার পুরোনো!', 'No permission or older than 24h!'), 'error'); if (!(await requireMasterPin(L('পেমেন্ট/রিফান্ড ডিলিট', 'Delete Payment/Refund')))) return; const lbl = p.type === 'refund' ? L('রিফান্ড', 'Refund') : L('পেমেন্ট', 'Payment'); if (!(await askConfirm(L(`${cname(p.customerId)}-এর ${money(p.amount)} (${p.method || 'Cash'}) ${lbl}টি ট্র্যাশে পাঠাবেন?`, `Move ${cname(p.customerId)}'s ${money(p.amount)} (${p.method || 'Cash'}) ${lbl} to trash?`)))) return; const cid = p.customerId; moveToTrash('payment', `${lbl}: ${cname(p.customerId)} (${money(p.amount)})`, p); markDeleted(id); db.payments = db.payments.filter(x => x.id !== id); save(); syncCustomerPortalIfLinked(cid); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
 window.approvePending = (type, id) => { const arr = type === 'payment' ? db.payments : db.expenses, item = arr.find(x => x.id === id); if (!item) return; item.approvalStatus = 'approved'; item.updatedAt = Date.now(); save(); if (type === 'payment') syncCustomerPortalIfLinked(item.customerId); renderAdminPanel(); toast(L('অনুমোদিত হয়েছে!', 'Approved!')); };
 window.rejectPending = async (type, id) => { if (!(await askConfirm(L('বাতিল করবেন?', 'Reject this entry?')))) return; markDeleted(id); if (type === 'payment') db.payments = db.payments.filter(x => x.id !== id); else db.expenses = db.expenses.filter(x => x.id !== id); save(); renderAdminPanel(); toast(L('বাতিল করা হয়েছে', 'Rejected'), 'warn'); };
@@ -12648,7 +12724,7 @@ window.collectInstallmentNow = async (custId, instId) => {
   if (!hasPerm('canPayments')) return toast(L('পেমেন্ট এন্ট্রির অনুমতি নেই!', 'No payment permission!'), 'error');
   const c = db.customers.find(x => x.id === custId); if (!c) return;
   const ins = (c.installments || []).find(x => x.id === instId); if (!ins || ins.status === 'paid') return;
-  const defMethod = (db.wallets && db.wallets[0]) || 'Cash';
+  const defMethod = canonicalWallet((db.wallets && db.wallets[0]) || 'Cash');
   if (!(await askConfirm(L(`${c.name}-এর ${money(ins.amount)} কিস্তি (${ins.dueDate}) ${defMethod}-এ জমা নেবেন?`, `Collect ${c.name}'s ${money(ins.amount)} installment (${ins.dueDate}) into ${defMethod}?`)))) return;
   const pend = isStaff() && getRules().requireApproval;
   const todayS = today();
@@ -14081,7 +14157,7 @@ function render() {
       ].join('');
     }
     const bankKeySet = new Set(linkedBankChoices().map(x => x.walletKey));
-    const wBals = getWalletBalances();
+    const { bal: wBals, stats: wStats } = getWalletFlowSummary();
     if ($('walletListChips')) $('walletListChips').innerHTML = (db.wallets || []).filter(w => !bankKeySet.has(w)).map(w => `<span class="wallet-chip">${esc(w)}${['Cash', 'Bank'].includes(w) ? '' : `<button type="button" data-wallet="${esc(w)}">✕</button>`}</span>`).join('');
     if ($('bankAccountChips')) {
       const choices = linkedBankChoices();
@@ -14089,11 +14165,13 @@ function render() {
     }
     if ($('walletMetrics')) $('walletMetrics').innerHTML = Object.entries(wBals).map(([k, v]) => {
       const isCardW = linkedCardWalletKeys().includes(k);
+      const st = wStats[k] || { inAmt: 0, outAmt: 0 };
       const tag = (isBankWallet(k) && k !== 'Bank') ? ` <span class="badge-admin" style="font-size:9px;padding:1px 5px">${isCardW ? L('ব্যাংক কার্ড', 'Bank Card') : L('ব্যাংক', 'Bank')}</span>` : '';
-      return `<div class="wallet-card"><small>${esc(k)}${tag}</small><strong class="${v < 0 ? 'bad' : 'good'}">${money(v)}</strong></div>`;
+      const ek = esc(k).replace(/'/g, "\\'");
+      return `<div class="wallet-card" style="cursor:pointer" onclick="openWalletLedgerModal('${ek}')" title="${L('ক্লিক করে এই ওয়ালেটের বিস্তারিত জমা/খরচ দেখুন', 'Click to view detailed In/Out ledger')}"><small>${esc(k)}${tag}</small><strong class="${v < 0 ? 'bad' : 'good'}">${money(v)}</strong><small class="muted" style="display:block;margin-top:4px;font-size:10.5px">+${money(st.inAmt)} · -${money(st.outAmt)}</small></div>`;
     }).join('');
     if ($('todayCashflowMetrics')) {
-      const cInToday = db.payments.filter(p => p.approvalStatus !== 'pending' && p.type !== 'refund' && p.date === todayS).reduce((s, p) => s + Math.max(0, num(p.amount) - num(p.fee)), 0)
+      const cInToday = db.payments.filter(p => p.approvalStatus !== 'pending' && p.type !== 'refund' && p.date === todayS && !isNonCashWallet(p.method)).reduce((s, p) => s + Math.max(0, num(p.amount) - num(p.fee)), 0)
         + db.trades.filter(t => t.type === 'sell' && t.date === todayS).reduce((s, t) => s + num(t.paidTk), 0)
         + (db.cardRentals || []).filter(r => r.date === todayS).reduce((s, r) => s + num(r.paidTk), 0)
         + db.cashAdjustments.filter(a => a.date === todayS && a.type === 'in').reduce((s, a) => s + num(a.amount), 0);
@@ -14113,7 +14191,10 @@ function render() {
         <div class="metric-card m2" style="padding:13px"><small>${L('মোট ওয়ালেট ব্যালেন্স', 'Total Wallet Liquidity')}</small><strong>${money(totalLiquid)}</strong></div>
       `;
     }
-    if ($('dashWalletSummary')) $('dashWalletSummary').innerHTML = Object.entries(wBals).filter(([k, v]) => k !== 'Card' || v !== 0).map(([k, v]) => `<div style="padding:5px 9px;border-radius:8px;background:var(--soft);border:1px solid var(--line);font-size:11.5px"><strong>${esc(k)}:</strong> <span class="${v < 0 ? 'bad' : 'good'}">${money(v)}</span></div>`).join('');
+    if ($('dashWalletSummary')) $('dashWalletSummary').innerHTML = Object.entries(wBals).filter(([k, v]) => k !== 'Card' || v !== 0).map(([k, v]) => {
+      const ek = esc(k).replace(/'/g, "\\'");
+      return `<div style="padding:5px 9px;border-radius:8px;background:var(--soft);border:1px solid var(--line);font-size:11.5px;cursor:pointer" onclick="openWalletLedgerModal('${ek}')" title="${L('হিসাব দেখুন', 'View ledger')}"><strong>${esc(k)}:</strong> <span class="${v < 0 ? 'bad' : 'good'}">${money(v)}</span></div>`;
+    }).join('');
     if ($('cashAdjustRows')) $('cashAdjustRows').innerHTML = [...db.cashAdjustments].sort(byDateDesc).map(a => `<tr><td>${esc(a.date)}</td><td><strong>${esc(a.method)}</strong></td><td>${a.type === 'out' ? `<span class="bad">${L('উত্তোলন', 'Withdraw')}</span>` : `<span class="good">${L('জমা', 'Deposit')}</span>`}</td><td>${money(a.amount)}</td><td>${esc(a.note || '—')}</td><td><button type="button" class="danger sm perm-del" onclick="deleteCashAdjust('${a.id}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="6">${L('নেই', 'None')}</td></tr>`;
   }
 
@@ -14178,7 +14259,8 @@ function render() {
   updatePaymentCustomerStatus(); checkBackupReminder();
 
   const payQ = ($('paySearch')?.value || '').toLowerCase(), payM = $('payMethodFilter')?.value || '';
-  const sPays = [...db.payments].sort(byDateDesc).filter(p => (!payM || p.method === payM) && (!payQ || cname(p.customerId).toLowerCase().includes(payQ) || (p.ref || '').toLowerCase().includes(payQ) || (p.note || '').toLowerCase().includes(payQ)));
+  const payMCanon = payM ? canonicalWallet(payM) : '';
+  const sPays = [...db.payments].sort(byDateDesc).filter(p => (!payMCanon || (!isNonCashWallet(p.method) && canonicalWallet(p.method) === payMCanon)) && (!payQ || cname(p.customerId).toLowerCase().includes(payQ) || (p.ref || '').toLowerCase().includes(payQ) || (p.note || '').toLowerCase().includes(payQ)));
   const tPP = Math.max(1, Math.ceil(sPays.length / PAGE_SIZE)); if (payPage > tPP) payPage = tPP;
   if ($('paymentRows')) $('paymentRows').innerHTML = sPays.slice((payPage - 1) * PAGE_SIZE, payPage * PAGE_SIZE).map(p => {
     const isR = p.type === 'refund';
@@ -14186,7 +14268,8 @@ function render() {
     const amtHtml = isR
       ? `<td class="bad"><strong>-${money(p.amount)}</strong>${num(p.fee) > 0 ? `<br><small class="bad">${L('ফি', 'Fee')}: -${money(p.fee)}</small>` : ''}</td>`
       : `<td class="good">${money(p.amount)}${num(p.fee) > 0 ? `<br><small class="bad">-${money(p.fee)}</small>` : ''}</td>`;
-    return `<tr><td>${esc(p.date)}</td><td>${p.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${p.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(p.customerId))}</span>` : `<strong>${esc(cname(p.customerId))}</strong>`}${typeBadge}${p.approvalStatus === 'pending' ? ` <span class="badge-warn">${L('পেন্ডিং', 'Pending')}</span>` : ''}</td>${amtHtml}<td>${esc(p.method)}</td><td>${esc(p.ref || p.note || '—')}</td><td><button type="button" class="secondary sm" onclick="openPaymentReceipt('${p.id}')">🧾 ${L('রিসিপ্ট', 'Receipt')}</button><button type="button" class="secondary sm perm-edit" onclick="openEditPaymentModal('${p.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deletePayment('${p.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
+    const dispMethod = isNonCashWallet(p.method) ? p.method : canonicalWallet(p.method);
+    return `<tr><td>${esc(p.date)}</td><td>${p.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${p.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(p.customerId))}</span>` : `<strong>${esc(cname(p.customerId))}</strong>`}${typeBadge}${p.approvalStatus === 'pending' ? ` <span class="badge-warn">${L('পেন্ডিং', 'Pending')}</span>` : ''}</td>${amtHtml}<td>${esc(dispMethod)}</td><td>${esc(p.ref || p.note || '—')}</td><td><button type="button" class="secondary sm" onclick="openPaymentReceipt('${p.id}')">🧾 ${L('রিসিপ্ট', 'Receipt')}</button><button type="button" class="secondary sm perm-edit" onclick="openEditPaymentModal('${p.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deletePayment('${p.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
   }).join('') || `<tr><td colspan="6">${L('নেই', 'None')}</td></tr>`;
   updatePaymentWalletHint();
   renderPager('payPager', payPage, sPays.length, 'setPayPage');
@@ -22460,7 +22543,7 @@ window.claimWebhookPayment = async (id, overrideCustId = null) => {
     const payId = uid();
     db.payments.push({
       id: payId, createdAt: Date.now(), updatedAt: Date.now(), approvalStatus: 'approved',
-      date: today(), customerId: matchCust.id, amount: num(item.amount), method: item.method || 'bKash',
+      date: today(), customerId: matchCust.id, amount: num(item.amount), method: canonicalWallet(item.method || 'bKash'),
       fee: 0, ref: item.trxId, note: item.note || 'Webhook Auto-Verified'
     });
     save();
@@ -22529,7 +22612,7 @@ if ($('prepaidTopupForm')) $('prepaidTopupForm').onsubmit = e => {
   const c = db.customers.find(x => x.id === custId); if (!c) return;
   const amount = num($('ptAmount')?.value);
   if (!(amount > 0)) return toast(L('সঠিক টাকা লিখুন!', 'Enter a valid amount!'), 'error');
-  const method = $('ptMethod')?.value || 'bKash';
+  const method = canonicalWallet($('ptMethod')?.value || 'bKash');
   const ref = ($('ptRef')?.value || '').trim();
   const note = ($('ptNote')?.value || '').trim() || 'Prepaid Wallet Recharge';
   const dateVal = $('ptDate')?.value || today();
@@ -22960,8 +23043,8 @@ window.applyAiPrefill = idx => {
     if ($('pDate')) $('pDate').value = cleanDate;
     if (num(pf.amount) > 0 && $('pAmount')) $('pAmount').value = num(pf.amount);
     if (pf.method && $('pMethod')) {
-      const mLow = String(pf.method).trim().toLowerCase();
-      const opt = Array.from($('pMethod').options).find(o => o.value.toLowerCase() === mLow || o.text.toLowerCase().includes(mLow));
+      const mCanon = canonicalWallet(pf.method);
+      const opt = Array.from($('pMethod').options).find(o => o.value.toLowerCase() === mCanon.toLowerCase() || o.text.toLowerCase().includes(mCanon.toLowerCase()));
       if (opt) $('pMethod').value = opt.value;
       if (typeof syncBankQuickPicker === 'function') syncBankQuickPicker('pMethod', 'pBankQuickWrap');
       if (typeof updatePaymentWalletHint === 'function') updatePaymentWalletHint();
@@ -23013,8 +23096,8 @@ window.applyAiPrefill = idx => {
     if ($('expTitle') && (pf.title || pf.note)) $('expTitle').value = pf.title || pf.note;
     if ($('expAmount') && num(pf.amount) > 0) $('expAmount').value = num(pf.amount);
     if (pf.method && $('expMethod')) {
-      const mLow = String(pf.method).trim().toLowerCase();
-      const opt = Array.from($('expMethod').options).find(o => o.value.toLowerCase() === mLow || o.text.toLowerCase().includes(mLow));
+      const mCanon = canonicalWallet(pf.method);
+      const opt = Array.from($('expMethod').options).find(o => o.value.toLowerCase() === mCanon.toLowerCase() || o.text.toLowerCase().includes(mCanon.toLowerCase()));
       if (opt) $('expMethod').value = opt.value;
     }
     if ($('expNote') && pf.note) $('expNote').value = pf.note;
@@ -27860,6 +27943,7 @@ window.syncAllMetaAdAccountsInsights = async () => {
 
 // ===== CLIENT PAYMENT SMS AUTO-PARSER (bKash / Nagad / Rocket / Upay) =====
 window.openPaySmsModal = () => {
+  refreshWalletSelects();
   fillSelect('paySmsCustomer', db.customers, L('কাস্টমার নির্বাচন', 'Select Customer'));
   if ($('paySmsRawInput')) $('paySmsRawInput').value = '';
   if ($('clientSmsParseStatus')) $('clientSmsParseStatus').textContent = '';
@@ -27886,6 +27970,7 @@ window.parseClientPaymentSms = (notify = false) => {
   else if (/rocket|dbbl|রকেট/.test(low)) method = 'Rocket';
   else if (/upay|উপায়/.test(low)) method = 'Upay';
   else if (/bank|brac|city|ebl|islami|dutch|npsb|eft|beftn/.test(low)) method = 'Bank';
+  method = canonicalWallet(method);
   const amtM = raw.match(/(?:tk|bdt|৳|amount|amt|received|deposited)\s*[:.]?\s*([\d,]+(?:\.\d{1,2})?)/i)
     || raw.match(/([\d,]+(?:\.\d{1,2})?)\s*(?:tk|bdt|৳)/i);
   const amount = amtM ? num(String(amtM[1]).replace(/,/g, '')) : 0;
@@ -27893,7 +27978,10 @@ window.parseClientPaymentSms = (notify = false) => {
   const trxId = trxM ? trxM[1].toUpperCase() : '';
   const phoneM = raw.match(/(?:\+?88)?(01[3-9]\d{8})/);
   const sender = phoneM ? phoneM[1] : '';
-  if ($('paySmsMethod')) $('paySmsMethod').value = method;
+  if ($('paySmsMethod')) {
+    if (![...$('paySmsMethod').options].some(o => o.value === method)) $('paySmsMethod').add(new Option(method, method));
+    $('paySmsMethod').value = method;
+  }
   if (amount > 0 && $('paySmsAmount')) $('paySmsAmount').value = amount;
   if (trxId && $('paySmsTrxId')) $('paySmsTrxId').value = trxId;
   if (sender && $('paySmsSender')) $('paySmsSender').value = sender;
@@ -27918,7 +28006,7 @@ window.parseClientPaymentSms = (notify = false) => {
 };
 if ($('paySmsForm')) $('paySmsForm').onsubmit = async e => {
   e.preventDefault();
-  if (!hasPerm('canPay') && !hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  if (!hasPerm('canPayments') && !hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
   const customerId = $('paySmsCustomer')?.value || '';
   const amount = num($('paySmsAmount')?.value);
   const date = $('paySmsDate')?.value || today();
@@ -27931,19 +28019,21 @@ if ($('paySmsForm')) $('paySmsForm').onsubmit = async e => {
     if (!(await askConfirm(L(`TrxID "${trxId}" আগে থেকেই আছে! তবুও ডুপ্লিকেট হিসেবে জমা করবেন?`, `TrxID "${trxId}" already exists! Save anyway?`)))) return;
   }
   if (!Array.isArray(db.payments)) db.payments = [];
-  db.payments.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), date, customerId, amount, method, trxId, senderPhone: sender, note });
+  const canonMethod = canonicalWallet(method);
+  db.payments.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), approvalStatus: 'approved', type: 'receive', date, customerId, amount, method: canonMethod, fee: 0, ref: trxId, trxId, senderPhone: sender, note });
   save();
   syncCustomerPortalIfLinked(customerId);
   const cust = (db.customers || []).find(c => c.id === customerId);
   const bal = clientBalance(customerId);
+  const newWBal = num(getWalletBalances()[canonMethod]);
   const bar = $('paySmsReceiptBar'), txtEl = $('paySmsReceiptText'), waBtn = $('paySmsReceiptWaBtn');
   if (bar && txtEl && waBtn && cust) {
-    txtEl.textContent = L(`✅ ${cust.name}-এর ${money(amount)} জমা হয়েছে!`, `✅ Saved ${money(amount)} for ${cust.name}!`);
+    txtEl.textContent = L(`✅ ${cust.name}-এর ${money(amount)} → ${canonMethod} (ব্যালেন্স: ${money(newWBal)})`, `✅ ${money(amount)} for ${cust.name} → ${canonMethod} (Bal: ${money(newWBal)})`);
     waBtn.onclick = () => {
       const wa = normalizeBdPhone(cust.phone);
       const msg = L(
-        `✅ পেমেন্ট প্রাপ্তি রিসিপ্ট\nকাস্টমার: ${cust.name}\nপরিমাণ: ${money(amount)}\nমাধ্যম: ${method}${trxId ? `\nTrxID: ${trxId}` : ''}\nতারিখ: ${date}\nবর্তমান ব্যালেন্স: ${bal < 0 ? `বকেয়া ${money(-bal)}` : `অ্যাডভান্স ${money(bal)}`}\nধন্যবাদ — ${getAgencyDisplayName()}`,
-        `✅ Payment Receipt\nClient: ${cust.name}\nAmount: ${money(amount)}\nMethod: ${method}${trxId ? `\nTrxID: ${trxId}` : ''}\nDate: ${date}\nBalance: ${bal < 0 ? `Due ${money(-bal)}` : `Advance ${money(bal)}`}\nThank you — ${getAgencyDisplayName()}`
+        `✅ পেমেন্ট প্রাপ্তি রিসিপ্ট\nকাস্টমার: ${cust.name}\nপরিমাণ: ${money(amount)}\nমাধ্যম: ${canonMethod}${trxId ? `\nTrxID: ${trxId}` : ''}\nতারিখ: ${date}\nবর্তমান ব্যালেন্স: ${bal < 0 ? `বকেয়া ${money(-bal)}` : `অ্যাডভান্স ${money(bal)}`}\nধন্যবাদ — ${getAgencyDisplayName()}`,
+        `✅ Payment Receipt\nClient: ${cust.name}\nAmount: ${money(amount)}\nMethod: ${canonMethod}${trxId ? `\nTrxID: ${trxId}` : ''}\nDate: ${date}\nBalance: ${bal < 0 ? `Due ${money(-bal)}` : `Advance ${money(bal)}`}\nThank you — ${getAgencyDisplayName()}`
       );
       openExternalUrl(wa.length >= 11 ? `https://wa.me/${wa}?text=${encodeURIComponent(msg)}` : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`);
     };
@@ -27953,7 +28043,7 @@ if ($('paySmsForm')) $('paySmsForm').onsubmit = async e => {
   if ($('paySmsAmount')) $('paySmsAmount').value = '';
   if ($('paySmsTrxId')) $('paySmsTrxId').value = '';
   if ($('clientSmsParseStatus')) $('clientSmsParseStatus').textContent = '';
-  toast(L(`💰 ${money(amount)} পেমেন্ট জমা ও পোর্টালে সিঙ্ক হয়েছে!`, `💰 Saved ${money(amount)} & synced to portal!`));
+  toast(L(`💰 ${canonMethod} ওয়ালেটে ${money(amount)} জমা হয়েছে! (মোট: ${money(newWBal)})`, `💰 Added ${money(amount)} to ${canonMethod}! (Total: ${money(newWBal)})`));
 };
 
 // ===== PENDING REFUND TRACKER (Rejected / Disabled Ad Accounts) =====
@@ -28097,4 +28187,101 @@ window.renewCampaignToForm = workId => {
   $('workForm')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   toast(L('🔄 ক্যাম্পেইন তথ্য ফর্মে বসেছে — যাচাই করে সেভ করুন!', '🔄 Campaign loaded into form — review & save!'));
 };
+
+// ===== WALLET LEDGER MODAL (Detailed In / Out Breakdown per Wallet) =====
+window.openWalletLedgerModal = walletKey => {
+  const modal = $('walletLedgerModal');
+  if (!modal) return;
+  const knownKeys = getAllWalletKeys();
+  const target = resolveWalletKey(walletKey, knownKeys);
+  const matchW = raw => !isNonCashWallet(raw) && resolveWalletKey(raw, knownKeys) === target;
+  const entries = [];
+  (db.payments || []).filter(p => p.approvalStatus !== 'pending' && matchW(p.method)).forEach(p => {
+    const isRef = p.type === 'refund';
+    entries.push({
+      date: p.date || '', ts: num(p.updatedAt || p.createdAt),
+      type: isRef ? L('রিফান্ড', 'Refund') : L('কাস্টমার পেমেন্ট', 'Payment'),
+      desc: `${cname(p.customerId)}${p.ref || p.trxId ? ` · ${p.ref || p.trxId}` : ''}${p.note ? ` (${p.note})` : ''}`,
+      inAmt: isRef ? 0 : Math.max(0, num(p.amount) - num(p.fee)),
+      outAmt: isRef ? (num(p.amount) + num(p.fee)) : 0
+    });
+  });
+  (db.expenses || []).filter(ex => ex.approvalStatus !== 'pending' && matchW(ex.method)).forEach(ex => {
+    entries.push({
+      date: ex.date || '', ts: num(ex.updatedAt || ex.createdAt),
+      type: L('খরচ', 'Expense'),
+      desc: `${ex.title || ex.category || 'Expense'}${ex.note ? ` (${ex.note})` : ''}`,
+      inAmt: 0, outAmt: num(ex.amount)
+    });
+  });
+  (db.cardDeposits || []).filter(d => matchW(d.method || 'Bank')).forEach(d => {
+    const cName = (db.cards || []).find(c => c.id === d.cardId)?.name || 'Card';
+    entries.push({
+      date: d.date || '', ts: num(d.updatedAt || d.createdAt),
+      type: L('কার্ড ডিপোজিট', 'Card Deposit'),
+      desc: `${cName} (${usd(d.amount)})${d.note ? ` · ${d.note}` : ''}`,
+      inAmt: 0, outAmt: num(d.taka) + num(d.bankFeeTk)
+    });
+  });
+  (db.cashAdjustments || []).filter(a => matchW(a.method)).forEach(a => {
+    entries.push({
+      date: a.date || '', ts: num(a.updatedAt || a.createdAt),
+      type: a.type === 'out' ? L('উত্তোলন', 'Withdraw') : L('ম্যানুয়াল জমা', 'Deposit'),
+      desc: a.note || '—',
+      inAmt: a.type === 'out' ? 0 : num(a.amount),
+      outAmt: a.type === 'out' ? num(a.amount) : 0
+    });
+  });
+  (db.trades || []).filter(t => matchW(t.method || 'Cash')).forEach(t => {
+    entries.push({
+      date: t.date || '', ts: num(t.updatedAt || t.createdAt),
+      type: t.type === 'sell' ? L('ডলার বিক্রি', 'Dollar Sell') : L('ডলার কেনা', 'Dollar Buy'),
+      desc: `${t.party || 'Party'} (${usd(t.usd)})`,
+      inAmt: t.type === 'sell' ? num(t.paidTk) : 0,
+      outAmt: t.type === 'sell' ? 0 : num(t.paidTk)
+    });
+  });
+  (db.cardRentals || []).filter(r => matchW(r.method || 'Cash')).forEach(r => {
+    if (num(r.paidTk) > 0) entries.push({
+      date: r.date || '', ts: num(r.updatedAt || r.createdAt),
+      type: L('কার্ড লেন্ডিং', 'Card Lending'),
+      desc: r.userName || r.user || 'User',
+      inAmt: num(r.paidTk), outAmt: 0
+    });
+  });
+  (db.walletTransfers || []).forEach(wt => {
+    if (matchW(wt.from)) entries.push({
+      date: wt.date || '', ts: num(wt.updatedAt || wt.createdAt),
+      type: L('ট্রান্সফার আউট', 'Transfer Out'),
+      desc: `→ ${wt.to}${wt.note ? ` (${wt.note})` : ''}`,
+      inAmt: 0, outAmt: num(wt.amount) + num(wt.fee)
+    });
+    if (matchW(wt.to)) entries.push({
+      date: wt.date || '', ts: num(wt.updatedAt || wt.createdAt),
+      type: L('ট্রান্সফার ইন', 'Transfer In'),
+      desc: `← ${wt.from}${wt.note ? ` (${wt.note})` : ''}`,
+      inAmt: num(wt.amount), outAmt: 0
+    });
+  });
+  entries.sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.ts - a.ts);
+  const totalIn = entries.reduce((s, x) => s + x.inAmt, 0);
+  const totalOut = entries.reduce((s, x) => s + x.outAmt, 0);
+  const net = totalIn - totalOut;
+  if ($('wlModalTitle')) $('wlModalTitle').textContent = `💼 ${target} — ${L('ওয়ালেট হিসাব', 'Wallet Ledger')}`;
+  if ($('wlSummaryStrip')) $('wlSummaryStrip').innerHTML = `
+    <span class="badge-success" style="padding:5px 10px">＋ ${L('মোট জমা', 'Total In')}: ${money(totalIn)}</span>
+    <span class="badge-danger" style="padding:5px 10px">－ ${L('মোট খরচ/আউট', 'Total Out')}: ${money(totalOut)}</span>
+    <span class="${net < 0 ? 'badge-danger' : 'badge-admin'}" style="padding:5px 10px">💰 ${L('বর্তমান ব্যালেন্স', 'Current Balance')}: ${money(net)}</span>
+    <span class="badge-warn" style="padding:5px 10px">🧾 ${L('মোট এন্ট্রি', 'Entries')}: ${entries.length}</span>
+  `;
+  if ($('wlLedgerRows')) $('wlLedgerRows').innerHTML = entries.map(x => `<tr>
+    <td>${esc(x.date || '—')}</td>
+    <td><span class="badge-admin" style="font-size:10px">${esc(x.type)}</span></td>
+    <td>${esc(x.desc)}</td>
+    <td class="good">${x.inAmt > 0 ? `+${money(x.inAmt)}` : '—'}</td>
+    <td class="bad">${x.outAmt > 0 ? `-${money(x.outAmt)}` : '—'}</td>
+  </tr>`).join('') || `<tr><td colspan="5" class="muted">${L('এই ওয়ালেটে এখনো কোনো লেনদেন নেই', 'No transactions in this wallet yet')}</td></tr>`;
+  modal.style.display = 'flex';
+};
+
 

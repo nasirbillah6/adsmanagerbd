@@ -1859,7 +1859,7 @@
         <div class="field"><label>কাস্টমার *</label><select id="paySmsCustomer" required></select></div>
         <div class="field"><label>তারিখ</label><input id="paySmsDate" type="date" required></div>
         <div class="field"><label>পরিমাণ (৳) *</label><input id="paySmsAmount" type="number" min="1" step=".01" required></div>
-        <div class="field"><label>মাধ্যম</label><select id="paySmsMethod"><option value="bKash">bKash</option><option value="Nagad">Nagad</option><option value="Rocket">Rocket</option><option value="Upay">Upay</option><option value="Bank">Bank</option><option value="Cash">Cash</option></select></div>
+        <div class="field"><label>মাধ্যম</label><select id="paySmsMethod"></select></div>
         <div class="field"><label>TrxID</label><input id="paySmsTrxId" placeholder="ABC123XYZ"></div>
         <div class="field"><label>প্রেরক নম্বর</label><input id="paySmsSender" placeholder="017XXXXXXXX"></div>
       </div>
@@ -1871,6 +1871,26 @@
     <div id="paySmsReceiptBar" style="display:none;margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.35);justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
       <span id="paySmsReceiptText" style="font-size:12.5px;font-weight:600"></span>
       <button type="button" id="paySmsReceiptWaBtn" class="wa-btn sm" style="margin:0">📲 WhatsApp রিসিপ্ট পাঠান</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: WALLET LEDGER (IN / OUT BREAKDOWN) -->
+<div class="modal-overlay" id="walletLedgerModal">
+  <div class="modal-box" style="width:min(760px,100%);max-height:88vh;overflow-y:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap">
+      <div>
+        <h3 id="wlModalTitle" style="margin:0">💼 ওয়ালেট হিসাব</h3>
+        <small class="muted">এই ওয়ালেটে সব জমা (+) ও খরচ/ট্রান্সফার (-) এর বিস্তারিত হিসাব</small>
+      </div>
+      <button type="button" class="secondary sm" style="margin:0" onclick="closeModal('walletLedgerModal')">✕ বন্ধ</button>
+    </div>
+    <div id="wlSummaryStrip" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div>
+    <div class="tablewrap" style="max-height:360px;margin:0">
+      <table>
+        <thead><tr><th>তারিখ</th><th>ধরণ</th><th>বিবরণ / কাস্টমার</th><th>জমা (+)</th><th>খরচ / আউট (-)</th></tr></thead>
+        <tbody id="wlLedgerRows"></tbody>
+      </table>
     </div>
   </div>
 </div>
@@ -4721,6 +4741,6 @@ document.addEventListener('click', function(e) {
 }, true);
 </script>
 <script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-113';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-113';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-121" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-121';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-124" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-124';document.body.appendChild(_s);}"></script>
 </body>
 </html>
