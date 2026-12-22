@@ -1875,31 +1875,61 @@
   </div>
 </div>
 
-<!-- MODAL: WALLET LEDGER (IN / OUT BREAKDOWN) -->
+<!-- MODAL: WALLET LEDGER & FULL ACTIVITY HISTORY HUB -->
 <div class="modal-overlay" id="walletLedgerModal">
-  <div class="modal-box" style="width:min(820px,100%);max-height:90vh;overflow-y:auto">
+  <div class="modal-box" style="width:min(860px,100%);max-height:90vh;overflow-y:auto">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:10px;flex-wrap:wrap">
       <div>
-        <h3 id="wlModalTitle" style="margin:0">💼 ওয়ালেট হিসাব</h3>
-        <small class="muted">এই ওয়ালেটে সব জমা (+) ও খরচ/ট্রান্সফার (-) এর বিস্তারিত হিসাব</small>
+        <h3 id="wlModalTitle" style="margin:0">📜 হিস্ট্রি, ওয়ালেট ও ক্যাশ-আউট সেন্টার</h3>
+        <small id="wlModalSubtitle" class="muted">সব ওয়ালেটের জমা (+), ক্যাশ-আউট/খরচ (-) এবং সফটওয়্যারে করা প্রতিটি কাজের সম্পূর্ণ হিস্ট্রি</small>
       </div>
-      <button type="button" class="secondary sm" style="margin:0" onclick="closeModal('walletLedgerModal')">✕ বন্ধ</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <button type="button" id="wlTabBtnWallet" class="sm" style="margin:0" onclick="switchWalletLedgerTab('wallet')">💼 ওয়ালেট ও ক্যাশ-আউট</button>
+        <button type="button" id="wlTabBtnActivity" class="secondary sm" style="margin:0" onclick="switchWalletLedgerTab('activity')">📋 সব কাজের লগ</button>
+        <button type="button" class="secondary sm" style="margin:0" onclick="closeModal('walletLedgerModal')">✕ বন্ধ</button>
+      </div>
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center">
-      <select id="wlWalletSelect" style="width:170px;margin:0" onchange="renderWalletLedgerModal()"></select>
-      <select id="wlFlowFilter" style="width:185px;margin:0" onchange="renderWalletLedgerModal()">
-        <option value="all">সব লেনদেন</option>
-        <option value="in">শুধু জমা (+)</option>
-        <option value="out">শুধু ক্যাশ-আউট / খরচ (-)</option>
-      </select>
-      <input id="wlSearchInput" type="text" placeholder="🔍 পরিমাণ (300), নাম বা নোট..." style="flex:1;min-width:165px;margin:0" oninput="renderWalletLedgerModal()">
+    <div id="wlPendingBanner" class="smart-alert-strip warn" style="display:none;margin-bottom:10px;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"></div>
+    <div id="wlPaneWallet">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center">
+        <select id="wlWalletSelect" style="width:170px;margin:0" onchange="renderWalletLedgerModal()"></select>
+        <select id="wlFlowFilter" style="width:190px;margin:0" onchange="renderWalletLedgerModal()">
+          <option value="all">সব লেনদেন</option>
+          <option value="in">শুধু জমা (+)</option>
+          <option value="out">শুধু ক্যাশ-আউট / খরচ (-)</option>
+        </select>
+        <input id="wlSearchInput" type="text" placeholder="🔍 পরিমাণ (300), নাম বা নোট..." style="flex:1;min-width:165px;margin:0" oninput="renderWalletLedgerModal()">
+      </div>
+      <div id="wlSummaryStrip" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div>
+      <div id="wlUndoHelpTip" class="smart-alert-strip info" style="margin-bottom:10px;font-size:12px;padding:8px 11px">💡 <strong>ভুলে ক্যাশ-আউট বা খরচ হয়ে গেছে?</strong> নিচের তালিকা থেকে সেই এন্ট্রির ডান পাশের <strong>↩️ বাতিল</strong> বাটনে ক্লিক করলে টাকা সাথে সাথে ওয়ালেটে ফেরত চলে আসবে।</div>
+      <div class="tablewrap" style="max-height:380px;margin:0">
+        <table>
+          <thead><tr><th>তারিখ</th><th>ধরণ</th><th>উৎস ও বিবরণ</th><th>জমা (+)</th><th>খরচ / আউট (-)</th><th>অ্যাকশন</th></tr></thead>
+          <tbody id="wlLedgerRows"></tbody>
+        </table>
+      </div>
     </div>
-    <div id="wlSummaryStrip" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div>
-    <div class="tablewrap" style="max-height:380px;margin:0">
-      <table>
-        <thead><tr><th>তারিখ</th><th>ধরণ</th><th>উৎস ও বিবরণ</th><th>জমা (+)</th><th>খরচ / আউট (-)</th><th>যান</th></tr></thead>
-        <tbody id="wlLedgerRows"></tbody>
-      </table>
+    <div id="wlPaneActivity" style="display:none">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center">
+        <select id="wlActCatFilter" style="width:190px;margin:0" onchange="renderWalletActivityTab()">
+          <option value="all">সব কাজের ইতিহাস</option>
+          <option value="payment">💰 পেমেন্ট ও ওয়ালেট</option>
+          <option value="cashout">💸 ক্যাশ-আউট ও খরচ</option>
+          <option value="work">⚡ কাজ ও ক্যাম্পেইন</option>
+          <option value="customer">👥 কাস্টমার ও পেজ</option>
+          <option value="card">💳 কার্ড ও ডলার ট্রেড</option>
+          <option value="delete">🗑️ এডিট, অ্যাপ্রুভ ও ডিলিট</option>
+        </select>
+        <input id="wlActSearchInput" type="text" placeholder="🔍 নাম, টাকা, ক্যাশ-আউট বা কাজের নাম..." style="flex:1;min-width:165px;margin:0" oninput="renderWalletActivityTab()">
+        <span id="wlActCountBadge" class="badge-admin" style="padding:5px 10px">0</span>
+        <button type="button" class="secondary sm" style="margin:0" onclick="exportActivityHistoryCsv()">📥 লগ CSV</button>
+      </div>
+      <div class="tablewrap" style="max-height:400px;margin:0">
+        <table>
+          <thead><tr><th>সময় ও তারিখ</th><th>কাজের সম্পূর্ণ বিবরণ</th></tr></thead>
+          <tbody id="wlActRows"></tbody>
+        </table>
+      </div>
     </div>
   </div>
 </div>
@@ -2347,7 +2377,7 @@
         <button type="button" class="nav-folder-head" onclick="toggleNavFolder('client')">
           <span class="hub-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
           <span id="nfClientLbl">ক্লায়েন্ট ও সেলস</span>
-          <span class="hub-count">5</span>
+          <span class="hub-count">6</span>
           <span class="nav-folder-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
         </button>
         <div class="nav-folder-body">
@@ -2356,6 +2386,7 @@
           <button data-tab="works" id="navWorksSales">⚡ কাজের হিসাব</button>
           <button data-tab="payments" id="navPay">💰 পেমেন্ট ও মোবাইল ওয়ালেট</button>
           <button data-tab="dues" id="navDue">📑 বকেয়া ও ১-ক্লিক WhatsApp</button>
+          <button type="button" id="navHistoryHub" onclick="openWalletLedgerModal('__ALL__')">📜 হিস্ট্রি ও ক্যাশ-আউট</button>
         </div>
       </div>
 
@@ -2429,6 +2460,7 @@
     </div>
   </div>
   <div class="side-bottom-dock">
+    <button type="button" id="sideBottomHistoryBtn" class="side-logout-btn demo-cta" onclick="openWalletLedgerModal('__ALL__','out','wallet')">💸 ক্যাশ-আউট ও হিস্ট্রি</button>
     <button type="button" id="sideLogoutBtn" class="side-logout-btn" onclick="performLocalLogout()">↪ লগ আউট</button>
     <div class="side-footer">
       <div><h4 id="sideRoleName">Super Admin</h4><p id="sideRoleDesc">সম্পূর্ণ অ্যাক্সেস ও কন্ট্রোল</p></div>
@@ -2453,6 +2485,7 @@
       <button type="button" id="pwaInstallBtn" class="icon-btn" style="display:none" data-tip="অ্যাপ ইনস্টল করুন" data-tip-en="Install App">📲</button>
       <button type="button" id="syncStatusBtn" class="icon-btn sync-pill" data-tip="সিঙ্ক স্ট্যাটাস: লোকাল" data-tip-en="Sync Status: Local" aria-label="Sync Status">⚪<span class="sync-txt">Local</span></button>
       <button type="button" class="icon-btn" id="usdCalcBtn" data-tip="USD ↔ BDT ও VAT ক্যালকুলেটর" data-tip-en="USD ↔ BDT & VAT Calculator" aria-label="USD Calculator" onclick="openUsdCalcModal()">💱</button>
+      <button type="button" class="icon-btn" id="headerHistoryBtn" data-tip="হিস্ট্রি, ক্যাশ-আউট ও সব কাজের লগ" data-tip-en="History, Cash-Out & Activity Log" aria-label="History & Cash-Out Log" onclick="openWalletLedgerModal('__ALL__')">📜</button>
       <button type="button" class="icon-btn" id="funnelPlannerHeadBtn" data-tip="অ্যাড বাজেট ও ফানেল প্ল্যানার" data-tip-en="Ad Budget & Funnel Planner" aria-label="Funnel Planner" onclick="openFunnelPlannerModal()">🎯</button>
       <button type="button" class="icon-btn" id="notebookHeadBtn" data-tip="কুইক নোটবুক" data-tip-en="Quick Notebook" aria-label="Quick Notebook" onclick="openQuickNoteModal()">📒</button>
       <button type="button" class="icon-btn" id="taskBoardBtn" data-tip="মিডিয়া বায়ার টাস্ক বোর্ড" data-tip-en="Media Buyer Task Board" aria-label="Task Board" onclick="openTaskBoardModal()">✅</button>
@@ -2535,6 +2568,8 @@
           <button type="button" class="warn sm perm-edit" style="margin:0" onclick="openDailySpendModal()">⚡ ডেইলি বাল্ক স্পেন্ড</button>
           <button type="button" class="sm" style="margin:0;background:#059669" onclick="quickJumpNewPayment()">💰 পেমেন্ট জমা</button>
           <button type="button" class="secondary sm perm-pay" style="margin:0" onclick="openBulkPaymentModal()">⚡ বাল্ক পেমেন্ট</button>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__','out','wallet')">💸 ক্যাশ-আউট হিস্ট্রি</button>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__','all','activity')">📜 সব কাজের হিস্ট্রি</button>
           <button type="button" class="secondary sm" style="margin:0" onclick="openReportDeliveryModal()">📬 রিপোর্ট ট্র্যাকার</button>
           <button type="button" class="secondary sm" style="margin:0" onclick="openQuickCustomerModal()">👥 কাস্টমার</button>
           <button type="button" class="secondary sm" style="margin:0" onclick="openAdAccountOverviewModal()">📢 অ্যাড অ্যাকাউন্ট</button>
@@ -2631,7 +2666,7 @@
         <div class="chart-box">
           <div class="chart-header"><h3 id="chartTitleTopClients" data-i18n="chartTop">🏆 টপ ক্লায়েন্ট</h3><select id="topClientMode" class="staff-hide" style="width:auto;min-height:30px;padding:3px 8px;font-size:11.5px"><option value="bill">সর্বোচ্চ বিল</option><option value="profit">সর্বোচ্চ লাভ</option></select></div>
           <div id="topClientsList" style="display:flex;flex-direction:column;gap:10px;padding-top:4px"></div>
-          <div class="staff-hide"><hr style="border:0;border-top:1px solid var(--line);margin:14px 0"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><h4 style="margin:0;font-size:13px">💳 কার্ড ও ওয়ালেট সংক্ষেপ</h4><button type="button" class="secondary sm" style="margin:0;padding:3px 9px;font-size:11.5px" onclick="openWalletLedgerModal('__ALL__')">📜 ওয়ালেট ও ক্যাশ-আউট হিস্ট্রি</button></div><div id="dashCardSummary" class="priv-blur" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px"></div><div id="dashWalletSummary" class="priv-blur" style="display:flex;flex-wrap:wrap;gap:8px"></div></div>
+          <div class="staff-hide"><hr style="border:0;border-top:1px solid var(--line);margin:14px 0"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h4 style="margin:0;font-size:13px">💳 কার্ড ও ওয়ালেট সংক্ষেপ</h4><span id="dashTotalWalletBadge" class="badge-admin priv-blur" style="padding:3px 9px;font-size:11.5px;cursor:pointer" onclick="openWalletLedgerModal('__ALL__')">💼 মোট ওয়ালেট: ৳0</span></div><div style="display:flex;gap:5px;flex-wrap:wrap"><button type="button" class="secondary sm" style="margin:0;padding:3px 9px;font-size:11.5px" onclick="openWalletLedgerModal('__ALL__','out','wallet')">💸 ক্যাশ-আউট</button><button type="button" class="secondary sm" style="margin:0;padding:3px 9px;font-size:11.5px" onclick="openWalletLedgerModal('__ALL__')">📜 সব হিস্ট্রি</button></div></div><div id="dashCardSummary" class="priv-blur" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px"></div><div id="dashWalletSummary" class="priv-blur" style="display:flex;flex-wrap:wrap;gap:8px"></div></div>
           <div id="dashLowPrepaidWrap" style="margin-top:12px;display:none"><hr style="border:0;border-top:1px solid var(--line);margin:10px 0"><h4 style="margin:0 0 6px;font-size:12.5px;color:#d97706">⚠️ লো-অ্যাডভান্স ক্লায়েন্ট</h4><div id="dashLowPrepaidList" style="display:flex;flex-direction:column;gap:6px"></div></div>
         </div>
       </div>
@@ -2649,6 +2684,18 @@
         <div class="chart-box">
           <div class="chart-header"><h3>🔔 মেয়াদ শেষ — রিনিউ ফলোআপ</h3></div>
           <div class="tablewrap" style="margin-top:0;max-height:220px"><table><thead><tr><th>ক্লায়েন্ট ও কাজ</th><th>মেয়াদ শেষ</th><th>অ্যাকশন</th></tr></thead><tbody id="dashExpiredWorksRows"></tbody></table></div>
+        </div>
+      </div>
+
+      <div id="dashBottomHistoryBar" class="chart-box noprint" style="margin-top:16px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px">
+        <div>
+          <strong style="font-size:13.5px;display:block">📜 হিস্ট্রি, ওয়ালেট ও ক্যাশ-আউট সেন্টার</strong>
+          <small class="muted">ভুল ক্যাশ-আউট হলে হিস্ট্রি থেকে <strong>↩️ বাতিল</strong> করলেই টাকা ওয়ালেটে ফেরত আসবে</small>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="secondary sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__','out','wallet')">💸 ক্যাশ-আউট হিস্ট্রি</button>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__','all','activity')">📋 সব কাজের লগ</button>
+          <button type="button" class="sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__','all','wallet')">📜 সব ওয়ালেট হিস্ট্রি</button>
         </div>
       </div>
     </section>
@@ -3254,7 +3301,10 @@
     <section id="expenses">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
         <h2 style="margin:0">💸 অফিস ও অন্যান্য দৈনন্দিন খরচ</h2>
-        <button type="button" class="secondary sm" style="margin:0" onclick="openTaxVoucherModal()">🧾 মাসিক VAT ও ভাউচার গ্যালারি</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="secondary sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__','out','wallet')">💸 ক্যাশ-আউট হিস্ট্রি</button>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openTaxVoucherModal()">🧾 মাসিক VAT ও ভাউচার গ্যালারি</button>
+        </div>
       </div>
       <form id="expenseForm"><div class="grid"><div class="field"><label>তারিখ</label><input id="expDate" type="date" required></div><div class="field"><label>বিবরণ *</label><input id="expTitle" required></div><div class="field"><label>ক্যাটাগরি</label><select id="expCategory"><option value="Office Rent">অফিস ভাড়া</option><option value="Utility & Internet">ইউটিলিটি ও ইন্টারনেট</option><option value="Salary">স্টাফ স্যালারি</option><option value="Partner Share">কার্ড পার্টনার শেয়ার</option><option value="Entertainment">আপ্যায়ন</option><option value="Software & Tools">সফটওয়্যার</option><option value="Others">অন্যান্য</option></select></div><div class="field"><label>ওয়ালেট / ব্যাংক</label><select id="expMethod" onchange="syncBankQuickPicker('expMethod','expBankQuickWrap')"></select><div id="expBankQuickWrap" style="display:none;margin-top:6px"></div></div><div class="field"><label>পরিমাণ (৳) *</label><input id="expAmount" type="number" min="1" step=".01" required></div><div class="field"><label>VAT / ট্যাক্স (৳) [ঐচ্ছিক]</label><input id="expVat" type="number" min="0" step=".01" value="0"></div><div class="field"><label>🧾 ভাউচার / রসিদ ছবি</label><div style="display:flex;gap:6px;align-items:center"><input id="expReceiptFile" type="file" accept="image/*" style="flex:1;min-width:120px"><img id="expReceiptPreview" alt="Slip" style="display:none;width:36px;height:36px;object-fit:cover;border-radius:6px;border:1px solid var(--line);cursor:zoom-in" onclick="openLightbox(this.src)"><button type="button" id="expReceiptClearBtn" class="danger sm" style="display:none;margin:0;padding:4px 7px" onclick="clearExpenseReceiptPreview('exp')">✕</button></div></div><div class="field"><label>নোট</label><input id="expNote"></div></div><button type="submit">খরচ সেভ</button></form>
       <div class="card-add-box" style="margin-top:20px">
@@ -3276,6 +3326,13 @@
       <div style="margin-top:24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><h2 style="margin:0">খরচের তালিকা <small id="totalExpenseSummary" style="color:var(--danger);font-size:13px;margin-left:8px"></small></h2><div style="display:flex;gap:8px;flex-wrap:wrap"><select id="expCatFilter" style="width:165px"><option value="">সব ক্যাটাগরি</option><option value="Office Rent">অফিস ভাড়া</option><option value="Utility & Internet">ইউটিলিটি ও ইন্টারনেট</option><option value="Salary">স্টাফ স্যালারি</option><option value="Partner Share">কার্ড পার্টনার শেয়ার</option><option value="Entertainment">আপ্যায়ন</option><option value="Software & Tools">সফটওয়্যার</option><option value="Others">অন্যান্য</option></select><input id="expSearch" type="text" placeholder="🔍 খরচ খুঁজুন..." style="width:200px"></div></div>
       <div id="expenseCategorySummary" style="display:flex;flex-wrap:wrap;gap:8px;margin:12px 0"></div>
       <div class="tablewrap"><table><thead><tr><th>তারিখ</th><th>টাইটেল</th><th>ক্যাটাগরি ও মাধ্যম</th><th>পরিমাণ</th><th>VAT / রসিদ</th><th>নোট</th><th>অ্যাকশন</th></tr></thead><tbody id="expenseRows"></tbody></table></div>
+      <div id="expBottomHistoryBar" class="chart-box noprint" style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px">
+        <small class="muted">💡 খরচ বা ক্যাশ-আউট ভুল হলে তালিকা থেকে <strong>মুছুন</strong> অথবা হিস্ট্রি থেকে <strong>↩️ বাতিল</strong> করুন — টাকা ওয়ালেটে ফেরত যাবে।</small>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="secondary sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__','out','wallet')">💸 ক্যাশ-আউট হিস্ট্রি</button>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__','all','activity')">📋 সব কাজের লগ</button>
+        </div>
+      </div>
     </section>
 
     <!-- 10: PAYMENTS & WALLETS -->
@@ -3295,9 +3352,17 @@
         <div class="card-add-box" style="margin:0"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><h3 style="margin:0;font-size:14px">🏦 লিংকড ব্যাংক কার্ড (Cards থেকে অটো)</h3><button type="button" class="secondary sm" style="margin:0" onclick="goToSection('cards')">+ নতুন কার্ড যোগ</button></div><p class="muted" style="margin:0 0 8px;font-size:12px">পেমেন্ট বা খরচে <strong>Bank</strong> সিলেক্ট করলে আপনার তৈরি করা সব ব্যাংক কার্ড দেখাবে এবং পছন্দের কার্ডে টাকা রাখতে পারবেন।</p><div id="bankAccountChips" style="display:flex;flex-wrap:wrap;gap:7px"></div></div>
       </div>
       <div class="staff-hide" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 8px">
-        <strong style="font-size:13.5px">💼 সব ওয়ালেট ব্যালেন্স</strong>
-        <button type="button" class="secondary sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__')">📜 সব ওয়ালেট ও ক্যাশ-আউট হিস্ট্রি</button>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <strong style="font-size:13.5px">💼 সব ওয়ালেট ব্যালেন্স</strong>
+          <span id="payTotalWalletBadge" class="badge-admin priv-blur" style="padding:3px 10px;font-size:12px">💼 মোট ওয়ালেট: ৳0</span>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="secondary sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__','out','wallet')">💸 ক্যাশ-আউট হিস্ট্রি</button>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__','all','activity')">📋 সব কাজের লগ</button>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__')">📜 সব ওয়ালেট ও ক্যাশ-আউট হিস্ট্রি</button>
+        </div>
       </div>
+      <div id="walletPendingNotice" class="smart-alert-strip warn noprint" style="display:none;margin:0 0 10px;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"></div>
       <div class="wallet-grid staff-hide priv-blur" id="walletMetrics"></div>
       <div class="dashboard-grid staff-hide">
         <div class="card-add-box" style="margin:0">
@@ -3324,6 +3389,14 @@
       <div style="margin-top:24px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">সাম্প্রতিক পেমেন্ট</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><select id="payMethodFilter" style="width:175px"><option value="">সব ওয়ালেট / ব্যাংক</option></select><input id="paySearch" type="text" placeholder="🔍 নাম বা TrxID..." style="width:210px"></div></div>
       <div class="tablewrap"><table><thead><tr><th>তারিখ</th><th>কাস্টমার</th><th>পরিমাণ</th><th>মাধ্যম</th><th>রেফারেন্স / নোট</th><th>অ্যাকশন</th></tr></thead><tbody id="paymentRows"></tbody></table></div>
       <div class="pager" id="payPager"></div>
+      <div id="payBottomHistoryBar" class="chart-box noprint staff-hide" style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px">
+        <small class="muted">📜 ওয়ালেটে জমা (+), ক্যাশ-আউট (-) ও সব ট্রান্সফারের সম্পূর্ণ ইতিহাস নিচ থেকেও দেখতে ও ভুল হলে <strong>↩️ বাতিল</strong> করতে পারবেন।</small>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="secondary sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__','out','wallet')">💸 ক্যাশ-আউট হিস্ট্রি</button>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__','all','activity')">📋 সব কাজের লগ</button>
+          <button type="button" class="sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__','all','wallet')">📜 সব ওয়ালেট হিস্ট্রি</button>
+        </div>
+      </div>
     </section>
 
     <!-- 11: DUES & 1-CLICK WHATSAPP BROADCAST -->
@@ -4754,6 +4827,6 @@ document.addEventListener('click', function(e) {
 }, true);
 </script>
 <script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-113';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-113';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-125" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-125';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-127" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-127';document.body.appendChild(_s);}"></script>
 </body>
 </html>
