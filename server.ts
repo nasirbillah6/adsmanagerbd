@@ -8193,7 +8193,7 @@ async function startServer() {
       const insUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/insights`);
       insUrl.searchParams.set("level", "campaign");
       insUrl.searchParams.set("date_preset", datePreset);
-      insUrl.searchParams.set("fields", "campaign_id,campaign_name,spend,impressions,clicks,actions,action_values,date_start,date_stop");
+      insUrl.searchParams.set("fields", "campaign_id,campaign_name,objective,spend,impressions,reach,clicks,inline_link_clicks,actions,action_values,date_start,date_stop");
       insUrl.searchParams.set("limit", "200");
       insUrl.searchParams.set("access_token", token);
 
@@ -8202,15 +8202,33 @@ async function startServer() {
       accUrl.searchParams.set("access_token", token);
 
       const campUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/campaigns`);
-      campUrl.searchParams.set("fields", "id,name,status,effective_status,daily_budget,lifetime_budget,start_time,stop_time");
+      campUrl.searchParams.set("fields", "id,name,objective,status,effective_status,daily_budget,lifetime_budget,start_time,stop_time");
       campUrl.searchParams.set("effective_status", JSON.stringify(["ACTIVE", "PAUSED", "CAMPAIGN_PAUSED", "IN_PROCESS", "WITH_ISSUES", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO", "ARCHIVED"]));
       campUrl.searchParams.set("limit", "200");
       campUrl.searchParams.set("access_token", token);
 
-      const [insResSettled, accResSettled, campResSettled] = await Promise.allSettled([
+      const adsetUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/adsets`);
+      adsetUrl.searchParams.set("fields", "campaign_id,optimization_goal,promoted_object");
+      adsetUrl.searchParams.set("limit", "200");
+      adsetUrl.searchParams.set("access_token", token);
+
+      const adsUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/ads`);
+      adsUrl.searchParams.set("fields", "campaign_id,creative{effective_object_story_id,video_id,object_story_spec}");
+      adsUrl.searchParams.set("limit", "200");
+      adsUrl.searchParams.set("access_token", token);
+
+      const pagesUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/promote_pages`);
+      pagesUrl.searchParams.set("fields", "id,name,link");
+      pagesUrl.searchParams.set("limit", "200");
+      pagesUrl.searchParams.set("access_token", token);
+
+      const [insResSettled, accResSettled, campResSettled, adsetResSettled, adsResSettled, pagesResSettled] = await Promise.allSettled([
         fetchAllMetaPages(insUrl, 6),
         fetch(accUrl.toString(), { method: "GET" }),
         fetchAllMetaPages(campUrl, 6),
+        fetchAllMetaPages(adsetUrl, 6),
+        fetchAllMetaPages(adsUrl, 4),
+        fetchAllMetaPages(pagesUrl, 2),
       ]);
 
       if (insResSettled.status !== "fulfilled") {
@@ -8239,7 +8257,256 @@ async function startServer() {
         }
       }
 
-      const campInfoById = new Map<string, { name: string; appStatus: string; effectiveStatus: string; budgetUsd: number; startDate: string; stopDate: string }>();
+      const pageMetaById = new Map<string, { name: string; link: string }>();
+      if (pagesResSettled.status === "fulfilled" && pagesResSettled.value.ok) {
+        pagesResSettled.value.data.forEach((p) => {
+          const pid = String(p.id || "").trim();
+          if (!pid) return;
+          pageMetaById.set(pid, {
+            name: String(p.name || "").trim(),
+            link: String(p.link || "").trim(),
+          });
+        });
+      }
+
+      type CampAssets = { pageIds: Set<string>; pageNames: Set<string>; pageLinks: Set<string>; postIds: Set<string>; videoIds: Set<string>; creativeUrls: Set<string> };
+      const assetsByCampId = new Map<string, CampAssets>();
+      const ensureAssets = (cid: string): CampAssets => {
+        let a = assetsByCampId.get(cid);
+        if (!a) {
+          a = { pageIds: new Set(), pageNames: new Set(), pageLinks: new Set(), postIds: new Set(), videoIds: new Set(), creativeUrls: new Set() };
+          assetsByCampId.set(cid, a);
+        }
+        return a;
+      };
+      const addPageAsset = (cid: string, rawPid: unknown) => {
+        const pid = String(rawPid || "").trim();
+        if (!pid) return;
+        const a = ensureAssets(cid);
+        a.pageIds.add(pid);
+        const pm = pageMetaById.get(pid);
+        if (pm?.name) a.pageNames.add(pm.name);
+        if (pm?.link) a.pageLinks.add(pm.link);
+      };
+
+      const optGoalByCampId = new Map<string, string>();
+      if (adsetResSettled.status === "fulfilled" && adsetResSettled.value.ok) {
+        adsetResSettled.value.data.forEach((a) => {
+          const cid = String(a.campaign_id || "").trim();
+          if (!cid) return;
+          const goal = String(a.optimization_goal || "").trim().toUpperCase();
+          if (goal && !optGoalByCampId.has(cid)) {
+            optGoalByCampId.set(cid, goal);
+          }
+          const prom = (a.promoted_object && typeof a.promoted_object === "object") ? (a.promoted_object as Record<string, unknown>) : null;
+          if (prom?.page_id) addPageAsset(cid, prom.page_id);
+        });
+      }
+
+      if (adsResSettled.status === "fulfilled" && adsResSettled.value.ok) {
+        adsResSettled.value.data.forEach((ad) => {
+          const cid = String(ad.campaign_id || "").trim();
+          if (!cid) return;
+          const cr = (ad.creative && typeof ad.creative === "object") ? (ad.creative as Record<string, unknown>) : null;
+          if (!cr) return;
+          const assets = ensureAssets(cid);
+          const storyId = String(cr.effective_object_story_id || "").trim();
+          if (storyId) {
+            assets.postIds.add(storyId);
+            const parts = storyId.split("_");
+            if (parts.length >= 2) {
+              if (parts[0]) addPageAsset(cid, parts[0]);
+              if (parts[1]) assets.postIds.add(parts[1]);
+            }
+          }
+          const directVid = String(cr.video_id || "").trim();
+          if (directVid) assets.videoIds.add(directVid);
+          const spec = (cr.object_story_spec && typeof cr.object_story_spec === "object") ? (cr.object_story_spec as Record<string, unknown>) : null;
+          if (spec) {
+            if (spec.page_id) addPageAsset(cid, spec.page_id);
+            const vData = (spec.video_data && typeof spec.video_data === "object") ? (spec.video_data as Record<string, unknown>) : null;
+            if (vData?.video_id) assets.videoIds.add(String(vData.video_id).trim());
+            const vCta = (vData?.call_to_action && typeof vData.call_to_action === "object") ? (vData.call_to_action as Record<string, unknown>) : null;
+            const vCtaVal = (vCta?.value && typeof vCta.value === "object") ? (vCta.value as Record<string, unknown>) : null;
+            if (vCtaVal?.link) assets.creativeUrls.add(String(vCtaVal.link).trim());
+            const lData = (spec.link_data && typeof spec.link_data === "object") ? (spec.link_data as Record<string, unknown>) : null;
+            if (lData?.link) assets.creativeUrls.add(String(lData.link).trim());
+            const lCta = (lData?.call_to_action && typeof lData.call_to_action === "object") ? (lData.call_to_action as Record<string, unknown>) : null;
+            const lCtaVal = (lCta?.value && typeof lCta.value === "object") ? (lCta.value as Record<string, unknown>) : null;
+            if (lCtaVal?.link) assets.creativeUrls.add(String(lCtaVal.link).trim());
+          }
+        });
+      }
+
+      const serializeAssets = (cid: string) => {
+        const a = assetsByCampId.get(cid);
+        if (!a) return { pageIds: [] as string[], pageNames: [] as string[], pageLinks: [] as string[], postIds: [] as string[], videoIds: [] as string[], creativeUrls: [] as string[] };
+        return {
+          pageIds: [...a.pageIds].slice(0, 10),
+          pageNames: [...a.pageNames].slice(0, 10),
+          pageLinks: [...a.pageLinks].slice(0, 10),
+          postIds: [...a.postIds].slice(0, 20),
+          videoIds: [...a.videoIds].slice(0, 20),
+          creativeUrls: [...a.creativeUrls].slice(0, 20),
+        };
+      };
+
+      const pickActionVal = (list: Array<{ action_type?: string; value?: string }>, types: string[]) => {
+        for (const t of types) {
+          const hit = list.find((a) => String(a.action_type || "").toLowerCase() === t);
+          if (hit) {
+            const v = Number(hit.value || 0);
+            if (Number.isFinite(v) && v > 0) return v;
+          }
+        }
+        return 0;
+      };
+
+      const pickMetaResults = (
+        objectiveRaw: string,
+        optGoalRaw: string,
+        actions: Array<{ action_type?: string; value?: string }>,
+        inlineLinkClicks: number,
+        reach: number,
+        impressions: number
+      ): { results: number; resultType: string } => {
+        const obj = String(objectiveRaw || "").toUpperCase();
+        const goal = String(optGoalRaw || "").toUpperCase();
+        const purchases = () => pickActionVal(actions, ["omni_purchase", "offsite_conversion.fb_pixel_purchase", "purchase", "onsite_conversion.purchase"]);
+        const messages = () => pickActionVal(actions, ["onsite_conversion.messaging_conversation_started_7d", "onsite_conversion.total_messaging_connection", "onsite_conversion.messaging_first_reply"]);
+        const leads = () => pickActionVal(actions, ["onsite_conversion.lead_grouped", "offsite_conversion.fb_pixel_lead", "lead", "omni_complete_registration"]);
+        const lpv = () => pickActionVal(actions, ["landing_page_view", "omni_landing_page_view"]);
+        const linkClicks = () => inlineLinkClicks > 0 ? inlineLinkClicks : pickActionVal(actions, ["link_click"]);
+        const postEng = () => pickActionVal(actions, ["post_engagement", "page_engagement"]);
+        const videoViews = () => pickActionVal(actions, ["video_view"]);
+        const pageLikes = () => pickActionVal(actions, ["like"]);
+        const appInstalls = () => pickActionVal(actions, ["omni_app_install", "mobile_app_install", "app_install"]);
+        const rsvp = () => pickActionVal(actions, ["rsvp"]);
+
+        // 1) Ad Set optimization_goal is the exact driver of Meta Ads Manager's Results column
+        if (goal === "CONVERSATIONS" || goal === "REPLIES" || goal === "MESSAGING_PURCHASE_CONVERSION") {
+          return { results: messages(), resultType: "Messages" };
+        }
+        if (goal === "OFFSITE_CONVERSIONS" || goal === "VALUE" || goal === "CONVERSIONS") {
+          const p = purchases();
+          if (p > 0) return { results: p, resultType: "Purchases" };
+          const l = leads();
+          if (l > 0) return { results: l, resultType: "Leads" };
+          const m = messages();
+          if (m > 0) return { results: m, resultType: "Messages" };
+          return { results: 0, resultType: "Purchases" };
+        }
+        if (goal === "LEAD_GENERATION" || goal === "QUALITY_LEAD") {
+          const l = leads();
+          if (l > 0) return { results: l, resultType: "Leads" };
+          const m = messages();
+          if (m > 0) return { results: m, resultType: "Messages" };
+          return { results: 0, resultType: "Leads" };
+        }
+        if (goal === "LANDING_PAGE_VIEWS") {
+          return { results: lpv(), resultType: "Landing Page Views" };
+        }
+        if (goal === "LINK_CLICKS" || goal === "PROFILE_VISIT" || goal === "VISIT_INSTAGRAM_PROFILE") {
+          return { results: linkClicks(), resultType: "Link Clicks" };
+        }
+        if (goal === "POST_ENGAGEMENT") {
+          return { results: postEng(), resultType: "Engagement" };
+        }
+        if (goal === "PAGE_LIKES") {
+          return { results: pageLikes(), resultType: "Page Likes" };
+        }
+        if (goal === "THRUPLAY" || goal === "VIDEO_VIEWS") {
+          return { results: videoViews(), resultType: "Video Views" };
+        }
+        if (goal === "REACH" || goal === "AD_RECALL_LIFT") {
+          return { results: reach, resultType: "Reach" };
+        }
+        if (goal === "IMPRESSIONS") {
+          return { results: impressions, resultType: "Impressions" };
+        }
+        if (goal === "APP_INSTALLS") {
+          return { results: appInstalls(), resultType: "App Installs" };
+        }
+        if (goal === "EVENT_RESPONSES") {
+          return { results: rsvp(), resultType: "Event Responses" };
+        }
+
+        // 2) Fallback to campaign objective when ad set optimization_goal is unavailable
+        if (obj === "OUTCOME_SALES" || obj === "CONVERSIONS" || obj === "PRODUCT_CATALOG_SALES") {
+          const p = purchases();
+          if (p > 0) return { results: p, resultType: "Purchases" };
+          const m = messages();
+          if (m > 0) return { results: m, resultType: "Messages" };
+          const l = leads();
+          if (l > 0) return { results: l, resultType: "Leads" };
+          return { results: 0, resultType: "Purchases" };
+        }
+        if (obj === "OUTCOME_LEADS" || obj === "LEAD_GENERATION") {
+          const l = leads();
+          if (l > 0) return { results: l, resultType: "Leads" };
+          const m = messages();
+          if (m > 0) return { results: m, resultType: "Messages" };
+          return { results: 0, resultType: "Leads" };
+        }
+        if (obj === "MESSAGES") {
+          return { results: messages(), resultType: "Messages" };
+        }
+        if (obj === "VIDEO_VIEWS") {
+          return { results: videoViews(), resultType: "Video Views" };
+        }
+        if (obj === "PAGE_LIKES") {
+          return { results: pageLikes(), resultType: "Page Likes" };
+        }
+        if (obj === "POST_ENGAGEMENT") {
+          return { results: postEng(), resultType: "Engagement" };
+        }
+        if (obj === "EVENT_RESPONSES") {
+          return { results: rsvp(), resultType: "Event Responses" };
+        }
+        if (obj === "OUTCOME_ENGAGEMENT") {
+          const m = messages();
+          if (m > 0) return { results: m, resultType: "Messages" };
+          const pe = postEng();
+          if (pe > 0) return { results: pe, resultType: "Engagement" };
+          const vv = videoViews();
+          if (vv > 0) return { results: vv, resultType: "Video Views" };
+          const lk = pageLikes();
+          if (lk > 0) return { results: lk, resultType: "Page Likes" };
+          return { results: 0, resultType: "Engagement" };
+        }
+        if (obj === "OUTCOME_TRAFFIC" || obj === "LINK_CLICKS") {
+          const lc = linkClicks();
+          if (lc > 0) return { results: lc, resultType: "Link Clicks" };
+          const m = messages();
+          if (m > 0) return { results: m, resultType: "Messages" };
+          return { results: 0, resultType: "Link Clicks" };
+        }
+        if (obj === "OUTCOME_AWARENESS" || obj === "REACH" || obj === "BRAND_AWARENESS") {
+          return { results: reach, resultType: "Reach" };
+        }
+        if (obj === "OUTCOME_APP_PROMOTION" || obj === "APP_INSTALLS") {
+          return { results: appInstalls(), resultType: "App Installs" };
+        }
+
+        // 3) Generic priority fallback when neither optimization_goal nor objective is known
+        const p = purchases();
+        if (p > 0) return { results: p, resultType: "Purchases" };
+        const m = messages();
+        if (m > 0) return { results: m, resultType: "Messages" };
+        const l = leads();
+        if (l > 0) return { results: l, resultType: "Leads" };
+        const lc = linkClicks();
+        if (lc > 0) return { results: lc, resultType: "Link Clicks" };
+        const pe = postEng();
+        if (pe > 0) return { results: pe, resultType: "Engagement" };
+        const vv = videoViews();
+        if (vv > 0) return { results: vv, resultType: "Video Views" };
+        const lk = pageLikes();
+        if (lk > 0) return { results: lk, resultType: "Page Likes" };
+        return { results: 0, resultType: "" };
+      };
+
+      const campInfoById = new Map<string, { name: string; objective: string; appStatus: string; effectiveStatus: string; budgetUsd: number; startDate: string; stopDate: string }>();
       const mapMetaCampStatus = (eff: string) => {
         const u = eff.toUpperCase();
         if (u === "ACTIVE") return "running";
@@ -8256,6 +8523,7 @@ async function startServer() {
           const budgetUsd = rawLife > 0 ? Number((rawLife / 100).toFixed(2)) : (rawDaily > 0 ? Number((rawDaily / 100).toFixed(2)) : 0);
           campInfoById.set(cid, {
             name: String(c.name || "Meta Campaign"),
+            objective: String(c.objective || "").toUpperCase(),
             appStatus: mapMetaCampStatus(eff),
             effectiveStatus: eff,
             budgetUsd,
@@ -8270,24 +8538,34 @@ async function startServer() {
         const cid = String(r.campaign_id || "");
         if (cid) seenCampIds.add(cid);
         const metaInfo = campInfoById.get(cid);
+        const objective = String(r.objective || metaInfo?.objective || "").toUpperCase();
+        const optGoal = optGoalByCampId.get(cid) || "";
         const actions = Array.isArray(r.actions) ? r.actions as Array<{ action_type?: string; value?: string }> : [];
         const vals = Array.isArray(r.action_values) ? r.action_values as Array<{ action_type?: string; value?: string }> : [];
-        const conv = actions.find((a) => /purchase|lead|messaging_conversation_started/i.test(String(a.action_type || "")));
-        const rev = vals.find((v) => /purchase|omni_purchase/i.test(String(v.action_type || "")));
+        const impressions = Number(r.impressions || 0);
+        const reach = Number(r.reach || 0);
+        const linkClicks = Number(r.inline_link_clicks || 0);
+        const { results, resultType } = pickMetaResults(objective, optGoal, actions, linkClicks, reach, impressions);
+        const revVal = pickActionVal(vals, ["omni_purchase", "offsite_conversion.fb_pixel_purchase", "purchase", "onsite_conversion.purchase"]);
         const spend = Number(Number(r.spend || 0).toFixed(2));
         return {
           campaignId: cid,
           campaignName: String(r.campaign_name || metaInfo?.name || "Meta Campaign"),
+          objective,
+          resultType,
           spend,
-          impressions: Number(r.impressions || 0),
+          impressions,
+          reach,
           clicks: Number(r.clicks || 0),
-          results: Number(conv?.value || 0),
-          revenueUsd: Number(Number(rev?.value || 0).toFixed(2)),
+          linkClicks,
+          results,
+          revenueUsd: Number(revVal.toFixed(2)),
           dateStart: String(r.date_start || metaInfo?.startDate || ""),
           dateStop: String(r.date_stop || metaInfo?.stopDate || ""),
           status: metaInfo?.appStatus || "running",
           metaEffectiveStatus: metaInfo?.effectiveStatus || "",
           budgetUsd: metaInfo?.budgetUsd || 0,
+          ...serializeAssets(cid),
         };
       });
 
@@ -8297,9 +8575,13 @@ async function startServer() {
         rows.push({
           campaignId: cid,
           campaignName: metaInfo.name,
+          objective: metaInfo.objective,
+          resultType: "",
           spend: 0,
           impressions: 0,
+          reach: 0,
           clicks: 0,
+          linkClicks: 0,
           results: 0,
           revenueUsd: 0,
           dateStart: metaInfo.startDate,
@@ -8307,6 +8589,7 @@ async function startServer() {
           status: metaInfo.appStatus,
           metaEffectiveStatus: metaInfo.effectiveStatus,
           budgetUsd: metaInfo.budgetUsd,
+          ...serializeAssets(cid),
         });
       });
 

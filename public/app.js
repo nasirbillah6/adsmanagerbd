@@ -14635,7 +14635,8 @@ function render() {
     const billMeta = [svc > 0 ? `+${L('চার্জ', 'Fee')} ${money(svc)}` : '', disc > 0 ? `-${L('ছাড়', 'Disc')} ${money(disc)}` : '', taxAmt > 0 ? `+VAT ${money(taxAmt)}` : ''].filter(Boolean).join(' · ');
     const quickSpendBtns = `<div style="display:flex;gap:3px;align-items:center;margin-top:2px;flex-wrap:wrap"><button type="button" class="secondary sm perm-edit" style="padding:1px 5px;font-size:9.5px" onclick="quickAddSpendAmt('${w.id}', 1)" title="+$1">+$1</button><button type="button" class="secondary sm perm-edit" style="padding:1px 5px;font-size:9.5px" onclick="quickAddSpendAmt('${w.id}', 5)" title="+$5">+$5</button><button type="button" class="secondary sm perm-edit" style="padding:1px 5px;font-size:9.5px" onclick="quickAddSpendAmt('${w.id}', 10)" title="+$10">+$10</button></div>`;
     const statusBadge = `<span class="badge-status ${stC}" style="cursor:pointer" onclick="cycleWorkStatus('${w.id}')" title="${L('স্ট্যাটাস বদলাতে ক্লিক করুন: চলমান ⇄ পজ ⇄ সম্পন্ন', 'Click to change status: Running ⇄ Paused ⇄ Completed')}">${stT}</span>`;
-    return `<tr><td><input type="checkbox" class="work-row-chk row-chk" data-id="${w.id}" ${selectedWorkIds.has(w.id) ? 'checked' : ''} onchange="toggleWorkSelect('${w.id}',this.checked)"></td><td>#${(workPage - 1) * PAGE_SIZE + idx + 1}</td><td>${esc(w.date)}</td><td>${w.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${w.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(w.customerId))}</span>` : `<strong>${esc(cname(w.customerId))}</strong>`}<br><small class="muted">${esc(pname(w.pageId))}</small></td><td>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong>${w.objective ? ` <small class="badge-admin" style="font-size:10px">${esc(w.objective)}</small>` : ''}${aaLine}${polB}${w.staffName ? `<br><small class="muted">👤 ${esc(w.staffName)}</small>` : ''}</td><td>${usd(w.actualDollar)} <small class="muted">/ ${usd(w.dollar)}</small>${quickSpendBtns}${refBadge}${progressBarHtml(num(w.actualDollar), num(w.dollar))}</td><td><strong>${money(bill(w))}</strong>${billMeta ? `<br><small class="muted">${billMeta}</small>` : ''}</td>${isStaff() ? '' : `<td class="priv-blur">${money(actual(w))}</td><td class="priv-blur ${profit(w) >= 0 ? 'good' : 'bad'}">${money(profit(w))}</td>`}<td><small>Res: <strong>${resCnt}</strong><br>CPR: <strong>${cpr}</strong></small></td><td>${statusBadge}</td><td><button type="button" class="secondary sm" onclick="openWorkPerfReport('${w.id}')" title="${L('ক্লায়েন্ট রিপোর্ট', 'Client Report')}">📊</button><button type="button" class="secondary sm" onclick="copyWorkBrief('${w.id}')" title="${L('ব্রিফ কপি', 'Copy Brief')}">📋</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${w.customerId}','${w.id}')" title="${L('মেসেজ', 'Message')}">💬</button><button type="button" class="secondary sm perm-edit" onclick="quickAddSpend('${w.id}')" title="${L('খরচ যোগ', 'Add Spend')}">+$</button><button type="button" class="secondary sm perm-edit" onclick="refundWork('${w.id}')" title="${L('আংশিক রিফান্ড / ক্রেডিট', 'Partial Refund / Credit')}">↩️</button><button type="button" class="secondary sm perm-edit" onclick="openEditWorkModal('${w.id}')">✏️</button><button type="button" class="secondary sm perm-edit" onclick="renewWork('${w.id}')">🔄</button><button type="button" class="danger sm perm-del" onclick="deleteWork('${w.id}')">✕</button></td></tr>`;
+    const cBalLine = w.customerId ? (() => { const cb = clientBalance(w.customerId); return `<br><small class="${cb < 0 ? 'bad' : (cb > 0 ? 'good' : 'muted')}" style="font-size:10px">${cb < 0 ? L(`বকেয়া: ${money(-cb)}`, `Due: ${money(-cb)}`) : (cb > 0 ? L(`ব্যালেন্স: ${money(cb)}`, `Bal: ${money(cb)}`) : L('ব্যালেন্স: ৳0', 'Bal: ৳0'))}</small>`; })() : '';
+    return `<tr><td><input type="checkbox" class="work-row-chk row-chk" data-id="${w.id}" ${selectedWorkIds.has(w.id) ? 'checked' : ''} onchange="toggleWorkSelect('${w.id}',this.checked)"></td><td>#${(workPage - 1) * PAGE_SIZE + idx + 1}</td><td>${esc(w.date)}</td><td>${w.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${w.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(w.customerId))}</span>` : `<strong>${esc(cname(w.customerId))}</strong>`}${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}${cBalLine}</td><td>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong>${w.objective ? ` <small class="badge-admin" style="font-size:10px">${esc(w.objective)}</small>` : ''}${aaLine}${polB}${w.staffName ? `<br><small class="muted">👤 ${esc(w.staffName)}</small>` : ''}</td><td>${usd(w.actualDollar)} <small class="muted">/ ${usd(w.dollar)}</small>${quickSpendBtns}${refBadge}${progressBarHtml(num(w.actualDollar), num(w.dollar))}</td><td><strong>${money(bill(w))}</strong>${billMeta ? `<br><small class="muted">${billMeta}</small>` : ''}</td>${isStaff() ? '' : `<td class="priv-blur">${money(actual(w))}</td><td class="priv-blur ${profit(w) >= 0 ? 'good' : 'bad'}">${money(profit(w))}</td>`}<td><small>Res: <strong>${resCnt}</strong><br>CPR: <strong>${cpr}</strong></small></td><td>${statusBadge}</td><td><button type="button" class="secondary sm" onclick="openWorkPerfReport('${w.id}')" title="${L('ক্লায়েন্ট রিপোর্ট', 'Client Report')}">📊</button><button type="button" class="secondary sm" onclick="copyWorkBrief('${w.id}')" title="${L('ব্রিফ কপি', 'Copy Brief')}">📋</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${w.customerId}','${w.id}')" title="${L('মেসেজ', 'Message')}">💬</button><button type="button" class="secondary sm perm-edit" onclick="quickAddSpend('${w.id}')" title="${L('খরচ যোগ', 'Add Spend')}">+$</button><button type="button" class="secondary sm perm-edit" onclick="refundWork('${w.id}')" title="${L('আংশিক রিফান্ড / ক্রেডিট', 'Partial Refund / Credit')}">↩️</button><button type="button" class="secondary sm perm-edit" onclick="openEditWorkModal('${w.id}')">✏️</button><button type="button" class="secondary sm perm-edit" onclick="renewWork('${w.id}')">🔄</button><button type="button" class="danger sm perm-del" onclick="deleteWork('${w.id}')">✕</button></td></tr>`;
   }).join('') || `<tr><td colspan="${isStaff() ? 10 : 12}">${L('কোনো কাজ নেই', 'No campaigns yet')}</td></tr>`;
   renderPager('workPager', workPage, fWL.length, 'setWorkPage'); updateWorkBulkBar();
 
@@ -22491,25 +22492,96 @@ function updateAdSyncSelectionCount() {
   }
 }
 
-function autoMatchAdSyncCampaign(campaignId, campaignName, platform) {
+function normLinkForMatch(u) {
+  return String(u || '').trim().toLowerCase().replace(/^https?:\/\/(www\.|m\.|web\.)?/, '').replace(/\/+$/, '').split('?')[0];
+}
+function extractFbAssetIds(raw) {
+  const s = String(raw || '').trim();
+  const ids = new Set();
+  if (!s) return ids;
+  const rxList = [
+    /\/videos\/(\d{6,})/gi,
+    /\/reel\/(\d{6,})/gi,
+    /\/posts\/(\d{6,})/gi,
+    /[?&](?:v|story_fbid|fbid|id)=(\d{6,})/gi,
+    /\/(\d{10,})(?:[/?#]|$)/g,
+    /(pfbid[a-zA-Z0-9]+)/g,
+  ];
+  rxList.forEach(rx => { let m; while ((m = rx.exec(s)) !== null) { if (m[1]) ids.add(m[1].toLowerCase()); } });
+  return ids;
+}
+function matchMetaRowByLink(metaRow, work) {
+  if (!metaRow || !work) return false;
+  const rawLinks = [work.postUrl, work.creativeLink].map(x => String(x || '').trim()).filter(Boolean);
+  if (!rawLinks.length) return false;
+  const metaIds = new Set([...(metaRow.videoIds || []), ...(metaRow.postIds || [])].map(x => String(x || '').trim().toLowerCase()).filter(Boolean));
+  const metaUrls = (metaRow.creativeUrls || []).map(normLinkForMatch).filter(Boolean);
+  for (const l of rawLinks) {
+    const nl = normLinkForMatch(l);
+    if (nl && metaUrls.some(u => u === nl || (u.length >= 16 && nl.includes(u)) || (nl.length >= 16 && u.includes(nl)))) return true;
+    const ids = extractFbAssetIds(l);
+    for (const id of ids) {
+      if (metaIds.has(id)) return true;
+    }
+  }
+  return false;
+}
+function matchMetaRowToPage(metaRow, pagesList) {
+  if (!metaRow || !Array.isArray(pagesList) || !pagesList.length) return null;
+  const metaPids = new Set((metaRow.pageIds || []).map(x => String(x || '').trim().toLowerCase()).filter(Boolean));
+  const metaPnames = (metaRow.pageNames || []).map(x => String(x || '').trim().toLowerCase()).filter(x => x.length >= 2);
+  const metaPlinks = (metaRow.pageLinks || []).map(normLinkForMatch).filter(Boolean);
+  for (const pg of pagesList) {
+    const pgLink = String(pg.link || '').trim();
+    const pgLinkIds = extractFbAssetIds(pgLink);
+    const pgAdId = String(pg.adId || '').trim().toLowerCase();
+    if (pgAdId && metaPids.has(pgAdId)) return pg;
+    for (const id of pgLinkIds) { if (metaPids.has(id)) return pg; }
+    const nLink = normLinkForMatch(pgLink);
+    if (nLink && nLink.length >= 12 && metaPlinks.some(pl => pl === nLink || pl.includes(nLink) || nLink.includes(pl))) return pg;
+  }
+  const byName = [...pagesList].filter(p => String(p.name || '').trim().length >= 3)
+    .sort((a, b) => String(b.name || '').length - String(a.name || '').length);
+  for (const pg of byName) {
+    const pn = String(pg.name || '').trim().toLowerCase();
+    if (metaPnames.some(mp => mp === pn || mp.includes(pn) || pn.includes(mp))) return pg;
+  }
+  return null;
+}
+
+function autoMatchAdSyncCampaign(campaignId, campaignName, platform, metaRow = null) {
   const cNameLow = String(campaignName || '').toLowerCase();
   const cleanId = String(campaignId || '').trim();
   const defCust = $('metaSyncCustomer')?.value || db.customers?.[0]?.id || '';
+  const hasCust = cid => (db.customers || []).some(c => c.id === cid);
   if (cleanId && cleanId !== 'synced') {
-    const byCampId = (db.works || []).find(w => w.customerId && String(w.note || '').includes(`Campaign ID: ${cleanId}`));
-    if (byCampId && (db.customers || []).some(c => c.id === byCampId.customerId)) {
+    const byCampId = (db.works || []).find(w => w.customerId && (w.metaCampaignId === cleanId || String(w.note || '').includes(`Campaign ID: ${cleanId}`)));
+    if (byCampId && hasCust(byCampId.customerId)) {
       return { customerId: byCampId.customerId, pageId: byCampId.pageId || '', matchedBy: 'history' };
+    }
+  }
+  if (metaRow) {
+    const byLink = (db.works || []).find(w => w.customerId && matchMetaRowByLink(metaRow, w));
+    if (byLink && hasCust(byLink.customerId)) {
+      return { customerId: byLink.customerId, pageId: byLink.pageId || '', matchedBy: 'video' };
     }
   }
   const exactPrefix = `[${platform === 'Google' ? 'google ads' : 'meta api'}] ${cNameLow}`;
   const byWorkName = (db.works || []).find(w => w.customerId && String(w.name || '').toLowerCase() === exactPrefix);
-  if (byWorkName && (db.customers || []).some(c => c.id === byWorkName.customerId)) {
+  if (byWorkName && hasCust(byWorkName.customerId)) {
     return { customerId: byWorkName.customerId, pageId: byWorkName.pageId || '', matchedBy: 'history' };
   }
-  const pagesSorted = [...(db.pages || [])].filter(p => String(p.name || '').trim().length >= 3 && p.customerId)
+  const pagesWithCust = (db.pages || []).filter(p => p.customerId && hasCust(p.customerId));
+  if (metaRow) {
+    const byMetaPage = matchMetaRowToPage(metaRow, pagesWithCust);
+    if (byMetaPage) {
+      return { customerId: byMetaPage.customerId, pageId: byMetaPage.id, matchedBy: 'page' };
+    }
+  }
+  const pagesSorted = [...pagesWithCust].filter(p => String(p.name || '').trim().length >= 3)
     .sort((a, b) => String(b.name || '').length - String(a.name || '').length);
   for (const pg of pagesSorted) {
-    if (cNameLow.includes(String(pg.name || '').trim().toLowerCase()) && (db.customers || []).some(c => c.id === pg.customerId)) {
+    if (cNameLow.includes(String(pg.name || '').trim().toLowerCase())) {
       return { customerId: pg.customerId, pageId: pg.id, matchedBy: 'page' };
     }
   }
@@ -22541,7 +22613,7 @@ window.applyDefaultCustToAdSyncRows = () => {
 function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
   lastAdSyncRows = (Array.isArray(rows) ? rows : []).map(r => {
     const plat = r.platform || defaultPlatform;
-    const m = autoMatchAdSyncCampaign(r.campaignId, r.campaignName, plat);
+    const m = autoMatchAdSyncCampaign(r.campaignId, r.campaignName, plat, r);
     return { ...r, platform: plat, _custId: m.customerId, _pageId: m.pageId, _matchedBy: m.matchedBy };
   });
   const tbody = $('metaSyncRows'), impBtn = $('metaImportAllBtn'), applyBtn = $('metaApplyDefCustBtn');
@@ -22556,6 +22628,7 @@ function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
       const cidStr = String(r.campaignId || '').trim();
       const willUpdate = existingWorks.some(w =>
         (cidStr && cidStr !== 'synced' && (w.metaCampaignId === cidStr || String(w.note || '').includes(`Campaign ID: ${cidStr}`))) ||
+        (r.platform === 'Meta' && matchMetaRowByLink(r, w)) ||
         (w.date === rDate && String(w.name || '').toLowerCase() === dupName)
       );
       const metaSt = r.status === 'completed' ? L('সম্পন্ন', 'Completed') : (r.status === 'paused' ? L('পজ', 'Paused') : L('চলমান', 'Running'));
@@ -22563,19 +22636,20 @@ function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
       if (r._matchedBy) matchedCount++;
       const matchLbl = r._matchedBy === 'history'
         ? L('আগের হিস্ট্রি', 'History')
-        : (r._matchedBy === 'page' ? L('পেজ ম্যাচ', 'Page Match') : (r._matchedBy === 'name' ? L('নাম ম্যাচ', 'Name Match') : ''));
+        : (r._matchedBy === 'video' ? L('ভিডিও/পোস্ট লিংক', 'Video/Post Link') : (r._matchedBy === 'page' ? L('পেজ ম্যাচ', 'Page Match') : (r._matchedBy === 'name' ? L('নাম ম্যাচ', 'Name Match') : '')));
       const custOpts = custs.map(c => `<option value="${esc(c.id)}"${c.id === r._custId ? ' selected' : ''}>${esc(c.name)}</option>`).join('') || `<option value="">${L('কাস্টমার নেই', 'No customers')}</option>`;
+      const metaPageTag = (Array.isArray(r.pageNames) && r.pageNames.length) ? `<br><small class="muted">📄 ${esc(r.pageNames[0])}</small>` : '';
       return `<tr>
         <td><input type="checkbox" class="ad-sync-chk row-chk" data-idx="${idx}" checked onchange="updateAdSyncSelectionCount()"></td>
-        <td>${platformBadge(r.platform)}${r._adAccountName ? ` <span class="badge-admin" style="font-size:9.5px">${esc(r._adAccountName)}</span>` : ''} <strong>${esc(r.campaignName)}</strong> <span class="badge-status ${metaStCls}" style="font-size:9.5px">${metaSt}</span>${willUpdate ? ` <span class="badge-admin" style="font-size:10px">${L('আপডেট হবে', 'Will Update')}</span>` : ''}<br><small class="muted">${esc(r.dateStart || today())}${r.dateStop && r.dateStop !== r.dateStart ? ` → ${esc(r.dateStop)}` : ''}</small></td>
+        <td>${platformBadge(r.platform)}${r._adAccountName ? ` <span class="badge-admin" style="font-size:9.5px">${esc(r._adAccountName)}</span>` : ''} <strong>${esc(r.campaignName)}</strong> <span class="badge-status ${metaStCls}" style="font-size:9.5px">${metaSt}</span>${willUpdate ? ` <span class="badge-admin" style="font-size:10px">${L('আপডেট হবে', 'Will Update')}</span>` : ''}${metaPageTag}<br><small class="muted">${esc(r.dateStart || today())}${r.dateStop && r.dateStop !== r.dateStart ? ` → ${esc(r.dateStop)}` : ''}</small></td>
         <td style="min-width:155px">
           <select class="ad-sync-cust-sel" data-idx="${idx}" style="min-height:30px;padding:3px 6px;font-size:12px;margin:0;width:100%" onchange="if(lastAdSyncRows[${idx}]){lastAdSyncRows[${idx}]._custId=this.value;}">${custOpts}</select>
-          ${matchLbl ? `<span class="badge-success ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">✨ ${matchLbl}</span>` : `<span class="badge-warn ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${L('ম্যাচ হয়নি — যাচাই করুন', 'Check client')}</span>`}
+          ${matchLbl ? `<span class="badge-success ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${r._matchedBy === 'video' ? '🎥' : '✨'} ${matchLbl}</span>` : `<span class="badge-warn ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${L('ম্যাচ হয়নি — যাচাই করুন', 'Check client')}</span>`}
         </td>
         <td>$${num(r.spend).toFixed(2)}</td>
         <td>${num(r.impressions).toLocaleString()}</td>
         <td>${num(r.clicks).toLocaleString()}</td>
-        <td>${num(r.results)}</td>
+        <td><strong>${num(r.results).toLocaleString()}</strong>${r.resultType ? `<br><small class="muted">${esc(r.resultType)}</small>` : ''}</td>
         <td>${roas}</td>
       </tr>`;
     }).join('') || `<tr><td colspan="8" class="muted">${L('এই সময়ে কোনো ক্যাম্পেইন খরচ পাওয়া যায়নি', 'No campaign spend found for this period')}</td></tr>`;
@@ -22790,6 +22864,7 @@ window.importMetaRowsToWorks = () => {
     }
     const existing = (db.works || []).find(w =>
       (cidStr && cidStr !== 'synced' && (w.metaCampaignId === cidStr || String(w.note || '').includes(`Campaign ID: ${cidStr}`))) ||
+      (plat === 'Meta' && matchMetaRowByLink(r, w)) ||
       (w.date === workDate && w.customerId === customerId && String(w.name || '').toLowerCase() === workName.toLowerCase()) ||
       (matchedAa?.id && w.adAccountId === matchedAa.id && (String(w.name || '').toLowerCase() === workName.toLowerCase() || String(w.name || '').toLowerCase() === String(r.campaignName || '').toLowerCase()))
     );
@@ -22799,11 +22874,15 @@ window.importMetaRowsToWorks = () => {
       if (!existing.adAccountId && matchedAa?.id) existing.adAccountId = matchedAa.id;
       if (!existing.cardId && matchedCardId) existing.cardId = matchedCardId;
       if (cidStr && cidStr !== 'synced') existing.metaCampaignId = cidStr;
+      if (num(existing.rate) <= 0 && effRate > 0) existing.rate = effRate;
+      if (num(existing.actualRate) <= 0 && actRate > 0) existing.actualRate = actRate;
       if (num(existing.dollar) <= 0) existing.dollar = num(r.budgetUsd) > 0 ? Number(num(r.budgetUsd).toFixed(2)) : usdSpend;
       existing.actualDollar = usdSpend;
       existing.reach = num(r.impressions);
       existing.clicks = num(r.clicks);
       existing.conversions = num(r.results);
+      if (r.objective) existing.objective = r.objective;
+      if (r.resultType) existing.resultType = r.resultType;
       existing.revenue = revTk;
       existing.status = resolvedStatus;
       if (cidStr && cidStr !== 'synced' && !String(existing.note || '').includes(`Campaign ID: ${cidStr}`)) {
@@ -22821,6 +22900,7 @@ window.importMetaRowsToWorks = () => {
         other: 0, serviceFee: 0, serviceFeeType: 'fixed', discount: 0, taxPct: 0,
         cardId: matchedCardId, staffName: activeAccount?.name || 'Admin', commPct: 0,
         reach: num(r.impressions), clicks: num(r.clicks), conversions: num(r.results), revenue: revTk,
+        objective: r.objective || '', resultType: r.resultType || '',
         creativeLink: '', status: resolvedStatus, proofImg: '', note: `${plat} Campaign ID: ${cidStr || 'synced'}`
       });
       importedCnt++;
@@ -28441,27 +28521,46 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           const prefLow = `[meta api] ${cNameLow}`;
           const w = (db.works || []).find(item =>
             (cidStr && (item.metaCampaignId === cidStr || String(item.note || '').includes(`Campaign ID: ${cidStr}`))) ||
+            matchMetaRowByLink(r, item) ||
             ((item.platform || 'Meta') === 'Meta' && item.adAccountId === acc.id && (String(item.name || '').trim().toLowerCase() === prefLow || String(item.name || '').trim().toLowerCase() === cNameLow))
           );
           if (!w) return;
           matched++;
-          const nextRev = Number((num(r.revenueUsd) * (num(w.rate) || num(db.agency?.defaultRate) || 125)).toFixed(2));
+          const custRate = (w.customerId ? num((db.customers || []).find(c => c.id === w.customerId)?.customRate) : 0) || num(db.agency?.defaultRate) || rateFor(today()) || 125;
+          const needRate = num(w.rate) <= 0 && spend > 0;
+          const effCardId = w.cardId || (!isStaff() ? (acc.cardId || '') : '');
+          const autoActRate = (effCardId ? cardAvgRate(effCardId) : 0) || rateFor(today()) || (num(w.rate) > 0 ? num(w.rate) : custRate);
+          const needActRate = num(w.actualRate) <= 0 && spend > 0;
+          const nextRev = Number((num(r.revenueUsd) * (num(w.rate) || custRate)).toFixed(2));
           const nextStatus = r.status || w.status || 'running';
           const changed =
             Math.abs(num(w.actualDollar) - spend) >= 0.01 ||
             (w.status || 'running') !== nextStatus ||
             num(w.reach) !== num(r.impressions) ||
             num(w.clicks) !== num(r.clicks) ||
-            num(w.conversions) !== num(r.results);
+            num(w.conversions) !== num(r.results) ||
+            (nextRev > 0 && Math.abs(num(w.revenue) - nextRev) >= 0.01) ||
+            (r.resultType && w.resultType !== r.resultType) ||
+            needRate || needActRate;
           if (changed) {
             w.actualDollar = spend;
+            if (needRate) w.rate = custRate;
+            if (needActRate) w.actualRate = autoActRate;
+            if (!w.cardId && effCardId) w.cardId = effCardId;
+            if (!w.adAccountId && acc.id) w.adAccountId = acc.id;
             if (num(w.dollar) <= 0) w.dollar = num(r.budgetUsd) > 0 ? Number(num(r.budgetUsd).toFixed(2)) : spend;
             w.status = nextStatus;
             w.reach = num(r.impressions);
             w.clicks = num(r.clicks);
             w.conversions = num(r.results);
+            if (r.objective) w.objective = r.objective;
+            if (r.resultType) w.resultType = r.resultType;
             if (nextRev > 0) w.revenue = nextRev;
             if (cidStr && !w.metaCampaignId) w.metaCampaignId = cidStr;
+            if (!w.pageId) {
+              const pgMatch = matchMetaRowToPage(r, (db.pages || []).filter(p => !w.customerId || p.customerId === w.customerId));
+              if (pgMatch) w.pageId = pgMatch.id;
+            }
             w.updatedAt = Date.now();
             updated++;
             if (w.customerId) touchedCustIds.add(w.customerId);
