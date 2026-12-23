@@ -22747,12 +22747,17 @@ function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
         ? `<option value="" selected>${isConflict ? L('-- সঠিক কাস্টমার বাছুন --', '-- Select Exact Client --') : L('-- কাস্টমার খালি (বাছুন) --', '-- Empty (Pick Client) --')}</option>`
         : `<option value="">${L('-- খালি রাখুন --', '-- Leave Empty --')}</option>`;
       const custOpts = blankOpt + (custs.map(c => `<option value="${esc(c.id)}"${!isConflict && c.id === r._custId ? ' selected' : ''}>${esc(c.name)}</option>`).join('') || '');
-      const metaPageTag = (Array.isArray(r.pageNames) && r.pageNames.length) ? `<br><small class="muted">📄 ${esc(r.pageNames[0])}</small>` : '';
+      const metaPageTag = (Array.isArray(r.pageNames) && r.pageNames.length)
+        ? `<br><small class="muted">📄 ${esc(r.pageNames[0])}${Array.isArray(r.pageIds) && r.pageIds[0] ? ` (${esc(r.pageIds[0])})` : ''}</small>`
+        : ((Array.isArray(r.pageIds) && r.pageIds.length) ? `<br><small class="muted">📄 Page ID: <code>${esc(r.pageIds[0])}</code></small>` : '');
+      const metaVidTag = (isUnassigned && Array.isArray(r.videoIds) && r.videoIds.length)
+        ? ` <small class="muted">· 🎥 ${esc(r.videoIds[0])}</small>`
+        : '';
       const lockTitle = r._lockedWorkId ? L('আগের ক্যাম্পেইনের কাস্টমার সুরক্ষিত', 'Existing campaign client protected') : '';
       const shouldCheck = !isConflict && !isUnassigned;
       return `<tr>
         <td><input type="checkbox" class="ad-sync-chk row-chk" data-idx="${idx}" ${shouldCheck ? 'checked' : ''} onchange="updateAdSyncSelectionCount()"></td>
-        <td>${platformBadge(r.platform)}${r._adAccountName ? ` <span class="badge-admin" style="font-size:9.5px">${esc(r._adAccountName)}</span>` : ''} <strong>${esc(r.campaignName)}</strong> <span class="badge-status ${metaStCls}" style="font-size:9.5px">${metaSt}</span>${willUpdate ? ` <span class="badge-admin" style="font-size:10px">${L('আপডেট হবে (ডুপ্লিকেট নয়)', 'Update (No Dup)')}</span>` : ''}${metaPageTag}<br><small class="muted">${esc(r.dateStart || today())}${r.dateStop && r.dateStop !== r.dateStart ? ` → ${esc(r.dateStop)}` : ''}</small></td>
+        <td>${platformBadge(r.platform)}${r._adAccountName ? ` <span class="badge-admin" style="font-size:9.5px">${esc(r._adAccountName)}</span>` : ''} <strong>${esc(r.campaignName)}</strong> <span class="badge-status ${metaStCls}" style="font-size:9.5px">${metaSt}</span>${willUpdate ? ` <span class="badge-admin" style="font-size:10px">${L('আপডেট হবে (ডুপ্লিকেট নয়)', 'Update (No Dup)')}</span>` : ''}${metaPageTag}${metaVidTag}<br><small class="muted">${esc(r.dateStart || today())}${r.dateStop && r.dateStop !== r.dateStart ? ` → ${esc(r.dateStop)}` : ''}</small></td>
         <td style="min-width:165px">
           <select class="ad-sync-cust-sel" data-idx="${idx}" style="min-height:30px;padding:3px 6px;font-size:12px;margin:0;width:100%" title="${lockTitle}" onchange="if(lastAdSyncRows[${idx}]){lastAdSyncRows[${idx}]._custId=this.value;var _c=document.querySelector('#metaSyncRows .ad-sync-chk[data-idx=\\\'${idx}\\\']');if(_c){_c.checked=Boolean(this.value);updateAdSyncSelectionCount();}}">${custOpts}</select>
           ${isConflict ? `<span class="badge-danger ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">⚠️ ${matchLbl}</span>` : (matchLbl ? `<span class="badge-success ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${r._matchedBy === 'video' ? '🎥' : '✨'} ${matchLbl}</span>` : `<span class="badge-warn ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${L('ম্যাচ হয়নি — খালি রাখা হয়েছে', 'Unmatched — left empty')}</span>`)}
@@ -22825,7 +22830,12 @@ window.fetchMetaCampaignInsights = async () => {
     renderAdSyncPreviewRows(rows, 'Meta');
     const tot = Number(data.totalSpend ?? rows.reduce((s, x) => s + num(x.spend), 0)).toFixed(2);
     const curWarn = cur !== 'USD' ? L(` · ⚠️ অ্যাকাউন্ট কারেন্সি ${cur}!`, ` · ⚠️ Account currency: ${cur}!`) : '';
-    if (st) st.textContent = L(`✅ ${lastAdSyncRows.length}টি Meta ক্যাম্পেইন · মোট খরচ: $${tot}${curWarn}`, `✅ Loaded ${lastAdSyncRows.length} Meta campaigns · Total Spend: $${tot}${curWarn}`);
+    const mCnt = lastAdSyncRows.filter(x => x._custId && x._matchedBy !== 'conflict').length;
+    const uCnt = Math.max(0, lastAdSyncRows.length - mCnt);
+    if (st) st.textContent = L(
+      `✅ ${lastAdSyncRows.length}টি Meta ক্যাম্পেইন (ম্যাচ: ${mCnt}টি · খালি/কনফ্লিক্ট: ${uCnt}টি) · মোট খরচ: $${tot}${curWarn}`,
+      `✅ Loaded ${lastAdSyncRows.length} Meta campaigns (Matched: ${mCnt} · Empty/Conflict: ${uCnt}) · Total Spend: $${tot}${curWarn}`
+    );
   } catch (err) {
     if (st) st.textContent = `⚠️ ${err.message}`;
     toast(err.message, 'error');

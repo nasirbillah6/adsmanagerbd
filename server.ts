@@ -8203,7 +8203,7 @@ async function startServer() {
 
       const campUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/campaigns`);
       campUrl.searchParams.set("fields", "id,name,objective,status,effective_status,daily_budget,lifetime_budget,start_time,stop_time");
-      campUrl.searchParams.set("effective_status", JSON.stringify(["ACTIVE", "PAUSED", "CAMPAIGN_PAUSED", "IN_PROCESS", "WITH_ISSUES", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO", "ARCHIVED"]));
+      campUrl.searchParams.set("effective_status", JSON.stringify(["ACTIVE", "PAUSED", "ARCHIVED", "IN_PROCESS", "WITH_ISSUES"]));
       campUrl.searchParams.set("limit", "200");
       campUrl.searchParams.set("access_token", token);
 
@@ -8213,7 +8213,7 @@ async function startServer() {
       adsetUrl.searchParams.set("access_token", token);
 
       const adsUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/ads`);
-      adsUrl.searchParams.set("fields", "campaign_id,creative{effective_object_story_id,video_id,object_story_spec}");
+      adsUrl.searchParams.set("fields", "campaign_id,creative{effective_object_story_id,object_story_id,actor_id,video_id,instagram_permalink_url,object_story_spec}");
       adsUrl.searchParams.set("limit", "200");
       adsUrl.searchParams.set("access_token", token);
 
@@ -8223,13 +8223,35 @@ async function startServer() {
       pagesUrl.searchParams.set("access_token", token);
 
       const [insResSettled, accResSettled, campResSettled, adsetResSettled, adsResSettled, pagesResSettled] = await Promise.allSettled([
-        fetchAllMetaPages(insUrl, 6),
+        fetchAllMetaPages(insUrl, 10),
         fetch(accUrl.toString(), { method: "GET" }),
-        fetchAllMetaPages(campUrl, 6),
-        fetchAllMetaPages(adsetUrl, 6),
-        fetchAllMetaPages(adsUrl, 4),
+        fetchAllMetaPages(campUrl, 10),
+        fetchAllMetaPages(adsetUrl, 10),
+        fetchAllMetaPages(adsUrl, 6),
         fetchAllMetaPages(pagesUrl, 2),
       ]);
+
+      // Fallback: if /campaigns rejected effective_status filter, fetch all campaigns without filter
+      let campPaged = (campResSettled.status === "fulfilled" && campResSettled.value.ok) ? campResSettled.value : null;
+      if (!campPaged) {
+        const campFallbackUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/campaigns`);
+        campFallbackUrl.searchParams.set("fields", "id,name,objective,status,effective_status,daily_budget,lifetime_budget,start_time,stop_time");
+        campFallbackUrl.searchParams.set("limit", "200");
+        campFallbackUrl.searchParams.set("access_token", token);
+        const fbCamp = await fetchAllMetaPages(campFallbackUrl, 10).catch(() => null);
+        if (fbCamp?.ok) campPaged = fbCamp;
+      }
+
+      // Fallback: if /ads rejected expanded creative fields, retry with core fields only
+      let adsPaged = (adsResSettled.status === "fulfilled" && adsResSettled.value.ok) ? adsResSettled.value : null;
+      if (!adsPaged) {
+        const adsFallbackUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/ads`);
+        adsFallbackUrl.searchParams.set("fields", "campaign_id,creative{effective_object_story_id,video_id,object_story_spec}");
+        adsFallbackUrl.searchParams.set("limit", "200");
+        adsFallbackUrl.searchParams.set("access_token", token);
+        const fbAds = await fetchAllMetaPages(adsFallbackUrl, 6).catch(() => null);
+        if (fbAds?.ok) adsPaged = fbAds;
+      }
 
       if (insResSettled.status !== "fulfilled") {
         throw insResSettled.reason || new Error("Meta Graph API insights request failed");
@@ -8303,22 +8325,24 @@ async function startServer() {
         });
       }
 
-      if (adsResSettled.status === "fulfilled" && adsResSettled.value.ok) {
-        adsResSettled.value.data.forEach((ad) => {
+      if (adsPaged && adsPaged.ok) {
+        adsPaged.data.forEach((ad) => {
           const cid = String(ad.campaign_id || "").trim();
           if (!cid) return;
           const cr = (ad.creative && typeof ad.creative === "object") ? (ad.creative as Record<string, unknown>) : null;
           if (!cr) return;
           const assets = ensureAssets(cid);
-          const storyId = String(cr.effective_object_story_id || "").trim();
-          if (storyId) {
+          if (cr.actor_id) addPageAsset(cid, cr.actor_id);
+          const storyIds = [cr.effective_object_story_id, cr.object_story_id].map((x) => String(x || "").trim()).filter(Boolean);
+          storyIds.forEach((storyId) => {
             assets.postIds.add(storyId);
             const parts = storyId.split("_");
             if (parts.length >= 2) {
               if (parts[0]) addPageAsset(cid, parts[0]);
               if (parts[1]) assets.postIds.add(parts[1]);
             }
-          }
+          });
+          if (cr.instagram_permalink_url) assets.creativeUrls.add(String(cr.instagram_permalink_url).trim());
           const directVid = String(cr.video_id || "").trim();
           if (directVid) assets.videoIds.add(directVid);
           const spec = (cr.object_story_spec && typeof cr.object_story_spec === "object") ? (cr.object_story_spec as Record<string, unknown>) : null;
@@ -8336,6 +8360,38 @@ async function startServer() {
             if (lCtaVal?.link) assets.creativeUrls.add(String(lCtaVal.link).trim());
           }
         });
+      }
+
+      // Fallback lookup for any discovered Page ID whose name/link wasn't returned by promote_pages
+      const missingPageIds = new Set<string>();
+      assetsByCampId.forEach((a) => {
+        a.pageIds.forEach((pid) => {
+          if (/^\d{5,}$/.test(pid) && !pageMetaById.has(pid) && missingPageIds.size < 15) {
+            missingPageIds.add(pid);
+          }
+        });
+      });
+      if (missingPageIds.size > 0) {
+        await Promise.allSettled([...missingPageIds].map(async (pid) => {
+          const pUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(pid)}`);
+          pUrl.searchParams.set("fields", "id,name,link");
+          pUrl.searchParams.set("access_token", token);
+          const pRes = await fetch(pUrl.toString(), { method: "GET" });
+          if (!pRes.ok) return;
+          const pData = await pRes.json().catch(() => null) as Record<string, unknown> | null;
+          if (!pData || pData.error) return;
+          const pName = String(pData.name || "").trim();
+          const pLink = String(pData.link || "").trim();
+          if (pName || pLink) {
+            pageMetaById.set(pid, { name: pName, link: pLink });
+            assetsByCampId.forEach((a) => {
+              if (a.pageIds.has(pid)) {
+                if (pName) a.pageNames.add(pName);
+                if (pLink) a.pageLinks.add(pLink);
+              }
+            });
+          }
+        }));
       }
 
       const serializeAssets = (cid: string) => {
@@ -8513,8 +8569,8 @@ async function startServer() {
         if (u === "ARCHIVED" || u === "DELETED" || u === "COMPLETED") return "completed";
         return "paused";
       };
-      if (campResSettled.status === "fulfilled" && campResSettled.value.ok) {
-        campResSettled.value.data.forEach((c) => {
+      if (campPaged && campPaged.ok) {
+        campPaged.data.forEach((c) => {
           const cid = String(c.id || "").trim();
           if (!cid) return;
           const eff = String(c.effective_status || c.status || "ACTIVE").toUpperCase();
