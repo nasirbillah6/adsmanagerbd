@@ -22611,7 +22611,6 @@ function autoMatchAdSyncCampaign(campaignId, campaignName, platform, metaRow = n
   const cNameRaw = String(campaignName || '');
   const cNameLow = normMatchName(cNameRaw);
   const cleanId = String(campaignId || '').trim();
-  const defCust = $('metaSyncCustomer')?.value || db.customers?.[0]?.id || '';
   const hasCust = cid => (db.customers || []).some(c => c.id === cid);
 
   // 1) Exact Meta Campaign ID match
@@ -22673,7 +22672,7 @@ function autoMatchAdSyncCampaign(campaignId, campaignName, platform, metaRow = n
     return { customerId: '', pageId: '', matchedBy: 'conflict' };
   }
 
-  return { customerId: defCust, pageId: '', matchedBy: '' };
+  return { customerId: '', pageId: '', matchedBy: '' };
 }
 
 window.applyDefaultCustToAdSyncRows = () => {
@@ -22720,7 +22719,7 @@ function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
   const tbody = $('metaSyncRows'), impBtn = $('metaImportAllBtn'), applyBtn = $('metaApplyDefCustBtn');
   const existingWorks = db.works || [];
   const custs = db.customers || [];
-  let matchedCount = 0, conflictCount = 0;
+  let matchedCount = 0, conflictCount = 0, unmatchedCount = 0;
   if (tbody) {
     tbody.innerHTML = lastAdSyncRows.map((r, idx) => {
       const roas = r.spend > 0 && r.revenueUsd > 0 ? `${(r.revenueUsd / r.spend).toFixed(2)}x` : '—';
@@ -22730,28 +22729,33 @@ function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
       const willUpdate = Boolean(r._lockedWorkId) || existingWorks.some(w =>
         (cidStr && cidStr !== 'synced' && (w.metaCampaignId === cidStr || String(w.note || '').includes(`Campaign ID: ${cidStr}`))) ||
         (r.platform === 'Meta' && matchMetaRowByLink(r, w)) ||
-        (w.date === rDate && w.customerId === r._custId && String(w.name || '').toLowerCase() === dupName)
+        (r._custId && w.date === rDate && w.customerId === r._custId && String(w.name || '').toLowerCase() === dupName)
       );
       const isConflict = r._matchedBy === 'conflict';
+      const isUnassigned = !isConflict && !r._custId;
       if (isConflict) conflictCount++;
+      if (isUnassigned) unmatchedCount++;
       const metaSt = r.status === 'completed' ? L('সম্পন্ন', 'Completed') : (r.status === 'paused' ? L('পজ', 'Paused') : L('চলমান', 'Running'));
       const metaStCls = r.status === 'completed' ? 'status-completed' : (r.status === 'paused' ? 'status-paused' : 'status-running');
-      if (r._matchedBy && !isConflict) matchedCount++;
+      if (r._matchedBy && !isConflict && r._custId) matchedCount++;
       const matchLbl = isConflict
         ? L('একাধিক কাস্টমার মিলেছে — বাছুন', 'Multiple clients matched — choose')
         : (r._matchedBy === 'history'
           ? L('আগের হিস্ট্রি', 'History')
           : (r._matchedBy === 'video' ? L('ভিডিও/পোস্ট লিংক', 'Video/Post Link') : (r._matchedBy === 'page' ? L('পেজ ম্যাচ', 'Page Match') : (r._matchedBy === 'name' ? L('নাম ম্যাচ', 'Name Match') : ''))));
-      const blankOpt = isConflict ? `<option value="" selected>${L('-- সঠিক কাস্টমার বাছুন --', '-- Select Exact Client --')}</option>` : '';
-      const custOpts = blankOpt + (custs.map(c => `<option value="${esc(c.id)}"${!isConflict && c.id === r._custId ? ' selected' : ''}>${esc(c.name)}</option>`).join('') || `<option value="">${L('কাস্টমার নেই', 'No customers')}</option>`);
+      const blankOpt = (isConflict || isUnassigned)
+        ? `<option value="" selected>${isConflict ? L('-- সঠিক কাস্টমার বাছুন --', '-- Select Exact Client --') : L('-- কাস্টমার খালি (বাছুন) --', '-- Empty (Pick Client) --')}</option>`
+        : `<option value="">${L('-- খালি রাখুন --', '-- Leave Empty --')}</option>`;
+      const custOpts = blankOpt + (custs.map(c => `<option value="${esc(c.id)}"${!isConflict && c.id === r._custId ? ' selected' : ''}>${esc(c.name)}</option>`).join('') || '');
       const metaPageTag = (Array.isArray(r.pageNames) && r.pageNames.length) ? `<br><small class="muted">📄 ${esc(r.pageNames[0])}</small>` : '';
       const lockTitle = r._lockedWorkId ? L('আগের ক্যাম্পেইনের কাস্টমার সুরক্ষিত', 'Existing campaign client protected') : '';
+      const shouldCheck = !isConflict && !isUnassigned;
       return `<tr>
-        <td><input type="checkbox" class="ad-sync-chk row-chk" data-idx="${idx}" ${isConflict ? '' : 'checked'} onchange="updateAdSyncSelectionCount()"></td>
+        <td><input type="checkbox" class="ad-sync-chk row-chk" data-idx="${idx}" ${shouldCheck ? 'checked' : ''} onchange="updateAdSyncSelectionCount()"></td>
         <td>${platformBadge(r.platform)}${r._adAccountName ? ` <span class="badge-admin" style="font-size:9.5px">${esc(r._adAccountName)}</span>` : ''} <strong>${esc(r.campaignName)}</strong> <span class="badge-status ${metaStCls}" style="font-size:9.5px">${metaSt}</span>${willUpdate ? ` <span class="badge-admin" style="font-size:10px">${L('আপডেট হবে (ডুপ্লিকেট নয়)', 'Update (No Dup)')}</span>` : ''}${metaPageTag}<br><small class="muted">${esc(r.dateStart || today())}${r.dateStop && r.dateStop !== r.dateStart ? ` → ${esc(r.dateStop)}` : ''}</small></td>
         <td style="min-width:165px">
-          <select class="ad-sync-cust-sel" data-idx="${idx}" style="min-height:30px;padding:3px 6px;font-size:12px;margin:0;width:100%" title="${lockTitle}" onchange="if(lastAdSyncRows[${idx}]){lastAdSyncRows[${idx}]._custId=this.value;}">${custOpts}</select>
-          ${isConflict ? `<span class="badge-danger ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">⚠️ ${matchLbl}</span>` : (matchLbl ? `<span class="badge-success ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${r._matchedBy === 'video' ? '🎥' : '✨'} ${matchLbl}</span>` : `<span class="badge-warn ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${L('ম্যাচ হয়নি — যাচাই করুন', 'Check client')}</span>`)}
+          <select class="ad-sync-cust-sel" data-idx="${idx}" style="min-height:30px;padding:3px 6px;font-size:12px;margin:0;width:100%" title="${lockTitle}" onchange="if(lastAdSyncRows[${idx}]){lastAdSyncRows[${idx}]._custId=this.value;var _c=document.querySelector('#metaSyncRows .ad-sync-chk[data-idx=\\\'${idx}\\\']');if(_c){_c.checked=Boolean(this.value);updateAdSyncSelectionCount();}}">${custOpts}</select>
+          ${isConflict ? `<span class="badge-danger ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">⚠️ ${matchLbl}</span>` : (matchLbl ? `<span class="badge-success ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${r._matchedBy === 'video' ? '🎥' : '✨'} ${matchLbl}</span>` : `<span class="badge-warn ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${L('ম্যাচ হয়নি — খালি রাখা হয়েছে', 'Unmatched — left empty')}</span>`)}
         </td>
         <td>$${num(r.spend).toFixed(2)}</td>
         <td>${num(r.impressions).toLocaleString()}</td>
@@ -22761,13 +22765,14 @@ function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
       </tr>`;
     }).join('') || `<tr><td colspan="8" class="muted">${L('এই সময়ে কোনো ক্যাম্পেইন খরচ পাওয়া যায়নি', 'No campaign spend found for this period')}</td></tr>`;
   }
-  if ($('adSyncSelectAll')) $('adSyncSelectAll').checked = lastAdSyncRows.length > 0 && conflictCount === 0;
+  if ($('adSyncSelectAll')) $('adSyncSelectAll').checked = lastAdSyncRows.length > 0 && conflictCount === 0 && unmatchedCount === 0;
   if (impBtn) impBtn.style.display = lastAdSyncRows.length ? 'inline-flex' : 'none';
   if (applyBtn) applyBtn.style.display = lastAdSyncRows.length ? 'inline-flex' : 'none';
   updateAdSyncSelectionCount();
-  if (lastAdSyncRows.length && (matchedCount > 0 || conflictCount > 0)) {
-    const cNote = conflictCount > 0 ? L(` · ⚠️ ${conflictCount}টি কনফ্লিক্ট (কাস্টমার বাছুন)`, ` · ⚠️ ${conflictCount} conflict(s)`) : '';
-    toast(L(`✨ ${matchedCount}/${lastAdSyncRows.length}টি ক্যাম্পেইন অটো-ম্যাচ হয়েছে${cNote}`, `✨ Auto-matched ${matchedCount}/${lastAdSyncRows.length} campaigns${cNote}`));
+  if (lastAdSyncRows.length) {
+    const cNote = conflictCount > 0 ? L(` · ⚠️ ${conflictCount}টি কনফ্লিক্ট`, ` · ⚠️ ${conflictCount} conflict(s)`) : '';
+    const uNote = unmatchedCount > 0 ? L(` · ${unmatchedCount}টি ম্যাচ হয়নি (খালি)`, ` · ${unmatchedCount} unmatched (empty)`) : '';
+    toast(L(`✨ ${matchedCount}/${lastAdSyncRows.length}টি ক্যাম্পেইন অটো-ম্যাচ হয়েছে${uNote}${cNote}`, `✨ Auto-matched ${matchedCount}/${lastAdSyncRows.length} campaigns${uNote}${cNote}`));
   }
 }
 
@@ -22907,13 +22912,11 @@ window.parseGoogleAdsCsvToRows = () => {
 };
 
 window.importMetaRowsToWorks = () => {
-  const defaultCustId = $('metaSyncCustomer')?.value || db.customers?.[0]?.id || '';
   const defaultRate = num($('metaSyncRate')?.value) || 125;
   const importStatus = $('metaImportStatus')?.value || 'running';
-  if (!defaultCustId) return toast(L('আগে অন্তত ১ জন কাস্টমার নির্বাচন করুন!', 'Select at least 1 customer first!'), 'error');
   const selectedIndices = [...document.querySelectorAll('#metaSyncRows .ad-sync-chk:checked')].map(c => Number(c.dataset.idx));
-  const indicesToImport = selectedIndices.length ? selectedIndices : lastAdSyncRows.map((_, i) => i);
-  if (!indicesToImport.length) return toast(L('ইমপোর্ট করার জন্য সারি নির্বাচন করুন!', 'Select rows to import!'), 'warn');
+  if (!selectedIndices.length) return toast(L('অন্তত ১টি কাস্টমার বাছাই করা ক্যাম্পেইনে টিক দিন!', 'Check at least 1 campaign with a customer selected!'), 'warn');
+  const indicesToImport = selectedIndices;
 
   const rawMetaInput = ($('metaAdAccInput')?.value || '').trim();
   const rawMetaAcc = rawMetaInput.replace(/^act_/i, '');
