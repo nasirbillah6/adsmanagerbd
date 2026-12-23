@@ -8593,20 +8593,29 @@ async function startServer() {
         });
       });
 
+      // Deduplicate strictly by campaignId in case Meta pagination repeats a record
+      const uniqueRowsMap = new Map<string, typeof rows[number]>();
+      rows.forEach((row) => {
+        const key = String(row.campaignId || "").trim() || `${row.campaignName}__${row.dateStart}__${row.dateStop}`;
+        const prev = uniqueRowsMap.get(key);
+        if (!prev || row.spend > prev.spend) uniqueRowsMap.set(key, row);
+      });
+      const finalRows = [...uniqueRowsMap.values()];
+
       // Put running campaigns first, then highest spend first
       const stOrder: Record<string, number> = { running: 0, paused: 1, completed: 2 };
-      rows.sort((a, b) => (stOrder[a.status] ?? 9) - (stOrder[b.status] ?? 9) || b.spend - a.spend);
+      finalRows.sort((a, b) => (stOrder[a.status] ?? 9) - (stOrder[b.status] ?? 9) || b.spend - a.spend);
 
-      const totalSpend = Number(rows.reduce((s, x) => s + x.spend, 0).toFixed(2));
+      const totalSpend = Number(finalRows.reduce((s, x) => s + x.spend, 0).toFixed(2));
       res.json({
         ok: true,
         adAccountId,
         datePreset,
         currency: accountSummary?.currency || "USD",
         totalSpend,
-        totalCampaigns: rows.length,
+        totalCampaigns: finalRows.length,
         accountSummary,
-        rows,
+        rows: finalRows,
       });
     } catch (err: unknown) {
       res.status(502).json({ error: err instanceof Error ? err.message : tSrv(lang, "Meta API সংযোগ ব্যর্থ।", "Meta API connection failed.") });

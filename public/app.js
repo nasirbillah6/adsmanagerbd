@@ -22493,32 +22493,69 @@ function updateAdSyncSelectionCount() {
 }
 
 function normLinkForMatch(u) {
-  return String(u || '').trim().toLowerCase().replace(/^https?:\/\/(www\.|m\.|web\.)?/, '').replace(/\/+$/, '').split('?')[0];
+  const raw = String(u || '').trim();
+  if (!raw) return '';
+  try {
+    const withProto = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    const parsed = new URL(withProto);
+    const host = parsed.hostname.toLowerCase().replace(/^(www\.|m\.|web\.|mbasic\.)/, '');
+    const path = parsed.pathname.toLowerCase().replace(/\/+$/, '');
+    const keepKeys = ['id', 'v', 'story_fbid', 'fbid'];
+    const kept = [];
+    for (const k of keepKeys) {
+      const val = parsed.searchParams.get(k);
+      if (val) kept.push(`${k}=${val.trim().toLowerCase()}`);
+    }
+    const qs = kept.length ? `?${kept.join('&')}` : '';
+    if (!path && !qs) return '';
+    if (path === '/profile.php' && !qs) return '';
+    return `${host}${path}${qs}`;
+  } catch (_) {
+    return raw.toLowerCase().replace(/^https?:\/\/(www\.|m\.|web\.|mbasic\.)?/, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+  }
+}
+function normMatchName(v) {
+  return String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+function hasExactBoundaryMatch(haystack, needle) {
+  const h = normMatchName(haystack);
+  const n = normMatchName(needle);
+  if (!h || !n || n.length < 3) return false;
+  if (h === n) return true;
+  const escRe = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const isAscii = /^[a-z0-9\s._-]+$/i.test(n);
+  if (isAscii) return new RegExp(`(?:^|[^a-z0-9])${escRe}(?:$|[^a-z0-9])`, 'i').test(h);
+  return new RegExp(`(?:^|[\\s\\-_|/:,()\\[\\]])${escRe}(?:$|[\\s\\-_|/:,()\\[\\]])`, 'u').test(h);
 }
 function extractFbAssetIds(raw) {
   const s = String(raw || '').trim();
   const ids = new Set();
   if (!s) return ids;
+  const isFbOrIg = /(?:facebook\.com|fb\.com|fb\.watch|instagram\.com)/i.test(s);
   const rxList = [
     /\/videos\/(\d{6,})/gi,
     /\/reel\/(\d{6,})/gi,
     /\/posts\/(\d{6,})/gi,
     /[?&](?:v|story_fbid|fbid|id)=(\d{6,})/gi,
-    /\/(\d{10,})(?:[/?#]|$)/g,
     /(pfbid[a-zA-Z0-9]+)/g,
   ];
+  if (isFbOrIg) rxList.push(/\/(\d{10,})(?:[/?#]|$)/g);
   rxList.forEach(rx => { let m; while ((m = rx.exec(s)) !== null) { if (m[1]) ids.add(m[1].toLowerCase()); } });
   return ids;
 }
 function matchMetaRowByLink(metaRow, work) {
   if (!metaRow || !work) return false;
+  const metaCid = String(metaRow.campaignId || '').trim();
+  const workCid = String(work.metaCampaignId || '').trim();
+  // Never steal a campaign that is already bound to a different Meta Campaign ID
+  if (metaCid && metaCid !== 'synced' && workCid && workCid !== metaCid) return false;
   const rawLinks = [work.postUrl, work.creativeLink].map(x => String(x || '').trim()).filter(Boolean);
   if (!rawLinks.length) return false;
   const metaIds = new Set([...(metaRow.videoIds || []), ...(metaRow.postIds || [])].map(x => String(x || '').trim().toLowerCase()).filter(Boolean));
-  const metaUrls = (metaRow.creativeUrls || []).map(normLinkForMatch).filter(Boolean);
+  const metaUrls = new Set((metaRow.creativeUrls || []).map(normLinkForMatch).filter(Boolean));
   for (const l of rawLinks) {
     const nl = normLinkForMatch(l);
-    if (nl && metaUrls.some(u => u === nl || (u.length >= 16 && nl.includes(u)) || (nl.length >= 16 && u.includes(nl)))) return true;
+    if (nl && metaUrls.has(nl)) return true;
     const ids = extractFbAssetIds(l);
     for (const id of ids) {
       if (metaIds.has(id)) return true;
@@ -22526,125 +22563,195 @@ function matchMetaRowByLink(metaRow, work) {
   }
   return false;
 }
+function resolveUniqueCustomerPage(candidates) {
+  if (!candidates.length) return { page: null, ambiguous: false };
+  const custSet = new Set(candidates.map(p => p.customerId).filter(Boolean));
+  if (custSet.size > 1) return { page: null, ambiguous: true };
+  return { page: candidates[0], ambiguous: false };
+}
 function matchMetaRowToPage(metaRow, pagesList) {
   if (!metaRow || !Array.isArray(pagesList) || !pagesList.length) return null;
+  const res = matchMetaRowToPageStrict(metaRow, pagesList);
+  return res.page;
+}
+function matchMetaRowToPageStrict(metaRow, pagesList) {
+  if (!metaRow || !Array.isArray(pagesList) || !pagesList.length) return { page: null, ambiguous: false };
   const metaPids = new Set((metaRow.pageIds || []).map(x => String(x || '').trim().toLowerCase()).filter(Boolean));
-  const metaPnames = (metaRow.pageNames || []).map(x => String(x || '').trim().toLowerCase()).filter(x => x.length >= 2);
-  const metaPlinks = (metaRow.pageLinks || []).map(normLinkForMatch).filter(Boolean);
-  for (const pg of pagesList) {
-    const pgLink = String(pg.link || '').trim();
-    const pgLinkIds = extractFbAssetIds(pgLink);
+  const metaPnames = new Set((metaRow.pageNames || []).map(normMatchName).filter(x => x.length >= 2));
+  const metaPlinks = new Set((metaRow.pageLinks || []).map(normLinkForMatch).filter(Boolean));
+
+  // 1) Exact Page ID match (highest precision)
+  const idHits = pagesList.filter(pg => {
     const pgAdId = String(pg.adId || '').trim().toLowerCase();
-    if (pgAdId && metaPids.has(pgAdId)) return pg;
-    for (const id of pgLinkIds) { if (metaPids.has(id)) return pg; }
-    const nLink = normLinkForMatch(pgLink);
-    if (nLink && nLink.length >= 12 && metaPlinks.some(pl => pl === nLink || pl.includes(nLink) || nLink.includes(pl))) return pg;
-  }
-  const byName = [...pagesList].filter(p => String(p.name || '').trim().length >= 3)
-    .sort((a, b) => String(b.name || '').length - String(a.name || '').length);
-  for (const pg of byName) {
-    const pn = String(pg.name || '').trim().toLowerCase();
-    if (metaPnames.some(mp => mp === pn || mp.includes(pn) || pn.includes(mp))) return pg;
-  }
-  return null;
+    if (pgAdId && metaPids.has(pgAdId)) return true;
+    const pgLinkIds = extractFbAssetIds(pg.link || '');
+    for (const id of pgLinkIds) { if (metaPids.has(id)) return true; }
+    return false;
+  });
+  if (idHits.length) return resolveUniqueCustomerPage(idHits);
+
+  // 2) Exact normalized Page Link match
+  const linkHits = pagesList.filter(pg => {
+    const nLink = normLinkForMatch(pg.link || '');
+    return nLink && nLink.length >= 10 && metaPlinks.has(nLink);
+  });
+  if (linkHits.length) return resolveUniqueCustomerPage(linkHits);
+
+  // 3) Exact normalized Page Name match (no loose substring collisions)
+  const nameHits = pagesList.filter(pg => {
+    const pn = normMatchName(pg.name || '');
+    return pn.length >= 2 && metaPnames.has(pn);
+  });
+  if (nameHits.length) return resolveUniqueCustomerPage(nameHits);
+
+  return { page: null, ambiguous: false };
 }
 
 function autoMatchAdSyncCampaign(campaignId, campaignName, platform, metaRow = null) {
-  const cNameLow = String(campaignName || '').toLowerCase();
+  const cNameRaw = String(campaignName || '');
+  const cNameLow = normMatchName(cNameRaw);
   const cleanId = String(campaignId || '').trim();
   const defCust = $('metaSyncCustomer')?.value || db.customers?.[0]?.id || '';
   const hasCust = cid => (db.customers || []).some(c => c.id === cid);
+
+  // 1) Exact Meta Campaign ID match
   if (cleanId && cleanId !== 'synced') {
-    const byCampId = (db.works || []).find(w => w.customerId && (w.metaCampaignId === cleanId || String(w.note || '').includes(`Campaign ID: ${cleanId}`)));
-    if (byCampId && hasCust(byCampId.customerId)) {
-      return { customerId: byCampId.customerId, pageId: byCampId.pageId || '', matchedBy: 'history' };
+    const idMatches = (db.works || []).filter(w => w.customerId && hasCust(w.customerId) && (w.metaCampaignId === cleanId || String(w.note || '').includes(`Campaign ID: ${cleanId}`)));
+    if (idMatches.length === 1) return { customerId: idMatches[0].customerId, pageId: idMatches[0].pageId || '', matchedBy: 'history', lockedWorkId: idMatches[0].id };
+    if (idMatches.length > 1) {
+      const custs = new Set(idMatches.map(w => w.customerId));
+      if (custs.size === 1) return { customerId: idMatches[0].customerId, pageId: idMatches[0].pageId || '', matchedBy: 'history', lockedWorkId: idMatches[0].id };
+      return { customerId: '', pageId: '', matchedBy: 'conflict' };
     }
   }
+
+  // 2) Exact Ad / Video / Post Link match (strictly unique customer)
   if (metaRow) {
-    const byLink = (db.works || []).find(w => w.customerId && matchMetaRowByLink(metaRow, w));
-    if (byLink && hasCust(byLink.customerId)) {
-      return { customerId: byLink.customerId, pageId: byLink.pageId || '', matchedBy: 'video' };
+    const linkMatches = (db.works || []).filter(w => w.customerId && hasCust(w.customerId) && matchMetaRowByLink(metaRow, w));
+    if (linkMatches.length) {
+      const custs = new Set(linkMatches.map(w => w.customerId));
+      if (custs.size > 1) return { customerId: '', pageId: '', matchedBy: 'conflict' };
+      return { customerId: linkMatches[0].customerId, pageId: linkMatches[0].pageId || '', matchedBy: 'video', lockedWorkId: linkMatches.length === 1 ? linkMatches[0].id : '' };
     }
   }
+
+  // 3) Exact saved campaign name match (only when unique to 1 customer & no conflicting Campaign ID)
   const exactPrefix = `[${platform === 'Google' ? 'google ads' : 'meta api'}] ${cNameLow}`;
-  const byWorkName = (db.works || []).find(w => w.customerId && String(w.name || '').toLowerCase() === exactPrefix);
-  if (byWorkName && hasCust(byWorkName.customerId)) {
-    return { customerId: byWorkName.customerId, pageId: byWorkName.pageId || '', matchedBy: 'history' };
+  const nameMatches = (db.works || []).filter(w => {
+    if (!w.customerId || !hasCust(w.customerId)) return false;
+    if (cleanId && cleanId !== 'synced' && w.metaCampaignId && w.metaCampaignId !== cleanId) return false;
+    return normMatchName(w.name || '') === exactPrefix;
+  });
+  if (nameMatches.length) {
+    const custs = new Set(nameMatches.map(w => w.customerId));
+    if (custs.size > 1) return { customerId: '', pageId: '', matchedBy: 'conflict' };
+    return { customerId: nameMatches[0].customerId, pageId: nameMatches[0].pageId || '', matchedBy: 'history', lockedWorkId: nameMatches.length === 1 ? nameMatches[0].id : '' };
   }
+
+  // 4) Strict Meta Page ID / Page Link / Page Name match
   const pagesWithCust = (db.pages || []).filter(p => p.customerId && hasCust(p.customerId));
   if (metaRow) {
-    const byMetaPage = matchMetaRowToPage(metaRow, pagesWithCust);
-    if (byMetaPage) {
-      return { customerId: byMetaPage.customerId, pageId: byMetaPage.id, matchedBy: 'page' };
-    }
+    const pgRes = matchMetaRowToPageStrict(metaRow, pagesWithCust);
+    if (pgRes.ambiguous) return { customerId: '', pageId: '', matchedBy: 'conflict' };
+    if (pgRes.page) return { customerId: pgRes.page.customerId, pageId: pgRes.page.id, matchedBy: 'page' };
   }
-  const pagesSorted = [...pagesWithCust].filter(p => String(p.name || '').trim().length >= 3)
-    .sort((a, b) => String(b.name || '').length - String(a.name || '').length);
-  for (const pg of pagesSorted) {
-    if (cNameLow.includes(String(pg.name || '').trim().toLowerCase())) {
-      return { customerId: pg.customerId, pageId: pg.id, matchedBy: 'page' };
-    }
+
+  // 5) Boundary-safe Page Name inside Campaign Name (never match conflicting customers)
+  const pgInCamp = pagesWithCust.filter(pg => hasExactBoundaryMatch(cNameRaw, pg.name || ''));
+  if (pgInCamp.length) {
+    const custs = new Set(pgInCamp.map(pg => pg.customerId));
+    if (custs.size > 1) return { customerId: '', pageId: '', matchedBy: 'conflict' };
+    return { customerId: pgInCamp[0].customerId, pageId: pgInCamp[0].id, matchedBy: 'page' };
   }
-  const custsSorted = [...(db.customers || [])].filter(c => String(c.name || '').trim().length >= 2)
-    .sort((a, b) => String(b.name || '').length - String(a.name || '').length);
-  for (const c of custsSorted) {
-    if (cNameLow.includes(String(c.name || '').trim().toLowerCase())) {
-      return { customerId: c.id, pageId: '', matchedBy: 'name' };
-    }
+
+  // 6) Boundary-safe Customer Name inside Campaign Name (only when unique)
+  const custInCamp = (db.customers || []).filter(c => hasExactBoundaryMatch(cNameRaw, c.name || ''));
+  if (custInCamp.length === 1) {
+    return { customerId: custInCamp[0].id, pageId: '', matchedBy: 'name' };
   }
+  if (custInCamp.length > 1) {
+    return { customerId: '', pageId: '', matchedBy: 'conflict' };
+  }
+
   return { customerId: defCust, pageId: '', matchedBy: '' };
 }
 
 window.applyDefaultCustToAdSyncRows = () => {
   const defCust = $('metaSyncCustomer')?.value || '';
   if (!defCust) return toast(L('আগে ডিফল্ট কাস্টমার সিলেক্ট করুন!', 'Select a default customer first!'), 'warn');
+  let skippedLocked = 0;
   document.querySelectorAll('#metaSyncRows .ad-sync-cust-sel').forEach(sel => {
-    sel.value = defCust;
     const idx = Number(sel.dataset.idx);
-    if (lastAdSyncRows[idx]) {
-      lastAdSyncRows[idx]._matchedBy = '';
-      lastAdSyncRows[idx]._pageId = '';
+    const row = lastAdSyncRows[idx];
+    // Protect already-matched existing campaigns from being accidentally overwritten with another customer
+    if (row && (row._lockedWorkId || row._matchedBy === 'history' || row._matchedBy === 'video')) {
+      skippedLocked++;
+      return;
+    }
+    sel.value = defCust;
+    if (row) {
+      row._custId = defCust;
+      row._matchedBy = '';
+      row._pageId = '';
+      const badge = sel.parentElement?.querySelector('.ad-sync-match-badge');
+      if (badge) badge.style.display = 'none';
     }
   });
-  document.querySelectorAll('#metaSyncRows .ad-sync-match-badge').forEach(b => { b.style.display = 'none'; });
-  toast(L('সব সারিতে ডিফল্ট কাস্টমার বসানো হয়েছে!', 'Default customer applied to all rows!'));
+  toast(skippedLocked
+    ? L(`নতুন সারিতে ডিফল্ট কাস্টমার বসানো হয়েছে (${skippedLocked}টি আগের/মিল পাওয়া ক্যাম্পেইন সুরক্ষিত রাখা হয়েছে)!`, `Applied default customer (${skippedLocked} existing matched campaign(s) kept safe)!`)
+    : L('সব সারিতে ডিফল্ট কাস্টমার বসানো হয়েছে!', 'Default customer applied to all rows!'));
 };
 
 function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
-  lastAdSyncRows = (Array.isArray(rows) ? rows : []).map(r => {
+  const seenPreviewIds = new Set();
+  const dedupedInput = [];
+  (Array.isArray(rows) ? rows : []).forEach(r => {
+    const cid = String(r?.campaignId || '').trim();
+    const key = (cid && cid !== 'synced') ? `${r.platform || defaultPlatform}::${cid}` : '';
+    if (key && seenPreviewIds.has(key)) return;
+    if (key) seenPreviewIds.add(key);
+    dedupedInput.push(r);
+  });
+  lastAdSyncRows = dedupedInput.map(r => {
     const plat = r.platform || defaultPlatform;
     const m = autoMatchAdSyncCampaign(r.campaignId, r.campaignName, plat, r);
-    return { ...r, platform: plat, _custId: m.customerId, _pageId: m.pageId, _matchedBy: m.matchedBy };
+    return { ...r, platform: plat, _custId: m.customerId, _pageId: m.pageId, _matchedBy: m.matchedBy, _lockedWorkId: m.lockedWorkId || '' };
   });
   const tbody = $('metaSyncRows'), impBtn = $('metaImportAllBtn'), applyBtn = $('metaApplyDefCustBtn');
   const existingWorks = db.works || [];
   const custs = db.customers || [];
-  let matchedCount = 0;
+  let matchedCount = 0, conflictCount = 0;
   if (tbody) {
     tbody.innerHTML = lastAdSyncRows.map((r, idx) => {
       const roas = r.spend > 0 && r.revenueUsd > 0 ? `${(r.revenueUsd / r.spend).toFixed(2)}x` : '—';
       const rDate = r.dateStop || today();
       const dupName = `[${r.platform === 'Google' ? 'Google Ads' : 'Meta API'}] ${r.campaignName}`.toLowerCase();
       const cidStr = String(r.campaignId || '').trim();
-      const willUpdate = existingWorks.some(w =>
+      const willUpdate = Boolean(r._lockedWorkId) || existingWorks.some(w =>
         (cidStr && cidStr !== 'synced' && (w.metaCampaignId === cidStr || String(w.note || '').includes(`Campaign ID: ${cidStr}`))) ||
         (r.platform === 'Meta' && matchMetaRowByLink(r, w)) ||
-        (w.date === rDate && String(w.name || '').toLowerCase() === dupName)
+        (w.date === rDate && w.customerId === r._custId && String(w.name || '').toLowerCase() === dupName)
       );
+      const isConflict = r._matchedBy === 'conflict';
+      if (isConflict) conflictCount++;
       const metaSt = r.status === 'completed' ? L('সম্পন্ন', 'Completed') : (r.status === 'paused' ? L('পজ', 'Paused') : L('চলমান', 'Running'));
       const metaStCls = r.status === 'completed' ? 'status-completed' : (r.status === 'paused' ? 'status-paused' : 'status-running');
-      if (r._matchedBy) matchedCount++;
-      const matchLbl = r._matchedBy === 'history'
-        ? L('আগের হিস্ট্রি', 'History')
-        : (r._matchedBy === 'video' ? L('ভিডিও/পোস্ট লিংক', 'Video/Post Link') : (r._matchedBy === 'page' ? L('পেজ ম্যাচ', 'Page Match') : (r._matchedBy === 'name' ? L('নাম ম্যাচ', 'Name Match') : '')));
-      const custOpts = custs.map(c => `<option value="${esc(c.id)}"${c.id === r._custId ? ' selected' : ''}>${esc(c.name)}</option>`).join('') || `<option value="">${L('কাস্টমার নেই', 'No customers')}</option>`;
+      if (r._matchedBy && !isConflict) matchedCount++;
+      const matchLbl = isConflict
+        ? L('একাধিক কাস্টমার মিলেছে — বাছুন', 'Multiple clients matched — choose')
+        : (r._matchedBy === 'history'
+          ? L('আগের হিস্ট্রি', 'History')
+          : (r._matchedBy === 'video' ? L('ভিডিও/পোস্ট লিংক', 'Video/Post Link') : (r._matchedBy === 'page' ? L('পেজ ম্যাচ', 'Page Match') : (r._matchedBy === 'name' ? L('নাম ম্যাচ', 'Name Match') : ''))));
+      const blankOpt = isConflict ? `<option value="" selected>${L('-- সঠিক কাস্টমার বাছুন --', '-- Select Exact Client --')}</option>` : '';
+      const custOpts = blankOpt + (custs.map(c => `<option value="${esc(c.id)}"${!isConflict && c.id === r._custId ? ' selected' : ''}>${esc(c.name)}</option>`).join('') || `<option value="">${L('কাস্টমার নেই', 'No customers')}</option>`);
       const metaPageTag = (Array.isArray(r.pageNames) && r.pageNames.length) ? `<br><small class="muted">📄 ${esc(r.pageNames[0])}</small>` : '';
+      const lockTitle = r._lockedWorkId ? L('আগের ক্যাম্পেইনের কাস্টমার সুরক্ষিত', 'Existing campaign client protected') : '';
       return `<tr>
-        <td><input type="checkbox" class="ad-sync-chk row-chk" data-idx="${idx}" checked onchange="updateAdSyncSelectionCount()"></td>
-        <td>${platformBadge(r.platform)}${r._adAccountName ? ` <span class="badge-admin" style="font-size:9.5px">${esc(r._adAccountName)}</span>` : ''} <strong>${esc(r.campaignName)}</strong> <span class="badge-status ${metaStCls}" style="font-size:9.5px">${metaSt}</span>${willUpdate ? ` <span class="badge-admin" style="font-size:10px">${L('আপডেট হবে', 'Will Update')}</span>` : ''}${metaPageTag}<br><small class="muted">${esc(r.dateStart || today())}${r.dateStop && r.dateStop !== r.dateStart ? ` → ${esc(r.dateStop)}` : ''}</small></td>
-        <td style="min-width:155px">
-          <select class="ad-sync-cust-sel" data-idx="${idx}" style="min-height:30px;padding:3px 6px;font-size:12px;margin:0;width:100%" onchange="if(lastAdSyncRows[${idx}]){lastAdSyncRows[${idx}]._custId=this.value;}">${custOpts}</select>
-          ${matchLbl ? `<span class="badge-success ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${r._matchedBy === 'video' ? '🎥' : '✨'} ${matchLbl}</span>` : `<span class="badge-warn ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${L('ম্যাচ হয়নি — যাচাই করুন', 'Check client')}</span>`}
+        <td><input type="checkbox" class="ad-sync-chk row-chk" data-idx="${idx}" ${isConflict ? '' : 'checked'} onchange="updateAdSyncSelectionCount()"></td>
+        <td>${platformBadge(r.platform)}${r._adAccountName ? ` <span class="badge-admin" style="font-size:9.5px">${esc(r._adAccountName)}</span>` : ''} <strong>${esc(r.campaignName)}</strong> <span class="badge-status ${metaStCls}" style="font-size:9.5px">${metaSt}</span>${willUpdate ? ` <span class="badge-admin" style="font-size:10px">${L('আপডেট হবে (ডুপ্লিকেট নয়)', 'Update (No Dup)')}</span>` : ''}${metaPageTag}<br><small class="muted">${esc(r.dateStart || today())}${r.dateStop && r.dateStop !== r.dateStart ? ` → ${esc(r.dateStop)}` : ''}</small></td>
+        <td style="min-width:165px">
+          <select class="ad-sync-cust-sel" data-idx="${idx}" style="min-height:30px;padding:3px 6px;font-size:12px;margin:0;width:100%" title="${lockTitle}" onchange="if(lastAdSyncRows[${idx}]){lastAdSyncRows[${idx}]._custId=this.value;}">${custOpts}</select>
+          ${isConflict ? `<span class="badge-danger ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">⚠️ ${matchLbl}</span>` : (matchLbl ? `<span class="badge-success ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${r._matchedBy === 'video' ? '🎥' : '✨'} ${matchLbl}</span>` : `<span class="badge-warn ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${L('ম্যাচ হয়নি — যাচাই করুন', 'Check client')}</span>`)}
         </td>
         <td>$${num(r.spend).toFixed(2)}</td>
         <td>${num(r.impressions).toLocaleString()}</td>
@@ -22654,12 +22761,13 @@ function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
       </tr>`;
     }).join('') || `<tr><td colspan="8" class="muted">${L('এই সময়ে কোনো ক্যাম্পেইন খরচ পাওয়া যায়নি', 'No campaign spend found for this period')}</td></tr>`;
   }
-  if ($('adSyncSelectAll')) $('adSyncSelectAll').checked = lastAdSyncRows.length > 0;
+  if ($('adSyncSelectAll')) $('adSyncSelectAll').checked = lastAdSyncRows.length > 0 && conflictCount === 0;
   if (impBtn) impBtn.style.display = lastAdSyncRows.length ? 'inline-flex' : 'none';
   if (applyBtn) applyBtn.style.display = lastAdSyncRows.length ? 'inline-flex' : 'none';
   updateAdSyncSelectionCount();
-  if (lastAdSyncRows.length && matchedCount > 0) {
-    toast(L(`✨ ${matchedCount}/${lastAdSyncRows.length}টি ক্যাম্পেইন অটো-ম্যাচ হয়েছে! যাচাই করে ইমপোর্ট করুন।`, `✨ Auto-matched ${matchedCount}/${lastAdSyncRows.length} campaigns! Review & import.`));
+  if (lastAdSyncRows.length && (matchedCount > 0 || conflictCount > 0)) {
+    const cNote = conflictCount > 0 ? L(` · ⚠️ ${conflictCount}টি কনফ্লিক্ট (কাস্টমার বাছুন)`, ` · ⚠️ ${conflictCount} conflict(s)`) : '';
+    toast(L(`✨ ${matchedCount}/${lastAdSyncRows.length}টি ক্যাম্পেইন অটো-ম্যাচ হয়েছে${cNote}`, `✨ Auto-matched ${matchedCount}/${lastAdSyncRows.length} campaigns${cNote}`));
   }
 }
 
@@ -22835,16 +22943,21 @@ window.importMetaRowsToWorks = () => {
   };
   let autoRegisteredAcc = false;
   const touchedCustIds = new Set();
-  let importedCnt = 0, updatedCnt = 0;
+  const seenImportCampIds = new Set();
+  const claimedWorkIds = new Set();
+  let importedCnt = 0, updatedCnt = 0, skippedDupes = 0, skippedConflicts = 0;
   indicesToImport.forEach(i => {
     const r = lastAdSyncRows[i];
     if (!r) return;
+    const plat = r.platform === 'Google' ? 'Google' : 'Meta';
+    const cidStr = String(r.campaignId || '').trim();
+    const campKey = (cidStr && cidStr !== 'synced') ? `${plat}::${cidStr}` : '';
+    if (campKey && seenImportCampIds.has(campKey)) { skippedDupes++; return; }
     const rowSel = document.querySelector(`#metaSyncRows .ad-sync-cust-sel[data-idx="${i}"]`);
-    const customerId = rowSel?.value || r._custId || defaultCustId;
-    if (!customerId) return;
+    const customerId = rowSel?.value || r._custId || '';
+    if (!customerId) { skippedConflicts++; return; }
     const cust = (db.customers || []).find(c => c.id === customerId);
     const effRate = (cust && num(cust.customRate) > 0) ? num(cust.customRate) : defaultRate;
-    const plat = r.platform === 'Google' ? 'Google' : 'Meta';
     const matchedAa = (r._adAccountId ? (db.adAccounts || []).find(a => a.id === r._adAccountId) : null) || ensureSavedAdAccount(plat);
     const matchedCardId = !isStaff() && matchedAa?.cardId ? matchedAa.cardId : '';
     const actRate = (matchedCardId ? cardAvgRate(matchedCardId) : 0) || rateFor(today()) || effRate;
@@ -22853,7 +22966,6 @@ window.importMetaRowsToWorks = () => {
     const prefix = plat === 'Google' ? '[Google Ads]' : '[Meta API]';
     const workDate = r.dateStop || today();
     const workName = `${prefix} ${r.campaignName}`;
-    const cidStr = String(r.campaignId || '').trim();
     const resolvedStatus = (plat === 'Meta' && r.status) ? r.status : importStatus;
     if (matchedAa && r._accountSummary) {
       if (r._accountSummary.status) matchedAa.status = r._accountSummary.status;
@@ -22862,15 +22974,47 @@ window.importMetaRowsToWorks = () => {
       if (r._accountSummary.currency) matchedAa.currency = r._accountSummary.currency;
       matchedAa.updatedAt = Date.now();
     }
-    const existing = (db.works || []).find(w =>
-      (cidStr && cidStr !== 'synced' && (w.metaCampaignId === cidStr || String(w.note || '').includes(`Campaign ID: ${cidStr}`))) ||
-      (plat === 'Meta' && matchMetaRowByLink(r, w)) ||
-      (w.date === workDate && w.customerId === customerId && String(w.name || '').toLowerCase() === workName.toLowerCase()) ||
-      (matchedAa?.id && w.adAccountId === matchedAa.id && (String(w.name || '').toLowerCase() === workName.toLowerCase() || String(w.name || '').toLowerCase() === String(r.campaignName || '').toLowerCase()))
-    );
+    const availWorks = (db.works || []).filter(w => !claimedWorkIds.has(w.id));
+    let existing = null;
+    if (cidStr && cidStr !== 'synced') {
+      existing = availWorks.find(w => w.metaCampaignId === cidStr || String(w.note || '').includes(`Campaign ID: ${cidStr}`)) || null;
+    }
+    if (!existing && plat === 'Meta') {
+      const linkHits = availWorks.filter(w => matchMetaRowByLink(r, w));
+      if (linkHits.length > 0) {
+        const custs = new Set(linkHits.map(w => w.customerId).filter(Boolean));
+        if (custs.size > 1) { skippedConflicts++; return; }
+        existing = linkHits.find(w => w.customerId === customerId) || (linkHits.length === 1 ? linkHits[0] : null);
+      }
+    }
+    if (!existing && matchedAa?.id) {
+      const wNameLow = normMatchName(workName);
+      const rNameLow = normMatchName(r.campaignName);
+      const nameHits = availWorks.filter(w =>
+        w.adAccountId === matchedAa.id &&
+        (!w.metaCampaignId || !cidStr || cidStr === 'synced' || w.metaCampaignId === cidStr) &&
+        (normMatchName(w.name) === wNameLow || normMatchName(w.name) === rNameLow) &&
+        (!w.customerId || w.customerId === customerId)
+      );
+      if (nameHits.length === 1) existing = nameHits[0];
+    }
+    if (!existing) {
+      const wNameLow = normMatchName(workName);
+      existing = availWorks.find(w => w.date === workDate && w.customerId === customerId && normMatchName(w.name) === wNameLow) || null;
+    }
     if (existing) {
-      existing.customerId = customerId;
-      if (!existing.pageId && r._pageId) existing.pageId = r._pageId;
+      // Never silently move an already-owned campaign from Customer A to Customer B!
+      if (existing.customerId && existing.customerId !== customerId) {
+        skippedConflicts++;
+        return;
+      }
+      claimedWorkIds.add(existing.id);
+      if (campKey) seenImportCampIds.add(campKey);
+      if (!existing.customerId) existing.customerId = customerId;
+      if (!existing.pageId && r._pageId) {
+        const pgObj = (db.pages || []).find(p => p.id === r._pageId);
+        if (!pgObj || !pgObj.customerId || pgObj.customerId === existing.customerId) existing.pageId = r._pageId;
+      }
       if (!existing.adAccountId && matchedAa?.id) existing.adAccountId = matchedAa.id;
       if (!existing.cardId && matchedCardId) existing.cardId = matchedCardId;
       if (cidStr && cidStr !== 'synced') existing.metaCampaignId = cidStr;
@@ -22883,17 +23027,26 @@ window.importMetaRowsToWorks = () => {
       existing.conversions = num(r.results);
       if (r.objective) existing.objective = r.objective;
       if (r.resultType) existing.resultType = r.resultType;
-      existing.revenue = revTk;
+      if (revTk > 0) existing.revenue = revTk;
       existing.status = resolvedStatus;
       if (cidStr && cidStr !== 'synced' && !String(existing.note || '').includes(`Campaign ID: ${cidStr}`)) {
         existing.note = [existing.note || '', `${plat} Campaign ID: ${cidStr}`].filter(Boolean).join(' · ');
       }
       existing.updatedAt = Date.now();
       updatedCnt++;
+      touchedCustIds.add(existing.customerId);
     } else {
+      let safePageId = '';
+      if (r._pageId) {
+        const pgObj = (db.pages || []).find(p => p.id === r._pageId);
+        if (pgObj && pgObj.customerId === customerId) safePageId = pgObj.id;
+      }
+      const newWorkId = uid();
+      claimedWorkIds.add(newWorkId);
+      if (campKey) seenImportCampIds.add(campKey);
       db.works.push({
-        id: uid(), createdAt: Date.now(), updatedAt: Date.now(),
-        date: workDate, platform: plat, customerId, pageId: r._pageId || '', adAccountId: matchedAa?.id || '',
+        id: newWorkId, createdAt: Date.now(), updatedAt: Date.now(),
+        date: workDate, platform: plat, customerId, pageId: safePageId, adAccountId: matchedAa?.id || '',
         metaCampaignId: (cidStr && cidStr !== 'synced') ? cidStr : '',
         name: workName, days: 1, dollar: num(r.budgetUsd) > 0 ? Number(num(r.budgetUsd).toFixed(2)) : usdSpend, actualDollar: usdSpend, refundedUsd: 0,
         rate: effRate, actualRate: actRate, feePct: num(db.agency?.defaultFeePct) || 0,
@@ -22904,8 +23057,8 @@ window.importMetaRowsToWorks = () => {
         creativeLink: '', status: resolvedStatus, proofImg: '', note: `${plat} Campaign ID: ${cidStr || 'synced'}`
       });
       importedCnt++;
+      touchedCustIds.add(customerId);
     }
-    touchedCustIds.add(customerId);
   });
   save();
   touchedCustIds.forEach(cid => syncCustomerPortalIfLinked(cid));
@@ -22913,8 +23066,10 @@ window.importMetaRowsToWorks = () => {
   const parts = [];
   if (importedCnt) parts.push(L(`${importedCnt}টি নতুন যোগ`, `${importedCnt} added`));
   if (updatedCnt) parts.push(L(`${updatedCnt}টি আপডেট`, `${updatedCnt} updated`));
+  if (skippedDupes) parts.push(L(`${skippedDupes}টি ডুপ্লিকেট বাদ`, `${skippedDupes} dupes skipped`));
+  if (skippedConflicts) parts.push(L(`⚠️ ${skippedConflicts}টি কনফ্লিক্ট বাদ (কাস্টমার মিলেনি)`, `⚠️ ${skippedConflicts} conflict(s) skipped`));
   const aaNote = autoRegisteredAcc ? L(' (অ্যাড অ্যাকাউন্টও অটো-সেভ হয়েছে)', ' (Ad Account auto-saved)') : '';
-  toast(L(`✅ ${parts.join(', ')} — ${touchedCustIds.size} জন কাস্টমারের সব হিসাব ও পোর্টালে অটো সিঙ্ক হয়েছে!${aaNote}`, `✅ ${parts.join(', ')} — synced across ${touchedCustIds.size} customer(s)!${aaNote}`));
+  toast(L(`✅ ${parts.join(', ') || L('কোনো পরিবর্তন নেই', 'No changes')} — ${touchedCustIds.size} জন কাস্টমারের সব হিসাব ও পোর্টালে অটো সিঙ্ক হয়েছে!${aaNote}`, `✅ ${parts.join(', ') || 'No changes'} — synced across ${touchedCustIds.size} customer(s)!${aaNote}`));
 };
 
 let cachedWebhookPayments = [];
@@ -28489,8 +28644,10 @@ window.runMetaAutoSpendSync = async (manual = false) => {
   const token = String(db.agency?.metaToken || '').trim();
   _metaAutoSyncRunning = true;
   updateMetaAutoSyncUi();
-  let matched = 0, updated = 0, seenTotal = 0, totalSpend = 0, okAcc = 0, nonUsdCount = 0, lastErr = '';
+  let matched = 0, updated = 0, seenTotal = 0, totalSpend = 0, okAcc = 0, nonUsdCount = 0, skippedConflicts = 0, skippedDupes = 0, lastErr = '';
   const touchedCustIds = new Set();
+  const usedMetaCampIds = new Set();
+  const usedWorkIds = new Set();
   try {
     for (const acc of metaAccs) {
       try {
@@ -28512,19 +28669,44 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           acc.updatedAt = Date.now();
         }
         const rows = Array.isArray(data.rows) ? data.rows : [];
-        seenTotal += rows.length;
         rows.forEach(r => {
+          const cidStr = String(r.campaignId || '').trim();
+          if (cidStr && cidStr !== 'synced' && usedMetaCampIds.has(cidStr)) { skippedDupes++; return; }
+          if (cidStr && cidStr !== 'synced') usedMetaCampIds.add(cidStr);
+          seenTotal++;
           const spend = Number(num(r.spend).toFixed(2));
           totalSpend += spend;
-          const cidStr = String(r.campaignId || '').trim();
-          const cNameLow = String(r.campaignName || '').trim().toLowerCase();
+          const cNameLow = normMatchName(r.campaignName || '');
           const prefLow = `[meta api] ${cNameLow}`;
-          const w = (db.works || []).find(item =>
-            (cidStr && (item.metaCampaignId === cidStr || String(item.note || '').includes(`Campaign ID: ${cidStr}`))) ||
-            matchMetaRowByLink(r, item) ||
-            ((item.platform || 'Meta') === 'Meta' && item.adAccountId === acc.id && (String(item.name || '').trim().toLowerCase() === prefLow || String(item.name || '').trim().toLowerCase() === cNameLow))
-          );
+          const availWorks = (db.works || []).filter(item => !usedWorkIds.has(item.id));
+          let w = null;
+          // 1) Exact Meta Campaign ID match
+          if (cidStr && cidStr !== 'synced') {
+            w = availWorks.find(item => item.metaCampaignId === cidStr || String(item.note || '').includes(`Campaign ID: ${cidStr}`)) || null;
+          }
+          // 2) Unique Ad / Video / Post Link match (never cross customers or overwrite a different Campaign ID)
+          if (!w) {
+            const linkHits = availWorks.filter(item => matchMetaRowByLink(r, item));
+            if (linkHits.length > 0) {
+              const custs = new Set(linkHits.map(item => item.customerId).filter(Boolean));
+              if (custs.size > 1) { skippedConflicts++; return; }
+              if (linkHits.length === 1) w = linkHits[0];
+              else { skippedConflicts++; return; }
+            }
+          }
+          // 3) Unique exact Campaign Name inside same Ad Account (only when not bound to a different Campaign ID)
+          if (!w) {
+            const nameHits = availWorks.filter(item =>
+              (item.platform || 'Meta') === 'Meta' &&
+              item.adAccountId === acc.id &&
+              (!item.metaCampaignId || !cidStr || cidStr === 'synced' || item.metaCampaignId === cidStr) &&
+              (normMatchName(item.name) === prefLow || normMatchName(item.name) === cNameLow)
+            );
+            if (nameHits.length === 1) w = nameHits[0];
+            else if (nameHits.length > 1) { skippedConflicts++; return; }
+          }
           if (!w) return;
+          usedWorkIds.add(w.id);
           matched++;
           const custRate = (w.customerId ? num((db.customers || []).find(c => c.id === w.customerId)?.customRate) : 0) || num(db.agency?.defaultRate) || rateFor(today()) || 125;
           const needRate = num(w.rate) <= 0 && spend > 0;
@@ -28557,8 +28739,9 @@ window.runMetaAutoSpendSync = async (manual = false) => {
             if (r.resultType) w.resultType = r.resultType;
             if (nextRev > 0) w.revenue = nextRev;
             if (cidStr && !w.metaCampaignId) w.metaCampaignId = cidStr;
-            if (!w.pageId) {
-              const pgMatch = matchMetaRowToPage(r, (db.pages || []).filter(p => !w.customerId || p.customerId === w.customerId));
+            if (!w.pageId && w.customerId) {
+              // Strictly only link a page that belongs to THIS exact customer
+              const pgMatch = matchMetaRowToPage(r, (db.pages || []).filter(p => p.customerId === w.customerId));
               if (pgMatch) w.pageId = pgMatch.id;
             }
             w.updatedAt = Date.now();
@@ -28585,10 +28768,12 @@ window.runMetaAutoSpendSync = async (manual = false) => {
       touchedCustIds.forEach(cid => { if (typeof syncCustomerPortalIfLinked === 'function') syncCustomerPortalIfLinked(cid); });
       render();
       if (manual) {
-        const extraUnm = unmatched > 0 ? L(` · নতুন/অসংযুক্ত: ${unmatched}টি (লাইভ সিঙ্ক থেকে ইমপোর্ট করুন)`, ` · Unmatched: ${unmatched} (import from Live Sync)`) : '';
+        const extraUnm = unmatched > 0 ? L(` · নতুন/অসংযুক্ত: ${unmatched}টি`, ` · Unmatched: ${unmatched}`) : '';
+        const extraConf = skippedConflicts > 0 ? L(` · ⚠️ কনফ্লিক্ট এড়ানো: ${skippedConflicts}টি`, ` · ⚠️ Conflicts skipped: ${skippedConflicts}`) : '';
+        const extraDup = skippedDupes > 0 ? L(` · ডুপ্লিকেট বাদ: ${skippedDupes}টি`, ` · Dupes skipped: ${skippedDupes}`) : '';
         toast(L(
-          `✅ ফেসবুক সিঙ্ক সম্পন্ন! ${okAcc}/${metaAccs.length} অ্যাকাউন্ট · মোট খরচ: $${roundedTot.toFixed(2)} · মিলেছে: ${matched}/${seenTotal}টি · আপডেট: ${updated}টি${extraUnm}`,
-          `✅ Meta synced! ${okAcc}/${metaAccs.length} accounts · Total: $${roundedTot.toFixed(2)} · Matched: ${matched}/${seenTotal} · Updated: ${updated}${extraUnm}`
+          `✅ ফেসবুক সিঙ্ক সম্পন্ন! ${okAcc}/${metaAccs.length} অ্যাকাউন্ট · মোট খরচ: $${roundedTot.toFixed(2)} · মিলেছে: ${matched}/${seenTotal}টি · আপডেট: ${updated}টি${extraUnm}${extraConf}${extraDup}`,
+          `✅ Meta synced! ${okAcc}/${metaAccs.length} accounts · Total: $${roundedTot.toFixed(2)} · Matched: ${matched}/${seenTotal} · Updated: ${updated}${extraUnm}${extraConf}${extraDup}`
         ));
       }
     } else if (lastErr) {
