@@ -8087,6 +8087,32 @@ async function startServer() {
     res.json({ ok: true, referral: logItem, saasReferrals: workspaceStore.saasReferrals });
   });
 
+  // Safely paginate Meta Graph API responses (strictly pinned to https://graph.facebook.com)
+  async function fetchAllMetaPages(firstUrl: URL, maxPages = 6): Promise<{ ok: boolean; status: number; data: Array<Record<string, unknown>>; error?: string }> {
+    const out: Array<Record<string, unknown>> = [];
+    let nextHref: string | null = firstUrl.toString();
+    let lastStatus = 200;
+    for (let page = 0; page < maxPages && nextHref; page++) {
+      let parsed: URL;
+      try {
+        parsed = new URL(nextHref);
+      } catch {
+        break;
+      }
+      if (parsed.protocol !== "https:" || parsed.hostname !== "graph.facebook.com") break;
+      const fbRes = await fetch(parsed.toString(), { method: "GET" });
+      lastStatus = fbRes.status;
+      const body = await fbRes.json().catch(() => ({})) as { data?: Array<Record<string, unknown>>; paging?: { next?: string }; error?: { message?: string } };
+      if (!fbRes.ok || body.error) {
+        if (page === 0) return { ok: false, status: lastStatus, data: [], error: body.error?.message || "Meta Graph API error" };
+        break;
+      }
+      if (Array.isArray(body.data)) out.push(...body.data);
+      nextHref = (body.paging && typeof body.paging.next === "string" && body.paging.next.trim()) ? body.paging.next.trim() : null;
+    }
+    return { ok: true, status: lastStatus, data: out };
+  }
+
   // Discover all Meta Ad Accounts accessible by the configured META_ACCESS_TOKEN
   app.post("/api/meta/adaccounts", async (req, res) => {
     const lang = reqLang(req);
@@ -8108,23 +8134,28 @@ async function startServer() {
     try {
       const url = new URL("https://graph.facebook.com/v21.0/me/adaccounts");
       url.searchParams.set("fields", "id,account_id,name,account_status,balance,spend_cap,amount_spent,currency,business{name}");
-      url.searchParams.set("limit", "50");
+      url.searchParams.set("limit", "100");
       url.searchParams.set("access_token", token);
-      const fbRes = await fetch(url.toString(), { method: "GET" });
-      const data = await fbRes.json() as { data?: Array<Record<string, unknown>>; error?: { message?: string } };
-      if (!fbRes.ok || data.error) {
-        res.status(fbRes.status >= 400 ? fbRes.status : 502).json({ error: data.error?.message || "Meta Graph API error" });
+      const paged = await fetchAllMetaPages(url, 6);
+      if (!paged.ok) {
+        res.status(paged.status >= 400 ? paged.status : 502).json({ error: paged.error || "Meta Graph API error" });
         return;
       }
       const statusMap: Record<number, string> = { 1: "Active", 2: "Disabled", 3: "Payment Hold", 7: "Restricted", 9: "Restricted" };
-      const accounts = (data.data || []).map((a) => ({
+      const seenAcc = new Set<string>();
+      const accounts = paged.data.map((a) => ({
         adId: String(a.id || (a.account_id ? `act_${a.account_id}` : "")),
         name: String(a.name || `Meta Account ${a.account_id || ""}`).trim(),
         bm: String((a.business as { name?: string } | undefined)?.name || "").trim(),
         status: statusMap[Number(a.account_status)] || "Active",
         unpaid: Number((Number(a.balance || 0) / 100).toFixed(2)),
-        currency: String(a.currency || "USD"),
-      })).filter((a) => a.adId);
+        amountSpent: Number((Number(a.amount_spent || 0) / 100).toFixed(2)),
+        currency: String(a.currency || "USD").toUpperCase(),
+      })).filter((a) => {
+        if (!a.adId || seenAcc.has(a.adId)) return false;
+        seenAcc.add(a.adId);
+        return true;
+      });
       res.json({ ok: true, accounts });
     } catch (err: unknown) {
       res.status(502).json({ error: err instanceof Error ? err.message : tSrv(lang, "Meta API সংযোগ ব্যর্থ।", "Meta API connection failed.") });
@@ -8150,8 +8181,8 @@ async function startServer() {
       return;
     }
     const adAccountId = rawAccount.startsWith("act_") ? rawAccount : `act_${rawAccount}`;
-    const allowedPresets = new Set(["today", "yesterday", "last_7d", "last_30d", "this_month"]);
-    const datePreset = allowedPresets.has(String(req.body?.datePreset)) ? String(req.body.datePreset) : "today";
+    const allowedPresets = new Set(["today", "yesterday", "last_7d", "last_30d", "this_month", "maximum"]);
+    const datePreset = allowedPresets.has(String(req.body?.datePreset)) ? String(req.body.datePreset) : "maximum";
     const token = (typeof req.body?.metaToken === "string" && req.body.metaToken.trim()) || process.env.META_ACCESS_TOKEN || "";
     if (!token) {
       res.status(400).json({ error: tSrv(lang, "Meta API Access Token সেট নেই। এজেন্সি সেটিংসে Meta Token যুক্ত করুন।", "Meta API Access Token is not set. Add your Meta Token in Agency Settings.") });
@@ -8159,37 +8190,141 @@ async function startServer() {
     }
 
     try {
-      const url = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/insights`);
-      url.searchParams.set("level", "campaign");
-      url.searchParams.set("date_preset", datePreset);
-      url.searchParams.set("fields", "campaign_id,campaign_name,spend,impressions,clicks,actions,action_values,date_start,date_stop");
-      url.searchParams.set("limit", "100");
-      url.searchParams.set("access_token", token);
+      const insUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/insights`);
+      insUrl.searchParams.set("level", "campaign");
+      insUrl.searchParams.set("date_preset", datePreset);
+      insUrl.searchParams.set("fields", "campaign_id,campaign_name,spend,impressions,clicks,actions,action_values,date_start,date_stop");
+      insUrl.searchParams.set("limit", "200");
+      insUrl.searchParams.set("access_token", token);
 
-      const fbRes = await fetch(url.toString(), { method: "GET" });
-      const data = await fbRes.json() as { data?: Array<Record<string, unknown>>; error?: { message?: string } };
-      if (!fbRes.ok || data.error) {
-        res.status(fbRes.status >= 400 ? fbRes.status : 502).json({ error: data.error?.message || "Meta Graph API error" });
+      const accUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}`);
+      accUrl.searchParams.set("fields", "id,name,account_status,balance,amount_spent,spend_cap,currency");
+      accUrl.searchParams.set("access_token", token);
+
+      const campUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/campaigns`);
+      campUrl.searchParams.set("fields", "id,name,status,effective_status,daily_budget,lifetime_budget,start_time,stop_time");
+      campUrl.searchParams.set("effective_status", JSON.stringify(["ACTIVE", "PAUSED", "CAMPAIGN_PAUSED", "IN_PROCESS", "WITH_ISSUES", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO", "ARCHIVED"]));
+      campUrl.searchParams.set("limit", "200");
+      campUrl.searchParams.set("access_token", token);
+
+      const [insResSettled, accResSettled, campResSettled] = await Promise.allSettled([
+        fetchAllMetaPages(insUrl, 6),
+        fetch(accUrl.toString(), { method: "GET" }),
+        fetchAllMetaPages(campUrl, 6),
+      ]);
+
+      if (insResSettled.status !== "fulfilled") {
+        throw insResSettled.reason || new Error("Meta Graph API insights request failed");
+      }
+      const insPaged = insResSettled.value;
+      if (!insPaged.ok) {
+        res.status(insPaged.status >= 400 ? insPaged.status : 502).json({ error: insPaged.error || "Meta Graph API error" });
         return;
       }
-      const rows = (data.data || []).map((r) => {
+
+      const accStatusMap: Record<number, string> = { 1: "Active", 2: "Disabled", 3: "Payment Hold", 7: "Restricted", 9: "Restricted" };
+      let accountSummary: { adId: string; name: string; status: string; unpaid: number; amountSpent: number; spendCap: number; currency: string } | null = null;
+      if (accResSettled.status === "fulfilled" && accResSettled.value.ok) {
+        const aData = await accResSettled.value.json().catch(() => null) as Record<string, unknown> | null;
+        if (aData && !aData.error) {
+          accountSummary = {
+            adId: String(aData.id || adAccountId),
+            name: String(aData.name || adAccountId).trim(),
+            status: accStatusMap[Number(aData.account_status)] || "Active",
+            unpaid: Number((Number(aData.balance || 0) / 100).toFixed(2)),
+            amountSpent: Number((Number(aData.amount_spent || 0) / 100).toFixed(2)),
+            spendCap: Number((Number(aData.spend_cap || 0) / 100).toFixed(2)),
+            currency: String(aData.currency || "USD").toUpperCase(),
+          };
+        }
+      }
+
+      const campInfoById = new Map<string, { name: string; appStatus: string; effectiveStatus: string; budgetUsd: number; startDate: string; stopDate: string }>();
+      const mapMetaCampStatus = (eff: string) => {
+        const u = eff.toUpperCase();
+        if (u === "ACTIVE") return "running";
+        if (u === "ARCHIVED" || u === "DELETED" || u === "COMPLETED") return "completed";
+        return "paused";
+      };
+      if (campResSettled.status === "fulfilled" && campResSettled.value.ok) {
+        campResSettled.value.data.forEach((c) => {
+          const cid = String(c.id || "").trim();
+          if (!cid) return;
+          const eff = String(c.effective_status || c.status || "ACTIVE").toUpperCase();
+          const rawLife = Number(c.lifetime_budget || 0);
+          const rawDaily = Number(c.daily_budget || 0);
+          const budgetUsd = rawLife > 0 ? Number((rawLife / 100).toFixed(2)) : (rawDaily > 0 ? Number((rawDaily / 100).toFixed(2)) : 0);
+          campInfoById.set(cid, {
+            name: String(c.name || "Meta Campaign"),
+            appStatus: mapMetaCampStatus(eff),
+            effectiveStatus: eff,
+            budgetUsd,
+            startDate: c.start_time ? String(c.start_time).slice(0, 10) : "",
+            stopDate: c.stop_time ? String(c.stop_time).slice(0, 10) : "",
+          });
+        });
+      }
+
+      const seenCampIds = new Set<string>();
+      const rows = insPaged.data.map((r) => {
+        const cid = String(r.campaign_id || "");
+        if (cid) seenCampIds.add(cid);
+        const metaInfo = campInfoById.get(cid);
         const actions = Array.isArray(r.actions) ? r.actions as Array<{ action_type?: string; value?: string }> : [];
         const vals = Array.isArray(r.action_values) ? r.action_values as Array<{ action_type?: string; value?: string }> : [];
         const conv = actions.find((a) => /purchase|lead|messaging_conversation_started/i.test(String(a.action_type || "")));
         const rev = vals.find((v) => /purchase|omni_purchase/i.test(String(v.action_type || "")));
+        const spend = Number(Number(r.spend || 0).toFixed(2));
         return {
-          campaignId: String(r.campaign_id || ""),
-          campaignName: String(r.campaign_name || "Meta Campaign"),
-          spend: Number(r.spend || 0),
+          campaignId: cid,
+          campaignName: String(r.campaign_name || metaInfo?.name || "Meta Campaign"),
+          spend,
           impressions: Number(r.impressions || 0),
           clicks: Number(r.clicks || 0),
           results: Number(conv?.value || 0),
-          revenueUsd: Number(rev?.value || 0),
-          dateStart: String(r.date_start || ""),
-          dateStop: String(r.date_stop || ""),
+          revenueUsd: Number(Number(rev?.value || 0).toFixed(2)),
+          dateStart: String(r.date_start || metaInfo?.startDate || ""),
+          dateStop: String(r.date_stop || metaInfo?.stopDate || ""),
+          status: metaInfo?.appStatus || "running",
+          metaEffectiveStatus: metaInfo?.effectiveStatus || "",
+          budgetUsd: metaInfo?.budgetUsd || 0,
         };
       });
-      res.json({ ok: true, adAccountId, datePreset, rows });
+
+      // Also include active/paused/archived campaigns that have $0 spend in this datePreset
+      campInfoById.forEach((metaInfo, cid) => {
+        if (seenCampIds.has(cid)) return;
+        rows.push({
+          campaignId: cid,
+          campaignName: metaInfo.name,
+          spend: 0,
+          impressions: 0,
+          clicks: 0,
+          results: 0,
+          revenueUsd: 0,
+          dateStart: metaInfo.startDate,
+          dateStop: metaInfo.stopDate,
+          status: metaInfo.appStatus,
+          metaEffectiveStatus: metaInfo.effectiveStatus,
+          budgetUsd: metaInfo.budgetUsd,
+        });
+      });
+
+      // Put running campaigns first, then highest spend first
+      const stOrder: Record<string, number> = { running: 0, paused: 1, completed: 2 };
+      rows.sort((a, b) => (stOrder[a.status] ?? 9) - (stOrder[b.status] ?? 9) || b.spend - a.spend);
+
+      const totalSpend = Number(rows.reduce((s, x) => s + x.spend, 0).toFixed(2));
+      res.json({
+        ok: true,
+        adAccountId,
+        datePreset,
+        currency: accountSummary?.currency || "USD",
+        totalSpend,
+        totalCampaigns: rows.length,
+        accountSummary,
+        rows,
+      });
     } catch (err: unknown) {
       res.status(502).json({ error: err instanceof Error ? err.message : tSrv(lang, "Meta API সংযোগ ব্যর্থ।", "Meta API connection failed.") });
     }

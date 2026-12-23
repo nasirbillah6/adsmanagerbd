@@ -1655,6 +1655,7 @@
         <div class="field"><label>Meta Ad Account ID *</label><input id="metaAdAccInput" placeholder="যেমন: act_123456789012"></div>
         <div class="field"><label>সময়কাল (Date Preset)</label>
           <select id="metaDatePreset">
+            <option value="maximum" selected>মোট আজীবন (Lifetime — পূর্ণ মিল)</option>
             <option value="today">আজকে (Today)</option>
             <option value="yesterday">গতকাল (Yesterday)</option>
             <option value="last_7d">গত ৭ দিন</option>
@@ -1666,7 +1667,27 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
         <button type="button" id="metaFetchBtn" onclick="fetchMetaCampaignInsights()">🔄 Meta লাইভ ডেটা আনুন</button>
         <button type="button" id="metaSyncAllAccBtn" style="background:linear-gradient(135deg,#059669,#0d9488)" onclick="syncAllMetaAdAccountsInsights()">⚡ সব Ad Account এক ক্লিকে সিঙ্ক</button>
+        <button type="button" id="metaAutoMatchNowBtn" class="secondary" style="margin:0" onclick="runMetaAutoSpendSync(true)">🎯 এখনই সব খরচ মেলান</button>
         <span id="metaSyncStatus" class="muted" style="font-size:12px"></span>
+      </div>
+      <div style="padding:10px 12px;border-radius:10px;background:var(--soft);border:1px solid var(--line);margin-bottom:10px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+        <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700;cursor:pointer;margin:0">
+          <input type="checkbox" id="metaAutoSyncToggle" style="width:16px;height:16px" onchange="toggleMetaAutoSync(this.checked)">
+          <span>অটো-সিঙ্ক চালু (ফেসবুক খরচ ও স্ট্যাটাস নিজেই মিলবে)</span>
+        </label>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <select id="metaAutoSyncPreset" style="width:auto;min-height:32px;padding:4px 8px;font-size:11.5px;margin:0" onchange="updateMetaAutoSyncPref()">
+            <option value="maximum">Lifetime (পূর্ণ মিল)</option>
+            <option value="this_month">চলতি মাস</option>
+            <option value="today">আজকে</option>
+          </select>
+          <select id="metaAutoSyncInterval" style="width:auto;min-height:32px;padding:4px 8px;font-size:11.5px;margin:0" onchange="updateMetaAutoSyncPref()">
+            <option value="15">১৫ মিনিট পরপর</option>
+            <option value="30">৩০ মিনিট পরপর</option>
+            <option value="60">৬০ মিনিট পরপর</option>
+          </select>
+        </div>
+        <small id="metaAutoSyncStatus" class="muted" style="width:100%;font-size:11.5px"></small>
       </div>
     </div>
 
@@ -3064,6 +3085,7 @@
         <h2 style="margin:0">কাজের ইতিহাস ও বিস্তারিত</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button type="button" class="sm" style="margin:0" onclick="openMetaSyncModal()">📡 Meta &amp; Google Ads লাইভ সিঙ্ক</button>
+          <button type="button" id="worksMetaAutoSyncBtn" class="secondary sm perm-edit" style="margin:0" onclick="runMetaAutoSpendSync(true)">🔄 Meta খরচ মেলান</button>
           <button type="button" class="secondary sm perm-edit" style="margin:0" onclick="openCsvImportModal()">📥 Ads Manager CSV ইমপোর্ট</button>
           <button type="button" class="secondary sm" style="margin:0" onclick="exportFilteredWorksCsv()" title="ফিল্টার করা কাজগুলো CSV ডাউনলোড">📥 ফিল্টার CSV</button>
           <input id="workFrom" type="date" style="width:138px" title="শুরুর তারিখ">
@@ -4272,7 +4294,7 @@
             </div>
             <div style="padding:12px 14px;border-radius:11px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
               <div>
-                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-137</span></strong>
+                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-139</span></strong>
                 <small class="muted">আপনার ডিভাইসে অ্যাপের সর্বশেষ সংস্করণ ও ক্যাশ যাচাই করুন</small>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -5310,6 +5332,6 @@ document.addEventListener('click', function(e) {
 }, true);
 </script>
 <script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-113';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-113';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-137" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-137';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-139" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-139';document.body.appendChild(_s);}"></script>
 </body>
 </html>
