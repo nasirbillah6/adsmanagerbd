@@ -22832,9 +22832,14 @@ window.fetchMetaCampaignInsights = async () => {
     const curWarn = cur !== 'USD' ? L(` · ⚠️ অ্যাকাউন্ট কারেন্সি ${cur}!`, ` · ⚠️ Account currency: ${cur}!`) : '';
     const mCnt = lastAdSyncRows.filter(x => x._custId && x._matchedBy !== 'conflict').length;
     const uCnt = Math.max(0, lastAdSyncRows.length - mCnt);
+    const runCnt = lastAdSyncRows.filter(x => x.status === 'running').length;
+    const pauCnt = lastAdSyncRows.filter(x => x.status === 'paused').length;
+    const comCnt = lastAdSyncRows.filter(x => x.status === 'completed').length;
+    const adTot = num(data.metaCounts?.totalAds);
+    const adNote = adTot > lastAdSyncRows.length ? L(` · মোট অ্যাড: ${adTot}টি`, ` · Total ads: ${adTot}`) : '';
     if (st) st.textContent = L(
-      `✅ ${lastAdSyncRows.length}টি Meta ক্যাম্পেইন (ম্যাচ: ${mCnt}টি · খালি/কনফ্লিক্ট: ${uCnt}টি) · মোট খরচ: $${tot}${curWarn}`,
-      `✅ Loaded ${lastAdSyncRows.length} Meta campaigns (Matched: ${mCnt} · Empty/Conflict: ${uCnt}) · Total Spend: $${tot}${curWarn}`
+      `✅ ${lastAdSyncRows.length}টি ক্যাম্পেইন (চলমান: ${runCnt} · পজ: ${pauCnt} · সম্পন্ন: ${comCnt}${adNote}) · ম্যাচ: ${mCnt} · খালি: ${uCnt} · খরচ: $${tot}${curWarn}`,
+      `✅ ${lastAdSyncRows.length} campaigns (Running: ${runCnt} · Paused: ${pauCnt} · Done: ${comCnt}${adNote}) · Matched: ${mCnt} · Empty: ${uCnt} · Spend: $${tot}${curWarn}`
     );
   } catch (err) {
     if (st) st.textContent = `⚠️ ${err.message}`;

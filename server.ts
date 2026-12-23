@@ -8253,13 +8253,26 @@ async function startServer() {
         if (fbAds?.ok) adsPaged = fbAds;
       }
 
-      if (insResSettled.status !== "fulfilled") {
-        throw insResSettled.reason || new Error("Meta Graph API insights request failed");
+      // Fallback: if /insights rejected extended fields (objective/reach/inline_link_clicks), retry with core fields
+      let insPaged = (insResSettled.status === "fulfilled" && insResSettled.value.ok) ? insResSettled.value : null;
+      if (!insPaged) {
+        const insFallbackUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/insights`);
+        insFallbackUrl.searchParams.set("level", "campaign");
+        insFallbackUrl.searchParams.set("date_preset", datePreset);
+        insFallbackUrl.searchParams.set("fields", "campaign_id,campaign_name,spend,impressions,clicks,actions,action_values,date_start,date_stop");
+        insFallbackUrl.searchParams.set("limit", "200");
+        insFallbackUrl.searchParams.set("access_token", token);
+        const fbIns = await fetchAllMetaPages(insFallbackUrl, 10).catch(() => null);
+        if (fbIns?.ok) insPaged = fbIns;
       }
-      const insPaged = insResSettled.value;
-      if (!insPaged.ok) {
-        res.status(insPaged.status >= 400 ? insPaged.status : 502).json({ error: insPaged.error || "Meta Graph API error" });
-        return;
+      if (!insPaged) {
+        if (campPaged && campPaged.ok && campPaged.data.length > 0) {
+          insPaged = { ok: true, status: 200, data: [] };
+        } else {
+          const errVal = insResSettled.status === "fulfilled" ? insResSettled.value : null;
+          res.status(errVal && errVal.status >= 400 ? errVal.status : 502).json({ error: errVal?.error || "Meta Graph API insights request failed" });
+          return;
+        }
       }
 
       const accStatusMap: Record<number, string> = { 1: "Active", 2: "Disabled", 3: "Payment Hold", 7: "Restricted", 9: "Restricted" };
@@ -8663,6 +8676,13 @@ async function startServer() {
       finalRows.sort((a, b) => (stOrder[a.status] ?? 9) - (stOrder[b.status] ?? 9) || b.spend - a.spend);
 
       const totalSpend = Number(finalRows.reduce((s, x) => s + x.spend, 0).toFixed(2));
+      const metaCounts = {
+        totalCampaigns: finalRows.length,
+        running: finalRows.filter((x) => x.status === "running").length,
+        paused: finalRows.filter((x) => x.status === "paused").length,
+        completed: finalRows.filter((x) => x.status === "completed").length,
+        totalAds: adsPaged?.data?.length || 0,
+      };
       res.json({
         ok: true,
         adAccountId,
@@ -8670,6 +8690,7 @@ async function startServer() {
         currency: accountSummary?.currency || "USD",
         totalSpend,
         totalCampaigns: finalRows.length,
+        metaCounts,
         accountSummary,
         rows: finalRows,
       });
