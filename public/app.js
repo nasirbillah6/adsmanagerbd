@@ -33,7 +33,7 @@ let saWorkspaceMode = (() => { try { return localStorage.getItem(SA_MODE_STORAGE
 let saActivePlatformSubTab = 'overview';
 let agencySubAccountsCache = [];
 let selectedAuditActorFilter = 'all';
-let custPage = 1, workPage = 1, payPage = 1;
+let custPage = 1, workPage = 1, payPage = 1, pageListPage = 1;
 const PAGE_SIZE = 25, selectedWorkIds = new Set();
 let lvWs = null, lvInputCtx = null, lvOutputCtx = null, lvMicStream = null, lvSourceNode = null, lvProcessorNode = null, lvSilentGain = null;
 let lvReady = false, lvMuted = false, lvNextPlayTime = 0, lvCurrentUserEl = null, lvCurrentAiEl = null;
@@ -6206,6 +6206,7 @@ function refresh() {
   fillSelect('wfFilterCustomer', db.customers, L('সব ক্লায়েন্ট', 'All Clients'));
   fillSelect('whClaimCustSelect', db.customers, L('কাস্টমার নির্বাচন করুন', 'Select Customer'));
   fillSelect('workCustomerFilter', db.customers, L('সব কাস্টমার', 'All Customers'));
+  fillSelect('pageCustomerFilter', db.customers, L('সব কাস্টমার', 'All Customers'));
   fillSelect('crFilterCust', db.customers, L('সব কাস্টমার', 'All Customers'));
   fillSelect('custReferredBy', db.customers, L('কেউ না / সরাসরি', 'None / Direct'));
   fillSelect('refReferrerId', db.customers, L('রেফারার নির্বাচন', 'Select Referrer'));
@@ -14430,7 +14431,7 @@ function renderAdAccountHealthAndCalendar() {
   host.innerHTML = events.slice(0, 12).map(ev => `<div class="closing-box"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px"><strong style="font-size:12.5px">${esc(ev.title)}</strong><span class="${ev.cls}" style="font-size:10px">${esc(ev.badge)}</span></div><small class="muted">${esc(ev.sub)}</small></div>`).join('') || `<div class="muted" style="grid-column:1 / -1">${L('ক্যালেন্ডারে দেখানোর মতো কোনো বিল ডেট বা অ্যালার্ট নেই — কার্ড বা অ্যাড অ্যাকাউন্টে বিলিং তারিখ (১-৩১) যোগ করুন।', 'No billing dates or alerts scheduled — add billing days (1-31) to cards or ad accounts.')}</div>`;
 }
 function renderPager(hId, cur, tot, fn) { const h = $(hId); if (!h) return; const tp = Math.max(1, Math.ceil(tot / PAGE_SIZE)); if (tot <= PAGE_SIZE) { h.innerHTML = ''; return; } h.innerHTML = `<span>${L('মোট', 'Total')} ${tot} · ${L('পৃষ্ঠা', 'Page')} ${cur} / ${tp}</span><div><button type="button" class="secondary sm" ${cur <= 1 ? 'disabled' : ''} onclick="${fn}(${cur - 1})">◀ ${L('আগের', 'Prev')}</button><button type="button" class="secondary sm" ${cur >= tp ? 'disabled' : ''} onclick="${fn}(${cur + 1})">${L('পরের', 'Next')} ▶</button></div>`; }
-window.setCustPage = p => { custPage = p; render(); }; window.setWorkPage = p => { workPage = p; render(); }; window.setPayPage = p => { payPage = p; render(); };
+window.setCustPage = p => { custPage = p; render(); }; window.setWorkPage = p => { workPage = p; render(); }; window.setPayPage = p => { payPage = p; render(); }; window.setPageListPage = p => { pageListPage = p; render(); };
 
 // P&L Accounting Pack, Calculators, Task Board & Nightly Owner Brief
 function computePnlStats(from = '', to = '') {
@@ -14929,7 +14930,36 @@ function render() {
   }).join('') || `<tr><td colspan="8">${L('কোনো কাস্টমার নেই', 'No customers yet')}</td></tr>`;
   renderPager('custPager', custPage, fCust.length, 'setCustPage');
 
-  if ($('pageRows')) $('pageRows').innerHTML = db.pages.map((p, i) => `<tr><td>#${i + 1}</td><td>${esc(cname(p.customerId))}</td><td>${platformBadge(p.platform)}</td><td><strong>${esc(p.name || L('পেজ', 'Asset'))}</strong></td><td>${p.link ? `<a href="${esc(p.link)}" target="_blank">${L('লিংক', 'Link')} ↗</a>` : '—'}</td><td>${p.adId ? `<code>${esc(p.adId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(p.adId).replace(/'/g, "\\'")}','Ad ID')">📋</button>` : '—'}</td><td>${p.pixelId ? `<code>${esc(p.pixelId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(p.pixelId).replace(/'/g, "\\'")}','Pixel/Tag ID')">📋</button>` : '—'}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditPageModal('${p.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deletePage('${p.id}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="8">${L('নেই', 'None')}</td></tr>`;
+  const pQ = ($('pageSearch')?.value || '').trim().toLowerCase();
+  const pCF = $('pageCustomerFilter')?.value || '';
+  const pPF = $('pagePlatformFilter')?.value || '';
+  const pQDigits = pQ.replace(/[^\d]/g, '');
+  const fPages = db.pages.map((p, idx) => ({ p, origIdx: idx })).filter(({ p }) => {
+    if (pCF && p.customerId !== pCF) return false;
+    if (pPF && (p.platform || 'Meta') !== pPF) return false;
+    if (!pQ) return true;
+    const cust = db.customers.find(c => c.id === p.customerId);
+    const cName = String(cust?.name || cname(p.customerId) || '').toLowerCase();
+    const cPhone = String(cust?.phone || '').toLowerCase();
+    const cPhoneDigits = cPhone.replace(/[^\d]/g, '');
+    const pName = String(p.name || '').toLowerCase();
+    const pAd = String(p.adId || '').toLowerCase();
+    const pPx = String(p.pixelId || '').toLowerCase();
+    const pLk = String(p.link || '').toLowerCase();
+    return cName.includes(pQ) || cPhone.includes(pQ) || (pQDigits && pQDigits.length >= 3 && cPhoneDigits.includes(pQDigits)) || pName.includes(pQ) || pAd.includes(pQ) || pPx.includes(pQ) || pLk.includes(pQ);
+  });
+  if ($('pageCountBadge')) {
+    $('pageCountBadge').textContent = (pQ || pCF || pPF)
+      ? L(`${fPages.length} / ${db.pages.length}টি`, `${fPages.length} / ${db.pages.length}`)
+      : L(`${db.pages.length}টি`, `${db.pages.length}`);
+  }
+  const tPgP = Math.max(1, Math.ceil(fPages.length / PAGE_SIZE)); if (pageListPage > tPgP) pageListPage = tPgP;
+  if ($('pageRows')) $('pageRows').innerHTML = fPages.slice((pageListPage - 1) * PAGE_SIZE, pageListPage * PAGE_SIZE).map(({ p, origIdx }) => {
+    const cust = db.customers.find(c => c.id === p.customerId);
+    const phoneLine = cust?.phone ? `<br><small class="muted">📞 ${esc(cust.phone)}</small>` : '';
+    return `<tr><td>#${origIdx + 1}</td><td>${esc(cname(p.customerId))}${phoneLine}</td><td>${platformBadge(p.platform)}</td><td><strong>${esc(p.name || L('পেজ', 'Asset'))}</strong></td><td>${p.link ? `<a href="${esc(p.link)}" target="_blank">${L('লিংক', 'Link')} ↗</a>` : '—'}</td><td>${p.adId ? `<code>${esc(p.adId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(p.adId).replace(/'/g, "\\'")}','Ad ID')">📋</button>` : '—'}</td><td>${p.pixelId ? `<code>${esc(p.pixelId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(p.pixelId).replace(/'/g, "\\'")}','Pixel/Tag ID')">📋</button>` : '—'}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditPageModal('${p.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deletePage('${p.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
+  }).join('') || `<tr><td colspan="8" class="muted">${(pQ || pCF || pPF) ? L('ফিল্টার অনুযায়ী কোনো পেজ পাওয়া যায়নি', 'No matching pages found') : L('নেই', 'None')}</td></tr>`;
+  renderPager('pagePager', pageListPage, fPages.length, 'setPageListPage');
   const cc = id => db.cards.find(x => x.id === id)?.name || '—';
   if ($('adAccountRows')) $('adAccountRows').innerHTML = db.adAccounts.map(a => {
     const aaWorks = db.works.filter(w => w.adAccountId === a.id).sort(byDateDesc);
@@ -15185,6 +15215,14 @@ const debounceSearch = (fn, ms = 120) => {
 };
 if ($('customerSearch')) $('customerSearch').oninput = debounceSearch(() => { custPage = 1; render(); }, 120);
 if ($('custStageFilter')) $('custStageFilter').onchange = () => { custPage = 1; render(); };
+if ($('pageSearch')) $('pageSearch').oninput = debounceSearch(() => { pageListPage = 1; render(); }, 120);
+if ($('pageCustomerFilter')) $('pageCustomerFilter').onchange = () => { pageListPage = 1; render(); };
+if ($('pagePlatformFilter')) $('pagePlatformFilter').onchange = () => { pageListPage = 1; render(); };
+window.resetPageFilters = () => {
+  ['pageSearch', 'pageCustomerFilter', 'pagePlatformFilter'].forEach(fid => { if ($(fid)) $(fid).value = ''; });
+  pageListPage = 1;
+  render();
+};
 if ($('workSearch')) $('workSearch').oninput = debounceSearch(() => { workPage = 1; render(); }, 120);
 if ($('workStatusFilter')) $('workStatusFilter').onchange = () => { workPage = 1; render(); };
 if ($('workCustomerFilter')) $('workCustomerFilter').onchange = () => { workPage = 1; render(); };
