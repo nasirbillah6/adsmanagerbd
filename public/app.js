@@ -1411,14 +1411,35 @@ const feeCost = w => baseActual(w) * (num(w.feePct) / 100);
 const actual = w => baseActual(w) + feeCost(w);
 const profit = w => bill(w) - actual(w) - num(w.other);
 const isProfitRealizedWork = w => { const s = w?.status || 'running'; return s === 'paused' || s === 'completed'; };
+function getRealCardBuyRate(cardId, workObj = null) {
+  const directCard = cardId || (workObj?.adAccountId ? ((db.adAccounts || []).find(a => a.id === workObj.adAccountId)?.cardId || '') : '');
+  const own = directCard ? num(cardAvgRate(directCard)) : 0;
+  if (own > 0) return own;
+  if (workObj && Array.isArray(workObj.cardSplits) && workObj.cardSplits.length) {
+    let spUsd = 0, spTk = 0;
+    workObj.cardSplits.forEach(sp => {
+      const u = num(sp?.usd);
+      const r = num(sp?.rate) || (sp?.cardId ? num(cardAvgRate(sp.cardId)) : 0);
+      if (u > 0 && r > 0) { spUsd += u; spTk += u * r; }
+    });
+    if (spUsd > 0) return +(spTk / spUsd).toFixed(2);
+  }
+  try {
+    const comb = typeof getAllCardsCombinedStats === 'function' ? num(getAllCardsCombinedStats()?.effectiveAvgRate) : 0;
+    if (comb > 0) return comb;
+  } catch (_) {}
+  return 0;
+}
 function ensureWorkRatesForProfit(w) {
   if (!w || num(w.actualDollar) <= 0) return false;
   let changed = false;
   const custRate = (w.customerId ? num((db.customers || []).find(c => c.id === w.customerId)?.customRate) : 0) || num(db.agency?.defaultRate) || rateFor(w.date || today()) || 125;
   if (num(w.rate) <= 0 && custRate > 0) { w.rate = custRate; changed = true; }
-  if (num(w.actualRate) <= 0) {
-    const actRate = (w.cardId ? cardAvgRate(w.cardId) : 0) || rateFor(w.date || today()) || num(w.rate) || custRate;
-    if (actRate > 0) { w.actualRate = actRate; changed = true; }
+  const cardBuy = getRealCardBuyRate(w.cardId, w);
+  const autoSameAsSell = !w.manualActualRate && num(w.actualRate) > 0 && Math.abs(num(w.actualRate) - num(w.rate)) < 0.01 && cardBuy > 0 && Math.abs(cardBuy - num(w.rate)) >= 0.01;
+  if (num(w.actualRate) <= 0 || autoSameAsSell) {
+    const actRate = cardBuy || rateFor(w.date || today()) || num(w.rate) || custRate;
+    if (actRate > 0 && Math.abs(num(w.actualRate) - actRate) >= 0.01) { w.actualRate = actRate; changed = true; }
   }
   return changed;
 }
@@ -11844,7 +11865,7 @@ window.openEditWorkModal = workId => {
     }
     ewAa.value = w.adAccountId || '';
   }
-  $('ewCard').value = w.cardId || ''; $('ewActualRate').value = w.actualRate || 0; $('ewFeePct').value = w.feePct || 0; $('ewOther').value = w.other || 0;
+  $('ewCard').value = w.cardId || ''; $('ewActualRate').value = num(w.actualRate) > 0 ? w.actualRate : (getRealCardBuyRate(w.cardId, w) || 0); $('ewFeePct').value = w.feePct || 0; $('ewOther').value = w.other || 0;
   if ($('ewReach')) $('ewReach').value = num(w.reach); if ($('ewClicks')) $('ewClicks').value = num(w.clicks);
   $('ewRevenue').value = w.revenue || 0; $('ewConversions').value = w.conversions || 0; $('ewCreativeLink').value = w.creativeLink || ''; $('ewStatus').value = w.status || 'running'; $('ewNote').value = w.note || '';
   if ($('ewObjective')) $('ewObjective').value = w.objective || 'Messages'; if ($('ewTargetLoc')) $('ewTargetLoc').value = w.targetLoc || ''; if ($('ewTargetAge')) $('ewTargetAge').value = w.targetAge || '';
@@ -11864,10 +11885,10 @@ if ($('editWorkForm')) $('editWorkForm').onsubmit = e => {
     w.cardId = $('ewCard').value;
     if (Array.isArray(pendingEditWorkCardSplits) && pendingEditWorkCardSplits.length && !w.cardId) w.cardSplits = pendingEditWorkCardSplits;
     else delete w.cardSplits;
-    w.actualRate = num($('ewActualRate').value); w.feePct = num($('ewFeePct').value); w.other = num($('ewOther').value); w.commPct = num($('ewCommPct')?.value);
+    w.actualRate = num($('ewActualRate').value); w.manualActualRate = w.actualRate > 0; w.feePct = num($('ewFeePct').value); w.other = num($('ewOther').value); w.commPct = num($('ewCommPct')?.value);
   }
   w.reach = num($('ewReach')?.value); w.clicks = num($('ewClicks')?.value); w.revenue = num($('ewRevenue').value); w.conversions = num($('ewConversions').value);
-  w.creativeLink = $('ewCreativeLink').value.trim(); w.status = $('ewStatus').value; w.note = $('ewNote').value.trim(); w.proofImg = pendingEditWorkProof || '';
+  w.creativeLink = $('ewCreativeLink').value.trim(); w.status = $('ewStatus').value; w.profitRealizedAt = isProfitRealizedWork(w) ? (w.profitRealizedAt || Date.now()) : 0; w.note = $('ewNote').value.trim(); w.proofImg = pendingEditWorkProof || '';
   w.objective = $('ewObjective')?.value || 'Messages'; w.targetLoc = $('ewTargetLoc')?.value.trim() || ''; w.targetAge = $('ewTargetAge')?.value.trim() || '';
   w.postUrl = $('ewPostUrl')?.value.trim() || ''; w.policyIssue = $('ewPolicyIssue')?.value || 'None'; w.audience = $('ewAudience')?.value.trim() || ''; w.adCopy = $('ewAdCopy')?.value.trim() || '';
   w.updatedAt = Date.now(); pendingEditWorkCardSplits = null; save(); logActivity(L(`কাজ এডিট (${w.platform || 'Meta'}): ${w.name} (${usd(w.actualDollar)})`, `Edited campaign (${w.platform || 'Meta'}): ${w.name} (${usd(w.actualDollar)})`)); syncCustomerPortalIfLinked(w.customerId); closeModal('editWorkModal'); toast(L('কাজের হিসাব আপডেট হয়েছে!', 'Campaign updated!'));
@@ -14679,11 +14700,22 @@ function render() {
     const billMeta = [svc > 0 ? `+${L('চার্জ', 'Fee')} ${money(svc)}` : '', disc > 0 ? `-${L('ছাড়', 'Disc')} ${money(disc)}` : '', taxAmt > 0 ? `+VAT ${money(taxAmt)}` : ''].filter(Boolean).join(' · ');
     const quickSpendBtns = `<div style="display:flex;gap:3px;align-items:center;margin-top:2px;flex-wrap:wrap"><button type="button" class="secondary sm perm-edit" style="padding:1px 5px;font-size:9.5px" onclick="quickAddSpendAmt('${w.id}', 1)" title="+$1">+$1</button><button type="button" class="secondary sm perm-edit" style="padding:1px 5px;font-size:9.5px" onclick="quickAddSpendAmt('${w.id}', 5)" title="+$5">+$5</button><button type="button" class="secondary sm perm-edit" style="padding:1px 5px;font-size:9.5px" onclick="quickAddSpendAmt('${w.id}', 10)" title="+$10">+$10</button></div>`;
     const statusBadge = `<span class="badge-status ${stC}" style="cursor:pointer" onclick="cycleWorkStatus('${w.id}')" title="${L('স্ট্যাটাস বদলাতে ক্লিক করুন: চলমান ⇄ পজ ⇄ সম্পন্ন', 'Click to change status: Running ⇄ Paused ⇄ Completed')}">${stT}</span>`;
-    const profTag = st === 'paused'
-      ? `<br><small class="good" style="font-size:9.5px">✓ ${L('পজ লাভ ফাইনাল', 'Paused profit booked')}</small>`
-      : (st === 'completed'
-        ? `<br><small class="muted" style="font-size:9.5px">✓ ${L('ফাইনাল লাভ', 'Final profit')}</small>`
-        : `<br><small class="muted" style="font-size:9.5px">${L('লাইভ লাভ', 'Live profit')}</small>`);
+    const wProf = profit(w);
+    const profTag = Math.abs(wProf) < 0.01
+      ? (num(w.actualDollar) <= 0
+        ? `<br><small class="muted" style="font-size:9.5px">${L('খরচ $0', '$0 spent')}</small>`
+        : ((num(w.rate) <= 0 || num(w.actualRate) <= 0)
+          ? `<br><small style="font-size:9.5px;color:#d97706;cursor:pointer" onclick="openEditWorkModal('${w.id}')">${L('রেট বসান ✎', 'Set rate ✎')}</small>`
+          : (Math.abs(num(w.rate) - num(w.actualRate)) < 0.01 && svc <= 0
+            ? `<br><small style="font-size:9.5px;color:#d97706;cursor:pointer" onclick="openEditWorkModal('${w.id}')" title="${L('বিক্রয় ও কেনা রেট সমান হওয়ায় লাভ ৳0 — কেনা রেট বদলাতে ক্লিক করুন', 'Sell & buy rate are equal — click to edit buy rate')}">${L(`বিক্রয়=কেনা (৳${num(w.rate)}) ✎`, `Sell=Buy (${num(w.rate)}) ✎`)}</small>`
+            : (st === 'paused'
+              ? `<br><small class="good" style="font-size:9.5px">✓ ${L('পজ লাভ ফাইনাল', 'Paused profit booked')}</small>`
+              : (st === 'completed' ? `<br><small class="muted" style="font-size:9.5px">✓ ${L('ফাইনাল লাভ', 'Final profit')}</small>` : `<br><small class="muted" style="font-size:9.5px">${L('লাইভ লাভ', 'Live profit')}</small>`)))))
+      : (st === 'paused'
+        ? `<br><small class="good" style="font-size:9.5px">✓ ${L('পজ লাভ ফাইনাল', 'Paused profit booked')}</small>`
+        : (st === 'completed'
+          ? `<br><small class="muted" style="font-size:9.5px">✓ ${L('ফাইনাল লাভ', 'Final profit')}</small>`
+          : `<br><small class="muted" style="font-size:9.5px">${L('লাইভ লাভ', 'Live profit')}</small>`));
     const cBalLine = w.customerId ? (() => { const cb = clientBalance(w.customerId); return `<br><small class="${cb < 0 ? 'bad' : (cb > 0 ? 'good' : 'muted')}" style="font-size:10px">${cb < 0 ? L(`বকেয়া: ${money(-cb)}`, `Due: ${money(-cb)}`) : (cb > 0 ? L(`ব্যালেন্স: ${money(cb)}`, `Bal: ${money(cb)}`) : L('ব্যালেন্স: ৳0', 'Bal: ৳0'))}</small>`; })() : '';
     return `<tr><td><input type="checkbox" class="work-row-chk row-chk" data-id="${w.id}" ${selectedWorkIds.has(w.id) ? 'checked' : ''} onchange="toggleWorkSelect('${w.id}',this.checked)"></td><td>#${(workPage - 1) * PAGE_SIZE + idx + 1}</td><td>${esc(w.date)}</td><td>${w.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${w.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(w.customerId))}</span>` : `<strong>${esc(cname(w.customerId))}</strong>`}${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}${cBalLine}</td><td>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong>${w.objective ? ` <small class="badge-admin" style="font-size:10px">${esc(w.objective)}</small>` : ''}${aaLine}${polB}${w.staffName ? `<br><small class="muted">👤 ${esc(w.staffName)}</small>` : ''}</td><td>${usd(w.actualDollar)} <small class="muted">/ ${usd(w.dollar)}</small>${quickSpendBtns}${refBadge}${progressBarHtml(num(w.actualDollar), num(w.dollar))}</td><td><strong>${money(bill(w))}</strong>${billMeta ? `<br><small class="muted">${billMeta}</small>` : ''}</td>${isStaff() ? '' : `<td class="priv-blur">${money(actual(w))}</td><td class="priv-blur ${profit(w) >= 0 ? 'good' : 'bad'}">${money(profit(w))}${profTag}</td>`}<td><small>Res: <strong>${resCnt}</strong><br>CPR: <strong>${cpr}</strong></small></td><td>${statusBadge}</td><td><button type="button" class="secondary sm" onclick="openWorkPerfReport('${w.id}')" title="${L('ক্লায়েন্ট রিপোর্ট', 'Client Report')}">📊</button><button type="button" class="secondary sm" onclick="copyWorkBrief('${w.id}')" title="${L('ব্রিফ কপি', 'Copy Brief')}">📋</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${w.customerId}','${w.id}')" title="${L('মেসেজ', 'Message')}">💬</button><button type="button" class="secondary sm perm-edit" onclick="quickAddSpend('${w.id}')" title="${L('খরচ যোগ', 'Add Spend')}">+$</button><button type="button" class="secondary sm perm-edit" onclick="refundWork('${w.id}')" title="${L('আংশিক রিফান্ড / ক্রেডিট', 'Partial Refund / Credit')}">↩️</button><button type="button" class="secondary sm perm-edit" onclick="openEditWorkModal('${w.id}')">✏️</button><button type="button" class="secondary sm perm-edit" onclick="renewWork('${w.id}')">🔄</button><button type="button" class="danger sm perm-del" onclick="deleteWork('${w.id}')">✕</button></td></tr>`;
   }).join('') || `<tr><td colspan="${isStaff() ? 10 : 12}">${L('কোনো কাজ নেই', 'No campaigns yet')}</td></tr>`;
@@ -23085,7 +23117,7 @@ window.importMetaRowsToWorks = () => {
     const effRate = (cust && num(cust.customRate) > 0) ? num(cust.customRate) : defaultRate;
     const matchedAa = (r._adAccountId ? (db.adAccounts || []).find(a => a.id === r._adAccountId) : null) || ensureSavedAdAccount(plat);
     const matchedCardId = !isStaff() && matchedAa?.cardId ? matchedAa.cardId : '';
-    const actRate = (matchedCardId ? cardAvgRate(matchedCardId) : 0) || rateFor(today()) || effRate;
+    const actRate = getRealCardBuyRate(matchedCardId) || rateFor(today()) || effRate;
     const usdSpend = Number(num(r.spend).toFixed(2));
     const revTk = Number((num(r.revenueUsd) * effRate).toFixed(2));
     const prefix = plat === 'Google' ? '[Google Ads]' : '[Meta API]';
@@ -28844,8 +28876,10 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           const custRate = (w.customerId ? num((db.customers || []).find(c => c.id === w.customerId)?.customRate) : 0) || num(db.agency?.defaultRate) || rateFor(today()) || 125;
           const needRate = num(w.rate) <= 0 && spend > 0;
           const effCardId = w.cardId || (!isStaff() ? (acc.cardId || '') : '');
-          const autoActRate = (effCardId ? cardAvgRate(effCardId) : 0) || rateFor(today()) || (num(w.rate) > 0 ? num(w.rate) : custRate);
-          const needActRate = num(w.actualRate) <= 0 && spend > 0;
+          const realCardBuy = getRealCardBuyRate(effCardId, w);
+          const autoActRate = realCardBuy || rateFor(today()) || (num(w.rate) > 0 ? num(w.rate) : custRate);
+          const fixSameRate = !w.manualActualRate && num(w.actualRate) > 0 && Math.abs(num(w.actualRate) - num(w.rate)) < 0.01 && realCardBuy > 0 && Math.abs(realCardBuy - num(w.rate)) >= 0.01;
+          const needActRate = (num(w.actualRate) <= 0 || fixSameRate) && spend > 0;
           const nextRev = Number((num(r.revenueUsd) * (num(w.rate) || custRate)).toFixed(2));
           const nextStatus = r.status || w.status || 'running';
           const changed =
