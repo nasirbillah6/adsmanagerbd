@@ -22720,7 +22720,12 @@ window.switchAdSyncTab = tab => {
 };
 
 window.toggleAllAdSyncRows = checked => {
-  document.querySelectorAll('#metaSyncRows .ad-sync-chk').forEach(chk => { chk.checked = Boolean(checked); });
+  const ch = Boolean(checked);
+  document.querySelectorAll('#metaSyncRows .ad-sync-chk').forEach(chk => {
+    const tr = chk.closest('tr');
+    if (ch && tr && tr.style.display === 'none') return;
+    chk.checked = ch;
+  });
   updateAdSyncSelectionCount();
 };
 
@@ -23049,7 +23054,8 @@ function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
         : '';
       const lockTitle = r._lockedWorkId ? L('আগের ক্যাম্পেইনের কাস্টমার সুরক্ষিত', 'Existing campaign client protected') : '';
       const shouldCheck = !isConflict && !isUnassigned;
-      return `<tr>
+      const srch = `${r.campaignName || ''} ${Array.isArray(r.pageNames) ? r.pageNames.join(' ') : ''} ${Array.isArray(r.pageIds) ? r.pageIds.join(' ') : ''} ${r._adAccountName || ''}`.toLowerCase();
+      return `<tr data-search="${esc(srch)}" data-status="${esc(r.status || 'running')}" data-spend="${num(r.spend)}">
         <td><input type="checkbox" class="ad-sync-chk row-chk" data-idx="${idx}" ${shouldCheck ? 'checked' : ''} onchange="updateAdSyncSelectionCount()"></td>
         <td>${platformBadge(r.platform)}${r._adAccountName ? ` <span class="badge-admin" style="font-size:9.5px">${esc(r._adAccountName)}</span>` : ''} <strong>${esc(r.campaignName)}</strong> <span class="badge-status ${metaStCls}" style="font-size:9.5px">${metaSt}</span>${willUpdate ? ` <span class="badge-admin" style="font-size:10px">${L('আপডেট হবে (ডুপ্লিকেট নয়)', 'Update (No Dup)')}</span>` : ''}${metaPageTag}${metaLinkHint}<br><small class="muted">${esc(r.dateStart || today())}${r.dateStop && r.dateStop !== r.dateStart ? ` → ${esc(r.dateStop)}` : ''}</small></td>
         <td style="min-width:165px">
@@ -23102,23 +23108,50 @@ window.openMetaSyncModal = (defaultTab = 'meta') => {
   if ($('metaApplyDefCustBtn')) $('metaApplyDefCustBtn').style.display = lastAdSyncRows.length ? 'inline-flex' : 'none';
   if (typeof updateMetaAutoSyncUi === 'function') updateMetaAutoSyncUi();
   switchAdSyncTab(defaultTab);
+  if ($('metaSyncSearch')) $('metaSyncSearch').value = '';
+  if (typeof toggleMetaCustomRange === 'function') toggleMetaCustomRange();
   if ($('metaSyncModal')) $('metaSyncModal').style.display = 'flex';
+};
+
+window.toggleMetaCustomRange = () => {
+  const isCustom = ($('metaDatePreset')?.value || '') === 'custom';
+  const wrap = $('metaCustomRangeWrap');
+  if (wrap) wrap.style.display = isCustom ? 'grid' : 'none';
+  if (isCustom) {
+    if ($('metaSinceDate') && !$('metaSinceDate').value) $('metaSinceDate').value = today();
+    if ($('metaUntilDate') && !$('metaUntilDate').value) $('metaUntilDate').value = today();
+  }
+};
+window.applyAdSyncPreviewFilter = () => {
+  const q = String($('metaSyncSearch')?.value || '').trim().toLowerCase();
+  document.querySelectorAll('#metaSyncRows tr[data-search]').forEach(tr => {
+    const match = !q || String(tr.dataset.search || '').includes(q);
+    tr.style.display = match ? '' : 'none';
+  });
 };
 
 window.fetchMetaCampaignInsights = async () => {
   const adAccountId = ($('metaAdAccInput')?.value || '').trim();
-  const datePreset = $('metaDatePreset')?.value || 'maximum';
+  const datePreset = $('metaDatePreset')?.value || 'today';
+  const since = datePreset === 'custom' ? ($('metaSinceDate')?.value || today()) : '';
+  const until = datePreset === 'custom' ? ($('metaUntilDate')?.value || today()) : '';
+  const activeOnly = Boolean($('metaActiveOnlyChk')?.checked);
+  const withSpendOnly = Boolean($('metaSpendOnlyChk')?.checked);
   const st = $('metaSyncStatus');
   if (!adAccountId) return toast(L('Meta Ad Account ID দিন!', 'Enter Meta Ad Account ID!'), 'error');
+  if (datePreset === 'custom' && since && until && since > until) {
+    return toast(L('শুরুর তারিখ শেষের তারিখের আগে হতে হবে!', 'Start date must be before end date!'), 'error');
+  }
   if (st) st.textContent = L('⏳ Meta Graph API থেকে ডেটা আনা হচ্ছে...', '⏳ Fetching data from Meta Graph API...');
   try {
     const res = await serverFetch('/api/meta/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ adAccountId, datePreset, metaToken: db.agency?.metaToken || '' })
+      body: JSON.stringify({ adAccountId, datePreset, since, until, activeOnly, withSpendOnly, metaToken: db.agency?.metaToken || '' })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || L('Meta Sync ব্যর্থ', 'Meta Sync failed'));
+    if ($('metaSyncSearch')) $('metaSyncSearch').value = '';
     const cur = String(data.currency || data.accountSummary?.currency || 'USD').toUpperCase();
     const rows = (data.rows || []).map(r => ({ ...r, platform: 'Meta', _accountSummary: data.accountSummary || null, _currency: cur }));
     renderAdSyncPreviewRows(rows, 'Meta');

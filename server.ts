@@ -8181,8 +8181,16 @@ async function startServer() {
       return;
     }
     const adAccountId = rawAccount.startsWith("act_") ? rawAccount : `act_${rawAccount}`;
-    const allowedPresets = new Set(["today", "yesterday", "last_7d", "last_30d", "this_month", "maximum"]);
-    const datePreset = allowedPresets.has(String(req.body?.datePreset)) ? String(req.body.datePreset) : "maximum";
+    const allowedPresets = new Set(["today", "yesterday", "last_7d", "last_30d", "this_month", "maximum", "custom"]);
+    const rawPreset = String(req.body?.datePreset || "today");
+    const datePreset = allowedPresets.has(rawPreset) ? rawPreset : "today";
+    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+    const rawSince = String(req.body?.since || "").trim();
+    const rawUntil = String(req.body?.until || "").trim();
+    const useCustomRange = datePreset === "custom" && dateRe.test(rawSince) && dateRe.test(rawUntil) && rawSince <= rawUntil;
+    const effectivePreset = datePreset === "custom" ? "today" : datePreset;
+    const activeOnly = Boolean(req.body?.activeOnly);
+    const withSpendOnly = Boolean(req.body?.withSpendOnly);
     const token = (typeof req.body?.metaToken === "string" && req.body.metaToken.trim()) || process.env.META_ACCESS_TOKEN || "";
     if (!token) {
       res.status(400).json({ error: tSrv(lang, "Meta API Access Token সেট নেই। এজেন্সি সেটিংসে Meta Token যুক্ত করুন।", "Meta API Access Token is not set. Add your Meta Token in Agency Settings.") });
@@ -8192,7 +8200,11 @@ async function startServer() {
     try {
       const insUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/insights`);
       insUrl.searchParams.set("level", "campaign");
-      insUrl.searchParams.set("date_preset", datePreset);
+      if (useCustomRange) {
+        insUrl.searchParams.set("time_range", JSON.stringify({ since: rawSince, until: rawUntil }));
+      } else {
+        insUrl.searchParams.set("date_preset", effectivePreset);
+      }
       insUrl.searchParams.set("fields", "campaign_id,campaign_name,objective,spend,impressions,reach,clicks,inline_link_clicks,actions,action_values,date_start,date_stop");
       insUrl.searchParams.set("limit", "200");
       insUrl.searchParams.set("access_token", token);
@@ -8275,7 +8287,11 @@ async function startServer() {
       if (!insPaged) {
         const insFallbackUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/insights`);
         insFallbackUrl.searchParams.set("level", "campaign");
-        insFallbackUrl.searchParams.set("date_preset", datePreset);
+        if (useCustomRange) {
+          insFallbackUrl.searchParams.set("time_range", JSON.stringify({ since: rawSince, until: rawUntil }));
+        } else {
+          insFallbackUrl.searchParams.set("date_preset", effectivePreset);
+        }
         insFallbackUrl.searchParams.set("fields", "campaign_id,campaign_name,spend,impressions,clicks,actions,action_values,date_start,date_stop");
         insFallbackUrl.searchParams.set("limit", "200");
         insFallbackUrl.searchParams.set("access_token", token);
@@ -8736,29 +8752,33 @@ async function startServer() {
         };
       });
 
-      // Also include active/paused/archived campaigns that have $0 spend in this datePreset
-      campInfoById.forEach((metaInfo, cid) => {
-        if (seenCampIds.has(cid)) return;
-        rows.push({
-          campaignId: cid,
-          campaignName: metaInfo.name,
-          objective: metaInfo.objective,
-          resultType: "",
-          spend: 0,
-          impressions: 0,
-          reach: 0,
-          clicks: 0,
-          linkClicks: 0,
-          results: 0,
-          revenueUsd: 0,
-          dateStart: metaInfo.startDate,
-          dateStop: metaInfo.stopDate,
-          status: metaInfo.appStatus,
-          metaEffectiveStatus: metaInfo.effectiveStatus,
-          budgetUsd: metaInfo.budgetUsd,
-          ...serializeAssets(cid),
+      // Append $0-spend campaigns only when relevant: for non-lifetime / custom ranges, only include active (running) ones unless user asked for lifetime
+      const includeZeroNonActive = effectivePreset === "maximum" && !useCustomRange && !activeOnly && !withSpendOnly;
+      if (!withSpendOnly) {
+        campInfoById.forEach((metaInfo, cid) => {
+          if (seenCampIds.has(cid)) return;
+          if (!includeZeroNonActive && metaInfo.appStatus !== "running") return;
+          rows.push({
+            campaignId: cid,
+            campaignName: metaInfo.name,
+            objective: metaInfo.objective,
+            resultType: "",
+            spend: 0,
+            impressions: 0,
+            reach: 0,
+            clicks: 0,
+            linkClicks: 0,
+            results: 0,
+            revenueUsd: 0,
+            dateStart: metaInfo.startDate,
+            dateStop: metaInfo.stopDate,
+            status: metaInfo.appStatus,
+            metaEffectiveStatus: metaInfo.effectiveStatus,
+            budgetUsd: metaInfo.budgetUsd,
+            ...serializeAssets(cid),
+          });
         });
-      });
+      }
 
       // Deduplicate strictly by campaignId in case Meta pagination repeats a record
       const uniqueRowsMap = new Map<string, typeof rows[number]>();
@@ -8767,7 +8787,9 @@ async function startServer() {
         const prev = uniqueRowsMap.get(key);
         if (!prev || row.spend > prev.spend) uniqueRowsMap.set(key, row);
       });
-      const finalRows = [...uniqueRowsMap.values()];
+      let finalRows = [...uniqueRowsMap.values()];
+      if (activeOnly) finalRows = finalRows.filter((x) => x.status === "running");
+      if (withSpendOnly) finalRows = finalRows.filter((x) => x.spend > 0);
 
       // Put running campaigns first, then highest spend first
       const stOrder: Record<string, number> = { running: 0, paused: 1, completed: 2 };
@@ -8786,7 +8808,8 @@ async function startServer() {
       res.json({
         ok: true,
         adAccountId,
-        datePreset,
+        datePreset: useCustomRange ? "custom" : effectivePreset,
+        timeRange: useCustomRange ? { since: rawSince, until: rawUntil } : null,
         currency: accountSummary?.currency || "USD",
         totalSpend,
         totalCampaigns: finalRows.length,

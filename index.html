@@ -1638,7 +1638,7 @@
 
 <!-- MODAL: LIVE META & GOOGLE ADS SYNC (API + CSV) -->
 <div class="modal-overlay" id="metaSyncModal">
-  <div class="modal-box" style="max-width:860px">
+  <div class="modal-box" style="width:min(1180px,97vw);max-width:1180px;max-height:92vh;overflow-y:auto">
     <div class="modal-head">
       <h3>📡 Meta &amp; Google Ads লাইভ ডেটা সিঙ্ক (API + CSV)</h3>
       <button type="button" class="modal-close" onclick="closeModal('metaSyncModal')">✕</button>
@@ -1654,15 +1654,24 @@
         <div class="field"><label>সেভ করা Meta অ্যাকাউন্ট বাছুন</label><select id="metaSavedAccSelect" onchange="if(this.value && $('metaAdAccInput')) $('metaAdAccInput').value = this.value"><option value="">-- অ্যাকাউন্ট বাছুন অথবা নিচে লিখুন --</option></select></div>
         <div class="field"><label>Meta Ad Account ID *</label><input id="metaAdAccInput" placeholder="যেমন: act_123456789012"></div>
         <div class="field"><label>সময়কাল (Date Preset)</label>
-          <select id="metaDatePreset">
-            <option value="maximum" selected>মোট আজীবন (Lifetime — পূর্ণ মিল)</option>
-            <option value="today">আজকে (Today)</option>
+          <select id="metaDatePreset" onchange="toggleMetaCustomRange()">
+            <option value="today" selected>আজকে (Today)</option>
             <option value="yesterday">গতকাল (Yesterday)</option>
             <option value="last_7d">গত ৭ দিন</option>
-            <option value="last_30d">গত ৩০ দিন</option>
             <option value="this_month">চলতি মাস</option>
+            <option value="last_30d">গত ৩০ দিন</option>
+            <option value="custom">নির্দিষ্ট তারিখ (Custom)</option>
+            <option value="maximum">মোট আজীবন (Lifetime — সব পুরোনোসহ)</option>
           </select>
         </div>
+      </div>
+      <div id="metaCustomRangeWrap" class="grid" style="display:none;margin-bottom:8px;grid-template-columns:repeat(2,minmax(0,1fr))">
+        <div class="field" style="margin:0"><label>শুরুর তারিখ (From)</label><input id="metaSinceDate" type="date"></div>
+        <div class="field" style="margin:0"><label>শেষের তারিখ (To)</label><input id="metaUntilDate" type="date"></div>
+      </div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:8px;font-size:12px">
+        <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin:0;font-weight:600"><input type="checkbox" id="metaActiveOnlyChk" checked style="width:15px;height:15px"> শুধু চলমান (Active) অ্যাড আনুন</label>
+        <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin:0;font-weight:600"><input type="checkbox" id="metaSpendOnlyChk" style="width:15px;height:15px"> শুধু যেগুলোতে খরচ ($&gt;0) হয়েছে</label>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
         <button type="button" id="metaFetchBtn" onclick="fetchMetaCampaignInsights()">🔄 Meta লাইভ ডেটা আনুন</button>
@@ -1729,13 +1738,17 @@
       <div class="field"><label>ইমপোর্ট স্ট্যাটাস</label><select id="metaImportStatus"><option value="running">চলমান (Running)</option><option value="completed">সম্পন্ন (Completed)</option></select></div>
     </div>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-      <small id="adSyncSelectionHint" class="muted">সারি নির্বাচন করে এক ক্লিকে কাজের হিসাবে যুক্ত করুন</small>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <input id="metaSyncSearch" type="text" placeholder="🔍 নির্দিষ্ট অ্যাড / পেজ খুঁজুন..." style="width:240px;min-height:32px;padding:4px 10px;font-size:12.5px;margin:0" oninput="applyAdSyncPreviewFilter()">
+        <small id="adSyncSelectionHint" class="muted">সারি নির্বাচন করে এক ক্লিকে কাজের হিসাবে যুক্ত করুন</small>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <button type="button" class="secondary sm" id="metaUncheckAllBtn" style="margin:0" onclick="if($('adSyncSelectAll'))$('adSyncSelectAll').checked=false;toggleAllAdSyncRows(false)">☐ সব আনচেক</button>
         <button type="button" class="secondary sm" id="metaApplyDefCustBtn" style="display:none;margin:0" onclick="applyDefaultCustToAdSyncRows()">↑ সব সারিতে ডিফল্ট কাস্টমার</button>
         <button type="button" class="sm" id="metaImportAllBtn" style="display:none;background:#059669;margin:0" onclick="importMetaRowsToWorks()">📥 নির্বাচিত ক্যাম্পেইন কাজে যোগ করুন</button>
       </div>
     </div>
-    <div class="tablewrap" style="max-height:300px"><table><thead><tr><th style="width:30px"><input type="checkbox" id="adSyncSelectAll" checked onchange="toggleAllAdSyncRows(this.checked)"></th><th>ক্যাম্পেইন</th><th>কাস্টমার (অটো-ম্যাচ)</th><th>Spend ($)</th><th>Impr.</th><th>Clicks</th><th>Results</th><th>ROAS</th></tr></thead><tbody id="metaSyncRows"><tr><td colspan="8" class="muted">ডেটা আনতে উপরের যেকোনো ট্যাব ব্যবহার করুন</td></tr></tbody></table></div>
+    <div class="tablewrap" style="max-height:54vh;min-height:280px;overflow:auto"><table style="min-width:860px"><thead><tr><th style="width:36px"><input type="checkbox" id="adSyncSelectAll" checked onchange="toggleAllAdSyncRows(this.checked)"></th><th style="min-width:260px">ক্যাম্পেইন ও পেজ</th><th style="min-width:205px">কাস্টমার (অটো-ম্যাচ)</th><th>Spend ($)</th><th>Impr.</th><th>Clicks</th><th>Results</th><th>ROAS</th></tr></thead><tbody id="metaSyncRows"><tr><td colspan="8" class="muted">ডেটা আনতে উপরের যেকোনো ট্যাব ব্যবহার করুন</td></tr></tbody></table></div>
   </div>
 </div>
 
@@ -4298,7 +4311,7 @@
             </div>
             <div style="padding:12px 14px;border-radius:11px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
               <div>
-                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-155</span></strong>
+                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-157</span></strong>
                 <small class="muted">আপনার ডিভাইসে অ্যাপের সর্বশেষ সংস্করণ ও ক্যাশ যাচাই করুন</small>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -5336,6 +5349,6 @@ document.addEventListener('click', function(e) {
 }, true);
 </script>
 <script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-113';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-113';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-155" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-155';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-157" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-157';document.body.appendChild(_s);}"></script>
 </body>
 </html>
