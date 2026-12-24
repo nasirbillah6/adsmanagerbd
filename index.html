@@ -2692,7 +2692,7 @@
         <div class="chart-box">
           <div class="chart-header"><h3 id="chartTitleTopClients" data-i18n="chartTop">🏆 টপ ক্লায়েন্ট</h3><select id="topClientMode" class="staff-hide" style="width:auto;min-height:30px;padding:3px 8px;font-size:11.5px"><option value="bill">সর্বোচ্চ বিল</option><option value="profit">সর্বোচ্চ লাভ</option></select></div>
           <div id="topClientsList" style="display:flex;flex-direction:column;gap:10px;padding-top:4px"></div>
-          <div class="staff-hide"><hr style="border:0;border-top:1px solid var(--line);margin:14px 0"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h4 style="margin:0;font-size:13px">💳 কার্ড ও ওয়ালেট সংক্ষেপ</h4><span id="dashTotalWalletBadge" class="badge-admin priv-blur" style="padding:3px 9px;font-size:11.5px;cursor:pointer" onclick="openWalletLedgerModal('__ALL__')">💼 মোট ওয়ালেট: ৳0</span></div><div style="display:flex;gap:5px;flex-wrap:wrap"><button type="button" class="secondary sm" style="margin:0;padding:3px 9px;font-size:11.5px" onclick="openWalletLedgerModal('__ALL__','out','wallet')">💸 ক্যাশ-আউট</button><button type="button" class="secondary sm" style="margin:0;padding:3px 9px;font-size:11.5px" onclick="openWalletLedgerModal('__ALL__')">📜 সব হিস্ট্রি</button></div></div><div id="dashCardSummary" class="priv-blur" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px"></div><div id="dashWalletSummary" class="priv-blur" style="display:flex;flex-wrap:wrap;gap:8px"></div></div>
+          <div class="staff-hide"><hr style="border:0;border-top:1px solid var(--line);margin:14px 0"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h4 style="margin:0;font-size:13px">💳 কার্ড ও ওয়ালেট সংক্ষেপ</h4><span id="dashTotalWalletBadge" class="badge-admin priv-blur" style="padding:3px 9px;font-size:11.5px;cursor:pointer" onclick="openWalletLedgerModal('__ALL__')">💼 মোট ওয়ালেট: ৳0</span><span id="dashGrandTotalBadge" class="badge-success priv-blur" style="padding:3px 10px;font-size:11.5px;font-weight:700;cursor:pointer" onclick="goToSection('cards')" title="সব কার্ড ($) এর টাকায় মূল্য + সব ওয়ালেটের (৳) মোট">🏦 মোট (কার্ড + ওয়ালেট): ৳0</span></div><div style="display:flex;gap:5px;flex-wrap:wrap"><button type="button" class="secondary sm" style="margin:0;padding:3px 9px;font-size:11.5px" onclick="openWalletLedgerModal('__ALL__','out','wallet')">💸 ক্যাশ-আউট</button><button type="button" class="secondary sm" style="margin:0;padding:3px 9px;font-size:11.5px" onclick="openWalletLedgerModal('__ALL__')">📜 সব হিস্ট্রি</button></div></div><div id="dashCardSummary" class="priv-blur" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px"></div><div id="dashWalletSummary" class="priv-blur" style="display:flex;flex-wrap:wrap;gap:8px"></div></div>
           <div id="dashLowPrepaidWrap" style="margin-top:12px;display:none"><hr style="border:0;border-top:1px solid var(--line);margin:10px 0"><h4 style="margin:0 0 6px;font-size:12.5px;color:#d97706">⚠️ লো-অ্যাডভান্স ক্লায়েন্ট</h4><div id="dashLowPrepaidList" style="display:flex;flex-direction:column;gap:6px"></div></div>
         </div>
       </div>
@@ -3383,6 +3383,7 @@
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <strong style="font-size:13.5px">💼 সব ওয়ালেট ব্যালেন্স</strong>
           <span id="payTotalWalletBadge" class="badge-admin priv-blur" style="padding:3px 10px;font-size:12px">💼 মোট ওয়ালেট: ৳0</span>
+          <span id="payGrandTotalBadge" class="badge-success priv-blur" style="padding:3px 10px;font-size:12px;font-weight:700;cursor:pointer" onclick="goToSection('cards')" title="সব কার্ড ($) এর টাকায় মূল্য + সব ওয়ালেটের (৳) মোট">🏦 মোট (কার্ড + ওয়ালেট): ৳0</span>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           <button type="button" class="secondary sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__','out','wallet')">💸 ক্যাশ-আউট হিস্ট্রি</button>
@@ -4297,7 +4298,7 @@
             </div>
             <div style="padding:12px 14px;border-radius:11px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
               <div>
-                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-154</span></strong>
+                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-155</span></strong>
                 <small class="muted">আপনার ডিভাইসে অ্যাপের সর্বশেষ সংস্করণ ও ক্যাশ যাচাই করুন</small>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -5335,6 +5336,6 @@ document.addEventListener('click', function(e) {
 }, true);
 </script>
 <script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-113';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-113';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-154" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-154';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-155" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-155';document.body.appendChild(_s);}"></script>
 </body>
 </html>

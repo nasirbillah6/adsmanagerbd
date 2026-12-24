@@ -1553,6 +1553,32 @@ function getAllCardsCombinedStats() {
     effectiveAvgRate
   };
 }
+function getCardsAndWalletsGrandTotal(walletTotalOpt, combOpt) {
+  const comb = combOpt || getAllCardsCombinedStats();
+  let walletTk = walletTotalOpt;
+  if (walletTk === undefined || walletTk === null) {
+    try {
+      const { bal } = getWalletFlowSummary();
+      walletTk = Object.values(bal || {}).reduce((s, v) => s + num(v), 0);
+    } catch (_) { walletTk = 0; }
+  }
+  const fallbackRate = num(comb.effectiveAvgRate) || num(buyRateFor(today())) || num(rateFor(today())) || 0;
+  let cardTk = 0;
+  (comb.perCard || []).forEach(c => {
+    const b = num(c.balance);
+    if (b === 0) return;
+    const r = num(c.avgRate) || fallbackRate;
+    cardTk += b * r;
+  });
+  cardTk = +cardTk.toFixed(2);
+  walletTk = +num(walletTk).toFixed(2);
+  return {
+    walletTk,
+    cardUsd: num(comb.totalBalanceUsd),
+    cardTk,
+    grandTotalTk: +(walletTk + cardTk).toFixed(2)
+  };
+}
 
 const isNonCashWallet = k => /^referral\s*credit$/i.test(String(k || '').trim());
 function resolveWalletKey(rawKey, existingKeys) {
@@ -11067,6 +11093,7 @@ if ($('cardRentForm')) $('cardRentForm').onsubmit = async e => {
 function renderCards() {
   if (isStaff()) return;
   const comb = getAllCardsCombinedStats();
+  const cwTot = getCardsAndWalletsGrandTotal(undefined, comb);
   const totals = comb.perCard, cnameCard = id => db.cards.find(x => x.id === id)?.name || '—';
   if ($('cardCombinedSummary')) {
     if (!totals.length) {
@@ -11093,7 +11120,12 @@ function renderCards() {
             <div style="padding:10px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--line)">
               <small class="muted">${L('সব কার্ডে মোট অবশিষ্ট ($)', 'Total Remaining USD')}</small>
               <strong style="display:block;font-size:18px" class="${comb.totalBalanceUsd < 0 ? 'bad' : 'good'}">${usd(comb.totalBalanceUsd)}</strong>
-              <small class="muted">${L('টাকায় মূল্য', 'Value')}: ≈ ${money(comb.posBalTk)}</small>
+              <small class="muted">${L('টাকায় মূল্য', 'Value')}: ≈ ${money(cwTot.cardTk)}</small>
+            </div>
+            <div style="padding:10px 12px;border-radius:10px;background:rgba(16,185,129,.10);border:1px solid rgba(16,185,129,.35)">
+              <small class="muted">${L('🏦 কার্ড + ওয়ালেট মোট (৳)', '🏦 Total Cards + Wallets')}</small>
+              <strong style="display:block;font-size:18px" class="${cwTot.grandTotalTk < 0 ? 'bad' : 'good'}">${money(cwTot.grandTotalTk)}</strong>
+              <small class="muted">${L('কার্ড', 'Cards')} ≈ ${money(cwTot.cardTk)} + ${L('ওয়ালেট', 'Wallets')} ${money(cwTot.walletTk)}</small>
             </div>
             <div style="padding:10px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--line)">
               <small class="muted">${L('সর্বমোট ডিপোজিট ও ফি', 'Total Deposited & Fees')}</small>
@@ -11112,8 +11144,8 @@ function renderCards() {
   }
   if ($('cardMetrics')) $('cardMetrics').innerHTML = totals.map(c => `<div class="metric-card m1" style="padding:15px"><small>${esc(c.name)}${c.cardNumber ? ` · ${esc(c.cardNumber)}` : ''}${c.date ? ` · 🗓️ ${esc(c.date)}` : ''}${c.vat15 ? ' · 15% VAT' : ''}${num(c.dueDay) > 0 ? ` · 📅 ${c.dueDay}` : ''}</small><strong>${usd(c.balance)}</strong><span class="trend">${L('গড় রেট', 'Avg Rate')}: ${c.avgRate ? money(c.avgRate) : '—'}${c.depBankFee ? ` (+${money(c.depBankFee)} ${L('ফি', 'fee')})` : ''}${c.rentalReserved > 0 ? ` · 🔒 ${L('বরাদ্দ বাকি', 'Reserved')}: ${usd(c.rentalReserved)}` : ''}</span>${cardLimitBarHtml(c.outUsd, c.limitUsd)}${passportBarHtml(c.depUsd, c.passportQuota, c.passportHolder)}</div>`).join('') || `<div class="muted">${L('কোনো কার্ড নেই', 'No cards yet')}</div>`;
   if ($('dashCardSummary')) {
-    const allChip = totals.length > 1
-      ? `<div style="padding:6px 10px;border-radius:9px;background:rgba(49,87,232,.10);border:1px solid rgba(49,87,232,.3);font-size:12px"><strong>🌐 ${L('সব কার্ড মিলিয়ে', 'All Cards')}:</strong> <span class="${comb.totalBalanceUsd < 20 ? 'bad' : 'good'}"><strong>${usd(comb.totalBalanceUsd)}</strong></span> · <span style="color:var(--brand)">${L('গড়', 'Avg')} ${comb.effectiveAvgRate ? money(comb.effectiveAvgRate) : '—'}</span></div>`
+    const allChip = totals.length > 0
+      ? `<div style="padding:6px 10px;border-radius:9px;background:rgba(49,87,232,.10);border:1px solid rgba(49,87,232,.3);font-size:12px"><strong>🌐 ${L('সব কার্ড মিলিয়ে', 'All Cards')}:</strong> <span class="${comb.totalBalanceUsd < 20 ? 'bad' : 'good'}"><strong>${usd(comb.totalBalanceUsd)}</strong></span> <small class="muted">(≈ ${money(cwTot.cardTk)})</small>${comb.effectiveAvgRate ? ` · <span style="color:var(--brand)">${L('গড়', 'Avg')} ${money(comb.effectiveAvgRate)}</span>` : ''}</div>`
       : '';
     $('dashCardSummary').innerHTML = allChip + (totals.map(c => `<div style="padding:6px 10px;border-radius:9px;background:var(--soft);border:1px solid var(--line);font-size:12px"><strong>${esc(c.name)}${c.cardNumber ? ` <small class="muted">${esc(c.cardNumber)}</small>` : ''}:</strong> <span class="${c.balance < 20 ? 'bad' : 'good'}">${usd(c.balance)}</span>${c.avgRate ? ` <small class="muted">(${money(c.avgRate)})</small>` : ''}</div>`).join('') || `<span class="muted">${L('কোনো কার্ড নেই', 'No cards')}</span>`);
   }
@@ -14704,8 +14736,13 @@ function render() {
     const bankKeySet = new Set(linkedBankChoices().map(x => x.walletKey));
     const { bal: wBals, stats: wStats } = getWalletFlowSummary();
     const totalLiquidAll = Object.values(wBals).reduce((s, v) => s + num(v), 0);
+    const cwGrand = getCardsAndWalletsGrandTotal(totalLiquidAll);
+    const grandBadgeTxt = `🏦 ${L('মোট (কার্ড + ওয়ালেট)', 'Total (Cards + Wallets)')}: ${money(cwGrand.grandTotalTk)}`;
+    const grandBadgeTip = L(`কার্ড: ${usd(cwGrand.cardUsd)} (≈ ${money(cwGrand.cardTk)}) + ওয়ালেট: ${money(cwGrand.walletTk)}`, `Cards: ${usd(cwGrand.cardUsd)} (≈ ${money(cwGrand.cardTk)}) + Wallets: ${money(cwGrand.walletTk)}`);
     if ($('dashTotalWalletBadge')) $('dashTotalWalletBadge').textContent = `💼 ${L('মোট ওয়ালেট', 'Total Wallet')}: ${money(totalLiquidAll)}`;
     if ($('payTotalWalletBadge')) $('payTotalWalletBadge').textContent = `💼 ${L('মোট ওয়ালেট', 'Total Wallet')}: ${money(totalLiquidAll)}`;
+    if ($('dashGrandTotalBadge')) { $('dashGrandTotalBadge').textContent = grandBadgeTxt; $('dashGrandTotalBadge').title = grandBadgeTip; $('dashGrandTotalBadge').className = `${cwGrand.grandTotalTk < 0 ? 'badge-danger' : 'badge-success'} priv-blur`; }
+    if ($('payGrandTotalBadge')) { $('payGrandTotalBadge').textContent = grandBadgeTxt; $('payGrandTotalBadge').title = grandBadgeTip; $('payGrandTotalBadge').className = `${cwGrand.grandTotalTk < 0 ? 'badge-danger' : 'badge-success'} priv-blur`; }
     const pendPays = (db.payments || []).filter(p => p.approvalStatus === 'pending');
     const pendExps = (db.expenses || []).filter(ex => ex.approvalStatus === 'pending');
     if ($('walletPendingNotice')) {
@@ -14754,6 +14791,7 @@ function render() {
         <div class="metric-card m1" style="padding:13px"><small>${L('আজকের নিট ক্যাশ ফ্লো', "Today's Net Flow")}</small><strong>${netFlow >= 0 ? '+' : ''}${money(netFlow)}</strong></div>
         <div class="metric-card m2" style="padding:13px"><small>${L('মোট ব্যাংক ব্যালেন্স', 'Total Bank Balance')}</small><strong>${money(totalBankBal)}</strong></div>
         <div class="metric-card m2" style="padding:13px"><small>${L('মোট ওয়ালেট ব্যালেন্স', 'Total Wallet Liquidity')}</small><strong>${money(totalLiquid)}</strong></div>
+        <div class="metric-card m3" style="padding:13px;cursor:pointer" onclick="goToSection('cards')" title="${esc(grandBadgeTip)}"><small>${L('🏦 মোট (কার্ড + ওয়ালেট)', '🏦 Total (Cards + Wallets)')}</small><strong>${money(cwGrand.grandTotalTk)}</strong><span class="trend">${L('কার্ড', 'Cards')}: ${usd(cwGrand.cardUsd)} (≈ ${money(cwGrand.cardTk)})</span></div>
       `;
     }
     if ($('dashWalletSummary')) $('dashWalletSummary').innerHTML = Object.entries(wBals).filter(([k, v]) => k !== 'Card' || v !== 0).map(([k, v]) => {
