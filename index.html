@@ -847,7 +847,7 @@
 <div id="editRateModal" class="modal-overlay">
   <div class="modal-box" style="width:min(440px,100%)">
     <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:14px"><h3 style="margin:0">✏️ দৈনিক ডলার রেট এডিট</h3><button type="button" class="secondary sm" onclick="closeModal('editRateModal')">✕</button></div>
-    <form id="editRateForm"><input type="hidden" id="erId"><div class="field"><label>তারিখ</label><input id="erDate" type="date" required></div><div class="field"><label>বিলিং রেট (৳/$) *</label><input id="erValue" type="number" min=".01" step=".01" required></div><div class="field"><label>নোট</label><input id="erNote"></div><button type="submit">আপডেট করুন</button></form>
+    <form id="editRateForm"><input type="hidden" id="erId"><div class="field"><label>তারিখ</label><input id="erDate" type="date" required></div><div class="field"><label>বিলিং রেট (৳/$) *</label><input id="erValue" type="number" min=".01" step=".01" required></div><div class="field staff-hide"><label>ব্যাংক কেনা রেট (৳/$)</label><input id="erBuyValue" type="number" min="0" step=".01" placeholder="যেমন: 120"></div><div class="field"><label>নোট</label><input id="erNote"></div><button type="submit">আপডেট করুন</button></form>
   </div>
 </div>
 
@@ -2979,8 +2979,8 @@
         <span id="rateAlertText">💵 ডলার রেট আপডেট হয়েছে! সব কাস্টমারকে ১ ক্লিকে WhatsApp-এ জানাবেন?</span>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="sm" style="background:#fff;color:#065f46;margin:0" onclick="downloadRateCardPng()">🖼️ রেট কার্ড PNG</button><button type="button" class="sm" style="background:#fff;color:#065f46;margin:0" onclick="openBroadcastModal('rate')">🚀 ১-ক্লিক WhatsApp পাঠান</button><button type="button" class="sm" style="background:rgba(255,255,255,.22);color:#fff;margin:0" onclick="$('rateAlertBar').style.display='none'">✕</button></div>
       </div>
-      <form id="rateForm"><div class="grid"><div class="field"><label>তারিখ</label><input id="rateDate" type="date" required></div><div class="field"><label>বিলিং রেট (৳/$) *</label><input id="rateValue" type="number" min=".01" step=".01" required placeholder="125"></div><div class="field"><label>নোট</label><input id="rateNote" placeholder="যেমন: ব্যাংক চার্জ বৃদ্ধির কারণে"></div></div><button type="submit">রেট সেভ ও আপডেট</button></form>
-      <div class="tablewrap" style="margin-top:16px"><table><thead><tr><th>তারিখ</th><th>রেট (৳)</th><th>নোট</th><th>অ্যাকশন</th></tr></thead><tbody id="rateRows"></tbody></table></div>
+      <form id="rateForm"><div class="grid"><div class="field"><label>তারিখ</label><input id="rateDate" type="date" required></div><div class="field"><label>বিলিং রেট (৳/$) *</label><input id="rateValue" type="number" min=".01" step=".01" required placeholder="125"></div><div class="field staff-hide"><label>ব্যাংক কেনা রেট (৳/$)</label><input id="rateBuyValue" type="number" min="0" step=".01" placeholder="যেমন: 120"></div><div class="field"><label>নোট</label><input id="rateNote" placeholder="যেমন: ব্যাংক চার্জ বৃদ্ধির কারণে"></div></div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button type="submit">রেট সেভ ও আপডেট</button><button type="button" class="secondary staff-hide perm-edit" onclick="applyBankBuyRateToAllWorks()">⚡ সব কাজে এই কেনা রেট বসান</button></div></form>
+      <div class="tablewrap" style="margin-top:16px"><table><thead><tr><th>তারিখ</th><th>বিলিং রেট (৳)</th><th class="staff-hide">ব্যাংক কেনা রেট (৳)</th><th>নোট</th><th>অ্যাকশন</th></tr></thead><tbody id="rateRows"></tbody></table></div>
       <div class="card-add-box" style="margin-top:22px">
         <h3 style="margin:0 0 10px;font-size:14.5px">🎚️ টায়ার্ড / ভলিউম ভিত্তিক ডলার রেট স্ল্যাব (Tiered USD Rate Slabs)</h3>
         <small class="muted" style="display:block;margin-bottom:10px">বাজেট বা ডলারের পরিমাণ অনুযায়ী অটো রেট বসবে (ক্লায়েন্টের কাস্টম VIP রেট না থাকলে প্রযোজ্য)</small>
@@ -4295,7 +4295,7 @@
             </div>
             <div style="padding:12px 14px;border-radius:11px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
               <div>
-                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-150</span></strong>
+                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-151</span></strong>
                 <small class="muted">আপনার ডিভাইসে অ্যাপের সর্বশেষ সংস্করণ ও ক্যাশ যাচাই করুন</small>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -5333,6 +5333,6 @@ document.addEventListener('click', function(e) {
 }, true);
 </script>
 <script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-113';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-113';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-150" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-150';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-151" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-151';document.body.appendChild(_s);}"></script>
 </body>
 </html>

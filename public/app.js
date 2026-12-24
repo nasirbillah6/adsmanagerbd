@@ -1412,6 +1412,8 @@ const actual = w => baseActual(w) + feeCost(w);
 const profit = w => bill(w) - actual(w) - num(w.other);
 const isProfitRealizedWork = w => { const s = w?.status || 'running'; return s === 'paused' || s === 'completed'; };
 function getRealCardBuyRate(cardId, workObj = null) {
+  const bankBuy = typeof buyRateFor === 'function' ? num(buyRateFor(workObj?.date || today())) : 0;
+  if (bankBuy > 0) return bankBuy;
   const directCard = cardId || (workObj?.adAccountId ? ((db.adAccounts || []).find(a => a.id === workObj.adAccountId)?.cardId || '') : '');
   const own = directCard ? num(cardAvgRate(directCard)) : 0;
   if (own > 0) return own;
@@ -1435,9 +1437,11 @@ function ensureWorkRatesForProfit(w) {
   let changed = false;
   const custRate = (w.customerId ? num((db.customers || []).find(c => c.id === w.customerId)?.customRate) : 0) || num(db.agency?.defaultRate) || rateFor(w.date || today()) || 125;
   if (num(w.rate) <= 0 && custRate > 0) { w.rate = custRate; changed = true; }
+  const bankBuy = typeof buyRateFor === 'function' ? num(buyRateFor(w.date || today())) : 0;
   const cardBuy = getRealCardBuyRate(w.cardId, w);
+  const autoBankDiff = !w.manualActualRate && bankBuy > 0 && Math.abs(num(w.actualRate) - bankBuy) >= 0.01;
   const autoSameAsSell = !w.manualActualRate && num(w.actualRate) > 0 && Math.abs(num(w.actualRate) - num(w.rate)) < 0.01 && cardBuy > 0 && Math.abs(cardBuy - num(w.rate)) >= 0.01;
-  if (num(w.actualRate) <= 0 || autoSameAsSell) {
+  if (num(w.actualRate) <= 0 || autoBankDiff || autoSameAsSell) {
     const actRate = cardBuy || rateFor(w.date || today()) || num(w.rate) || custRate;
     if (actRate > 0 && Math.abs(num(w.actualRate) - actRate) >= 0.01) { w.actualRate = actRate; changed = true; }
   }
@@ -1459,6 +1463,11 @@ const quoteTotal = q => { const b = num(q.dollar) * num(q.rate), f = num(q.servi
 const agencyContactLine = (ag = db.agency || {}) => [ag.phone ? L(`মোবাইল: ${ag.phone}`, `Phone: ${ag.phone}`) : '', ag.email ? L(`ইমেইল: ${ag.email}`, `Email: ${ag.email}`) : '', ag.address ? L(`ঠিকানা: ${ag.address}`, `Address: ${ag.address}`) : ''].filter(Boolean).join(' · ') || L('প্রফেশনাল ইনভয়েস ও ক্যাশ মেমো', 'Professional Invoice & Cash Memo');
 
 function rateFor(date) { return db.rates.filter(r => r.date <= date).sort(byDateDesc)[0]?.value || num(db.agency?.defaultRate) || 0; }
+function buyRateFor(date) {
+  const d = date || today();
+  const hit = (db.rates || []).filter(r => r.date <= d && num(r.buyRate) > 0).sort(byDateDesc)[0];
+  return hit ? num(hit.buyRate) : 0;
+}
 function effectiveRateFor(custId, date, usdAmt = 0) {
   const c = custId ? db.customers.find(x => x.id === custId) : null;
   if (c && num(c.customRate) > 0) return num(c.customRate);
@@ -6202,12 +6211,21 @@ window.toggleWorkVat15 = () => {
   syncVatBtnState(); updateWorkPreview();
 };
 function applyAutoWorkRate() {
-  const wRateEl = $('wRate'); if (!wRateEl || wRateEl.dataset.manualEdit === '1') return;
-  const usdHint = num($('wActualDollar')?.value) || num($('wDollar')?.value);
-  const r = effectiveRateFor($('wCustomer')?.value || '', $('wDate')?.value || today(), usdHint);
-  if (r) wRateEl.value = r;
+  const dVal = $('wDate')?.value || today();
+  const wRateEl = $('wRate');
+  if (wRateEl && wRateEl.dataset.manualEdit !== '1') {
+    const usdHint = num($('wActualDollar')?.value) || num($('wDollar')?.value);
+    const r = effectiveRateFor($('wCustomer')?.value || '', dVal, usdHint);
+    if (r) wRateEl.value = r;
+  }
+  const wActEl = $('wActualRate');
+  if (!isStaff() && wActEl && wActEl.dataset.manualEdit !== '1') {
+    const bRate = buyRateFor(dVal) || ($('wCard')?.value ? cardAvgRate($('wCard').value) : 0);
+    if (bRate > 0) wActEl.value = bRate;
+  }
 }
 if ($('wRate')) $('wRate').addEventListener('input', () => { $('wRate').dataset.manualEdit = '1'; });
+if ($('wActualRate')) $('wActualRate').addEventListener('input', () => { $('wActualRate').dataset.manualEdit = '1'; });
 if ($('wCustomer')) $('wCustomer').onchange = () => {
   updatePages();
   if ($('wRate')) delete $('wRate').dataset.manualEdit;
@@ -6408,14 +6426,14 @@ let pendingWorkCardSplits = null;
 let pendingEditWorkCardSplits = null;
 if ($('wCard')) $('wCard').onchange = () => {
   pendingWorkCardSplits = null;
-  const cid = $('wCard').value, avg = cardAvgRate(cid), cardObj = db.cards.find(x => x.id === cid);
-  if (avg > 0 && $('wActualRate')) $('wActualRate').value = avg;
+  const cid = $('wCard').value, avg = buyRateFor($('wDate')?.value || today()) || cardAvgRate(cid), cardObj = db.cards.find(x => x.id === cid);
+  if (avg > 0 && $('wActualRate')) { $('wActualRate').value = avg; delete $('wActualRate').dataset.manualEdit; }
   if ($('wFeePct')) $('wFeePct').value = cardObj?.vat15 ? 15 : (num(db.agency?.defaultFeePct) || 0);
   syncVatBtnState(); updateWorkPreview();
 };
 if ($('ewCard')) $('ewCard').onchange = () => {
   pendingEditWorkCardSplits = null;
-  const cid = $('ewCard').value, avg = cardAvgRate(cid), cardObj = db.cards.find(x => x.id === cid);
+  const cid = $('ewCard').value, avg = buyRateFor($('ewDate')?.value || today()) || cardAvgRate(cid), cardObj = db.cards.find(x => x.id === cid);
   if (avg > 0 && $('ewActualRate')) $('ewActualRate').value = avg;
   if ($('ewFeePct')) $('ewFeePct').value = cardObj?.vat15 ? 15 : (num(db.agency?.defaultFeePct) || 0);
   updateEditWorkPreview();
@@ -11506,25 +11524,57 @@ window.downloadTradeStatementPng = async () => {
 if ($('tradeSearch')) $('tradeSearch').oninput = renderTrades;
 
 // Rates (with 1-Click Broadcast Alert!)
+function syncBankBuyRateToWorks(buyVal, fromDate = '', includeAll = false) {
+  const b = num(buyVal);
+  if (b <= 0 || isStaff()) return 0;
+  let upd = 0;
+  (db.works || []).forEach(w => {
+    if (!includeAll && w.manualActualRate) return;
+    if (!includeAll && fromDate && (w.date || '') < fromDate) return;
+    if (Math.abs(num(w.actualRate) - b) >= 0.01) {
+      w.actualRate = b;
+      if (includeAll) w.manualActualRate = false;
+      w.updatedAt = Date.now();
+      upd++;
+    }
+  });
+  if ($('wActualRate') && $('wActualRate').dataset.manualEdit !== '1') $('wActualRate').value = b;
+  return upd;
+}
+window.applyBankBuyRateToAllWorks = async () => {
+  if (isStaff() || !hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  const inputVal = num($('rateBuyValue')?.value);
+  const bRate = inputVal > 0 ? inputVal : buyRateFor(today());
+  if (bRate <= 0) return toast(L('আগে ব্যাংক কেনা রেট লিখুন (যেমন: 120)!', 'Enter a bank buy rate first (e.g., 120)!'), 'warn');
+  if (!(await askConfirm(L(`কাজের তালিকার সব ক্যাম্পেইনে ব্যাংক কেনা রেট ৳${bRate}/$ বসাবেন?`, `Apply bank buy rate ৳${bRate}/$ to all campaigns?`)))) return;
+  const upd = syncBankBuyRateToWorks(bRate, '', true);
+  save();
+  render();
+  toast(L(`✅ ${upd}টি কাজে ব্যাংক কেনা রেট ৳${bRate}/$ বসানো হয়েছে!`, `✅ Applied ৳${bRate}/$ bank buy rate to ${upd} campaign(s)!`));
+};
 if ($('rateForm')) $('rateForm').onsubmit = e => {
   e.preventDefault();
-  const val = num($('rateValue').value), d = $('rateDate').value || today(), note = $('rateNote').value.trim();
-  const payload = { id: uid(), updatedAt: Date.now(), date: d, value: val, note };
+  const val = num($('rateValue').value), buyRate = !isStaff() ? num($('rateBuyValue')?.value) : 0, d = $('rateDate').value || today(), note = $('rateNote').value.trim();
+  const payload = { id: uid(), updatedAt: Date.now(), date: d, value: val, buyRate: buyRate > 0 ? buyRate : 0, note };
   if (typeof shouldUseMakerChecker === 'function' && shouldUseMakerChecker()) {
-    queueMakerRequest('rate', L(`নতুন দৈনিক ডলার রেট (${d})`, `New Daily USD Rate (${d})`), `৳${val}/$`, payload);
+    queueMakerRequest('rate', L(`নতুন দৈনিক ডলার রেট (${d})`, `New Daily USD Rate (${d})`), `৳${val}/$${buyRate > 0 ? ` (কেনা ৳${buyRate})` : ''}`, payload);
     e.target.reset(); $('rateDate').value = today();
     return;
   }
   db.rates.push(payload);
-  save(); logActivity(L(`নতুন ডলার রেট: ৳${val}`, `New USD rate: ৳${val}`)); e.target.reset(); $('rateDate').value = today();
+  const updCnt = buyRate > 0 ? syncBankBuyRateToWorks(buyRate, d, false) : 0;
+  save(); logActivity(L(`নতুন ডলার রেট: ৳${val}${buyRate > 0 ? ` (ব্যাংক কেনা: ৳${buyRate})` : ''}`, `New USD rate: ৳${val}${buyRate > 0 ? ` (Buy: ৳${buyRate})` : ''}`)); e.target.reset(); $('rateDate').value = today();
+  if ($('wActualRate')) delete $('wActualRate').dataset.manualEdit;
+  applyAutoWorkRate();
   if ($('rateAlertBar') && $('rateAlertText')) {
     $('rateAlertText').textContent = L(`💵 নতুন ডলার রেট ৳${val} সেভ হয়েছে! সব কাস্টমারকে ১ ক্লিকে WhatsApp-এ জানাবেন?`, `💵 New USD Rate ৳${val} saved! Broadcast to all customers via WhatsApp?`);
     $('rateAlertBar').style.display = 'flex';
   }
-  toast(L('রেট সেভ হয়েছে! চাইলে ১ ক্লিকে সবাইকে WhatsApp-এ জানাতে পারেন।', 'Rate saved! You can broadcast to all clients in 1 click.'));
+  const bNote = buyRate > 0 ? L(` · ব্যাংক কেনা রেট ৳${buyRate} (${updCnt}টি কাজে অটো আপডেট)`, ` · Bank buy ৳${buyRate} (${updCnt} works updated)`) : '';
+  toast(L(`রেট সেভ হয়েছে!${bNote}`, `Rate saved!${bNote}`));
 };
-window.openEditRateModal = id => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const r = db.rates.find(x => x.id === id); if (!r) return; $('erId').value = r.id; $('erDate').value = r.date; $('erValue').value = r.value; $('erNote').value = r.note || ''; $('editRateModal').style.display = 'flex'; };
-if ($('editRateForm')) $('editRateForm').onsubmit = e => { e.preventDefault(); const r = db.rates.find(x => x.id === $('erId').value); if (r) { r.date = $('erDate').value; r.value = num($('erValue').value); r.note = $('erNote').value.trim(); r.updatedAt = Date.now(); save(); closeModal('editRateModal'); toast(L('আপডেট হয়েছে!', 'Updated!')); } };
+window.openEditRateModal = id => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const r = db.rates.find(x => x.id === id); if (!r) return; $('erId').value = r.id; $('erDate').value = r.date; $('erValue').value = r.value; if ($('erBuyValue')) $('erBuyValue').value = num(r.buyRate) > 0 ? num(r.buyRate) : ''; $('erNote').value = r.note || ''; $('editRateModal').style.display = 'flex'; };
+if ($('editRateForm')) $('editRateForm').onsubmit = e => { e.preventDefault(); const r = db.rates.find(x => x.id === $('erId').value); if (r) { r.date = $('erDate').value; r.value = num($('erValue').value); if (!isStaff() && $('erBuyValue')) r.buyRate = num($('erBuyValue').value) > 0 ? num($('erBuyValue').value) : 0; r.note = $('erNote').value.trim(); r.updatedAt = Date.now(); const updCnt = (!isStaff() && num(r.buyRate) > 0) ? syncBankBuyRateToWorks(r.buyRate, r.date, false) : 0; save(); applyAutoWorkRate(); closeModal('editRateModal'); toast(num(r.buyRate) > 0 ? L(`আপডেট হয়েছে! (${updCnt}টি কাজে কেনা রেট ৳${r.buyRate} বসেছে)`, `Updated! (${updCnt} works set to buy rate ৳${r.buyRate})`) : L('আপডেট হয়েছে!', 'Updated!')); } };
 window.deleteRate = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const r = db.rates.find(x => x.id === id); if (!r) return; if (!(await requireMasterPin(L('ডলার রেট ডিলিট', 'Delete USD Rate')))) return; moveToTrash('rate', `${L('রেট', 'Rate')}: ${money(r.value)}`, r); markDeleted(id); db.rates = db.rates.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
 
 if ($('rateSlabForm')) $('rateSlabForm').onsubmit = e => {
@@ -11746,7 +11796,8 @@ if ($('workForm')) $('workForm').onsubmit = async e => {
   const date = $('wDate').value, rate = num($('wRate').value) || effectiveRateFor($('wCustomer').value, date, num($('wActualDollar').value) || num($('wDollar').value)); if (!rate) return toast(L('ডলারের বিলিং রেট দিন!', 'Enter USD billing rate!'), 'error');
   const pageId = $('wPage').value || '', custId = $('wCustomer').value || pageCustomer(pageId), rules = getRules();
   const plat = $('wPlatform')?.value || 'Meta', campName = $('wName').value.trim(), budDol = num($('wDollar').value);
-  const actualDol = num($('wActualDollar').value), sFee = num($('wServiceFee')?.value), sType = $('wServiceFeeType')?.value || 'fixed', discount = num($('wDiscount')?.value), taxPct = num($('wTaxPct')?.value), actRate = num($('wActualRate').value), feePct = num($('wFeePct').value), other = num($('wOther').value);
+  const actualDol = num($('wActualDollar').value), sFee = num($('wServiceFee')?.value), sType = $('wServiceFeeType')?.value || 'fixed', discount = num($('wDiscount')?.value), taxPct = num($('wTaxPct')?.value), rawActRate = num($('wActualRate').value), actRate = rawActRate > 0 ? rawActRate : (buyRateFor(date) || 0), feePct = num($('wFeePct').value), other = num($('wOther').value);
+  const manualAct = $('wActualRate')?.dataset.manualEdit === '1' && rawActRate > 0;
   const testW = { actualDollar: actualDol, rate, serviceFee: sFee, serviceFeeType: sType, discount, taxPct, actualRate: actRate, feePct, other };
   if (isStaff() && rules.minBillRate > 0 && rate < rules.minBillRate) return toast(L(`শর্ত ভঙ্গ: মিনিমাম রেট ${money(rules.minBillRate)} হতে হবে!`, `Rule Violation: Minimum rate must be ${money(rules.minBillRate)}!`), 'error');
   if (isStaff() && rules.blockLoss && actRate > 0 && profit(testW) < 0) return toast(L('শর্ত ভঙ্গ: লসে কাজ সেভ করা যাবে না!', 'Rule Violation: Cannot save at a loss!'), 'error');
@@ -11757,6 +11808,7 @@ if ($('workForm')) $('workForm').onsubmit = async e => {
   const selAdAcc = $('wAdAccount')?.value || '';
   const linkedAaCard = !isStaff() && selAdAcc ? ((db.adAccounts || []).find(a => a.id === selAdAcc)?.cardId || '') : '';
   const selCard = $('wCard')?.value || linkedAaCard;
+  const resolvedActRate = actRate > 0 ? actRate : getRealCardBuyRate(selCard, { date, adAccountId: selAdAcc });
   if (!isStaff() && selCard && actualDol > 0) {
     const cSt = getCardStats(selCard);
     if (cSt.balance < actualDol && !(await askConfirm(L(`কার্ড ব্যালেন্স সতর্কতা: নির্বাচিত কার্ডে বর্তমানে ${usd(cSt.balance)} আছে, কিন্তু খরচ ${usd(actualDol)}! তবুও সেভ করবেন?`, `Card Balance Alert: Selected card has ${usd(cSt.balance)}, but spend is ${usd(actualDol)}! Save anyway?`)))) return;
@@ -11770,7 +11822,7 @@ if ($('workForm')) $('workForm').onsubmit = async e => {
   db.works.push({
     id: uid(), createdAt: Date.now(), updatedAt: Date.now(), date, platform: plat, customerId: custId, pageId, adAccountId: selAdAcc,
     name: campName, days: num($('wDays').value), dollar: budDol, rate, actualDollar: actualDol, refundedUsd: 0,
-    serviceFee: sFee, serviceFeeType: sType, discount, taxPct, cardId: selCard, cardSplits: (!isStaff() && Array.isArray(pendingWorkCardSplits) && pendingWorkCardSplits.length && !selCard) ? pendingWorkCardSplits : undefined, actualRate: actRate, feePct, other,
+    serviceFee: sFee, serviceFeeType: sType, discount, taxPct, cardId: selCard, cardSplits: (!isStaff() && Array.isArray(pendingWorkCardSplits) && pendingWorkCardSplits.length && !selCard) ? pendingWorkCardSplits : undefined, actualRate: resolvedActRate, manualActualRate: manualAct, feePct, other,
     staffName: $('wStaff')?.value || '', commPct: num($('wCommPct')?.value),
     reach: num($('wReach')?.value), clicks: num($('wClicks')?.value), conversions: num($('wConversions')?.value), revenue: num($('wRevenue').value),
     creativeLink: $('wCreativeLink').value.trim(), status: $('wStatus').value, note: $('wNote').value.trim(), proofImg: pendingWorkProof || '',
@@ -12019,7 +12071,7 @@ window.confirmCsvImport = () => {
   if (!chosen.length) return toast(L('কমপক্ষে একটি সারি নির্বাচন করুন!', 'Select at least one row!'), 'warn');
   const plat = $('csvImpPlatform')?.value || 'Meta', defRate = num($('csvImpRate')?.value) || rateFor(today()) || 125;
   const adAccountId = $('csvImpAdAccount')?.value || '', matchedAa = (db.adAccounts || []).find(x => x.id === adAccountId);
-  const cardId = isStaff() ? '' : ($('csvImpCard')?.value || matchedAa?.cardId || ''), actRate = cardId ? (cardAvgRate(cardId) || 0) : 0, st = $('csvImpStatus')?.value || 'running';
+  const cardId = isStaff() ? '' : ($('csvImpCard')?.value || matchedAa?.cardId || ''), actRate = isStaff() ? 0 : (buyRateFor(today()) || (cardId ? (cardAvgRate(cardId) || 0) : 0)), st = $('csvImpStatus')?.value || 'running';
   const touchedCustIds = new Set();
   chosen.forEach(r => {
     const cid = r.customerId || $('csvImpCustomer')?.value || '';
@@ -14526,7 +14578,13 @@ function render() {
   const tB = tW.reduce((s, w) => s + bill(w), 0), tS = tW.reduce((s, w) => s + actual(w) + num(w.other), 0);
   if ($('mTodayBill')) $('mTodayBill').textContent = money(tB);
   if (!isStaff()) { if ($('mTodaySpend')) $('mTodaySpend').textContent = money(tS); if ($('mTodayProfit')) $('mTodayProfit').textContent = money(tB - tS - tE - tPF - tWtF); }
-  if ($('dashCurrentRatePill')) $('dashCurrentRatePill').textContent = `💵 ${L('আজকের রেট', "Today's Rate")}: ৳${rateFor(todayS) || num(db.agency?.defaultRate) || 125}`;
+  if ($('dashCurrentRatePill')) {
+    const _sellR = rateFor(todayS) || num(db.agency?.defaultRate) || 125;
+    const _buyR = !isStaff() ? buyRateFor(todayS) : 0;
+    $('dashCurrentRatePill').textContent = _buyR > 0
+      ? `💵 ${L('আজকের রেট', "Today's Rate")}: ৳${_sellR} · ${L('কেনা', 'Buy')}: ৳${_buyR}`
+      : `💵 ${L('আজকের রেট', "Today's Rate")}: ৳${_sellR}`;
+  }
 
   const fW = db.works.filter(w => inDateRange(w.date, dashFilterFrom, dashFilterTo)), fP = db.payments.filter(p => p.approvalStatus !== 'pending' && inDateRange(p.date, dashFilterFrom, dashFilterTo)), fE = db.expenses.filter(e => e.approvalStatus !== 'pending' && inDateRange(e.date, dashFilterFrom, dashFilterTo)), fWT = (db.walletTransfers || []).filter(wt => inDateRange(wt.date, dashFilterFrom, dashFilterTo));
   const totalBill = fW.reduce((s, w) => s + bill(w), 0), totalPaid = fP.reduce((s, p) => s + payNetVal(p), 0), isF = Boolean(dashFilterFrom || dashFilterTo);
@@ -14668,7 +14726,7 @@ function render() {
     return `<tr><td>${platformBadge(a.platform)}</td><td><strong>${esc(a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account'))}</strong><br><small class="muted">${esc(a.bm || '')}${num(a.billingDay) > 0 ? ` · 📅 ${L('বিল', 'Bill')}: ${a.billingDay}` : ''}</small></td><td>${a.adId ? `<code>${esc(a.adId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(a.adId).replace(/'/g, "\\'")}','Ad Account ID')">📋</button>` : '—'}</td><td>${esc(cc(a.cardId))}</td><td><button type="button" class="secondary sm" style="margin:0" onclick="filterWorksByAdAccount('${a.id}')" title="${L('এই অ্যাড অ্যাকাউন্টের সব কাজ দেখুন', 'View all ads on this account')}">📢 ${aaRunning.length} ${L('চলমান', 'live')} / ${aaWorks.length}${L('টি', '')} · ${usd(aaSpend)}</button>${previewList}${moreCnt}</td><td>${usd(a.threshold)} / <span class="${num(a.unpaid) > 0 ? 'bad' : ''}">${usd(a.unpaid)}</span>${num(a.dailyLimit) > 0 ? `<br><small class="muted">${L('ডেইলি লিমিট', 'Daily')}: ${usd(a.dailyLimit)}/${L('দিন', 'day')}</small>` : ''}</td><td><span class="${a.status === 'Active' ? 'badge-success' : (a.status === 'Disabled' ? 'badge-danger' : 'badge-warn')}" style="cursor:pointer" onclick="cycleAdAccountStatus('${a.id}')">${esc(translateStatus(a.status))}</span></td><td><button type="button" class="secondary sm perm-edit" onclick="openEditAdAccountModal('${a.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteAdAccount('${a.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
   }).join('') || `<tr><td colspan="8">${L('কোনো অ্যাড অ্যাকাউন্ট নেই — উপরে নাম ও নম্বর দিয়ে যোগ করুন', 'No Ad Accounts yet — add Name & Number above')}</td></tr>`;
   renderAdAccountHealthAndCalendar();
-  if ($('rateRows')) $('rateRows').innerHTML = [...db.rates].sort(byDateDesc).map(r => `<tr><td>${esc(r.date)}</td><td><strong>${money(r.value)}</strong></td><td>${esc(r.note || '—')}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditRateModal('${r.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteRate('${r.id}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="4">${L('নেই', 'None')}</td></tr>`;
+  if ($('rateRows')) $('rateRows').innerHTML = [...db.rates].sort(byDateDesc).map(r => `<tr><td>${esc(r.date)}</td><td><strong>${money(r.value)}</strong></td><td class="staff-hide">${num(r.buyRate) > 0 ? `<strong class="good">${money(r.buyRate)}</strong>` : '<span class="muted">—</span>'}</td><td>${esc(r.note || '—')}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditRateModal('${r.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteRate('${r.id}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="${isStaff() ? 4 : 5}">${L('নেই', 'None')}</td></tr>`;
 
   const fWL = getFilteredWorks();
   if ($('worksProfitSummary') && !isStaff()) {
