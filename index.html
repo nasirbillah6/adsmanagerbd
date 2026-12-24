@@ -1752,6 +1752,34 @@
   </div>
 </div>
 
+<!-- MODAL: CLEANUP META SYNCED WORKS -->
+<div class="modal-overlay" id="metaCleanupModal">
+  <div class="modal-box" style="width:min(1060px,97vw);max-width:1060px;max-height:90vh;overflow-y:auto">
+    <div class="modal-head">
+      <h3>🧹 Meta / Google সিঙ্ক করা কাজ বাছাই ও ট্র্যাশে পাঠানো</h3>
+      <button type="button" class="modal-close" onclick="closeModal('metaCleanupModal')">✕</button>
+    </div>
+    <p class="muted" style="margin:0 0 10px;font-size:12.5px">যেসব ভুল/পুরোনো অ্যাড একসাথে ঢুকে গেছে সেগুলোতে টিক দিয়ে এক ক্লিকে <strong>রিসাইকেল বিনে (ট্র্যাশ)</strong> পাঠাতে পারবেন—ভুলে কাটলেও পরে রিসাইকেল বিন থেকে ফিরিয়ে আনা যাবে।</p>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <input id="mcSearch" type="text" placeholder="🔍 কাজ / কাস্টমার / তারিখ খুঁজুন..." style="width:230px;min-height:32px;padding:4px 10px;font-size:12.5px;margin:0" oninput="filterMetaCleanupRows()">
+        <span id="mcSummaryBadge" class="badge-warn" style="font-size:12px;padding:4px 10px">০টি নির্বাচিত</span>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <button type="button" class="secondary sm" style="margin:0" onclick="toggleAllMetaCleanup(true)">☑ সব সিলেক্ট</button>
+        <button type="button" class="secondary sm" style="margin:0" onclick="toggleAllMetaCleanup(false)">☐ সব আনচেক</button>
+        <button type="button" class="danger sm perm-del" style="margin:0" onclick="confirmMetaWorksCleanup()">🗑️ নির্বাচিত কাজ ট্র্যাশে পাঠান</button>
+      </div>
+    </div>
+    <div class="tablewrap" style="max-height:52vh;min-height:220px;overflow:auto">
+      <table style="min-width:760px">
+        <thead><tr><th style="width:36px"><input type="checkbox" id="mcSelectAll" onchange="toggleAllMetaCleanup(this.checked)"></th><th>তারিখ</th><th>কাস্টমার</th><th style="min-width:240px">ক্যাম্পেইন</th><th>খরচ ($)</th><th>মোট বিল (৳)</th><th>স্ট্যাটাস</th></tr></thead>
+        <tbody id="mcRows"><tr><td colspan="7" class="muted">কোনো সিঙ্ক করা কাজ পাওয়া যায়নি</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
 <!-- MODAL: PREPAID RECHARGE WALLET TOP-UP -->
 <div class="modal-overlay" id="prepaidTopupModal">
   <div class="modal-box" style="max-width:520px">
@@ -3101,6 +3129,7 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button type="button" class="sm" style="margin:0" onclick="openMetaSyncModal()">📡 Meta &amp; Google Ads লাইভ সিঙ্ক</button>
           <button type="button" id="worksMetaAutoSyncBtn" class="secondary sm perm-edit" style="margin:0" onclick="runMetaAutoSpendSync(true)">🔄 Meta খরচ মেলান</button>
+          <button type="button" id="worksMetaCleanupBtn" class="danger sm perm-del staff-hide" style="margin:0" onclick="openMetaWorksCleanupModal()" title="সিঙ্ক হওয়া ভুল/পুরোনো কাজ বাছাই করে একসাথে ট্র্যাশে পাঠান">🧹 Meta কাজ বাছাই/মুছুন</button>
           <button type="button" class="secondary sm perm-edit" style="margin:0" onclick="openCsvImportModal()">📥 Ads Manager CSV ইমপোর্ট</button>
           <button type="button" class="secondary sm" style="margin:0" onclick="exportFilteredWorksCsv()" title="ফিল্টার করা কাজগুলো CSV ডাউনলোড">📥 ফিল্টার CSV</button>
           <input id="workFrom" type="date" style="width:138px" title="শুরুর তারিখ">
@@ -3117,7 +3146,7 @@
       </div>
       <div id="workBulkBar" class="bulk-bar">
         <span><strong id="workSelectedCount">0</strong> টি কাজ নির্বাচিত</span>
-        <div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="sm perm-edit" style="background:#059669" onclick="bulkWorkStatus('completed')">✓ সম্পন্ন</button><button type="button" class="warn sm perm-edit" onclick="bulkWorkStatus('paused')">⏸ পজ</button><button type="button" class="secondary sm perm-edit" onclick="bulkWorkStatus('running')">▶ চলমান</button><button type="button" class="danger sm perm-del" onclick="bulkDeleteWorks()">🗑️ ডিলিট</button></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="secondary sm" onclick="selectAllFilteredWorks()">✓ ফিল্টারের সব সিলেক্ট</button><button type="button" class="sm perm-edit" style="background:#059669" onclick="bulkWorkStatus('completed')">✓ সম্পন্ন</button><button type="button" class="warn sm perm-edit" onclick="bulkWorkStatus('paused')">⏸ পজ</button><button type="button" class="secondary sm perm-edit" onclick="bulkWorkStatus('running')">▶ চলমান</button><button type="button" class="danger sm perm-del" onclick="bulkDeleteWorks()">🗑️ ডিলিট</button></div>
       </div>
       <div id="worksProfitSummary" class="closing-grid staff-hide priv-blur" style="margin:10px 0;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));display:none"></div>
       <div class="tablewrap">
@@ -4311,7 +4340,7 @@
             </div>
             <div style="padding:12px 14px;border-radius:11px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
               <div>
-                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-157</span></strong>
+                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-158</span></strong>
                 <small class="muted">আপনার ডিভাইসে অ্যাপের সর্বশেষ সংস্করণ ও ক্যাশ যাচাই করুন</small>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -5349,6 +5378,6 @@ document.addEventListener('click', function(e) {
 }, true);
 </script>
 <script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-113';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-113';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-157" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-157';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-158" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-158';document.body.appendChild(_s);}"></script>
 </body>
 </html>

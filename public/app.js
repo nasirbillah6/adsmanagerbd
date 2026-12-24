@@ -12022,8 +12022,119 @@ window.deleteWork = async workId => {
 window.toggleWorkSelect = (id, ch) => { if (ch) selectedWorkIds.add(id); else selectedWorkIds.delete(id); updateWorkBulkBar(); };
 function updateWorkBulkBar() { const b = $('workBulkBar'), c = $('workSelectedCount'); if (!b || !c) return; c.textContent = selectedWorkIds.size; b.style.display = selectedWorkIds.size > 0 ? 'flex' : 'none'; }
 if ($('workSelectAll')) $('workSelectAll').onchange = e => { const ch = e.target.checked; document.querySelectorAll('.work-row-chk').forEach(x => { x.checked = ch; if (ch) selectedWorkIds.add(x.dataset.id); else selectedWorkIds.delete(x.dataset.id); }); updateWorkBulkBar(); };
+window.selectAllFilteredWorks = () => {
+  const list = getFilteredWorks();
+  list.forEach(w => selectedWorkIds.add(w.id));
+  document.querySelectorAll('.work-row-chk').forEach(x => { x.checked = selectedWorkIds.has(x.dataset.id); });
+  if ($('workSelectAll')) $('workSelectAll').checked = document.querySelectorAll('.work-row-chk').length > 0;
+  updateWorkBulkBar();
+  toast(L(`ফিল্টারের মোট ${list.length}টি কাজ নির্বাচিত হয়েছে`, `Selected all ${list.length} filtered campaign(s)`));
+};
 window.bulkWorkStatus = st => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); if (!selectedWorkIds.size) return; let realizedSum = 0, updCnt = 0; db.works.forEach(w => { if (selectedWorkIds.has(w.id) && !isLocked24h(w)) { w.status = st; if (st === 'paused' || st === 'completed') { ensureWorkRatesForProfit(w); w.profitRealizedAt = Date.now(); realizedSum += profit(w); } else { w.profitRealizedAt = 0; } w.updatedAt = Date.now(); updCnt++; } }); const c = selectedWorkIds.size; selectedWorkIds.clear(); if ($('workSelectAll')) $('workSelectAll').checked = false; save(); logActivity(L(`বাল্ক স্ট্যাটাস পরিবর্তন: ${c}টি কাজ → ${st}`, `Bulk status change: ${c} campaign(s) → ${st}`)); updateWorkBulkBar(); const pNote = ((st === 'paused' || st === 'completed') && !isStaff() && updCnt > 0) ? ` · ${L('মোট লাভ হিসাবভুক্ত', 'Profit booked')}: ${money(realizedSum)}` : ''; toast(L(`${c}টি আপডেট হয়েছে!${pNote}`, `Updated ${c} item(s)!${pNote}`)); };
-window.bulkDeleteWorks = async () => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); if (!selectedWorkIds.size) return; if (!(await requireMasterPin(L('বাল্ক ডিলিট', 'Bulk Delete')))) return; if (!(await askConfirm(L(`${selectedWorkIds.size}টি কাজ রিসাইকেল বিনে পাঠাবেন?`, `Move ${selectedWorkIds.size} campaign(s) to Recycle Bin?`)))) return; const cnt = selectedWorkIds.size; db.works.filter(w => selectedWorkIds.has(w.id)).forEach(w => { moveToTrash('work', `${L('কাজ', 'Campaign')}: ${w.name}`, w); markDeleted(w.id); }); db.works = db.works.filter(w => !selectedWorkIds.has(w.id)); selectedWorkIds.clear(); if ($('workSelectAll')) $('workSelectAll').checked = false; save(); logActivity(L(`বাল্ক কাজ ডিলিট: ${cnt}টি`, `Bulk deleted ${cnt} campaign(s)`)); updateWorkBulkBar(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
+window.bulkDeleteWorks = async () => {
+  if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  if (!selectedWorkIds.size) return;
+  const targets = db.works.filter(w => selectedWorkIds.has(w.id) && !isLocked24h(w));
+  if (!targets.length) return toast(L('২৪ ঘণ্টার পুরোনো কাজ স্টাফ ডিলিট করতে পারবেন না!', 'Staff cannot delete entries older than 24h!'), 'error');
+  if (!(await requireMasterPin(L('বাল্ক ডিলিট', 'Bulk Delete')))) return;
+  const totUsd = targets.reduce((s, w) => s + num(w.actualDollar), 0);
+  const totBill = targets.reduce((s, w) => s + bill(w), 0);
+  if (!(await askConfirm(L(`${targets.length}টি কাজ (খরচ ${usd(totUsd)} · বিল ${money(totBill)}) রিসাইকেল বিনে পাঠাবেন?`, `Move ${targets.length} campaign(s) (Spend ${usd(totUsd)} · Bill ${money(totBill)}) to Recycle Bin?`)))) return;
+  const delIds = new Set(targets.map(w => w.id));
+  const touchedCusts = new Set(targets.map(w => w.customerId).filter(Boolean));
+  targets.forEach(w => { moveToTrash('work', `${L('কাজ', 'Campaign')}: ${w.name}`, w); markDeleted(w.id); });
+  db.works = db.works.filter(w => !delIds.has(w.id));
+  delIds.forEach(id => selectedWorkIds.delete(id));
+  if ($('workSelectAll')) $('workSelectAll').checked = false;
+  logActivity(L(`বাল্ক কাজ ডিলিট: ${targets.length}টি (খরচ ${usd(totUsd)})`, `Bulk deleted ${targets.length} campaign(s) (Spend ${usd(totUsd)})`), { adminOnly: true, tab: 'works' });
+  save();
+  touchedCusts.forEach(cid => syncCustomerPortalIfLinked(cid));
+  updateWorkBulkBar();
+  render();
+  toast(L(`✅ ${targets.length}টি কাজ ট্র্যাশে পাঠানো হয়েছে (রিসাইকেল বিন থেকে ফেরত আনা যাবে)`, `✅ Moved ${targets.length} campaign(s) to Recycle Bin`), 'warn');
+};
+function isApiSyncedWork(w) {
+  if (!w) return false;
+  if (w.metaCampaignId) return true;
+  const nm = String(w.name || '');
+  if (/^\[(Meta API|Google Ads)\]/i.test(nm)) return true;
+  return /Campaign ID:/i.test(String(w.note || ''));
+}
+window.openMetaWorksCleanupModal = () => {
+  if (isStaff() || !hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  const tbody = $('mcRows');
+  if (!tbody) return;
+  const list = (db.works || []).filter(isApiSyncedWork).sort((a, b) => num(b.createdAt || b.updatedAt) - num(a.createdAt || a.updatedAt));
+  if ($('mcSearch')) $('mcSearch').value = '';
+  if ($('mcSelectAll')) $('mcSelectAll').checked = false;
+  tbody.innerHTML = list.map(w => {
+    const st = w.status || 'running';
+    const stLbl = st === 'completed' ? L('সম্পন্ন', 'Completed') : (st === 'paused' ? L('পজ', 'Paused') : L('চলমান', 'Running'));
+    const srch = `${w.date || ''} ${cname(w.customerId)} ${w.name || ''} ${w.metaCampaignId || ''}`.toLowerCase();
+    return `<tr data-search="${esc(srch)}" data-usd="${num(w.actualDollar)}" data-bill="${bill(w)}">
+      <td><input type="checkbox" class="mc-chk row-chk" data-id="${esc(w.id)}" onchange="updateMetaCleanupSummary()"></td>
+      <td>${esc(w.date || '')}</td>
+      <td><strong>${esc(cname(w.customerId))}</strong></td>
+      <td>${platformBadge(w.platform || 'Meta')} <strong>${esc(w.name || '')}</strong>${w.metaImportedAt ? ` <span class="badge-admin" style="font-size:9.5px">${L('নতুন সিঙ্ক', 'Recent')}</span>` : ''}</td>
+      <td>${usd(w.actualDollar)}</td>
+      <td><strong>${money(bill(w))}</strong></td>
+      <td><span class="badge-status status-${st}">${stLbl}</span></td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="7" class="muted">${L('কোনো Meta / Google সিঙ্ক করা কাজ পাওয়া যায়নি', 'No Meta / Google synced campaigns found')}</td></tr>`;
+  updateMetaCleanupSummary();
+  if ($('metaCleanupModal')) $('metaCleanupModal').style.display = 'flex';
+};
+window.filterMetaCleanupRows = () => {
+  const q = String($('mcSearch')?.value || '').trim().toLowerCase();
+  document.querySelectorAll('#mcRows tr[data-search]').forEach(tr => {
+    tr.style.display = (!q || String(tr.dataset.search || '').includes(q)) ? '' : 'none';
+  });
+};
+window.toggleAllMetaCleanup = checked => {
+  const ch = Boolean(checked);
+  document.querySelectorAll('#mcRows .mc-chk').forEach(chk => {
+    const tr = chk.closest('tr');
+    if (ch && tr && tr.style.display === 'none') return;
+    chk.checked = ch;
+  });
+  updateMetaCleanupSummary();
+};
+window.updateMetaCleanupSummary = () => {
+  const chks = [...document.querySelectorAll('#mcRows .mc-chk:checked')];
+  let sumUsd = 0, sumBill = 0;
+  chks.forEach(c => {
+    const tr = c.closest('tr');
+    sumUsd += num(tr?.dataset.usd);
+    sumBill += num(tr?.dataset.bill);
+  });
+  if ($('mcSummaryBadge')) {
+    $('mcSummaryBadge').textContent = chks.length
+      ? L(`${chks.length}টি নির্বাচিত · খরচ ${usd(sumUsd)} · বিল ${money(sumBill)}`, `${chks.length} selected · Spend ${usd(sumUsd)} · Bill ${money(sumBill)}`)
+      : L('০টি নির্বাচিত', '0 selected');
+  }
+};
+window.confirmMetaWorksCleanup = async () => {
+  if (isStaff() || !hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  const ids = [...document.querySelectorAll('#mcRows .mc-chk:checked')].map(c => c.dataset.id).filter(Boolean);
+  if (!ids.length) return toast(L('অন্তত ১টি কাজ নির্বাচন করুন!', 'Select at least 1 campaign!'), 'warn');
+  const idSet = new Set(ids);
+  const targets = (db.works || []).filter(w => idSet.has(w.id));
+  if (!targets.length) return;
+  const totUsd = targets.reduce((s, w) => s + num(w.actualDollar), 0);
+  const totBill = targets.reduce((s, w) => s + bill(w), 0);
+  if (!(await requireMasterPin(L('Meta সিঙ্ক কাজ ডিলিট', 'Delete Meta Synced Works')))) return;
+  if (!(await askConfirm(L(`${targets.length}টি সিঙ্ক করা কাজ (খরচ ${usd(totUsd)} · বিল ${money(totBill)}) রিসাইকেল বিনে পাঠাবেন?`, `Move ${targets.length} synced campaign(s) (Spend ${usd(totUsd)} · Bill ${money(totBill)}) to Recycle Bin?`)))) return;
+  const touchedCusts = new Set(targets.map(w => w.customerId).filter(Boolean));
+  targets.forEach(w => { moveToTrash('work', `${L('কাজ', 'Campaign')}: ${w.name}`, w); markDeleted(w.id); selectedWorkIds.delete(w.id); });
+  db.works = db.works.filter(w => !idSet.has(w.id));
+  logActivity(L(`Meta সিঙ্ক কাজ ক্লিনআপ: ${targets.length}টি ট্র্যাশে (খরচ ${usd(totUsd)})`, `Meta cleanup: ${targets.length} moved to trash (Spend ${usd(totUsd)})`), { adminOnly: true, tab: 'works' });
+  save();
+  touchedCusts.forEach(cid => syncCustomerPortalIfLinked(cid));
+  updateWorkBulkBar();
+  render();
+  closeModal('metaCleanupModal');
+  toast(L(`✅ ${targets.length}টি সিঙ্ক করা কাজ ট্র্যাশে পাঠানো হয়েছে (রিসাইকেল বিন থেকে ফিরিয়ে আনা যাবে)`, `✅ Moved ${targets.length} synced campaign(s) to Recycle Bin`), 'warn');
+};
 
 // Risk Log (Account / Page Restriction & Appeal Tracker)
 if ($('riskLogForm')) $('riskLogForm').onsubmit = e => {
@@ -23411,7 +23522,7 @@ window.importMetaRowsToWorks = () => {
         cardId: matchedCardId, staffName: activeAccount?.name || 'Admin', commPct: 0,
         reach: num(r.impressions), clicks: num(r.clicks), conversions: num(r.results), revenue: revTk,
         objective: r.objective || '', resultType: r.resultType || '',
-        creativeLink: '', status: resolvedStatus, profitRealizedAt: (resolvedStatus === 'paused' || resolvedStatus === 'completed') ? Date.now() : 0, proofImg: '', note: `${plat} Campaign ID: ${cidStr || 'synced'}`
+        creativeLink: '', status: resolvedStatus, profitRealizedAt: (resolvedStatus === 'paused' || resolvedStatus === 'completed') ? Date.now() : 0, metaImportedAt: Date.now(), proofImg: '', note: `${plat} Campaign ID: ${cidStr || 'synced'}`
       };
       if (isProfitRealizedWork(newWork)) ensureWorkRatesForProfit(newWork);
       db.works.push(newWork);
