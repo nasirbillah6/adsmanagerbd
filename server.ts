@@ -8213,12 +8213,13 @@ async function startServer() {
       adsetUrl.searchParams.set("access_token", token);
 
       const adsUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/ads`);
-      adsUrl.searchParams.set("fields", "campaign_id,creative{effective_object_story_id,object_story_id,actor_id,video_id,instagram_permalink_url,object_story_spec}");
+      adsUrl.searchParams.set("fields", "campaign_id,creative{effective_object_story_id,object_story_id,actor_id,video_id,instagram_permalink_url,object_url,link_url,object_story_spec,asset_feed_spec}");
+      adsUrl.searchParams.set("effective_status", JSON.stringify(["ACTIVE", "PAUSED", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO", "CAMPAIGN_PAUSED", "ARCHIVED", "ADSET_PAUSED", "IN_PROCESS", "WITH_ISSUES"]));
       adsUrl.searchParams.set("limit", "200");
       adsUrl.searchParams.set("access_token", token);
 
       const pagesUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/promote_pages`);
-      pagesUrl.searchParams.set("fields", "id,name,link");
+      pagesUrl.searchParams.set("fields", "id,name,link,username");
       pagesUrl.searchParams.set("limit", "200");
       pagesUrl.searchParams.set("access_token", token);
 
@@ -8227,31 +8228,47 @@ async function startServer() {
         fetch(accUrl.toString(), { method: "GET" }),
         fetchAllMetaPages(campUrl, 10),
         fetchAllMetaPages(adsetUrl, 10),
-        fetchAllMetaPages(adsUrl, 6),
+        fetchAllMetaPages(adsUrl, 10),
         fetchAllMetaPages(pagesUrl, 2),
       ]);
 
-      // Fallback: if /campaigns rejected effective_status filter, fetch all campaigns without filter
+      const syncWarnings: string[] = [];
+
+      // Fallback: if /campaigns rejected effective_status filter or returned empty, fetch all campaigns without filter
       let campPaged = (campResSettled.status === "fulfilled" && campResSettled.value.ok) ? campResSettled.value : null;
-      if (!campPaged) {
+      if (!campPaged || campPaged.data.length === 0) {
         const campFallbackUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/campaigns`);
         campFallbackUrl.searchParams.set("fields", "id,name,objective,status,effective_status,daily_budget,lifetime_budget,start_time,stop_time");
         campFallbackUrl.searchParams.set("limit", "200");
         campFallbackUrl.searchParams.set("access_token", token);
         const fbCamp = await fetchAllMetaPages(campFallbackUrl, 10).catch(() => null);
-        if (fbCamp?.ok) campPaged = fbCamp;
+        if (fbCamp?.ok && (!campPaged || fbCamp.data.length > campPaged.data.length)) campPaged = fbCamp;
       }
+      if (!campPaged) syncWarnings.push("campaigns_failed");
 
-      // Fallback: if /ads rejected expanded creative fields, retry with core fields only
+      // Fallback: if /adsets rejected promoted_object, retry with core optimization_goal
+      let adsetPaged = (adsetResSettled.status === "fulfilled" && adsetResSettled.value.ok) ? adsetResSettled.value : null;
+      if (!adsetPaged) {
+        const adsetFbUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/adsets`);
+        adsetFbUrl.searchParams.set("fields", "campaign_id,optimization_goal");
+        adsetFbUrl.searchParams.set("limit", "200");
+        adsetFbUrl.searchParams.set("access_token", token);
+        const fbAdsets = await fetchAllMetaPages(adsetFbUrl, 10).catch(() => null);
+        if (fbAdsets?.ok) adsetPaged = fbAdsets;
+      }
+      if (!adsetPaged) syncWarnings.push("adsets_failed");
+
+      // Fallback: if /ads rejected expanded creative fields or effective_status, retry with core fields and no filter
       let adsPaged = (adsResSettled.status === "fulfilled" && adsResSettled.value.ok) ? adsResSettled.value : null;
       if (!adsPaged) {
         const adsFallbackUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/ads`);
         adsFallbackUrl.searchParams.set("fields", "campaign_id,creative{effective_object_story_id,video_id,object_story_spec}");
         adsFallbackUrl.searchParams.set("limit", "200");
         adsFallbackUrl.searchParams.set("access_token", token);
-        const fbAds = await fetchAllMetaPages(adsFallbackUrl, 6).catch(() => null);
+        const fbAds = await fetchAllMetaPages(adsFallbackUrl, 10).catch(() => null);
         if (fbAds?.ok) adsPaged = fbAds;
       }
+      if (!adsPaged) syncWarnings.push("ads_failed");
 
       // Fallback: if /insights rejected extended fields (objective/reach/inline_link_clicks), retry with core fields
       let insPaged = (insResSettled.status === "fulfilled" && insResSettled.value.ok) ? insResSettled.value : null;
@@ -8292,16 +8309,19 @@ async function startServer() {
         }
       }
 
-      const pageMetaById = new Map<string, { name: string; link: string }>();
-      if (pagesResSettled.status === "fulfilled" && pagesResSettled.value.ok) {
-        pagesResSettled.value.data.forEach((p) => {
-          const pid = String(p.id || "").trim();
-          if (!pid) return;
-          pageMetaById.set(pid, {
-            name: String(p.name || "").trim(),
-            link: String(p.link || "").trim(),
-          });
+      const pageMetaById = new Map<string, { name: string; link: string; username: string }>();
+      const storePageMeta = (p: Record<string, unknown>) => {
+        const pid = String(p.id || "").trim();
+        if (!pid) return;
+        const prev = pageMetaById.get(pid);
+        pageMetaById.set(pid, {
+          name: String(p.name || prev?.name || "").trim(),
+          link: String(p.link || prev?.link || "").trim(),
+          username: String(p.username || prev?.username || "").trim(),
         });
+      };
+      if (pagesResSettled.status === "fulfilled" && pagesResSettled.value.ok) {
+        pagesResSettled.value.data.forEach(storePageMeta);
       }
 
       type CampAssets = { pageIds: Set<string>; pageNames: Set<string>; pageLinks: Set<string>; postIds: Set<string>; videoIds: Set<string>; creativeUrls: Set<string> };
@@ -8314,19 +8334,29 @@ async function startServer() {
         }
         return a;
       };
+      const addPageMetaToAsset = (a: CampAssets, pid: string, pm: { name: string; link: string; username: string }) => {
+        if (pm.name) a.pageNames.add(pm.name);
+        if (pm.link) a.pageLinks.add(pm.link);
+        if (pm.username) a.pageLinks.add(`https://www.facebook.com/${pm.username}`);
+        if (/^\d{5,}$/.test(pid)) a.pageLinks.add(`https://www.facebook.com/${pid}`);
+      };
       const addPageAsset = (cid: string, rawPid: unknown) => {
         const pid = String(rawPid || "").trim();
         if (!pid) return;
         const a = ensureAssets(cid);
         a.pageIds.add(pid);
         const pm = pageMetaById.get(pid);
-        if (pm?.name) a.pageNames.add(pm.name);
-        if (pm?.link) a.pageLinks.add(pm.link);
+        if (pm) addPageMetaToAsset(a, pid, pm);
+        else if (/^\d{5,}$/.test(pid)) a.pageLinks.add(`https://www.facebook.com/${pid}`);
+      };
+      const addCreativeUrl = (a: CampAssets, raw: unknown) => {
+        const u = String(raw || "").trim();
+        if (u && /^https?:\/\//i.test(u)) a.creativeUrls.add(u);
       };
 
       const optGoalByCampId = new Map<string, string>();
-      if (adsetResSettled.status === "fulfilled" && adsetResSettled.value.ok) {
-        adsetResSettled.value.data.forEach((a) => {
+      if (adsetPaged && adsetPaged.ok) {
+        adsetPaged.data.forEach((a) => {
           const cid = String(a.campaign_id || "").trim();
           if (!cid) return;
           const goal = String(a.optimization_goal || "").trim().toUpperCase();
@@ -8355,57 +8385,125 @@ async function startServer() {
               if (parts[1]) assets.postIds.add(parts[1]);
             }
           });
-          if (cr.instagram_permalink_url) assets.creativeUrls.add(String(cr.instagram_permalink_url).trim());
+          addCreativeUrl(assets, cr.instagram_permalink_url);
+          addCreativeUrl(assets, cr.object_url);
+          addCreativeUrl(assets, cr.link_url);
           const directVid = String(cr.video_id || "").trim();
           if (directVid) assets.videoIds.add(directVid);
+
+          const extractCtaLink = (obj: Record<string, unknown> | null) => {
+            if (!obj) return;
+            addCreativeUrl(assets, obj.link);
+            const cta = (obj.call_to_action && typeof obj.call_to_action === "object") ? (obj.call_to_action as Record<string, unknown>) : null;
+            const ctaVal = (cta?.value && typeof cta.value === "object") ? (cta.value as Record<string, unknown>) : null;
+            addCreativeUrl(assets, ctaVal?.link);
+          };
+
           const spec = (cr.object_story_spec && typeof cr.object_story_spec === "object") ? (cr.object_story_spec as Record<string, unknown>) : null;
           if (spec) {
             if (spec.page_id) addPageAsset(cid, spec.page_id);
             const vData = (spec.video_data && typeof spec.video_data === "object") ? (spec.video_data as Record<string, unknown>) : null;
             if (vData?.video_id) assets.videoIds.add(String(vData.video_id).trim());
-            const vCta = (vData?.call_to_action && typeof vData.call_to_action === "object") ? (vData.call_to_action as Record<string, unknown>) : null;
-            const vCtaVal = (vCta?.value && typeof vCta.value === "object") ? (vCta.value as Record<string, unknown>) : null;
-            if (vCtaVal?.link) assets.creativeUrls.add(String(vCtaVal.link).trim());
+            extractCtaLink(vData);
             const lData = (spec.link_data && typeof spec.link_data === "object") ? (spec.link_data as Record<string, unknown>) : null;
-            if (lData?.link) assets.creativeUrls.add(String(lData.link).trim());
-            const lCta = (lData?.call_to_action && typeof lData.call_to_action === "object") ? (lData.call_to_action as Record<string, unknown>) : null;
-            const lCtaVal = (lCta?.value && typeof lCta.value === "object") ? (lCta.value as Record<string, unknown>) : null;
-            if (lCtaVal?.link) assets.creativeUrls.add(String(lCtaVal.link).trim());
+            extractCtaLink(lData);
+            if (Array.isArray(lData?.child_attachments)) {
+              lData.child_attachments.forEach((ch) => {
+                if (ch && typeof ch === "object") {
+                  const rec = ch as Record<string, unknown>;
+                  extractCtaLink(rec);
+                  if (rec.video_id) assets.videoIds.add(String(rec.video_id).trim());
+                }
+              });
+            }
+            const phData = (spec.photo_data && typeof spec.photo_data === "object") ? (spec.photo_data as Record<string, unknown>) : null;
+            extractCtaLink(phData);
+            const tmplData = (spec.template_data && typeof spec.template_data === "object") ? (spec.template_data as Record<string, unknown>) : null;
+            extractCtaLink(tmplData);
+            if (Array.isArray(tmplData?.child_attachments)) {
+              tmplData.child_attachments.forEach((ch) => {
+                if (ch && typeof ch === "object") extractCtaLink(ch as Record<string, unknown>);
+              });
+            }
+          }
+
+          const feedSpec = (cr.asset_feed_spec && typeof cr.asset_feed_spec === "object") ? (cr.asset_feed_spec as Record<string, unknown>) : null;
+          if (feedSpec) {
+            if (Array.isArray(feedSpec.videos)) {
+              feedSpec.videos.forEach((v) => {
+                if (v && typeof v === "object") {
+                  const vid = String((v as Record<string, unknown>).video_id || "").trim();
+                  if (vid) assets.videoIds.add(vid);
+                }
+              });
+            }
+            if (Array.isArray(feedSpec.link_urls)) {
+              feedSpec.link_urls.forEach((lu) => {
+                if (lu && typeof lu === "object") {
+                  addCreativeUrl(assets, (lu as Record<string, unknown>).website_url);
+                  addCreativeUrl(assets, (lu as Record<string, unknown>).display_url);
+                }
+              });
+            }
           }
         });
       }
 
-      // Fallback lookup for any discovered Page ID whose name/link wasn't returned by promote_pages
-      const missingPageIds = new Set<string>();
-      assetsByCampId.forEach((a) => {
-        a.pageIds.forEach((pid) => {
-          if (/^\d{5,}$/.test(pid) && !pageMetaById.has(pid) && missingPageIds.size < 15) {
-            missingPageIds.add(pid);
-          }
+      // Collect missing Page IDs whose name/link/username wasn't returned by promote_pages
+      const collectMissingPageIds = () => {
+        const miss = new Set<string>();
+        assetsByCampId.forEach((a) => {
+          a.pageIds.forEach((pid) => {
+            const pm = pageMetaById.get(pid);
+            if (/^\d{5,}$/.test(pid) && (!pm || (!pm.name && !pm.link && !pm.username)) && miss.size < 30) {
+              miss.add(pid);
+            }
+          });
         });
-      });
+        return miss;
+      };
+
+      let missingPageIds = collectMissingPageIds();
+
+      // Fallback 1: check /me/accounts for pages accessible to this System User / User token
+      if (missingPageIds.size > 0 || pageMetaById.size === 0) {
+        const meAccUrl = new URL("https://graph.facebook.com/v21.0/me/accounts");
+        meAccUrl.searchParams.set("fields", "id,name,link,username");
+        meAccUrl.searchParams.set("limit", "200");
+        meAccUrl.searchParams.set("access_token", token);
+        const meAccPaged = await fetchAllMetaPages(meAccUrl, 2).catch(() => null);
+        if (meAccPaged?.ok && meAccPaged.data.length) {
+          meAccPaged.data.forEach(storePageMeta);
+          assetsByCampId.forEach((a) => {
+            a.pageIds.forEach((pid) => {
+              const pm = pageMetaById.get(pid);
+              if (pm) addPageMetaToAsset(a, pid, pm);
+            });
+          });
+        }
+        missingPageIds = collectMissingPageIds();
+      }
+
+      // Fallback 2: direct /{pageId}?fields=id,name,link,username lookup (capped at 30)
       if (missingPageIds.size > 0) {
         await Promise.allSettled([...missingPageIds].map(async (pid) => {
           const pUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(pid)}`);
-          pUrl.searchParams.set("fields", "id,name,link");
+          pUrl.searchParams.set("fields", "id,name,link,username");
           pUrl.searchParams.set("access_token", token);
           const pRes = await fetch(pUrl.toString(), { method: "GET" });
           if (!pRes.ok) return;
           const pData = await pRes.json().catch(() => null) as Record<string, unknown> | null;
           if (!pData || pData.error) return;
-          const pName = String(pData.name || "").trim();
-          const pLink = String(pData.link || "").trim();
-          if (pName || pLink) {
-            pageMetaById.set(pid, { name: pName, link: pLink });
+          storePageMeta(pData);
+          const pm = pageMetaById.get(pid);
+          if (pm && (pm.name || pm.link || pm.username)) {
             assetsByCampId.forEach((a) => {
-              if (a.pageIds.has(pid)) {
-                if (pName) a.pageNames.add(pName);
-                if (pLink) a.pageLinks.add(pLink);
-              }
+              if (a.pageIds.has(pid)) addPageMetaToAsset(a, pid, pm);
             });
           }
         }));
       }
+      if (collectMissingPageIds().size > 0) syncWarnings.push("page_meta_missing");
 
       const serializeAssets = (cid: string) => {
         const a = assetsByCampId.get(cid);
@@ -8682,6 +8780,8 @@ async function startServer() {
         paused: finalRows.filter((x) => x.status === "paused").length,
         completed: finalRows.filter((x) => x.status === "completed").length,
         totalAds: adsPaged?.data?.length || 0,
+        campaignsWithPage: finalRows.filter((x) => x.pageIds.length > 0 || x.pageNames.length > 0).length,
+        campaignsWithLink: finalRows.filter((x) => x.videoIds.length > 0 || x.postIds.length > 0 || x.creativeUrls.length > 0).length,
       };
       res.json({
         ok: true,
@@ -8691,6 +8791,7 @@ async function startServer() {
         totalSpend,
         totalCampaigns: finalRows.length,
         metaCounts,
+        warnings: syncWarnings,
         accountSummary,
         rows: finalRows,
       });

@@ -1410,6 +1410,18 @@ const baseActual = w => num(w.actualDollar) * num(w.actualRate);
 const feeCost = w => baseActual(w) * (num(w.feePct) / 100);
 const actual = w => baseActual(w) + feeCost(w);
 const profit = w => bill(w) - actual(w) - num(w.other);
+const isProfitRealizedWork = w => { const s = w?.status || 'running'; return s === 'paused' || s === 'completed'; };
+function ensureWorkRatesForProfit(w) {
+  if (!w || num(w.actualDollar) <= 0) return false;
+  let changed = false;
+  const custRate = (w.customerId ? num((db.customers || []).find(c => c.id === w.customerId)?.customRate) : 0) || num(db.agency?.defaultRate) || rateFor(w.date || today()) || 125;
+  if (num(w.rate) <= 0 && custRate > 0) { w.rate = custRate; changed = true; }
+  if (num(w.actualRate) <= 0) {
+    const actRate = (w.cardId ? cardAvgRate(w.cardId) : 0) || rateFor(w.date || today()) || num(w.rate) || custRate;
+    if (actRate > 0) { w.actualRate = actRate; changed = true; }
+  }
+  return changed;
+}
 const workCommission = w => num(w.commPct) > 0 ? Math.max(0, profit(w)) * (num(w.commPct) / 100) : 0;
 const payNetVal = p => (p?.type === 'refund' ? -num(p?.amount) : num(p?.amount));
 const paid = id => db.payments.filter(p => p.customerId === id && p.approvalStatus !== 'pending').reduce((s, p) => s + payNetVal(p), 0);
@@ -11789,11 +11801,18 @@ window.cycleWorkStatus = workId => {
   const ord = ['running', 'paused', 'completed'];
   const cur = w.status || 'running';
   w.status = ord[(ord.indexOf(cur) + 1) % ord.length];
+  if (isProfitRealizedWork(w)) {
+    ensureWorkRatesForProfit(w);
+    w.profitRealizedAt = Date.now();
+  } else {
+    w.profitRealizedAt = 0;
+  }
   w.updatedAt = Date.now();
   save();
   render();
   const stT = w.status === 'completed' ? L('সম্পন্ন', 'Completed') : (w.status === 'paused' ? L('বিরতি (Paused)', 'Paused') : L('চলমান (Running)', 'Running'));
-  toast(`${L('অ্যাড স্ট্যাটাস:', 'Ad Status:')} ${stT}`);
+  const profNote = (isProfitRealizedWork(w) && !isStaff()) ? ` · ${L('লাভ হিসাবভুক্ত', 'Profit booked')}: ${money(profit(w))}` : '';
+  toast(`${L('অ্যাড স্ট্যাটাস:', 'Ad Status:')} ${stT}${profNote}`);
 };
 window.quickAddSpendAmt = (workId, amt) => {
   if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
@@ -11865,7 +11884,7 @@ window.deleteWork = async workId => {
 window.toggleWorkSelect = (id, ch) => { if (ch) selectedWorkIds.add(id); else selectedWorkIds.delete(id); updateWorkBulkBar(); };
 function updateWorkBulkBar() { const b = $('workBulkBar'), c = $('workSelectedCount'); if (!b || !c) return; c.textContent = selectedWorkIds.size; b.style.display = selectedWorkIds.size > 0 ? 'flex' : 'none'; }
 if ($('workSelectAll')) $('workSelectAll').onchange = e => { const ch = e.target.checked; document.querySelectorAll('.work-row-chk').forEach(x => { x.checked = ch; if (ch) selectedWorkIds.add(x.dataset.id); else selectedWorkIds.delete(x.dataset.id); }); updateWorkBulkBar(); };
-window.bulkWorkStatus = st => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); if (!selectedWorkIds.size) return; db.works.forEach(w => { if (selectedWorkIds.has(w.id) && !isLocked24h(w)) { w.status = st; w.updatedAt = Date.now(); } }); const c = selectedWorkIds.size; selectedWorkIds.clear(); if ($('workSelectAll')) $('workSelectAll').checked = false; save(); logActivity(L(`বাল্ক স্ট্যাটাস পরিবর্তন: ${c}টি কাজ → ${st}`, `Bulk status change: ${c} campaign(s) → ${st}`)); updateWorkBulkBar(); toast(L(`${c}টি আপডেট হয়েছে!`, `Updated ${c} item(s)!`)); };
+window.bulkWorkStatus = st => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); if (!selectedWorkIds.size) return; let realizedSum = 0, updCnt = 0; db.works.forEach(w => { if (selectedWorkIds.has(w.id) && !isLocked24h(w)) { w.status = st; if (st === 'paused' || st === 'completed') { ensureWorkRatesForProfit(w); w.profitRealizedAt = Date.now(); realizedSum += profit(w); } else { w.profitRealizedAt = 0; } w.updatedAt = Date.now(); updCnt++; } }); const c = selectedWorkIds.size; selectedWorkIds.clear(); if ($('workSelectAll')) $('workSelectAll').checked = false; save(); logActivity(L(`বাল্ক স্ট্যাটাস পরিবর্তন: ${c}টি কাজ → ${st}`, `Bulk status change: ${c} campaign(s) → ${st}`)); updateWorkBulkBar(); const pNote = ((st === 'paused' || st === 'completed') && !isStaff() && updCnt > 0) ? ` · ${L('মোট লাভ হিসাবভুক্ত', 'Profit booked')}: ${money(realizedSum)}` : ''; toast(L(`${c}টি আপডেট হয়েছে!${pNote}`, `Updated ${c} item(s)!${pNote}`)); };
 window.bulkDeleteWorks = async () => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); if (!selectedWorkIds.size) return; if (!(await requireMasterPin(L('বাল্ক ডিলিট', 'Bulk Delete')))) return; if (!(await askConfirm(L(`${selectedWorkIds.size}টি কাজ রিসাইকেল বিনে পাঠাবেন?`, `Move ${selectedWorkIds.size} campaign(s) to Recycle Bin?`)))) return; const cnt = selectedWorkIds.size; db.works.filter(w => selectedWorkIds.has(w.id)).forEach(w => { moveToTrash('work', `${L('কাজ', 'Campaign')}: ${w.name}`, w); markDeleted(w.id); }); db.works = db.works.filter(w => !selectedWorkIds.has(w.id)); selectedWorkIds.clear(); if ($('workSelectAll')) $('workSelectAll').checked = false; save(); logActivity(L(`বাল্ক কাজ ডিলিট: ${cnt}টি`, `Bulk deleted ${cnt} campaign(s)`)); updateWorkBulkBar(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
 
 // Risk Log (Account / Page Restriction & Appeal Tracker)
@@ -14161,10 +14180,16 @@ function computePnlStats(from = '', to = '') {
   const margin = totalBill > 0 ? (netProfit / totalBill) * 100 : 0;
   const spentUsd = fW.reduce((s, w) => s + num(w.actualDollar), 0);
   const refundedUsd = fW.reduce((s, w) => s + num(w.refundedUsd), 0);
+  const pausedCompletedWorks = fW.filter(isProfitRealizedWork);
+  const runningWorksList = fW.filter(w => !isProfitRealizedWork(w));
+  const pausedCompletedProfit = pausedCompletedWorks.reduce((s, w) => s + profit(w), 0);
+  const runningLiveProfit = runningWorksList.reduce((s, w) => s + profit(w), 0);
   return {
     campaigns: fW.length, spentUsd, refundedUsd, grossDollarBill, serviceFees, discounts, clientTax, totalBill, collected,
     adBaseCost, cardFeeCost, otherWorkCost, bankFxFees, officeExp, gatewayFees, transferFees, tradeProf, cardRentProf, staffComm,
-    totalExpense, netProfit, margin
+    totalExpense, netProfit, margin,
+    pausedCompletedProfit, pausedCompletedCount: pausedCompletedWorks.length,
+    runningLiveProfit, runningCount: runningWorksList.length
   };
 }
 window.renderPnlSummary = () => {
@@ -14179,6 +14204,8 @@ window.renderPnlSummary = () => {
     <div class="closing-box"><small>${L('অফিস, গেটওয়ে ও ওয়ালেট ফি', 'Office + Gateway + Tx Fee')}</small><strong class="bad">${money(s.officeExp + s.gatewayFees + s.transferFees + s.otherWorkCost)}</strong></div>
     <div class="closing-box"><small>${L('ব্যাংক FX চার্জ (ডিপোজিট)', 'Bank FX Fees (Deposit)')}</small><strong>${money(s.bankFxFees)}</strong></div>
     <div class="closing-box"><small>${L('ট্রেডিং ও কার্ড লেন্ডিং লাভ / কমিশন', 'Trade & Lending Profit / Comm')}</small><strong>+${money(s.tradeProf + s.cardRentProf)} <small class="muted">/ ${money(s.staffComm)}</small></strong></div>
+    <div class="closing-box"><small>${L(`পজ/সম্পন্ন লাভ (ফাইনাল · ${s.pausedCompletedCount}টি)`, `Paused/Done Profit (Booked · ${s.pausedCompletedCount})`)}</small><strong class="${s.pausedCompletedProfit >= 0 ? 'good' : 'bad'}">${money(s.pausedCompletedProfit)}</strong></div>
+    <div class="closing-box"><small>${L(`চলমান লাইভ লাভ (${s.runningCount}টি)`, `Running Live Profit (${s.runningCount})`)}</small><strong class="${s.runningLiveProfit >= 0 ? 'good' : 'bad'}">${money(s.runningLiveProfit)}</strong></div>
     <div class="closing-box"><small>${L('নিট লাভ', 'Net Profit')} (${s.margin.toFixed(1)}%)</small><strong class="${s.netProfit >= 0 ? 'good' : 'bad'}">${money(s.netProfit)}</strong></div>
   `;
 };
@@ -14623,6 +14650,23 @@ function render() {
   if ($('rateRows')) $('rateRows').innerHTML = [...db.rates].sort(byDateDesc).map(r => `<tr><td>${esc(r.date)}</td><td><strong>${money(r.value)}</strong></td><td>${esc(r.note || '—')}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditRateModal('${r.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteRate('${r.id}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="4">${L('নেই', 'None')}</td></tr>`;
 
   const fWL = getFilteredWorks();
+  if ($('worksProfitSummary') && !isStaff()) {
+    const finW = fWL.filter(isProfitRealizedWork);
+    const runW = fWL.filter(w => !isProfitRealizedWork(w));
+    const finP = finW.reduce((s, w) => s + profit(w), 0);
+    const runP = runW.reduce((s, w) => s + profit(w), 0);
+    const totP = finP + runP;
+    const pausedCnt = fWL.filter(w => w.status === 'paused').length;
+    const compCnt = fWL.filter(w => w.status === 'completed').length;
+    $('worksProfitSummary').style.display = fWL.length ? 'grid' : 'none';
+    $('worksProfitSummary').innerHTML = `
+      <div class="closing-box"><small>${L(`✓ পজ/সম্পন্ন লাভ (ফাইনাল · পজ ${pausedCnt} · সম্পন্ন ${compCnt})`, `✓ Paused/Done Profit (Booked · ${pausedCnt} paused · ${compCnt} done)`)}</small><strong class="${finP >= 0 ? 'good' : 'bad'}">${money(finP)}</strong></div>
+      <div class="closing-box"><small>${L(`🟢 চলমান লাইভ লাভ (${runW.length}টি)`, `🟢 Running Live Profit (${runW.length})`)}</small><strong class="${runP >= 0 ? 'good' : 'bad'}">${money(runP)}</strong></div>
+      <div class="closing-box"><small>${L(`💰 মোট ক্যাম্পেইন লাভ (${fWL.length}টি)`, `💰 Total Campaign Profit (${fWL.length})`)}</small><strong class="${totP >= 0 ? 'good' : 'bad'}">${money(totP)}</strong></div>
+    `;
+  } else if ($('worksProfitSummary')) {
+    $('worksProfitSummary').style.display = 'none';
+  }
   const tWP = Math.max(1, Math.ceil(fWL.length / PAGE_SIZE)); if (workPage > tWP) workPage = tWP;
   if ($('workRows')) $('workRows').innerHTML = fWL.slice((workPage - 1) * PAGE_SIZE, workPage * PAGE_SIZE).map((w, idx) => {
     const st = w.status || 'running', stT = st === 'completed' ? L('সম্পন্ন', 'Completed') : (st === 'paused' ? L('পজ', 'Paused') : L('চলমান', 'Running')), stC = st === 'completed' ? 'status-completed' : (st === 'paused' ? 'status-paused' : 'status-running');
@@ -14635,8 +14679,13 @@ function render() {
     const billMeta = [svc > 0 ? `+${L('চার্জ', 'Fee')} ${money(svc)}` : '', disc > 0 ? `-${L('ছাড়', 'Disc')} ${money(disc)}` : '', taxAmt > 0 ? `+VAT ${money(taxAmt)}` : ''].filter(Boolean).join(' · ');
     const quickSpendBtns = `<div style="display:flex;gap:3px;align-items:center;margin-top:2px;flex-wrap:wrap"><button type="button" class="secondary sm perm-edit" style="padding:1px 5px;font-size:9.5px" onclick="quickAddSpendAmt('${w.id}', 1)" title="+$1">+$1</button><button type="button" class="secondary sm perm-edit" style="padding:1px 5px;font-size:9.5px" onclick="quickAddSpendAmt('${w.id}', 5)" title="+$5">+$5</button><button type="button" class="secondary sm perm-edit" style="padding:1px 5px;font-size:9.5px" onclick="quickAddSpendAmt('${w.id}', 10)" title="+$10">+$10</button></div>`;
     const statusBadge = `<span class="badge-status ${stC}" style="cursor:pointer" onclick="cycleWorkStatus('${w.id}')" title="${L('স্ট্যাটাস বদলাতে ক্লিক করুন: চলমান ⇄ পজ ⇄ সম্পন্ন', 'Click to change status: Running ⇄ Paused ⇄ Completed')}">${stT}</span>`;
+    const profTag = st === 'paused'
+      ? `<br><small class="good" style="font-size:9.5px">✓ ${L('পজ লাভ ফাইনাল', 'Paused profit booked')}</small>`
+      : (st === 'completed'
+        ? `<br><small class="muted" style="font-size:9.5px">✓ ${L('ফাইনাল লাভ', 'Final profit')}</small>`
+        : `<br><small class="muted" style="font-size:9.5px">${L('লাইভ লাভ', 'Live profit')}</small>`);
     const cBalLine = w.customerId ? (() => { const cb = clientBalance(w.customerId); return `<br><small class="${cb < 0 ? 'bad' : (cb > 0 ? 'good' : 'muted')}" style="font-size:10px">${cb < 0 ? L(`বকেয়া: ${money(-cb)}`, `Due: ${money(-cb)}`) : (cb > 0 ? L(`ব্যালেন্স: ${money(cb)}`, `Bal: ${money(cb)}`) : L('ব্যালেন্স: ৳0', 'Bal: ৳0'))}</small>`; })() : '';
-    return `<tr><td><input type="checkbox" class="work-row-chk row-chk" data-id="${w.id}" ${selectedWorkIds.has(w.id) ? 'checked' : ''} onchange="toggleWorkSelect('${w.id}',this.checked)"></td><td>#${(workPage - 1) * PAGE_SIZE + idx + 1}</td><td>${esc(w.date)}</td><td>${w.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${w.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(w.customerId))}</span>` : `<strong>${esc(cname(w.customerId))}</strong>`}${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}${cBalLine}</td><td>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong>${w.objective ? ` <small class="badge-admin" style="font-size:10px">${esc(w.objective)}</small>` : ''}${aaLine}${polB}${w.staffName ? `<br><small class="muted">👤 ${esc(w.staffName)}</small>` : ''}</td><td>${usd(w.actualDollar)} <small class="muted">/ ${usd(w.dollar)}</small>${quickSpendBtns}${refBadge}${progressBarHtml(num(w.actualDollar), num(w.dollar))}</td><td><strong>${money(bill(w))}</strong>${billMeta ? `<br><small class="muted">${billMeta}</small>` : ''}</td>${isStaff() ? '' : `<td class="priv-blur">${money(actual(w))}</td><td class="priv-blur ${profit(w) >= 0 ? 'good' : 'bad'}">${money(profit(w))}</td>`}<td><small>Res: <strong>${resCnt}</strong><br>CPR: <strong>${cpr}</strong></small></td><td>${statusBadge}</td><td><button type="button" class="secondary sm" onclick="openWorkPerfReport('${w.id}')" title="${L('ক্লায়েন্ট রিপোর্ট', 'Client Report')}">📊</button><button type="button" class="secondary sm" onclick="copyWorkBrief('${w.id}')" title="${L('ব্রিফ কপি', 'Copy Brief')}">📋</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${w.customerId}','${w.id}')" title="${L('মেসেজ', 'Message')}">💬</button><button type="button" class="secondary sm perm-edit" onclick="quickAddSpend('${w.id}')" title="${L('খরচ যোগ', 'Add Spend')}">+$</button><button type="button" class="secondary sm perm-edit" onclick="refundWork('${w.id}')" title="${L('আংশিক রিফান্ড / ক্রেডিট', 'Partial Refund / Credit')}">↩️</button><button type="button" class="secondary sm perm-edit" onclick="openEditWorkModal('${w.id}')">✏️</button><button type="button" class="secondary sm perm-edit" onclick="renewWork('${w.id}')">🔄</button><button type="button" class="danger sm perm-del" onclick="deleteWork('${w.id}')">✕</button></td></tr>`;
+    return `<tr><td><input type="checkbox" class="work-row-chk row-chk" data-id="${w.id}" ${selectedWorkIds.has(w.id) ? 'checked' : ''} onchange="toggleWorkSelect('${w.id}',this.checked)"></td><td>#${(workPage - 1) * PAGE_SIZE + idx + 1}</td><td>${esc(w.date)}</td><td>${w.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${w.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(w.customerId))}</span>` : `<strong>${esc(cname(w.customerId))}</strong>`}${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}${cBalLine}</td><td>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong>${w.objective ? ` <small class="badge-admin" style="font-size:10px">${esc(w.objective)}</small>` : ''}${aaLine}${polB}${w.staffName ? `<br><small class="muted">👤 ${esc(w.staffName)}</small>` : ''}</td><td>${usd(w.actualDollar)} <small class="muted">/ ${usd(w.dollar)}</small>${quickSpendBtns}${refBadge}${progressBarHtml(num(w.actualDollar), num(w.dollar))}</td><td><strong>${money(bill(w))}</strong>${billMeta ? `<br><small class="muted">${billMeta}</small>` : ''}</td>${isStaff() ? '' : `<td class="priv-blur">${money(actual(w))}</td><td class="priv-blur ${profit(w) >= 0 ? 'good' : 'bad'}">${money(profit(w))}${profTag}</td>`}<td><small>Res: <strong>${resCnt}</strong><br>CPR: <strong>${cpr}</strong></small></td><td>${statusBadge}</td><td><button type="button" class="secondary sm" onclick="openWorkPerfReport('${w.id}')" title="${L('ক্লায়েন্ট রিপোর্ট', 'Client Report')}">📊</button><button type="button" class="secondary sm" onclick="copyWorkBrief('${w.id}')" title="${L('ব্রিফ কপি', 'Copy Brief')}">📋</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${w.customerId}','${w.id}')" title="${L('মেসেজ', 'Message')}">💬</button><button type="button" class="secondary sm perm-edit" onclick="quickAddSpend('${w.id}')" title="${L('খরচ যোগ', 'Add Spend')}">+$</button><button type="button" class="secondary sm perm-edit" onclick="refundWork('${w.id}')" title="${L('আংশিক রিফান্ড / ক্রেডিট', 'Partial Refund / Credit')}">↩️</button><button type="button" class="secondary sm perm-edit" onclick="openEditWorkModal('${w.id}')">✏️</button><button type="button" class="secondary sm perm-edit" onclick="renewWork('${w.id}')">🔄</button><button type="button" class="danger sm perm-del" onclick="deleteWork('${w.id}')">✕</button></td></tr>`;
   }).join('') || `<tr><td colspan="${isStaff() ? 10 : 12}">${L('কোনো কাজ নেই', 'No campaigns yet')}</td></tr>`;
   renderPager('workPager', workPage, fWL.length, 'setWorkPage'); updateWorkBulkBar();
 
@@ -22515,7 +22564,15 @@ function normLinkForMatch(u) {
   }
 }
 function normMatchName(v) {
-  return String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  let s = String(v || '');
+  try { s = s.normalize('NFC'); } catch (_) {}
+  return s
+    .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/^[.,;:!|—–-]+|[.,;:!|—–-]+$/g, '')
+    .trim();
 }
 function hasExactBoundaryMatch(haystack, needle) {
   const h = normMatchName(haystack);
@@ -22538,9 +22595,22 @@ function extractFbAssetIds(raw) {
     /\/posts\/(\d{6,})/gi,
     /[?&](?:v|story_fbid|fbid|id)=(\d{6,})/gi,
     /(pfbid[a-zA-Z0-9]+)/g,
+    /\b(\d{6,})_(\d{6,})\b/g,
   ];
-  if (isFbOrIg) rxList.push(/\/(\d{10,})(?:[/?#]|$)/g);
-  rxList.forEach(rx => { let m; while ((m = rx.exec(s)) !== null) { if (m[1]) ids.add(m[1].toLowerCase()); } });
+  if (isFbOrIg) {
+    rxList.push(/\/(\d{10,})(?:[/?#]|$)/g);
+    rxList.push(/-(\d{10,})(?:[/?#]|$)/g);
+  }
+  rxList.forEach(rx => {
+    let m;
+    while ((m = rx.exec(s)) !== null) {
+      if (m[1]) ids.add(m[1].toLowerCase());
+      if (m[2]) {
+        ids.add(m[2].toLowerCase());
+        ids.add(`${m[1]}_${m[2]}`.toLowerCase());
+      }
+    }
+  });
   return ids;
 }
 function matchMetaRowByLink(metaRow, work) {
@@ -22579,30 +22649,57 @@ function matchMetaRowToPageStrict(metaRow, pagesList) {
   const metaPids = new Set((metaRow.pageIds || []).map(x => String(x || '').trim().toLowerCase()).filter(Boolean));
   const metaPnames = new Set((metaRow.pageNames || []).map(normMatchName).filter(x => x.length >= 2));
   const metaPlinks = new Set((metaRow.pageLinks || []).map(normLinkForMatch).filter(Boolean));
+  const metaAdIds = new Set([...(metaRow.videoIds || []), ...(metaRow.postIds || [])].map(x => String(x || '').trim().toLowerCase()).filter(Boolean));
+  const metaAdUrls = new Set((metaRow.creativeUrls || []).map(normLinkForMatch).filter(Boolean));
 
-  // 1) Exact Page ID match (highest precision)
+  // 1) Exact Page ID match (from pg.adId or numeric Page ID inside pg.link)
   const idHits = pagesList.filter(pg => {
     const pgAdId = String(pg.adId || '').trim().toLowerCase();
-    if (pgAdId && metaPids.has(pgAdId)) return true;
+    if (pgAdId && !pgAdId.startsWith('act_') && metaPids.has(pgAdId)) return true;
     const pgLinkIds = extractFbAssetIds(pg.link || '');
     for (const id of pgLinkIds) { if (metaPids.has(id)) return true; }
     return false;
   });
   if (idHits.length) return resolveUniqueCustomerPage(idHits);
 
-  // 2) Exact normalized Page Link match
+  // 2) Exact normalized Page Link / Vanity Username match
   const linkHits = pagesList.filter(pg => {
     const nLink = normLinkForMatch(pg.link || '');
     return nLink && nLink.length >= 10 && metaPlinks.has(nLink);
   });
   if (linkHits.length) return resolveUniqueCustomerPage(linkHits);
 
-  // 3) Exact normalized Page Name match (no loose substring collisions)
+  // 3) Exact Ad / Video / Post / Creative URL saved inside pg.link (strictly unique customer)
+  if (metaAdIds.size || metaAdUrls.size) {
+    const adUrlHits = pagesList.filter(pg => {
+      const raw = String(pg.link || '').trim();
+      if (!raw) return false;
+      const nLink = normLinkForMatch(raw);
+      if (nLink && nLink.length >= 10 && metaAdUrls.has(nLink)) return true;
+      const pgIds = extractFbAssetIds(raw);
+      for (const id of pgIds) { if (metaAdIds.has(id)) return true; }
+      return false;
+    });
+    if (adUrlHits.length) return resolveUniqueCustomerPage(adUrlHits);
+  }
+
+  // 4) Exact normalized Page Name match (no loose substring collisions)
   const nameHits = pagesList.filter(pg => {
     const pn = normMatchName(pg.name || '');
     return pn.length >= 2 && metaPnames.has(pn);
   });
   if (nameHits.length) return resolveUniqueCustomerPage(nameHits);
+
+  // 5) Normalized Page Name with punctuation stripped (strict equality only, e.g. "A.B. Shop" vs "AB Shop")
+  const compactStr = s => normMatchName(s).replace(/[^\p{L}\p{N}]+/gu, '');
+  const metaCompactNames = new Set([...metaPnames].map(compactStr).filter(x => x.length >= 3));
+  if (metaCompactNames.size) {
+    const compactHits = pagesList.filter(pg => {
+      const cn = compactStr(pg.name || '');
+      return cn.length >= 3 && metaCompactNames.has(cn);
+    });
+    if (compactHits.length) return resolveUniqueCustomerPage(compactHits);
+  }
 
   return { page: null, ambiguous: false };
 }
@@ -22749,15 +22846,19 @@ function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
       const custOpts = blankOpt + (custs.map(c => `<option value="${esc(c.id)}"${!isConflict && c.id === r._custId ? ' selected' : ''}>${esc(c.name)}</option>`).join('') || '');
       const metaPageTag = (Array.isArray(r.pageNames) && r.pageNames.length)
         ? `<br><small class="muted">📄 ${esc(r.pageNames[0])}${Array.isArray(r.pageIds) && r.pageIds[0] ? ` (${esc(r.pageIds[0])})` : ''}</small>`
-        : ((Array.isArray(r.pageIds) && r.pageIds.length) ? `<br><small class="muted">📄 Page ID: <code>${esc(r.pageIds[0])}</code></small>` : '');
-      const metaVidTag = (isUnassigned && Array.isArray(r.videoIds) && r.videoIds.length)
-        ? ` <small class="muted">· 🎥 ${esc(r.videoIds[0])}</small>`
+        : ((Array.isArray(r.pageIds) && r.pageIds.length) ? `<br><small class="muted">📄 Page ID: <code>${esc(r.pageIds[0])}</code></small>` : (isUnassigned ? `<br><small class="muted">⚠️ ${L('মেটা পেজ নাম/ID পাওয়া যায়নি', 'No Meta Page name/ID returned')}</small>` : ''));
+      const metaLinkHint = isUnassigned
+        ? ((Array.isArray(r.videoIds) && r.videoIds.length)
+          ? ` <small class="muted">· 🎥 ${esc(r.videoIds[0])}</small>`
+          : ((Array.isArray(r.creativeUrls) && r.creativeUrls.length)
+            ? ` <small class="muted">· 🔗 ${esc(String(r.creativeUrls[0]).replace(/^https?:\/\/(www\.)?/i, '').slice(0, 38))}</small>`
+            : ''))
         : '';
       const lockTitle = r._lockedWorkId ? L('আগের ক্যাম্পেইনের কাস্টমার সুরক্ষিত', 'Existing campaign client protected') : '';
       const shouldCheck = !isConflict && !isUnassigned;
       return `<tr>
         <td><input type="checkbox" class="ad-sync-chk row-chk" data-idx="${idx}" ${shouldCheck ? 'checked' : ''} onchange="updateAdSyncSelectionCount()"></td>
-        <td>${platformBadge(r.platform)}${r._adAccountName ? ` <span class="badge-admin" style="font-size:9.5px">${esc(r._adAccountName)}</span>` : ''} <strong>${esc(r.campaignName)}</strong> <span class="badge-status ${metaStCls}" style="font-size:9.5px">${metaSt}</span>${willUpdate ? ` <span class="badge-admin" style="font-size:10px">${L('আপডেট হবে (ডুপ্লিকেট নয়)', 'Update (No Dup)')}</span>` : ''}${metaPageTag}${metaVidTag}<br><small class="muted">${esc(r.dateStart || today())}${r.dateStop && r.dateStop !== r.dateStart ? ` → ${esc(r.dateStop)}` : ''}</small></td>
+        <td>${platformBadge(r.platform)}${r._adAccountName ? ` <span class="badge-admin" style="font-size:9.5px">${esc(r._adAccountName)}</span>` : ''} <strong>${esc(r.campaignName)}</strong> <span class="badge-status ${metaStCls}" style="font-size:9.5px">${metaSt}</span>${willUpdate ? ` <span class="badge-admin" style="font-size:10px">${L('আপডেট হবে (ডুপ্লিকেট নয়)', 'Update (No Dup)')}</span>` : ''}${metaPageTag}${metaLinkHint}<br><small class="muted">${esc(r.dateStart || today())}${r.dateStop && r.dateStop !== r.dateStart ? ` → ${esc(r.dateStop)}` : ''}</small></td>
         <td style="min-width:165px">
           <select class="ad-sync-cust-sel" data-idx="${idx}" style="min-height:30px;padding:3px 6px;font-size:12px;margin:0;width:100%" title="${lockTitle}" onchange="if(lastAdSyncRows[${idx}]){lastAdSyncRows[${idx}]._custId=this.value;var _c=document.querySelector('#metaSyncRows .ad-sync-chk[data-idx=\\\'${idx}\\\']');if(_c){_c.checked=Boolean(this.value);updateAdSyncSelectionCount();}}">${custOpts}</select>
           ${isConflict ? `<span class="badge-danger ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">⚠️ ${matchLbl}</span>` : (matchLbl ? `<span class="badge-success ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${r._matchedBy === 'video' ? '🎥' : '✨'} ${matchLbl}</span>` : `<span class="badge-warn ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${L('ম্যাচ হয়নি — খালি রাখা হয়েছে', 'Unmatched — left empty')}</span>`)}
@@ -22837,9 +22938,15 @@ window.fetchMetaCampaignInsights = async () => {
     const comCnt = lastAdSyncRows.filter(x => x.status === 'completed').length;
     const adTot = num(data.metaCounts?.totalAds);
     const adNote = adTot > lastAdSyncRows.length ? L(` · মোট অ্যাড: ${adTot}টি`, ` · Total ads: ${adTot}`) : '';
+    const warns = Array.isArray(data.warnings) ? data.warnings : [];
+    const wLabels = [];
+    if (warns.includes('campaigns_failed')) wLabels.push(L('ক্যাম্পেইন তালিকা লোড হয়নি', 'Campaigns list blocked'));
+    if (warns.includes('ads_failed')) wLabels.push(L('অ্যাড ক্রিয়েটিভ/লিংক লোড হয়নি', 'Ad creatives/links blocked'));
+    if (warns.includes('page_meta_missing')) wLabels.push(L('কিছু পেজের নাম আসেনি (pages_show_list পারমিশন দিন বা Page ID বসান)', 'Some page names missing (add pages_show_list or Page ID)'));
+    const warnNote = wLabels.length ? ` · ⚠️ ${wLabels.join(' · ')}` : '';
     if (st) st.textContent = L(
-      `✅ ${lastAdSyncRows.length}টি ক্যাম্পেইন (চলমান: ${runCnt} · পজ: ${pauCnt} · সম্পন্ন: ${comCnt}${adNote}) · ম্যাচ: ${mCnt} · খালি: ${uCnt} · খরচ: $${tot}${curWarn}`,
-      `✅ ${lastAdSyncRows.length} campaigns (Running: ${runCnt} · Paused: ${pauCnt} · Done: ${comCnt}${adNote}) · Matched: ${mCnt} · Empty: ${uCnt} · Spend: $${tot}${curWarn}`
+      `✅ ${lastAdSyncRows.length}টি ক্যাম্পেইন (চলমান: ${runCnt} · পজ: ${pauCnt} · সম্পন্ন: ${comCnt}${adNote}) · ম্যাচ: ${mCnt} · খালি: ${uCnt} · খরচ: $${tot}${curWarn}${warnNote}`,
+      `✅ ${lastAdSyncRows.length} campaigns (Running: ${runCnt} · Paused: ${pauCnt} · Done: ${comCnt}${adNote}) · Matched: ${mCnt} · Empty: ${uCnt} · Spend: $${tot}${curWarn}${warnNote}`
     );
   } catch (err) {
     if (st) st.textContent = `⚠️ ${err.message}`;
@@ -23047,6 +23154,12 @@ window.importMetaRowsToWorks = () => {
       if (r.resultType) existing.resultType = r.resultType;
       if (revTk > 0) existing.revenue = revTk;
       existing.status = resolvedStatus;
+      if (isProfitRealizedWork(existing)) {
+        ensureWorkRatesForProfit(existing);
+        if (!existing.profitRealizedAt) existing.profitRealizedAt = Date.now();
+      } else {
+        existing.profitRealizedAt = 0;
+      }
       if (cidStr && cidStr !== 'synced' && !String(existing.note || '').includes(`Campaign ID: ${cidStr}`)) {
         existing.note = [existing.note || '', `${plat} Campaign ID: ${cidStr}`].filter(Boolean).join(' · ');
       }
@@ -23062,7 +23175,7 @@ window.importMetaRowsToWorks = () => {
       const newWorkId = uid();
       claimedWorkIds.add(newWorkId);
       if (campKey) seenImportCampIds.add(campKey);
-      db.works.push({
+      const newWork = {
         id: newWorkId, createdAt: Date.now(), updatedAt: Date.now(),
         date: workDate, platform: plat, customerId, pageId: safePageId, adAccountId: matchedAa?.id || '',
         metaCampaignId: (cidStr && cidStr !== 'synced') ? cidStr : '',
@@ -23072,8 +23185,10 @@ window.importMetaRowsToWorks = () => {
         cardId: matchedCardId, staffName: activeAccount?.name || 'Admin', commPct: 0,
         reach: num(r.impressions), clicks: num(r.clicks), conversions: num(r.results), revenue: revTk,
         objective: r.objective || '', resultType: r.resultType || '',
-        creativeLink: '', status: resolvedStatus, proofImg: '', note: `${plat} Campaign ID: ${cidStr || 'synced'}`
-      });
+        creativeLink: '', status: resolvedStatus, profitRealizedAt: (resolvedStatus === 'paused' || resolvedStatus === 'completed') ? Date.now() : 0, proofImg: '', note: `${plat} Campaign ID: ${cidStr || 'synced'}`
+      };
+      if (isProfitRealizedWork(newWork)) ensureWorkRatesForProfit(newWork);
+      db.works.push(newWork);
       importedCnt++;
       touchedCustIds.add(customerId);
     }
@@ -28750,6 +28865,12 @@ window.runMetaAutoSpendSync = async (manual = false) => {
             if (!w.adAccountId && acc.id) w.adAccountId = acc.id;
             if (num(w.dollar) <= 0) w.dollar = num(r.budgetUsd) > 0 ? Number(num(r.budgetUsd).toFixed(2)) : spend;
             w.status = nextStatus;
+            if (isProfitRealizedWork(w)) {
+              ensureWorkRatesForProfit(w);
+              if (!w.profitRealizedAt) w.profitRealizedAt = Date.now();
+            } else {
+              w.profitRealizedAt = 0;
+            }
             w.reach = num(r.impressions);
             w.clicks = num(r.clicks);
             w.conversions = num(r.results);
@@ -28837,7 +28958,8 @@ window.syncAllMetaAdAccountsInsights = async () => {
   const token = db.agency?.metaToken || '';
   if (btn) btn.disabled = true;
   const combined = [];
-  let okCount = 0, failCount = 0, totalSpend = 0, lastErr = '';
+  let okCount = 0, failCount = 0, totalSpend = 0, totalAdsAll = 0, lastErr = '';
+  const warnSet = new Set();
   try {
     for (let i = 0; i < metaAccs.length; i++) {
       const acc = metaAccs[i];
@@ -28851,6 +28973,8 @@ window.syncAllMetaAdAccountsInsights = async () => {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         const cur = String(data.currency || data.accountSummary?.currency || 'USD').toUpperCase();
+        totalAdsAll += num(data.metaCounts?.totalAds);
+        if (Array.isArray(data.warnings)) data.warnings.forEach(w => warnSet.add(w));
         (data.rows || []).forEach(r => {
           totalSpend += num(r.spend);
           combined.push({ ...r, platform: 'Meta', _adAccountId: acc.id, _adAccountName: acc.name, _accountSummary: data.accountSummary || null, _currency: cur });
@@ -28862,10 +28986,21 @@ window.syncAllMetaAdAccountsInsights = async () => {
       }
     }
     renderAdSyncPreviewRows(combined, 'Meta');
+    const mCnt = lastAdSyncRows.filter(x => x._custId && x._matchedBy !== 'conflict').length;
+    const uCnt = Math.max(0, lastAdSyncRows.length - mCnt);
+    const runCnt = lastAdSyncRows.filter(x => x.status === 'running').length;
+    const pauCnt = lastAdSyncRows.filter(x => x.status === 'paused').length;
+    const comCnt = lastAdSyncRows.filter(x => x.status === 'completed').length;
+    const adNote = totalAdsAll > lastAdSyncRows.length ? L(` · মোট অ্যাড: ${totalAdsAll}টি`, ` · Total ads: ${totalAdsAll}`) : '';
+    const wLabels = [];
+    if (warnSet.has('campaigns_failed')) wLabels.push(L('ক্যাম্পেইন তালিকা ব্লক', 'Campaigns blocked'));
+    if (warnSet.has('ads_failed')) wLabels.push(L('অ্যাড লিংক ব্লক', 'Ad links blocked'));
+    if (warnSet.has('page_meta_missing')) wLabels.push(L('কিছু পেজের নাম আসেনি', 'Some page names missing'));
+    const warnNote = wLabels.length ? ` · ⚠️ ${wLabels.join(' · ')}` : '';
     const summary = okCount
       ? L(
-          `✅ ${okCount}/${metaAccs.length} অ্যাকাউন্ট · ${combined.length}টি ক্যাম্পেইন · মোট খরচ: $${totalSpend.toFixed(2)}${failCount ? ` (${failCount}টি ব্যর্থ)` : ''}`,
-          `✅ Synced ${okCount}/${metaAccs.length} accounts · ${combined.length} campaigns · Total: $${totalSpend.toFixed(2)}${failCount ? ` (${failCount} failed)` : ''}`
+          `✅ ${okCount}/${metaAccs.length} অ্যাকাউন্ট · ${lastAdSyncRows.length}টি ক্যাম্পেইন (চলমান: ${runCnt} · পজ: ${pauCnt} · সম্পন্ন: ${comCnt}${adNote}) · ম্যাচ: ${mCnt} · খালি: ${uCnt} · খরচ: $${totalSpend.toFixed(2)}${failCount ? ` · (${failCount}টি ব্যর্থ: ${lastErr})` : ''}${warnNote}`,
+          `✅ ${okCount}/${metaAccs.length} accounts · ${lastAdSyncRows.length} campaigns (Running: ${runCnt} · Paused: ${pauCnt} · Done: ${comCnt}${adNote}) · Matched: ${mCnt} · Empty: ${uCnt} · Spend: $${totalSpend.toFixed(2)}${failCount ? ` · (${failCount} failed: ${lastErr})` : ''}${warnNote}`
         )
       : `⚠️ ${lastErr || L('Meta সিঙ্ক ব্যর্থ হয়েছে', 'Meta sync failed')}`;
     if (st) st.textContent = summary;

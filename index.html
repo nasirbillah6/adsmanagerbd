@@ -2768,7 +2768,7 @@
           <div class="field">
             <label>Ad Account ID</label>
             <select id="pageAdAccountPick" style="margin-bottom:6px"><option value="">— নিজের সেভ করা অ্যাড অ্যাকাউন্ট থেকে বাছুন (ঐচ্ছিক) —</option></select>
-            <input id="pageAdId" placeholder="act_... / 123-456-7890 / কাস্টমারের ID">
+            <input id="pageAdId" placeholder="Page ID (সংখ্যা) / act_... / কাস্টমারের ID">
           </div>
           <div class="field"><label>Pixel / Tag ID</label><input id="pagePixelId" placeholder="Meta Pixel / G- / AW- / TikTok ID"></div>
         </div>
@@ -3104,6 +3104,7 @@
         <span><strong id="workSelectedCount">0</strong> টি কাজ নির্বাচিত</span>
         <div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="sm perm-edit" style="background:#059669" onclick="bulkWorkStatus('completed')">✓ সম্পন্ন</button><button type="button" class="warn sm perm-edit" onclick="bulkWorkStatus('paused')">⏸ পজ</button><button type="button" class="secondary sm perm-edit" onclick="bulkWorkStatus('running')">▶ চলমান</button><button type="button" class="danger sm perm-del" onclick="bulkDeleteWorks()">🗑️ ডিলিট</button></div>
       </div>
+      <div id="worksProfitSummary" class="closing-grid staff-hide priv-blur" style="margin:10px 0;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));display:none"></div>
       <div class="tablewrap">
         <table><thead><tr><th style="width:32px"><input type="checkbox" id="workSelectAll" class="row-chk"></th><th>ID</th><th>তারিখ</th><th>কাস্টমার ও পেজ</th><th>প্ল্যাটফর্ম, কাজ ও অ্যাড অ্যাকাউন্ট</th><th>ব্যবহৃত $</th><th>মোট বিল</th><th class="staff-hide">খরচ</th><th class="staff-hide">লাভ</th><th>রেজাল্ট / CPR</th><th>স্ট্যাটাস</th><th>অ্যাকশন</th></tr></thead><tbody id="workRows"></tbody></table>
       </div>
@@ -4294,7 +4295,7 @@
             </div>
             <div style="padding:12px 14px;border-radius:11px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
               <div>
-                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-146</span></strong>
+                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-148</span></strong>
                 <small class="muted">আপনার ডিভাইসে অ্যাপের সর্বশেষ সংস্করণ ও ক্যাশ যাচাই করুন</small>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -5332,6 +5333,6 @@ document.addEventListener('click', function(e) {
 }, true);
 </script>
 <script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-113';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-113';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-146" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-146';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-148" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-148';document.body.appendChild(_s);}"></script>
 </body>
 </html>
