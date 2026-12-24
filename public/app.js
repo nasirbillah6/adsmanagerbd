@@ -1380,10 +1380,10 @@ document.addEventListener('keydown', e => {
     else if (k === 'p') { e.preventDefault(); goToSection('payments'); }
   }
 });
-function logActivity(text) {
+function logActivity(text, meta = null) {
   if (isDemoMode()) return;
   const actorRole = activeAccount?.id === 'legacy-super-admin' ? 'super_admin' : (activeAccount?.role || 'user');
-  db.activityLogs.unshift({
+  const entry = {
     ts: Date.now(),
     time: new Date().toLocaleString('en-US'),
     actorId: activeAccount?.id || '',
@@ -1391,7 +1391,12 @@ function logActivity(text) {
     actorName: activeAccount?.name || '',
     actorRole,
     text: (activeAccount?.name ? `[${activeAccount.name}] ` : '') + text
-  });
+  };
+  if (meta && typeof meta === 'object') {
+    if (meta.adminOnly) entry.adminOnly = true;
+    if (meta.tab) entry.tab = String(meta.tab);
+  }
+  db.activityLogs.unshift(entry);
   if (db.activityLogs.length > 500) db.activityLogs.length = 500;
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {}
 }
@@ -5964,7 +5969,7 @@ function resetSectionForms(secId) {
     if ($('auPermsWrap')) $('auPermsWrap').style.display = ($('auRole')?.value === 'staff') ? 'block' : 'none';
   }
   const tStr = today();
-  ['rateDate', 'wDate', 'rwNextDate', 'pDate', 'expDate', 'depositDate', 'trDate', 'rfDate', 'caDate', 'trdDate', 'cardRentDate', 'qtDate', 'rlDate', 'csvImpDate', 'dcDate', 'wtDate', 'tkDueDate', 'goDate', 'goDeadline'].forEach(id => {
+  ['rateDate', 'wDate', 'rwNextDate', 'pDate', 'expDate', 'newCardDate', 'depositDate', 'trDate', 'rfDate', 'caDate', 'trdDate', 'cardRentDate', 'qtDate', 'rlDate', 'csvImpDate', 'dcDate', 'wtDate', 'tkDueDate', 'goDate', 'goDeadline'].forEach(id => {
     const el = $(id);
     if (el && sec.contains(el)) el.value = tStr;
   });
@@ -6417,7 +6422,7 @@ function updatePaymentCustomerStatus() {
 }
 if ($('pCustomer')) $('pCustomer').onchange = updatePaymentCustomerStatus;
 
-['rateDate','wDate','pDate','expDate','depositDate','trDate','rfDate','caDate','trdDate','cardRentDate','qtDate','rlDate','csvImpDate','dcDate','wtDate','tkDueDate','goDate','goDeadline'].forEach(id => { if ($(id)) $(id).value = today(); });
+['rateDate','wDate','pDate','expDate','newCardDate','depositDate','trDate','rfDate','caDate','trdDate','cardRentDate','qtDate','rlDate','csvImpDate','dcDate','wtDate','tkDueDate','goDate','goDeadline'].forEach(id => { if ($(id)) $(id).value = today(); });
 if ($('cardRentRate') && !$('cardRentRate').value) $('cardRentRate').value = rateFor(today()) || num(db.agency?.defaultRate) || 125;
 if ($('wDate')) $('wDate').onchange = () => { applyAutoWorkRate(); updateWorkPreview(); };
 if ($('wDollar')) $('wDollar').addEventListener('input', () => { applyAutoWorkRate(); updateWorkPreview(); });
@@ -10751,16 +10756,32 @@ window.sendInvoiceWhatsApp = () => {
 };
 
 // Cards, Deposits, Transfers, Refunds, Partner Sharing & Trading
+function maskCardNumber(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const digits = s.replace(/\D/g, '');
+  if (digits.length >= 8) return '**** ' + digits.slice(-4);
+  if (/^\d{4}$/.test(s)) return '**** ' + s;
+  return s.slice(0, 20);
+}
 if ($('addCardForm')) $('addCardForm').onsubmit = e => {
-  e.preventDefault(); const n = $('newCardInput').value.trim(), lim = num($('newCardLimitInput')?.value); if (!n) return;
+  e.preventDefault();
+  if (isStaff() || !hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  const n = $('newCardInput').value.trim(), lim = num($('newCardLimitInput')?.value); if (!n) return;
+  const rawCardNum = $('newCardNumber')?.value || '';
+  const cardNumber = maskCardNumber(rawCardNum);
+  const wasMasked = rawCardNum.replace(/\D/g, '').length >= 8;
+  const date = $('newCardDate')?.value || today();
   const dueDay = Math.max(0, Math.min(31, Math.round(num($('newCardDueDay')?.value))));
   const lowAlertUsd = $('newCardLowAlert')?.value === '' ? 50 : Math.max(0, num($('newCardLowAlert')?.value));
   const vat15 = Boolean($('newCardVat15')?.checked);
   const passportHolder = $('newCardPassportHolder')?.value.trim() || '', passportQuota = $('newCardPassportQuota')?.value === '' ? 12000 : Math.max(0, num($('newCardPassportQuota')?.value));
   const ownerName = $('newCardOwner')?.value.trim() || '', ownerSharePct = Math.max(0, Math.min(100, num($('newCardOwnerSharePct')?.value)));
-  db.cards.push({ id: uid(), updatedAt: Date.now(), name: n, limitUsd: lim, dueDay, lowAlertUsd, vat15, passportHolder, passportQuota, ownerName, ownerSharePct }); save();
-  $('newCardInput').value = ''; if ($('newCardLimitInput')) $('newCardLimitInput').value = ''; if ($('newCardDueDay')) $('newCardDueDay').value = ''; if ($('newCardLowAlert')) $('newCardLowAlert').value = 50; if ($('newCardVat15')) $('newCardVat15').checked = false; if ($('newCardPassportHolder')) $('newCardPassportHolder').value = ''; if ($('newCardPassportQuota')) $('newCardPassportQuota').value = 12000; if ($('newCardOwner')) $('newCardOwner').value = ''; if ($('newCardOwnerSharePct')) $('newCardOwnerSharePct').value = 0;
-  toast(L('নতুন কার্ড যুক্ত হয়েছে!', 'New card added!'));
+  db.cards.push({ id: uid(), updatedAt: Date.now(), name: n, cardNumber, date, limitUsd: lim, dueDay, lowAlertUsd, vat15, passportHolder, passportQuota, ownerName, ownerSharePct });
+  logActivity(L(`নতুন কার্ড যোগ: ${n}${cardNumber ? ` (${cardNumber})` : ''}`, `Card added: ${n}${cardNumber ? ` (${cardNumber})` : ''}`), { adminOnly: true, tab: 'cards' });
+  save();
+  $('newCardInput').value = ''; if ($('newCardNumber')) $('newCardNumber').value = ''; if ($('newCardDate')) $('newCardDate').value = today(); if ($('newCardLimitInput')) $('newCardLimitInput').value = ''; if ($('newCardDueDay')) $('newCardDueDay').value = ''; if ($('newCardLowAlert')) $('newCardLowAlert').value = 50; if ($('newCardVat15')) $('newCardVat15').checked = false; if ($('newCardPassportHolder')) $('newCardPassportHolder').value = ''; if ($('newCardPassportQuota')) $('newCardPassportQuota').value = 12000; if ($('newCardOwner')) $('newCardOwner').value = ''; if ($('newCardOwnerSharePct')) $('newCardOwnerSharePct').value = 0;
+  toast(wasMasked ? L(`নতুন কার্ড যুক্ত হয়েছে! (নিরাপত্তার জন্য ${cardNumber} সংরক্ষিত)`, `New card added! (Masked as ${cardNumber} for security)`) : L('নতুন কার্ড যুক্ত হয়েছে!', 'New card added!'));
 };
 function shouldUseMakerChecker() {
   return Boolean(activeAccount && !isSuperAdmin() && getRules().makerChecker);
@@ -10826,10 +10847,13 @@ if ($('cardRefundForm')) $('cardRefundForm').onsubmit = e => {
   db.cardRefunds.push(payload); save(); logActivity(L(`কার্ড রিফান্ড: ${cName} (+${usd(amt)})`, `Card refund: ${cName} (+${usd(amt)})`)); e.target.reset(); $('rfDate').value = today(); toast(L('রিফান্ড যোগ হয়েছে!', 'Refund added!'));
 };
 window.editCardName = cid => {
+  if (isStaff() || !hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
   const c = db.cards.find(x => x.id === cid); if (!c) return;
   if (!$('editCardModal') || !$('ecId')) return;
   $('ecId').value = c.id;
   $('ecName').value = c.name || '';
+  if ($('ecCardNumber')) $('ecCardNumber').value = c.cardNumber || '';
+  if ($('ecDate')) $('ecDate').value = c.date || '';
   $('ecLimitUsd').value = num(c.limitUsd);
   $('ecDueDay').value = num(c.dueDay);
   $('ecPassportHolder').value = c.passportHolder || '';
@@ -10843,6 +10867,7 @@ window.editCardName = cid => {
 };
 if ($('editCardForm')) $('editCardForm').onsubmit = e => {
   e.preventDefault();
+  if (isStaff() || !hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
   const c = db.cards.find(x => x.id === $('ecId')?.value); if (!c) return;
   const oldKey = cardWalletKey(c.name);
   const n = $('ecName')?.value.trim(); if (n) c.name = n;
@@ -10858,6 +10883,8 @@ if ($('editCardForm')) $('editCardForm').onsubmit = e => {
     (db.recurringBills || []).forEach(rb => { if (rb.method === oldKey) rb.method = newKey; });
     (db.walletTransfers || []).forEach(wt => { if (wt.from === oldKey) wt.from = newKey; if (wt.to === oldKey) wt.to = newKey; });
   }
+  c.cardNumber = maskCardNumber($('ecCardNumber')?.value);
+  c.date = $('ecDate')?.value || c.date || '';
   c.limitUsd = Math.max(0, num($('ecLimitUsd')?.value));
   c.dueDay = Math.max(0, Math.min(31, Math.round(num($('ecDueDay')?.value))));
   c.lowAlertUsd = $('ecLowAlertUsd')?.value === '' ? 50 : Math.max(0, num($('ecLowAlertUsd')?.value));
@@ -10867,14 +10894,16 @@ if ($('editCardForm')) $('editCardForm').onsubmit = e => {
   c.ownerSharePct = Math.max(0, Math.min(100, num($('ecOwnerSharePct')?.value)));
   c.vat15 = Boolean($('ecVat15')?.checked);
   c.updatedAt = Date.now();
+  logActivity(L(`কার্ড আপডেট: ${c.name}${c.cardNumber ? ` (${c.cardNumber})` : ''}`, `Card updated: ${c.name}${c.cardNumber ? ` (${c.cardNumber})` : ''}`), { adminOnly: true, tab: 'cards' });
   save(); closeModal('editCardModal');
   toast(L('কার্ড আপডেট হয়েছে!', 'Card updated!'));
 };
-window.deleteCard = async cid => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const c = db.cards.find(x => x.id === cid); if (!c) return; if (!(await requireMasterPin(L(`কার্ড "${c.name}" ডিলিট`, `Delete card "${c.name}"`)))) return; const bal = getCardStats(cid).balance; if (!(await askConfirm(Math.abs(bal) > 0.01 ? L(`"${c.name}" কার্ডে ${usd(bal)} ব্যালেন্স আছে! ট্র্যাশে পাঠাবেন?`, `"${c.name}" has ${usd(bal)} balance! Move to trash?`) : L(`"${c.name}" ট্র্যাশে পাঠাবেন?`, `Move "${c.name}" to trash?`)))) return; const wk = cardWalletKey(c.name); if (wk && Array.isArray(db.wallets)) db.wallets = db.wallets.filter(w => w !== wk); moveToTrash('card', L(`কার্ড: ${c.name}`, `Card: ${c.name}`), c); markDeleted(cid); db.cards = db.cards.filter(x => x.id !== cid); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
+window.deleteCard = async cid => { if (isStaff() || !hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const c = db.cards.find(x => x.id === cid); if (!c) return; if (!(await requireMasterPin(L(`কার্ড "${c.name}" ডিলিট`, `Delete card "${c.name}"`)))) return; const bal = getCardStats(cid).balance; if (!(await askConfirm(Math.abs(bal) > 0.01 ? L(`"${c.name}" কার্ডে ${usd(bal)} ব্যালেন্স আছে! ট্র্যাশে পাঠাবেন?`, `"${c.name}" has ${usd(bal)} balance! Move to trash?`) : L(`"${c.name}" ট্র্যাশে পাঠাবেন?`, `Move "${c.name}" to trash?`)))) return; const wk = cardWalletKey(c.name); if (wk && Array.isArray(db.wallets)) db.wallets = db.wallets.filter(w => w !== wk); moveToTrash('card', L(`কার্ড: ${c.name}`, `Card: ${c.name}`), c); markDeleted(cid); db.cards = db.cards.filter(x => x.id !== cid); logActivity(L(`কার্ড ডিলিট: ${c.name}`, `Card deleted: ${c.name}`), { adminOnly: true, tab: 'cards' }); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
 window.deleteDeposit = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const d = db.cardDeposits.find(x => x.id === id); if (!d) return; if (!(await requireMasterPin(L('কার্ড ডিপোজিট ডিলিট', 'Delete Card Deposit')))) return; if (!(await askConfirm(L('মুছবেন?', 'Delete this entry?')))) return; moveToTrash('deposit', L(`ডিপোজিট: $${d.amount}`, `Deposit: $${d.amount}`), d); markDeleted(id); db.cardDeposits = db.cardDeposits.filter(x => x.id !== id); save(); logActivity(L(`কার্ড ডিপোজিট ডিলিট: $${d.amount} (${money(d.taka)})`, `Deleted card deposit: $${d.amount} (${money(d.taka)})`)); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
 window.deleteTransfer = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); if (!(await requireMasterPin(L('কার্ড ট্রান্সফার ডিলিট', 'Delete Card Transfer')))) return; if (!(await askConfirm(L('মুছবেন?', 'Delete?')))) return; markDeleted(id); db.cardTransfers = db.cardTransfers.filter(x => x.id !== id); save(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn'); };
 window.deleteRefund = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); if (!(await requireMasterPin(L('কার্ড রিফান্ড ডিলিট', 'Delete Card Refund')))) return; if (!(await askConfirm(L('মুছবেন?', 'Delete?')))) return; markDeleted(id); db.cardRefunds = db.cardRefunds.filter(x => x.id !== id); save(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn'); };
 window.openCardStatement = cardId => {
+  if (isStaff()) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
   const c = db.cards.find(x => x.id === cardId); if (!c) return; const cnameCard = id => db.cards.find(x => x.id === id)?.name || 'Card';
   const all = [
     ...db.cardDeposits.filter(d => d.cardId === cardId).map(d => ({ date: d.date, type: L('ডিপোজিট', 'Deposit'), desc: `${money(d.taka)} (${d.method || 'Bank'})`, plus: num(d.amount), minus: 0 })),
@@ -10891,8 +10920,8 @@ window.openCardStatement = cardId => {
     ...(db.cardRentals || []).filter(r => r.cardId === cardId && num(r.spentUsd) > 0).map(r => ({ date: r.date, type: L('কার্ড লেন্ডিং (-)', 'Card Lending (-)'), desc: `${r.userName}${r.adAccount ? ' — ' + r.adAccount : ''} (${L('বরাদ্দ', 'Alloc')}: ${usd(r.allocatedUsd)})`, plus: 0, minus: num(r.spentUsd) }))
   ].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
   let bal = 0; const st = getCardStats(cardId);
-  $('csTitle').textContent = `💳 ${c.name} — ${L('কার্ড স্টেটমেন্ট', 'Card Statement')}`;
-  $('csSummary').innerHTML = `<span class="badge-success">${L('জমা', 'In')}: ${usd(st.inUsd)}</span><span class="badge-danger">${L('খরচ', 'Out')}: ${usd(st.outUsd)}</span><span class="badge-admin">${L('ব্যালেন্স', 'Balance')}: ${usd(st.balance)}</span>${st.rentalReserved > 0 ? `<span class="badge-warn">${L('অন্যকে বরাদ্দ বাকি', 'Reserved')}: ${usd(st.rentalReserved)}</span><span class="badge-success">${L('ফ্রি', 'Free')}: ${usd(st.freeBalance)}</span>` : ''}${num(c.limitUsd) > 0 ? `<span class="badge-warn">${L('লিমিট', 'Limit')}: ${usd(c.limitUsd)}</span>` : ''}`;
+  $('csTitle').textContent = `💳 ${c.name}${c.cardNumber ? ` (${c.cardNumber})` : ''} — ${L('কার্ড স্টেটমেন্ট', 'Card Statement')}`;
+  $('csSummary').innerHTML = `${c.date ? `<span class="badge-admin">🗓️ ${L('যোগের তারিখ', 'Added')}: ${esc(c.date)}</span>` : ''}<span class="badge-success">${L('জমা', 'In')}: ${usd(st.inUsd)}</span><span class="badge-danger">${L('খরচ', 'Out')}: ${usd(st.outUsd)}</span><span class="badge-admin">${L('ব্যালেন্স', 'Balance')}: ${usd(st.balance)}</span>${st.rentalReserved > 0 ? `<span class="badge-warn">${L('অন্যকে বরাদ্দ বাকি', 'Reserved')}: ${usd(st.rentalReserved)}</span><span class="badge-success">${L('ফ্রি', 'Free')}: ${usd(st.freeBalance)}</span>` : ''}${num(c.limitUsd) > 0 ? `<span class="badge-warn">${L('লিমিট', 'Limit')}: ${usd(c.limitUsd)}</span>` : ''}`;
   $('csRows').innerHTML = all.map(r => { bal += r.plus - r.minus; return `<tr><td>${esc(r.date)}</td><td>${esc(r.type)}</td><td>${esc(r.desc)}</td><td class="good">${r.plus ? '+' + usd(r.plus) : '—'}</td><td class="bad">${r.minus ? '-' + usd(r.minus) : '—'}</td><td class="${bal < 0 ? 'bad' : 'good'}">${usd(bal)}</td></tr>`; }).join('') || `<tr><td colspan="6">${L('কোনো লেনদেন নেই', 'No transactions')}</td></tr>`;
   $('cardStatementModal').style.display = 'flex';
 };
@@ -11081,12 +11110,12 @@ function renderCards() {
       `;
     }
   }
-  if ($('cardMetrics')) $('cardMetrics').innerHTML = totals.map(c => `<div class="metric-card m1" style="padding:15px"><small>${esc(c.name)}${c.vat15 ? ' · 15% VAT' : ''}${num(c.dueDay) > 0 ? ` · 📅 ${c.dueDay}` : ''}</small><strong>${usd(c.balance)}</strong><span class="trend">${L('গড় রেট', 'Avg Rate')}: ${c.avgRate ? money(c.avgRate) : '—'}${c.depBankFee ? ` (+${money(c.depBankFee)} ${L('ফি', 'fee')})` : ''}${c.rentalReserved > 0 ? ` · 🔒 ${L('বরাদ্দ বাকি', 'Reserved')}: ${usd(c.rentalReserved)}` : ''}</span>${cardLimitBarHtml(c.outUsd, c.limitUsd)}${passportBarHtml(c.depUsd, c.passportQuota, c.passportHolder)}</div>`).join('') || `<div class="muted">${L('কোনো কার্ড নেই', 'No cards yet')}</div>`;
+  if ($('cardMetrics')) $('cardMetrics').innerHTML = totals.map(c => `<div class="metric-card m1" style="padding:15px"><small>${esc(c.name)}${c.cardNumber ? ` · ${esc(c.cardNumber)}` : ''}${c.date ? ` · 🗓️ ${esc(c.date)}` : ''}${c.vat15 ? ' · 15% VAT' : ''}${num(c.dueDay) > 0 ? ` · 📅 ${c.dueDay}` : ''}</small><strong>${usd(c.balance)}</strong><span class="trend">${L('গড় রেট', 'Avg Rate')}: ${c.avgRate ? money(c.avgRate) : '—'}${c.depBankFee ? ` (+${money(c.depBankFee)} ${L('ফি', 'fee')})` : ''}${c.rentalReserved > 0 ? ` · 🔒 ${L('বরাদ্দ বাকি', 'Reserved')}: ${usd(c.rentalReserved)}` : ''}</span>${cardLimitBarHtml(c.outUsd, c.limitUsd)}${passportBarHtml(c.depUsd, c.passportQuota, c.passportHolder)}</div>`).join('') || `<div class="muted">${L('কোনো কার্ড নেই', 'No cards yet')}</div>`;
   if ($('dashCardSummary')) {
     const allChip = totals.length > 1
       ? `<div style="padding:6px 10px;border-radius:9px;background:rgba(49,87,232,.10);border:1px solid rgba(49,87,232,.3);font-size:12px"><strong>🌐 ${L('সব কার্ড মিলিয়ে', 'All Cards')}:</strong> <span class="${comb.totalBalanceUsd < 20 ? 'bad' : 'good'}"><strong>${usd(comb.totalBalanceUsd)}</strong></span> · <span style="color:var(--brand)">${L('গড়', 'Avg')} ${comb.effectiveAvgRate ? money(comb.effectiveAvgRate) : '—'}</span></div>`
       : '';
-    $('dashCardSummary').innerHTML = allChip + (totals.map(c => `<div style="padding:6px 10px;border-radius:9px;background:var(--soft);border:1px solid var(--line);font-size:12px"><strong>${esc(c.name)}:</strong> <span class="${c.balance < 20 ? 'bad' : 'good'}">${usd(c.balance)}</span>${c.avgRate ? ` <small class="muted">(${money(c.avgRate)})</small>` : ''}</div>`).join('') || `<span class="muted">${L('কোনো কার্ড নেই', 'No cards')}</span>`);
+    $('dashCardSummary').innerHTML = allChip + (totals.map(c => `<div style="padding:6px 10px;border-radius:9px;background:var(--soft);border:1px solid var(--line);font-size:12px"><strong>${esc(c.name)}${c.cardNumber ? ` <small class="muted">${esc(c.cardNumber)}</small>` : ''}:</strong> <span class="${c.balance < 20 ? 'bad' : 'good'}">${usd(c.balance)}</span>${c.avgRate ? ` <small class="muted">(${money(c.avgRate)})</small>` : ''}</div>`).join('') || `<span class="muted">${L('কোনো কার্ড নেই', 'No cards')}</span>`);
   }
   if ($('cardsLowAlertBox')) {
     const lowCards = totals.map(c => ({ ...c, info: getCardRunwayInfo(c.id) })).filter(c => c.info.isLow);
@@ -11117,7 +11146,7 @@ function renderCards() {
         : '';
       const lowTag = info.isLow ? ` <span class="badge-danger" style="font-size:10px" title="${L('লো-ব্যালেন্স অ্যালার্ট সীমা', 'Low Alert Threshold')}: ${usd(info.threshold)}">⚠️ <${usd(info.threshold)}</span>` : '';
       const resSub = c.rentalReserved > 0 ? `<br><small class="muted">🔒 ${L('অন্যকে বরাদ্দ বাকি', 'Reserved')}: ${usd(c.rentalReserved)} · ${L('ফ্রি', 'Free')}: <strong class="${c.freeBalance < 0 ? 'bad' : 'good'}">${usd(c.freeBalance)}</strong></small>` : '';
-      return `<tr><td><strong>${esc(c.name)}</strong>${lowTag}${c.vat15 ? ' <span class="badge-warn" style="font-size:10px">15% VAT</span>' : ''}${num(c.dueDay) > 0 ? ` <span class="badge-admin" style="font-size:10px">📅 ${L('বিল', 'Bill')}: ${c.dueDay}</span>` : ''}${c.ownerName ? ` <span class="badge-admin" style="font-size:10px">🤝 ${esc(c.ownerName)} (${num(c.ownerSharePct)}%)</span>` : ''}${num(c.limitUsd) > 0 ? `<br><small class="muted">${L('লিমিট', 'Limit')}: ${usd(c.limitUsd)}</small>` : ''}${pq > 0 ? `<br><small class="muted">🛂 ${esc(c.passportHolder || 'Passport')}: ${usd(c.depUsd)} / ${usd(pq)} (${pp}%)</small>` : ''}</td><td>${usd(c.inUsd)}</td><td>${money(c.inTk)}${c.depBankFee ? `<br><small class="muted">+${L('ব্যাংক ফি', 'Fee')} ${money(c.depBankFee)}</small>` : ''}</td><td>${c.avgRate ? money(c.avgRate) : '—'}</td><td>${usd(c.outUsd)}${num(c.limitUsd) > 0 ? `<div class="prog-wrap" style="margin-top:4px"><div class="prog-bar" style="width:${Math.min(100, Math.round((c.outUsd / num(c.limitUsd)) * 100))}%;background:${(c.outUsd / num(c.limitUsd)) >= 0.95 ? '#dc2626' : ((c.outUsd / num(c.limitUsd)) >= 0.8 ? '#f59e0b' : '#10b981')}"></div></div>` : ''}</td><td class="${c.balance < 0 ? 'bad' : (info.isLow ? 'bad' : 'good')}"><strong>${usd(c.balance)}</strong>${burnHtml}${resSub}</td><td><button type="button" class="secondary sm" onclick="jumpCardDeposit('${c.id}')" title="${L('দ্রুত ডিপোজিট করুন', 'Quick Deposit')}">+💳</button><button type="button" class="secondary sm" onclick="openCardStatement('${c.id}')">📄 ${L('স্টেটমেন্ট', 'Statement')}</button><button type="button" class="secondary sm" onclick="editCardName('${c.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteCard('${c.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
+      return `<tr><td><strong>${esc(c.name)}</strong>${lowTag}${c.vat15 ? ' <span class="badge-warn" style="font-size:10px">15% VAT</span>' : ''}${num(c.dueDay) > 0 ? ` <span class="badge-admin" style="font-size:10px">📅 ${L('বিল', 'Bill')}: ${c.dueDay}</span>` : ''}${c.ownerName ? ` <span class="badge-admin" style="font-size:10px">🤝 ${esc(c.ownerName)} (${num(c.ownerSharePct)}%)</span>` : ''}${(c.cardNumber || c.date) ? `<br><small class="muted">${c.cardNumber ? `💳 ${esc(c.cardNumber)}` : ''}${c.cardNumber && c.date ? ' · ' : ''}${c.date ? `🗓️ ${esc(c.date)}` : ''}</small>` : ''}${num(c.limitUsd) > 0 ? `<br><small class="muted">${L('লিমিট', 'Limit')}: ${usd(c.limitUsd)}</small>` : ''}${pq > 0 ? `<br><small class="muted">🛂 ${esc(c.passportHolder || 'Passport')}: ${usd(c.depUsd)} / ${usd(pq)} (${pp}%)</small>` : ''}</td><td>${usd(c.inUsd)}</td><td>${money(c.inTk)}${c.depBankFee ? `<br><small class="muted">+${L('ব্যাংক ফি', 'Fee')} ${money(c.depBankFee)}</small>` : ''}</td><td>${c.avgRate ? money(c.avgRate) : '—'}</td><td>${usd(c.outUsd)}${num(c.limitUsd) > 0 ? `<div class="prog-wrap" style="margin-top:4px"><div class="prog-bar" style="width:${Math.min(100, Math.round((c.outUsd / num(c.limitUsd)) * 100))}%;background:${(c.outUsd / num(c.limitUsd)) >= 0.95 ? '#dc2626' : ((c.outUsd / num(c.limitUsd)) >= 0.8 ? '#f59e0b' : '#10b981')}"></div></div>` : ''}</td><td class="${c.balance < 0 ? 'bad' : (info.isLow ? 'bad' : 'good')}"><strong>${usd(c.balance)}</strong>${burnHtml}${resSub}</td><td><button type="button" class="secondary sm" onclick="jumpCardDeposit('${c.id}')" title="${L('দ্রুত ডিপোজিট করুন', 'Quick Deposit')}">+💳</button><button type="button" class="secondary sm" onclick="openCardStatement('${c.id}')">📄 ${L('স্টেটমেন্ট', 'Statement')}</button><button type="button" class="secondary sm" onclick="editCardName('${c.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteCard('${c.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
     }).join('');
     const totalRowHtml = totals.length > 0
       ? `<tr style="background:rgba(49,87,232,.07);font-weight:700"><td><strong>🌐 ${L(`সর্বমোট (${totals.length}টি কার্ড)`, `All Cards Total (${totals.length})`)}</strong><br><small class="muted">${L('সম্মিলিত ওয়েটেড গড় হিসাব', 'Combined Weighted Accounting')}</small></td><td>${usd(comb.totalDirectUsd)}</td><td>${money(comb.totalDirectTk)}${comb.totalBankFeeTk ? `<br><small class="muted">+${L('ব্যাংক ফি', 'Fee')} ${money(comb.totalBankFeeTk)}</small>` : ''}</td><td style="color:var(--brand)">${comb.effectiveAvgRate ? money(comb.effectiveAvgRate) : '—'}<br><small class="muted">${L('ব্লেন্ডেড গড়', 'Blended')}</small></td><td>${usd(comb.totalOutUsd)}</td><td class="${comb.totalBalanceUsd < 0 ? 'bad' : 'good'}">${usd(comb.totalBalanceUsd)}<br><small class="muted">≈ ${money(comb.posBalTk)}</small></td><td><button type="button" class="secondary sm" onclick="openMultiCardMixModal('cards')">🧮 ${L('মিক্স হিসাব', 'Mix Calc')}</button></td></tr>`
@@ -11548,6 +11577,7 @@ window.applyBankBuyRateToAllWorks = async () => {
   if (bRate <= 0) return toast(L('আগে ব্যাংক কেনা রেট লিখুন (যেমন: 120)!', 'Enter a bank buy rate first (e.g., 120)!'), 'warn');
   if (!(await askConfirm(L(`কাজের তালিকার সব ক্যাম্পেইনে ব্যাংক কেনা রেট ৳${bRate}/$ বসাবেন?`, `Apply bank buy rate ৳${bRate}/$ to all campaigns?`)))) return;
   const upd = syncBankBuyRateToWorks(bRate, '', true);
+  logActivity(L(`ব্যাংক কেনা রেট ৳${bRate}/$ সব কাজে (${upd}টি) বসানো হয়েছে`, `Applied bank buy rate ৳${bRate}/$ to ${upd} work(s)`), { adminOnly: true, tab: 'rates' });
   save();
   render();
   toast(L(`✅ ${upd}টি কাজে ব্যাংক কেনা রেট ৳${bRate}/$ বসানো হয়েছে!`, `✅ Applied ৳${bRate}/$ bank buy rate to ${upd} campaign(s)!`));
@@ -11563,7 +11593,7 @@ if ($('rateForm')) $('rateForm').onsubmit = e => {
   }
   db.rates.push(payload);
   const updCnt = buyRate > 0 ? syncBankBuyRateToWorks(buyRate, d, false) : 0;
-  save(); logActivity(L(`নতুন ডলার রেট: ৳${val}${buyRate > 0 ? ` (ব্যাংক কেনা: ৳${buyRate})` : ''}`, `New USD rate: ৳${val}${buyRate > 0 ? ` (Buy: ৳${buyRate})` : ''}`)); e.target.reset(); $('rateDate').value = today();
+  logActivity(L(`নতুন ডলার রেট: ৳${val}${buyRate > 0 ? ` (ব্যাংক কেনা: ৳${buyRate})` : ''}`, `New USD rate: ৳${val}${buyRate > 0 ? ` (Buy: ৳${buyRate})` : ''}`), { adminOnly: buyRate > 0, tab: 'rates' }); save(); e.target.reset(); $('rateDate').value = today();
   if ($('wActualRate')) delete $('wActualRate').dataset.manualEdit;
   applyAutoWorkRate();
   if ($('rateAlertBar') && $('rateAlertText')) {
@@ -11573,8 +11603,8 @@ if ($('rateForm')) $('rateForm').onsubmit = e => {
   const bNote = buyRate > 0 ? L(` · ব্যাংক কেনা রেট ৳${buyRate} (${updCnt}টি কাজে অটো আপডেট)`, ` · Bank buy ৳${buyRate} (${updCnt} works updated)`) : '';
   toast(L(`রেট সেভ হয়েছে!${bNote}`, `Rate saved!${bNote}`));
 };
-window.openEditRateModal = id => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const r = db.rates.find(x => x.id === id); if (!r) return; $('erId').value = r.id; $('erDate').value = r.date; $('erValue').value = r.value; if ($('erBuyValue')) $('erBuyValue').value = num(r.buyRate) > 0 ? num(r.buyRate) : ''; $('erNote').value = r.note || ''; $('editRateModal').style.display = 'flex'; };
-if ($('editRateForm')) $('editRateForm').onsubmit = e => { e.preventDefault(); const r = db.rates.find(x => x.id === $('erId').value); if (r) { r.date = $('erDate').value; r.value = num($('erValue').value); if (!isStaff() && $('erBuyValue')) r.buyRate = num($('erBuyValue').value) > 0 ? num($('erBuyValue').value) : 0; r.note = $('erNote').value.trim(); r.updatedAt = Date.now(); const updCnt = (!isStaff() && num(r.buyRate) > 0) ? syncBankBuyRateToWorks(r.buyRate, r.date, false) : 0; save(); applyAutoWorkRate(); closeModal('editRateModal'); toast(num(r.buyRate) > 0 ? L(`আপডেট হয়েছে! (${updCnt}টি কাজে কেনা রেট ৳${r.buyRate} বসেছে)`, `Updated! (${updCnt} works set to buy rate ৳${r.buyRate})`) : L('আপডেট হয়েছে!', 'Updated!')); } };
+window.openEditRateModal = id => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const r = db.rates.find(x => x.id === id); if (!r) return; $('erId').value = r.id; $('erDate').value = r.date; $('erValue').value = r.value; if ($('erBuyValue')) $('erBuyValue').value = (!isStaff() && num(r.buyRate) > 0) ? num(r.buyRate) : ''; $('erNote').value = r.note || ''; $('editRateModal').style.display = 'flex'; };
+if ($('editRateForm')) $('editRateForm').onsubmit = e => { e.preventDefault(); const r = db.rates.find(x => x.id === $('erId').value); if (r) { r.date = $('erDate').value; r.value = num($('erValue').value); if (!isStaff() && $('erBuyValue')) r.buyRate = num($('erBuyValue').value) > 0 ? num($('erBuyValue').value) : 0; r.note = $('erNote').value.trim(); r.updatedAt = Date.now(); const updCnt = (!isStaff() && num(r.buyRate) > 0) ? syncBankBuyRateToWorks(r.buyRate, r.date, false) : 0; logActivity(L(`ডলার রেট আপডেট (${r.date}): ৳${r.value}${(!isStaff() && num(r.buyRate) > 0) ? ` (ব্যাংক কেনা: ৳${r.buyRate})` : ''}`, `USD rate updated (${r.date}): ৳${r.value}${(!isStaff() && num(r.buyRate) > 0) ? ` (Buy: ৳${r.buyRate})` : ''}`), { adminOnly: !isStaff() && num(r.buyRate) > 0, tab: 'rates' }); save(); applyAutoWorkRate(); closeModal('editRateModal'); toast(num(r.buyRate) > 0 ? L(`আপডেট হয়েছে! (${updCnt}টি কাজে কেনা রেট ৳${r.buyRate} বসেছে)`, `Updated! (${updCnt} works set to buy rate ৳${r.buyRate})`) : L('আপডেট হয়েছে!', 'Updated!')); } };
 window.deleteRate = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const r = db.rates.find(x => x.id === id); if (!r) return; if (!(await requireMasterPin(L('ডলার রেট ডিলিট', 'Delete USD Rate')))) return; moveToTrash('rate', `${L('রেট', 'Rate')}: ${money(r.value)}`, r); markDeleted(id); db.rates = db.rates.filter(x => x.id !== id); save(); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
 
 if ($('rateSlabForm')) $('rateSlabForm').onsubmit = e => {
@@ -11871,6 +11901,7 @@ window.cycleWorkStatus = workId => {
   if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
   const w = db.works.find(x => x.id === workId);
   if (!w) return;
+  if (isLocked24h(w)) return toast(L('২৪ ঘণ্টার পুরোনো কাজ স্টাফ পরিবর্তন করতে পারবেন না!', 'Staff cannot change status of entries older than 24h!'), 'error');
   const ord = ['running', 'paused', 'completed'];
   const cur = w.status || 'running';
   w.status = ord[(ord.indexOf(cur) + 1) % ord.length];
@@ -11881,9 +11912,10 @@ window.cycleWorkStatus = workId => {
     w.profitRealizedAt = 0;
   }
   w.updatedAt = Date.now();
+  const stT = w.status === 'completed' ? L('সম্পন্ন', 'Completed') : (w.status === 'paused' ? L('বিরতি (Paused)', 'Paused') : L('চলমান (Running)', 'Running'));
+  logActivity(L(`কাজের স্ট্যাটাস: ${w.name} → ${stT}`, `Campaign status: ${w.name} → ${stT}`), { tab: 'works' });
   save();
   render();
-  const stT = w.status === 'completed' ? L('সম্পন্ন', 'Completed') : (w.status === 'paused' ? L('বিরতি (Paused)', 'Paused') : L('চলমান (Running)', 'Running'));
   const profNote = (isProfitRealizedWork(w) && !isStaff()) ? ` · ${L('লাভ হিসাবভুক্ত', 'Profit booked')}: ${money(profit(w))}` : '';
   toast(`${L('অ্যাড স্ট্যাটাস:', 'Ad Status:')} ${stT}${profNote}`);
 };
@@ -11917,7 +11949,8 @@ window.openEditWorkModal = workId => {
     }
     ewAa.value = w.adAccountId || '';
   }
-  $('ewCard').value = w.cardId || ''; $('ewActualRate').value = num(w.actualRate) > 0 ? w.actualRate : (getRealCardBuyRate(w.cardId, w) || 0); $('ewFeePct').value = w.feePct || 0; $('ewOther').value = w.other || 0;
+  if (!isStaff()) { $('ewCard').value = w.cardId || ''; $('ewActualRate').value = num(w.actualRate) > 0 ? w.actualRate : (getRealCardBuyRate(w.cardId, w) || 0); $('ewFeePct').value = w.feePct || 0; $('ewOther').value = w.other || 0; }
+  else { $('ewCard').value = ''; $('ewActualRate').value = ''; $('ewFeePct').value = 0; $('ewOther').value = 0; }
   if ($('ewReach')) $('ewReach').value = num(w.reach); if ($('ewClicks')) $('ewClicks').value = num(w.clicks);
   $('ewRevenue').value = w.revenue || 0; $('ewConversions').value = w.conversions || 0; $('ewCreativeLink').value = w.creativeLink || ''; $('ewStatus').value = w.status || 'running'; $('ewNote').value = w.note || '';
   if ($('ewObjective')) $('ewObjective').value = w.objective || 'Messages'; if ($('ewTargetLoc')) $('ewTargetLoc').value = w.targetLoc || ''; if ($('ewTargetAge')) $('ewTargetAge').value = w.targetAge || '';
@@ -13542,6 +13575,38 @@ function updateNotifications() {
           `⏳ New account awaiting approval: ${a.name} (@${a.username})${a.phone ? ` · ${a.phone}` : ''}`
         ),
         onClick: openUsersAction
+      });
+    });
+  }
+  if (Array.isArray(db.activityLogs) && db.activityLogs.length) {
+    const cutoffTs = Date.now() - 24 * 60 * 60 * 1000;
+    const sensitiveRe = /কার্ড|card|ডিপোজিট|deposit|রিফান্ড|refund|ব্যাংক কেনা|buy\s*rate|লাভ|profit|ট্রেড|trade|পার্টনার|partner|ডিলিট|delete|ট্র্যাশ|trash|pin|failed login|পাসওয়ার্ড|password/i;
+    const inferTab = l => {
+      if (l.tab) return l.tab;
+      const t = String(l.text || '');
+      if (/কার্ড|card|ডিপোজিট|deposit/i.test(t)) return 'cards';
+      if (/রেট|rate/i.test(t)) return 'rates';
+      if (/পেমেন্ট|payment|ভাউচার/i.test(t)) return 'payments';
+      if (/খরচ|expense/i.test(t)) return 'expenses';
+      if (/কাস্টমার|customer|ক্লায়েন্ট|client/i.test(t)) return 'customers';
+      if (/ডিলিট|delete|ট্র্যাশ|trash/i.test(t)) return isSuperAdmin() ? 'adminPanel' : 'reports';
+      return 'works';
+    };
+    const recentLogs = db.activityLogs.filter(l => {
+      const ts = num(l?.ts);
+      if (!ts || ts < cutoffTs || !l?.text) return false;
+      if (isStaff() && (l.adminOnly || sensitiveRe.test(String(l.text)))) return false;
+      return true;
+    });
+    const seenAct = new Set();
+    recentLogs.slice(0, 8).forEach(l => {
+      const key = `act_${l.ts}_${String(l.text || '').slice(0, 18).replace(/[^a-zA-Z0-9\u0980-\u09FF]+/g, '_')}`;
+      if (seenAct.has(key)) return;
+      seenAct.add(key);
+      items.push({
+        key,
+        text: `📝 ${autoLocalizeText(String(l.text))}`,
+        tab: inferTab(l)
       });
     });
   }

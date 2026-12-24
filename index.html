@@ -2225,6 +2225,8 @@
       <input type="hidden" id="ecId">
       <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
         <div class="field" style="grid-column:1 / -1"><label>কার্ডের নাম *</label><input id="ecName" required placeholder="যেমন: EBL Dual Currency"></div>
+        <div class="field"><label>কার্ড নম্বর (শেষ ৪ ডিজিট / মাস্কড)</label><input id="ecCardNumber" maxlength="24" autocomplete="off" placeholder="যেমন: 1234 বা **** 1234"><small class="muted" style="font-size:10.5px">নিরাপত্তার জন্য বড় নম্বর দিলে শেষ ৪ ডিজিট রাখা হবে (CVV/PIN দেবেন না)</small></div>
+        <div class="field"><label>কার্ড যোগের তারিখ</label><input id="ecDate" type="date"></div>
         <div class="field"><label>মাসিক কার্ড লিমিট ($) [০ = সীমা নেই]</label><input id="ecLimitUsd" type="number" min="0" step=".01" value="0"></div>
         <div class="field"><label>মাসিক বিল তারিখ (১-৩১) [০ = নেই]</label><input id="ecDueDay" type="number" min="0" max="31" value="0"></div>
         <div class="field"><label>পাসপোর্ট হোল্ডার / পাসপোর্ট নং</label><input id="ecPassportHolder" placeholder="ঐচ্ছিক"></div>
@@ -2864,7 +2866,7 @@
     <section id="cards">
       <h2 id="secTitleCards">💳 ডলার ও ব্যাংক কার্ড আর্থিক হিসাব</h2>
       <div id="cardsLowAlertBox" class="smart-alert-strip warn noprint"></div>
-      <div class="card-add-box"><h3 style="margin:0 0 10px;font-size:14px">💳 নতুন ব্যাংকিং কার্ড, পাসপোর্ট, বিল ডেট ও পার্টনার শেয়ারিং</h3><form id="addCardForm" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><input id="newCardInput" placeholder="কার্ডের নাম (যেমন: EBL Visa)" required style="flex:1;min-width:155px"><input id="newCardLimitInput" type="number" min="0" step=".01" placeholder="মাসিক লিমিট ($)" style="width:135px"><input id="newCardDueDay" type="number" min="0" max="31" placeholder="বিল ডেট (১-৩১)" style="width:130px"><input id="newCardLowAlert" type="number" min="0" step="5" value="50" placeholder="লো-ব্যালেন্স ($)" style="width:130px" title="এই ডলারের নিচে নামলে অ্যালার্ট দেখাবে"><input id="newCardPassportHolder" placeholder="পাসপোর্ট হোল্ডার / নং" style="width:155px"><input id="newCardPassportQuota" type="number" min="0" step="100" value="12000" placeholder="পাসপোর্ট কোটা ($)" style="width:135px"><input id="newCardOwner" placeholder="পার্টনার / ওনার (ঐচ্ছিক)" style="width:155px"><input id="newCardOwnerSharePct" type="number" min="0" max="100" step="1" value="0" placeholder="শেয়ার (%)" style="width:110px"><label class="perm-item" style="white-space:nowrap;padding:0 6px"><input type="checkbox" id="newCardVat15"> ১৫% BD VAT</label><button type="submit">+ কার্ড যোগ করুন</button></form></div>
+      <div class="card-add-box"><h3 style="margin:0 0 10px;font-size:14px">💳 নতুন ব্যাংকিং কার্ড, পাসপোর্ট, বিল ডেট ও পার্টনার শেয়ারিং</h3><form id="addCardForm" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><input id="newCardInput" placeholder="কার্ডের নাম (যেমন: EBL Visa)" required style="flex:1;min-width:155px"><input id="newCardNumber" maxlength="24" autocomplete="off" placeholder="কার্ড নম্বর (শেষ ৪ ডিজিট)" title="নিরাপত্তার জন্য পুরো নম্বর দিলে স্বয়ংক্রিয়ভাবে শেষ ৪ ডিজিট মাস্ক করে রাখা হবে (CVV/PIN দেবেন না)" style="width:170px"><input id="newCardDate" type="date" title="কার্ড যোগের তারিখ" style="width:142px"><input id="newCardLimitInput" type="number" min="0" step=".01" placeholder="মাসিক লিমিট ($)" style="width:135px"><input id="newCardDueDay" type="number" min="0" max="31" placeholder="বিল ডেট (১-৩১)" style="width:130px"><input id="newCardLowAlert" type="number" min="0" step="5" value="50" placeholder="লো-ব্যালেন্স ($)" style="width:130px" title="এই ডলারের নিচে নামলে অ্যালার্ট দেখাবে"><input id="newCardPassportHolder" placeholder="পাসপোর্ট হোল্ডার / নং" style="width:155px"><input id="newCardPassportQuota" type="number" min="0" step="100" value="12000" placeholder="পাসপোর্ট কোটা ($)" style="width:135px"><input id="newCardOwner" placeholder="পার্টনার / ওনার (ঐচ্ছিক)" style="width:155px"><input id="newCardOwnerSharePct" type="number" min="0" max="100" step="1" value="0" placeholder="শেয়ার (%)" style="width:110px"><label class="perm-item" style="white-space:nowrap;padding:0 6px"><input type="checkbox" id="newCardVat15"> ১৫% BD VAT</label><button type="submit">+ কার্ড যোগ করুন</button></form></div>
       <div id="cardCombinedSummary" class="priv-blur" style="margin-bottom:14px"></div>
       <div class="metrics-grid priv-blur" id="cardMetrics" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))"></div>
       <h2>ডলার ডিপোজিট / কেনা</h2>
@@ -4295,7 +4297,7 @@
             </div>
             <div style="padding:12px 14px;border-radius:11px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
               <div>
-                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-151</span></strong>
+                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-154</span></strong>
                 <small class="muted">আপনার ডিভাইসে অ্যাপের সর্বশেষ সংস্করণ ও ক্যাশ যাচাই করুন</small>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -5333,6 +5335,6 @@ document.addEventListener('click', function(e) {
 }, true);
 </script>
 <script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-113';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-113';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-151" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-151';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-154" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-154';document.body.appendChild(_s);}"></script>
 </body>
 </html>
