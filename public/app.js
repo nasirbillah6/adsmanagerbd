@@ -123,7 +123,35 @@ const num = x => Number(x) || 0;
 const money = x => '৳' + num(x).toLocaleString('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const usd = x => '$' + num(x).toFixed(2);
 const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const byDateDesc = (a, b) => String(b?.date || '').localeCompare(String(a?.date || ''));
+const byDateDesc = (a, b) => {
+  const dc = String(b?.date || '').localeCompare(String(a?.date || ''));
+  if (dc !== 0) return dc;
+  const tc = (num(b?.createdAt || b?.metaImportedAt || b?.updatedAt)) - (num(a?.createdAt || a?.metaImportedAt || a?.updatedAt));
+  if (tc !== 0) return tc;
+  return String(b?.id || '').localeCompare(String(a?.id || ''));
+};
+const WORK_NEW_MS = 6 * 3600000;
+const workCreatedTs = w => num(w?.createdAt || w?.metaImportedAt || w?.updatedAt || 0);
+const isWorkNew = w => { const ts = workCreatedTs(w); return ts > 0 && (Date.now() - ts) < WORK_NEW_MS; };
+function formatWorkRelTime(ts) {
+  const n = num(ts);
+  if (!n || n <= 0) return '';
+  const diff = Date.now() - n;
+  if (diff < 0 || diff < 60000) return L('এইমাত্র', 'Just now');
+  const mins = Math.floor(diff / 60000);
+  if (mins < 60) return L(`${mins} মিনিট আগে`, `${mins}m ago`);
+  const hrs = Math.floor(diff / 3600000);
+  if (hrs < 24) return L(`${hrs} ঘণ্টা আগে`, `${hrs}h ago`);
+  const days = Math.floor(diff / 86400000);
+  if (days === 1) return L('গতকাল', 'Yesterday');
+  if (days <= 30) return L(`${days} দিন আগে`, `${days}d ago`);
+  return '';
+}
+function formatWorkExactTime(ts) {
+  const n = num(ts);
+  if (!n || n <= 0) return '';
+  try { return new Date(n).toLocaleString(lang === 'en' ? 'en-US' : 'bn-BD', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; }
+}
 const isStaff = () => activeAccount?.role === 'staff';
 const isDemoMode = () => Boolean(activeAccount?.isDemo);
 let lastDemoBlockTs = 0;
@@ -12250,12 +12278,14 @@ window.confirmCsvImport = () => {
   const adAccountId = $('csvImpAdAccount')?.value || '', matchedAa = (db.adAccounts || []).find(x => x.id === adAccountId);
   const cardId = isStaff() ? '' : ($('csvImpCard')?.value || matchedAa?.cardId || ''), actRate = isStaff() ? 0 : (buyRateFor(today()) || (cardId ? (cardAvgRate(cardId) || 0) : 0)), st = $('csvImpStatus')?.value || 'running';
   const touchedCustIds = new Set();
-  chosen.forEach(r => {
+  const csvBaseNow = Date.now();
+  chosen.forEach((r, rIdx) => {
+    const rowTs = csvBaseNow + rIdx;
     const cid = r.customerId || $('csvImpCustomer')?.value || '';
     const autoPageId = r.pageId || (cid ? ((db.pages || []).find(p => p.customerId === cid)?.id || '') : '');
     const rate = effectiveRateFor(cid, r.date) || defRate;
     db.works.push({
-      id: uid(), createdAt: Date.now(), updatedAt: Date.now(), date: r.date, platform: plat, customerId: cid, pageId: autoPageId, adAccountId,
+      id: uid(), createdAt: rowTs, updatedAt: rowTs, date: r.date, platform: plat, customerId: cid, pageId: autoPageId, adAccountId,
       name: r.name, days: 7, dollar: r.spent, rate, actualDollar: r.spent, refundedUsd: 0, serviceFee: 0, serviceFeeType: 'fixed', discount: 0, taxPct: 0,
       cardId, actualRate: actRate, feePct: num(db.agency?.defaultFeePct) || 0, other: 0, staffName: '', commPct: 0,
       reach: r.reach, clicks: r.clicks, conversions: r.conversions, revenue: r.revenue,
@@ -14918,7 +14948,9 @@ function render() {
   }
 
   const cQ = ($('customerSearch')?.value || '').toLowerCase(), cSF = $('custStageFilter')?.value || '';
-  const fCust = db.customers.filter(c => (!cSF || (c.stage || 'Active Client') === cSF) && (String(c.name || '').toLowerCase().includes(cQ) || (c.phone || '').includes(cQ)));
+  const fCust = db.customers.map((c, origIdx) => ({ c, origIdx })).filter(({ c }) => (!cSF || (c.stage || 'Active Client') === cSF) && (String(c.name || '').toLowerCase().includes(cQ) || (c.phone || '').includes(cQ)))
+    .sort((a, b) => (num(b.c.createdAt || b.c.updatedAt) - num(a.c.createdAt || a.c.updatedAt)) || (b.origIdx - a.origIdx))
+    .map(x => x.c);
   const tCP = Math.max(1, Math.ceil(fCust.length / PAGE_SIZE)); if (custPage > tCP) custPage = tCP;
   if ($('customerRows')) $('customerRows').innerHTML = fCust.slice((custPage - 1) * PAGE_SIZE, custPage * PAGE_SIZE).map((c, idx) => {
     const b = billed(c.id), p = paid(c.id), bal = p - b, chk = { ...DEFAULT_CHECKLIST(), ...(c.checklist || {}) }, doneC = Object.values(chk).filter(Boolean).length;
@@ -14947,7 +14979,7 @@ function render() {
     const pPx = String(p.pixelId || '').toLowerCase();
     const pLk = String(p.link || '').toLowerCase();
     return cName.includes(pQ) || cPhone.includes(pQ) || (pQDigits && pQDigits.length >= 3 && cPhoneDigits.includes(pQDigits)) || pName.includes(pQ) || pAd.includes(pQ) || pPx.includes(pQ) || pLk.includes(pQ);
-  });
+  }).sort((a, b) => (num(b.p.createdAt || b.p.updatedAt) - num(a.p.createdAt || a.p.updatedAt)) || (b.origIdx - a.origIdx));
   if ($('pageCountBadge')) {
     $('pageCountBadge').textContent = (pQ || pCF || pPF)
       ? L(`${fPages.length} / ${db.pages.length}টি`, `${fPages.length} / ${db.pages.length}`)
@@ -15019,7 +15051,15 @@ function render() {
           ? `<br><small class="muted" style="font-size:9.5px">✓ ${L('ফাইনাল লাভ', 'Final profit')}</small>`
           : `<br><small class="muted" style="font-size:9.5px">${L('লাইভ লাভ', 'Live profit')}</small>`));
     const cBalLine = w.customerId ? (() => { const cb = clientBalance(w.customerId); return `<br><small class="${cb < 0 ? 'bad' : (cb > 0 ? 'good' : 'muted')}" style="font-size:10px">${cb < 0 ? L(`বকেয়া: ${money(-cb)}`, `Due: ${money(-cb)}`) : (cb > 0 ? L(`ব্যালেন্স: ${money(cb)}`, `Bal: ${money(cb)}`) : L('ব্যালেন্স: ৳0', 'Bal: ৳0'))}</small>`; })() : '';
-    return `<tr><td><input type="checkbox" class="work-row-chk row-chk" data-id="${w.id}" ${selectedWorkIds.has(w.id) ? 'checked' : ''} onchange="toggleWorkSelect('${w.id}',this.checked)"></td><td>#${(workPage - 1) * PAGE_SIZE + idx + 1}</td><td>${esc(w.date)}</td><td>${w.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${w.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(w.customerId))}</span>` : `<strong>${esc(cname(w.customerId))}</strong>`}${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}${cBalLine}</td><td>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong>${w.objective ? ` <small class="badge-admin" style="font-size:10px">${esc(w.objective)}</small>` : ''}${aaLine}${polB}${w.staffName ? `<br><small class="muted">👤 ${esc(w.staffName)}</small>` : ''}</td><td>${usd(w.actualDollar)} <small class="muted">/ ${usd(w.dollar)}</small>${quickSpendBtns}${refBadge}${progressBarHtml(num(w.actualDollar), num(w.dollar))}</td><td><strong>${money(bill(w))}</strong>${billMeta ? `<br><small class="muted">${billMeta}</small>` : ''}</td>${isStaff() ? '' : `<td class="priv-blur">${money(actual(w))}</td><td class="priv-blur ${profit(w) >= 0 ? 'good' : 'bad'}">${money(profit(w))}${profTag}</td>`}<td><small>Res: <strong>${resCnt}</strong><br>CPR: <strong>${cpr}</strong></small></td><td>${statusBadge}</td><td><button type="button" class="secondary sm" onclick="openWorkPerfReport('${w.id}')" title="${L('ক্লায়েন্ট রিপোর্ট', 'Client Report')}">📊</button><button type="button" class="secondary sm" onclick="copyWorkBrief('${w.id}')" title="${L('ব্রিফ কপি', 'Copy Brief')}">📋</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${w.customerId}','${w.id}')" title="${L('মেসেজ', 'Message')}">💬</button><button type="button" class="secondary sm perm-edit" onclick="quickAddSpend('${w.id}')" title="${L('খরচ যোগ', 'Add Spend')}">+$</button><button type="button" class="secondary sm perm-edit" onclick="refundWork('${w.id}')" title="${L('আংশিক রিফান্ড / ক্রেডিট', 'Partial Refund / Credit')}">↩️</button><button type="button" class="secondary sm perm-edit" onclick="openEditWorkModal('${w.id}')">✏️</button><button type="button" class="secondary sm perm-edit" onclick="renewWork('${w.id}')">🔄</button><button type="button" class="danger sm perm-del" onclick="deleteWork('${w.id}')">✕</button></td></tr>`;
+    const cTs = workCreatedTs(w);
+    const wIsNew = cTs > 0 && (Date.now() - cTs) < WORK_NEW_MS;
+    const relStr = formatWorkRelTime(cTs);
+    const exactTitle = formatWorkExactTime(cTs);
+    const relLine = relStr ? `<br><small class="muted work-rel-time" data-ts="${cTs}" title="${esc(exactTitle)}" style="font-size:10px;white-space:nowrap">🕒 ${esc(relStr)}</small>` : (exactTitle ? `<br><small class="muted" title="${esc(exactTitle)}" style="font-size:9.5px">${esc(exactTitle.split(',')[0] || '')}</small>` : '');
+    const updTs = num(w.updatedAt || 0);
+    const editedTag = (cTs > 0 && updTs > cTs + 120000 && (Date.now() - updTs) < 86400000) ? `<br><small class="muted" style="font-size:9px" title="${esc(formatWorkExactTime(updTs))}">✎ ${L('আপডেট', 'Edited')}</small>` : '';
+    const newBadge = wIsNew ? ` <span class="work-new-badge" data-ts="${cTs}" title="${L('নতুন যোগ করা হয়েছে (৬ ঘণ্টা পর্যন্ত দেখাবে)', 'Recently added (shown for 6 hours)')}" style="display:inline-block;font-size:9.5px;padding:1px 6px;border-radius:999px;background:#10b981;color:#fff;font-weight:700;vertical-align:middle;letter-spacing:.3px">✨ NEW</span>` : '';
+    return `<tr${wIsNew ? ` data-new-row="1" data-ts="${cTs}" style="box-shadow:inset 3px 0 0 #10b981"` : ''}><td><input type="checkbox" class="work-row-chk row-chk" data-id="${w.id}" ${selectedWorkIds.has(w.id) ? 'checked' : ''} onchange="toggleWorkSelect('${w.id}',this.checked)"></td><td>#${(workPage - 1) * PAGE_SIZE + idx + 1}</td><td style="white-space:nowrap">${esc(w.date)}${relLine}${editedTag}</td><td>${w.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${w.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(w.customerId))}</span>` : `<strong>${esc(cname(w.customerId))}</strong>`}${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}${cBalLine}</td><td>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong>${newBadge}${w.objective ? ` <small class="badge-admin" style="font-size:10px">${esc(w.objective)}</small>` : ''}${aaLine}${polB}${w.staffName ? `<br><small class="muted">👤 ${esc(w.staffName)}</small>` : ''}</td><td>${usd(w.actualDollar)} <small class="muted">/ ${usd(w.dollar)}</small>${quickSpendBtns}${refBadge}${progressBarHtml(num(w.actualDollar), num(w.dollar))}</td><td><strong>${money(bill(w))}</strong>${billMeta ? `<br><small class="muted">${billMeta}</small>` : ''}</td>${isStaff() ? '' : `<td class="priv-blur">${money(actual(w))}</td><td class="priv-blur ${profit(w) >= 0 ? 'good' : 'bad'}">${money(profit(w))}${profTag}</td>`}<td><small>Res: <strong>${resCnt}</strong><br>CPR: <strong>${cpr}</strong></small></td><td>${statusBadge}</td><td><button type="button" class="secondary sm" onclick="openWorkPerfReport('${w.id}')" title="${L('ক্লায়েন্ট রিপোর্ট', 'Client Report')}">📊</button><button type="button" class="secondary sm" onclick="copyWorkBrief('${w.id}')" title="${L('ব্রিফ কপি', 'Copy Brief')}">📋</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${w.customerId}','${w.id}')" title="${L('মেসেজ', 'Message')}">💬</button><button type="button" class="secondary sm perm-edit" onclick="quickAddSpend('${w.id}')" title="${L('খরচ যোগ', 'Add Spend')}">+$</button><button type="button" class="secondary sm perm-edit" onclick="refundWork('${w.id}')" title="${L('আংশিক রিফান্ড / ক্রেডিট', 'Partial Refund / Credit')}">↩️</button><button type="button" class="secondary sm perm-edit" onclick="openEditWorkModal('${w.id}')">✏️</button><button type="button" class="secondary sm perm-edit" onclick="renewWork('${w.id}')">🔄</button><button type="button" class="danger sm perm-del" onclick="deleteWork('${w.id}')">✕</button></td></tr>`;
   }).join('') || `<tr><td colspan="${isStaff() ? 10 : 12}">${L('কোনো কাজ নেই', 'No campaigns yet')}</td></tr>`;
   renderPager('workPager', workPage, fWL.length, 'setWorkPage'); updateWorkBulkBar();
 
@@ -15178,10 +15218,34 @@ function render() {
 function getFilteredWorks() {
   const wQ = ($('workSearch')?.value || '').toLowerCase(), sF = $('workStatusFilter')?.value || '', cF = $('workCustomerFilter')?.value || '', pF = $('workPlatformFilter')?.value || '', aaF = $('workAdAccountFilter')?.value || '';
   const wFrom = $('workFrom')?.value || '', wTo = $('workTo')?.value || '';
-  return [...db.works].sort(byDateDesc).filter(w => {
+  const sortMode = $('workSortFilter')?.value || 'recent';
+  const filtered = db.works.filter(w => {
     const plat = AD_PLATFORMS.includes(w.platform) ? w.platform : 'Meta';
     const aaTxt = aaname(w.adAccountId).toLowerCase();
     return inDateRange(w.date, wFrom, wTo) && (String(w.name || '').toLowerCase().includes(wQ) || cname(w.customerId).toLowerCase().includes(wQ) || pname(w.pageId).toLowerCase().includes(wQ) || plat.toLowerCase().includes(wQ) || aaTxt.includes(wQ)) && (!sF || (w.status || 'running') === sF) && (!cF || w.customerId === cF) && (!pF || plat === pF) && (!aaF || (w.adAccountId || '') === aaF);
+  });
+  const stRank = w => ((w.status || 'running') === 'running' ? 0 : (w.status === 'paused' ? 1 : 2));
+  return filtered.sort((a, b) => {
+    if (sortMode === 'date') return byDateDesc(a, b);
+    if (sortMode === 'updated') {
+      const tu = num(b.updatedAt || b.createdAt || b.metaImportedAt) - num(a.updatedAt || a.createdAt || a.metaImportedAt);
+      return tu !== 0 ? tu : byDateDesc(a, b);
+    }
+    if (sortMode === 'bill_desc') {
+      const bd = bill(b) - bill(a);
+      return bd !== 0 ? bd : (workCreatedTs(b) - workCreatedTs(a));
+    }
+    if (sortMode === 'usd_desc') {
+      const ud = num(b.actualDollar) - num(a.actualDollar);
+      return ud !== 0 ? ud : (workCreatedTs(b) - workCreatedTs(a));
+    }
+    if (sortMode === 'running') {
+      const sr = stRank(a) - stRank(b);
+      return sr !== 0 ? sr : (workCreatedTs(b) - workCreatedTs(a));
+    }
+    // Default 'recent': newest added/imported always strictly on top
+    const tr = workCreatedTs(b) - workCreatedTs(a);
+    return tr !== 0 ? tr : byDateDesc(a, b);
   });
 }
 window.setWorkDatePreset = preset => {
@@ -15225,11 +15289,30 @@ window.resetPageFilters = () => {
 };
 if ($('workSearch')) $('workSearch').oninput = debounceSearch(() => { workPage = 1; render(); }, 120);
 if ($('workStatusFilter')) $('workStatusFilter').onchange = () => { workPage = 1; render(); };
+if ($('workSortFilter')) $('workSortFilter').onchange = () => { workPage = 1; render(); };
 if ($('workCustomerFilter')) $('workCustomerFilter').onchange = () => { workPage = 1; render(); };
 if ($('workPlatformFilter')) $('workPlatformFilter').onchange = () => { workPage = 1; render(); };
 if ($('workAdAccountFilter')) $('workAdAccountFilter').onchange = () => { workPage = 1; render(); };
 if ($('workFrom')) $('workFrom').onchange = () => { workPage = 1; render(); };
 if ($('workTo')) $('workTo').onchange = () => { workPage = 1; render(); };
+if (!window.__workRelTicker) {
+  window.__workRelTicker = setInterval(() => {
+    const now = Date.now();
+    document.querySelectorAll('.work-rel-time[data-ts]').forEach(el => {
+      const txt = formatWorkRelTime(el.dataset.ts);
+      if (txt) el.textContent = `🕒 ${txt}`;
+    });
+    document.querySelectorAll('.work-new-badge[data-ts]').forEach(el => {
+      if ((now - num(el.dataset.ts)) >= WORK_NEW_MS) el.remove();
+    });
+    document.querySelectorAll('tr[data-new-row="1"][data-ts]').forEach(tr => {
+      if ((now - num(tr.dataset.ts)) >= WORK_NEW_MS) {
+        tr.style.boxShadow = '';
+        tr.removeAttribute('data-new-row');
+      }
+    });
+  }, 60000);
+}
 window.filterWorksByAdAccount = id => {
   goToSection('works');
   ['workFrom', 'workTo', 'workSearch', 'workStatusFilter', 'workCustomerFilter', 'workPlatformFilter'].forEach(fid => { if ($(fid)) $(fid).value = ''; });
@@ -23550,8 +23633,9 @@ window.importMetaRowsToWorks = () => {
       const newWorkId = uid();
       claimedWorkIds.add(newWorkId);
       if (campKey) seenImportCampIds.add(campKey);
+      const metaRowTs = Date.now() + importedCnt;
       const newWork = {
-        id: newWorkId, createdAt: Date.now(), updatedAt: Date.now(),
+        id: newWorkId, createdAt: metaRowTs, updatedAt: metaRowTs,
         date: workDate, platform: plat, customerId, pageId: safePageId, adAccountId: matchedAa?.id || '',
         metaCampaignId: (cidStr && cidStr !== 'synced') ? cidStr : '',
         name: workName, days: 1, dollar: num(r.budgetUsd) > 0 ? Number(num(r.budgetUsd).toFixed(2)) : usdSpend, actualDollar: usdSpend, refundedUsd: 0,
@@ -23560,7 +23644,7 @@ window.importMetaRowsToWorks = () => {
         cardId: matchedCardId, staffName: activeAccount?.name || 'Admin', commPct: 0,
         reach: num(r.impressions), clicks: num(r.clicks), conversions: num(r.results), revenue: revTk,
         objective: r.objective || '', resultType: r.resultType || '',
-        creativeLink: '', status: resolvedStatus, profitRealizedAt: (resolvedStatus === 'paused' || resolvedStatus === 'completed') ? Date.now() : 0, metaImportedAt: Date.now(), proofImg: '', note: `${plat} Campaign ID: ${cidStr || 'synced'}`
+        creativeLink: '', status: resolvedStatus, profitRealizedAt: (resolvedStatus === 'paused' || resolvedStatus === 'completed') ? metaRowTs : 0, metaImportedAt: metaRowTs, proofImg: '', note: `${plat} Campaign ID: ${cidStr || 'synced'}`
       };
       if (isProfitRealizedWork(newWork)) ensureWorkRatesForProfit(newWork);
       db.works.push(newWork);
