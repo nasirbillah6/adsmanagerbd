@@ -277,18 +277,28 @@
 
     <div class="wa-tpl-pills" id="waBcPresetPills">
       <button type="button" class="active" data-preset="rate" onclick="applyBroadcastPreset('rate', this)">💵 ডলার রেট পরিবর্তন / বৃদ্ধি</button>
+      <button type="button" data-preset="daily_report" onclick="applyBroadcastPreset('daily_report', this)">📊 দৈনিক অ্যাড রিপোর্ট ও ব্যালেন্স (ফ্রি)</button>
       <button type="button" data-preset="platforms" onclick="applyBroadcastPreset('platforms', this)">🚀 Google / YouTube / TikTok চালু</button>
       <button type="button" data-preset="due" onclick="applyBroadcastPreset('due', this)">💰 বকেয়া পরিশোধ রিমাইন্ডার</button>
       <button type="button" data-preset="offer" onclick="applyBroadcastPreset('offer', this)">🎉 রিনিউ / বিশেষ অফার</button>
     </div>
 
-    <div class="grid" style="grid-template-columns:1.2fr .8fr;margin-bottom:10px">
+    <div class="grid" style="grid-template-columns:1fr 1fr .8fr;margin-bottom:10px">
       <div class="field" style="margin:0">
         <label>কাস্টমার ফিল্টার</label>
         <select id="waBcAudience" onchange="refreshBroadcastRecipients()">
           <option value="all">সব কাস্টমার (ফোন নম্বর আছে)</option>
+          <option value="running_ads">🟢 চলমান অ্যাড আছে এমন কাস্টমার</option>
           <option value="active">শুধু Active Client</option>
           <option value="due">শুধু বকেয়া থাকা কাস্টমার</option>
+        </select>
+      </div>
+      <div class="field" style="margin:0">
+        <label>রিপোর্টের ধরন (আলাদা / একসাথে)</label>
+        <select id="waBcReportMode" onchange="onChangeBcReportMode(this.value)">
+          <option value="both">📊 ১+২ একসাথে (উপরের হিসাব + অ্যাড বিস্তারিত)</option>
+          <option value="summary">🧾 শুধু ১: উপরের হিসাব (মোট, বিল, জমা, বকেয়া)</option>
+          <option value="detail">📋 শুধু ২: অ্যাডগুলো বিস্তারিত (খরচ, রেজাল্ট, CPR)</option>
         </select>
       </div>
       <div class="field" style="margin:0">
@@ -299,13 +309,18 @@
 
     <div class="field">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px">
-        <label style="margin:0">ব্রডকাস্ট মেসেজ (সবার নাম/বকেয়া অটো বসবে):</label>
+        <label style="margin:0">ব্রডকাস্ট মেসেজ (সবার নাম/রিপোর্ট/বকেয়া অটো বসবে):</label>
         <div style="display:flex;gap:4px;flex-wrap:wrap">
           <button type="button" class="secondary sm" style="margin:0;padding:2px 6px" onclick="insertBcTag('{name}')">{name}</button>
+          <button type="button" class="secondary sm" style="margin:0;padding:2px 6px" onclick="insertBcTag('{summary_report}')">{summary_report}</button>
+          <button type="button" class="secondary sm" style="margin:0;padding:2px 6px" onclick="insertBcTag('{ads_detail}')">{ads_detail}</button>
+          <button type="button" class="secondary sm" style="margin:0;padding:2px 6px" onclick="insertBcTag('{ads_report}')">{ads_report}</button>
+          <button type="button" class="secondary sm" style="margin:0;padding:2px 6px" onclick="insertBcTag('{balance}')">{balance}</button>
           <button type="button" class="secondary sm" style="margin:0;padding:2px 6px" onclick="insertBcTag('{rate}')">{rate}</button>
           <button type="button" class="secondary sm" style="margin:0;padding:2px 6px" onclick="insertBcTag('{due}')">{due}</button>
           <button type="button" class="secondary sm" style="margin:0;padding:2px 6px" onclick="insertBcTag('{date}')">{date}</button>
           <button type="button" class="secondary sm" style="margin:0;padding:2px 6px" onclick="insertBcTag('{payinfo}')">{payinfo}</button>
+          <button type="button" class="secondary sm" style="margin:0;padding:2px 6px" onclick="insertBcTag('{portal}')">{portal}</button>
         </div>
       </div>
       <textarea id="waBcMessage" rows="4" oninput="updateBroadcastPreview()"></textarea>
@@ -1680,10 +1695,16 @@
         <span id="metaSyncStatus" class="muted" style="font-size:12px"></span>
       </div>
       <div style="padding:10px 12px;border-radius:10px;background:var(--soft);border:1px solid var(--line);margin-bottom:10px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between">
-        <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700;cursor:pointer;margin:0">
-          <input type="checkbox" id="metaAutoSyncToggle" style="width:16px;height:16px" onchange="toggleMetaAutoSync(this.checked)">
-          <span>অটো-সিঙ্ক চালু (ফেসবুক খরচ ও স্ট্যাটাস নিজেই মিলবে)</span>
-        </label>
+        <div style="display:flex;flex-direction:column;gap:5px">
+          <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700;cursor:pointer;margin:0">
+            <input type="checkbox" id="metaAutoSyncToggle" style="width:16px;height:16px" onchange="toggleMetaAutoSync(this.checked)">
+            <span>অটো-সিঙ্ক চালু (ফেসবুক খরচ ও স্ট্যাটাস নিজেই মিলবে)</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;cursor:pointer;margin:0;color:var(--brand)">
+            <input type="checkbox" id="metaAutoImportNewToggle" style="width:15px;height:15px" onchange="toggleMetaAutoImportNew(this.checked)">
+            <span>✨ পেজ/কাস্টমার মিললে নতুন চলমান অ্যাড নিজেই যোগ হবে (সেফ-গার্ড সহ)</span>
+          </label>
+        </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
           <select id="metaAutoSyncPreset" style="width:auto;min-height:32px;padding:4px 8px;font-size:11.5px;margin:0" onchange="updateMetaAutoSyncPref()">
             <option value="maximum">Lifetime (পূর্ণ মিল)</option>
@@ -3141,6 +3162,7 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button type="button" class="sm" style="margin:0" onclick="openMetaSyncModal()">📡 Meta &amp; Google Ads লাইভ সিঙ্ক</button>
           <button type="button" id="worksMetaAutoSyncBtn" class="secondary sm perm-edit" style="margin:0" onclick="runMetaAutoSpendSync(true)">🔄 Meta খরচ মেলান</button>
+          <button type="button" class="wa-btn sm" style="margin:0" onclick="openBroadcastModal('daily_report')" title="সব চলমান ক্লায়েন্টকে ফ্রি WhatsApp দৈনিক অ্যাড রিপোর্ট পাঠান">📲 দৈনিক WhatsApp রিপোর্ট</button>
           <button type="button" id="worksMetaCleanupBtn" class="danger sm perm-del staff-hide" style="margin:0" onclick="openMetaWorksCleanupModal()" title="সিঙ্ক হওয়া ভুল/পুরোনো কাজ বাছাই করে একসাথে ট্র্যাশে পাঠান">🧹 Meta কাজ বাছাই/মুছুন</button>
           <button type="button" class="secondary sm perm-edit" style="margin:0" onclick="openCsvImportModal()">📥 Ads Manager CSV ইমপোর্ট</button>
           <button type="button" class="secondary sm" style="margin:0" onclick="exportFilteredWorksCsv()" title="ফিল্টার করা কাজগুলো CSV ডাউনলোড">📥 ফিল্টার CSV</button>
@@ -4353,7 +4375,7 @@
             </div>
             <div style="padding:12px 14px;border-radius:11px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
               <div>
-                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-161</span></strong>
+                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-164</span></strong>
                 <small class="muted">আপনার ডিভাইসে অ্যাপের সর্বশেষ সংস্করণ ও ক্যাশ যাচাই করুন</small>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -5391,6 +5413,6 @@ document.addEventListener('click', function(e) {
 }, true);
 </script>
 <script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-113';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-113';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-161" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-161';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-164" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-164';document.body.appendChild(_s);}"></script>
 </body>
 </html>
