@@ -56,7 +56,7 @@
   <div class="gsl-card" style="width:min(490px,100%);text-align:left;align-items:stretch;gap:12px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
       <span id="uPromptBadge" class="gsl-pill">✨ নতুন আপডেট</span>
-      <span id="uPromptVerPill" style="font-size:11.5px;color:#94a3b8;font-weight:700">v82-165</span>
+      <span id="uPromptVerPill" style="font-size:11.5px;color:#94a3b8;font-weight:700">v82-167</span>
     </div>
     <h2 id="uPromptTitle" style="margin:0;font-size:20px;color:#fff">নতুন আপডেট পাওয়া গেছে!</h2>
     <p id="uPromptMessage" style="margin:0;font-size:13.5px;line-height:1.55;color:#cbd5e1;max-width:none">সর্বশেষ ফিচার ও নিরাপত্তা উন্নতির জন্য এখনই আপডেট নিন।</p>
@@ -182,10 +182,44 @@
       <div class="field"><label>পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *</label><div class="password-container"><input id="regPass" name="ads_reg_pass" type="password" autocomplete="new-password" minlength="6" placeholder="পাসওয়ার্ড" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('regPass', this)">👁</button></div></div>
       <div class="field"><label>পাসওয়ার্ড আবার *</label><div class="password-container"><input id="regPass2" name="ads_reg_pass2" type="password" autocomplete="new-password" minlength="6" placeholder="পুনরায় পাসওয়ার্ড" readonly onfocus="this.removeAttribute('readonly')" onmousedown="this.removeAttribute('readonly')" ontouchstart="this.removeAttribute('readonly')"><button type="button" class="toggle-password" onclick="togglePasswordVisibility('regPass2', this)">👁</button></div><small id="regPassHint" class="auth-field-hint"></small></div>
       <div class="field"><label>রেফারেল কোড (ঐচ্ছিক)</label><input id="regReferralCode" name="ads_reg_ref" autocomplete="off" placeholder="যেমন: ADS002USR..." style="text-transform:uppercase"></div>
+      <label class="perm-item" style="margin:6px 0 10px;font-size:12px;line-height:1.45;align-items:flex-start;gap:7px">
+        <input id="regAgreeTerms" type="checkbox" style="margin-top:2px;flex-shrink:0">
+        <span>আমি সফটওয়্যারের <a href="javascript:void(0)" onclick="openLegalModal('terms')" style="color:var(--brand);font-weight:700">ব্যবহারের শর্তাবলি (Terms)</a> ও <a href="javascript:void(0)" onclick="openLegalModal('privacy')" style="color:var(--brand);font-weight:700">গোপনীয়তা নীতি (Privacy Policy)</a> পড়েছি ও সম্মত আছি।</span>
+      </label>
       <button id="registerBtn" type="button" style="width:100%;margin-bottom:10px">অ্যাকাউন্ট তৈরি করুন</button>
       <button id="backToLoginBtn" type="button" class="secondary" style="width:100%">ইতিমধ্যে অ্যাকাউন্ট আছে? লগইন করুন</button>
     </div>
     <div id="authMsg"></div>
+    <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line);display:flex;justify-content:center;align-items:center;gap:12px;flex-wrap:wrap;font-size:11.5px">
+      <a href="javascript:void(0)" onclick="openLegalModal('terms')" style="color:var(--muted);text-decoration:none;font-weight:600">📜 ব্যবহারের শর্তাবলি (Terms)</a>
+      <span style="color:var(--line)">•</span>
+      <a href="javascript:void(0)" onclick="openLegalModal('privacy')" style="color:var(--muted);text-decoration:none;font-weight:600">🔒 গোপনীয়তা নীতি (Privacy)</a>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: TERMS & CONDITIONS + PRIVACY POLICY -->
+<div id="legalDocsModal" class="modal-overlay" style="z-index:100015">
+  <div class="modal-box" style="width:min(760px,100%);max-height:88vh;display:flex;flex-direction:column;padding:18px 20px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap">
+      <div>
+        <h3 id="legalModalTitle" style="margin:0">📜 ব্যবহারের শর্তাবলি ও গোপনীয়তা নীতি</h3>
+        <small class="muted" id="legalModalSub">Ads হিসাব ম্যানেজার Pro · সর্বশেষ আপডেট: ২০২৬</small>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <button type="button" class="secondary sm" style="margin:0" onclick="copyCurrentLegalDoc()">📋 কপি</button>
+        <button type="button" class="secondary sm" style="margin:0" onclick="closeModal('legalDocsModal')">✕ বন্ধ</button>
+      </div>
+    </div>
+    <div class="wa-tpl-pills" style="margin-bottom:10px">
+      <button type="button" id="legalTabTerms" class="active" onclick="switchLegalDocTab('terms')">📜 ব্যবহারের শর্তাবলি (Terms &amp; Conditions)</button>
+      <button type="button" id="legalTabPrivacy" onclick="switchLegalDocTab('privacy')">🔒 গোপনীয়তা নীতি (Privacy Policy)</button>
+    </div>
+    <div id="legalDocBody" style="flex:1;overflow-y:auto;padding:12px 14px;border-radius:12px;background:var(--soft);border:1px solid var(--line);font-size:13px;line-height:1.7;white-space:pre-line"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap">
+      <small class="muted" id="legalFooterNote">এই নীতিমালা প্রয়োজন অনুযায়ী অ্যাডমিন প্যানেল থেকে পরিবর্তনযোগ্য।</small>
+      <button type="button" class="sm" style="margin:0" onclick="closeModal('legalDocsModal')">✓ বুঝেছি</button>
+    </div>
   </div>
 </div>
 
@@ -4394,7 +4428,7 @@
             </div>
             <div style="padding:12px 14px;border-radius:11px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
               <div>
-                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-165</span></strong>
+                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-167</span></strong>
                 <small class="muted">আপনার ডিভাইসে অ্যাপের সর্বশেষ সংস্করণ ও ক্যাশ যাচাই করুন</small>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -4422,7 +4456,7 @@
                   <div>
                     <strong style="font-size:16px;display:block" id="aboutAppName">Ads হিসাব ম্যানেজার Pro</strong>
                     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px">
-                      <span class="badge-admin" id="aboutVersionPill">ভার্সন: v82-165</span>
+                      <span class="badge-admin" id="aboutVersionPill">ভার্সন: v82-167</span>
                       <span class="badge-success" id="aboutPlatformPill">PWA · Web &amp; Mobile</span>
                     </div>
                   </div>
@@ -4439,7 +4473,7 @@
             <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px">
               <div class="card-add-box" style="margin:0;padding:12px">
                 <small class="muted" style="display:block">বর্তমান সংস্করণ</small>
-                <strong id="aboutStatVersion" style="font-size:15px">v82-165</strong>
+                <strong id="aboutStatVersion" style="font-size:15px">v82-167</strong>
               </div>
               <div class="card-add-box" style="margin:0;padding:12px">
                 <small class="muted" style="display:block">সর্বশেষ চেক</small>
@@ -4458,7 +4492,7 @@
             <div class="card-add-box" style="margin-bottom:12px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
                 <h4 style="margin:0">✨ সর্বশেষ আপডেটে যা যা নতুন (What's New)</h4>
-                <small class="muted" id="aboutReleaseDate">রিলিজ: v82-165</small>
+                <small class="muted" id="aboutReleaseDate">রিলিজ: v82-167</small>
               </div>
               <div id="aboutChangelogBody" style="font-size:13px;line-height:1.65;color:var(--text)">
                 <ul style="margin:0;padding-left:18px">
@@ -4486,6 +4520,8 @@
             <div class="card-add-box" style="margin:0">
               <h4 style="margin:0 0 8px">⚡ দ্রুত শর্টকাট</h4>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="secondary sm" style="margin:0" onclick="openLegalModal('terms')">📜 শর্তাবলি (Terms)</button>
+                <button type="button" class="secondary sm" style="margin:0" onclick="openLegalModal('privacy')">🔒 গোপনীয়তা নীতি (Privacy)</button>
                 <button type="button" class="secondary sm" style="margin:0" onclick="copySoftwareInfoText()">📋 ভার্সন তথ্য কপি করুন</button>
                 <button type="button" class="secondary sm" style="margin:0" onclick="switchSettingsTab('supportPanel')">🆘 সাপোর্ট ইনবক্স</button>
                 <button type="button" class="secondary sm" style="margin:0" onclick="if(typeof startAppTour==='function')startAppTour();else toast(L('ট্যুর লোড হয়নি','Tour not loaded'),'warn');">🧭 সফটওয়্যার ট্যুর</button>
@@ -4942,6 +4978,21 @@
             </div>
             <button type="submit">✓ শর্তাবলি ও নোটিশ সেভ করুন</button>
           </form>
+        </div>
+        <div class="card-add-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <div>
+              <h3 style="margin:0">📜 ব্যবহারের শর্তাবলি (Terms) ও গোপনীয়তা নীতি (Privacy Policy)</h3>
+              <small class="muted">ডিফল্ট প্রফেশনাল লেখা ইতোমধ্যেই বসানো আছে — চাইলে এডিট করুন অথবা ফাঁকা রেখে ডিফল্ট ব্যবহার করুন</small>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="secondary sm" style="margin:0" onclick="openLegalModal('terms')">👁️ প্রিভিউ দেখুন</button>
+              <button type="button" class="secondary sm" style="margin:0" onclick="resetLegalDocsToDefault()">↺ ডিফল্টে ফিরুন</button>
+            </div>
+          </div>
+          <div class="field"><label>📜 Terms &amp; Conditions (ব্যবহারের শর্তাবলি)</label><textarea id="saTermsText" rows="5" placeholder="ফাঁকা রাখলে সফটওয়্যারের ডিফল্ট প্রফেশনাল Terms &amp; Conditions দেখাবে..."></textarea></div>
+          <div class="field"><label>🔒 Privacy Policy (গোপনীয়তা নীতি)</label><textarea id="saPrivacyText" rows="5" placeholder="ফাঁকা রাখলে সফটওয়্যারের ডিফল্ট প্রফেশনাল Privacy Policy দেখাবে..."></textarea></div>
+          <button type="button" class="sm" style="margin:0" onclick="saveLegalDocsFromAdmin()">💾 Terms ও Privacy সেভ করুন</button>
         </div>
         <div class="card-add-box">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
@@ -5535,7 +5586,7 @@ document.addEventListener('click', function(e) {
   if (btn) window.openVideoStudio(e);
 }, true);
 </script>
-<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-113';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-113';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-165" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-165';document.body.appendChild(_s);}"></script>
+<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-167';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-167';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
+<script src="./app.js?v=82-167" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-167';document.body.appendChild(_s);}"></script>
 </body>
 </html>

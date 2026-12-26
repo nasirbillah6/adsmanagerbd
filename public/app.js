@@ -106,7 +106,7 @@ let regGoogleVerifyState = { email: '', canonical: '', idToken: '', name: '' };
 let regGoogleDirectFallbackAllowed = false;
 
 // Live App Update & Deploy Broadcast state (initialized at top before applyLanguage runs)
-const APP_VERSION_DISPLAY = 'v82-165';
+const APP_VERSION_DISPLAY = 'v82-167';
 const ACK_RELOAD_EPOCH_KEY = 'ads_hisab_ack_reload_epoch_v82';
 const SNOOZED_UPDATE_EPOCH_KEY = 'ads_hisab_snoozed_update_v82';
 let clientInitialBuildHash = '';
@@ -7842,6 +7842,10 @@ if ($('registerBtn')) $('registerBtn').onclick = async () => {
   const phone = phoneCheck.e164;
   if (pass.length < 6) return ($('authMsg').textContent = L('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।', 'Password must be at least 6 characters.'));
   if (pass !== pass2) return ($('authMsg').textContent = L('পাসওয়ার্ড মিলছে না।', 'Passwords do not match.'));
+  if ($('regAgreeTerms') && !$('regAgreeTerms').checked) {
+    $('regAgreeTerms').focus();
+    return ($('authMsg').textContent = L('অ্যাকাউন্ট তৈরি করতে শর্তাবলি (Terms) ও গোপনীয়তা নীতিতে টিক দিয়ে সম্মতি দিন।', 'Please agree to the Terms & Privacy Policy to create an account.'));
+  }
   const regBtn = $('registerBtn');
   const prevRegTxt = regBtn ? regBtn.textContent : '';
   registerInFlight = true;
@@ -16217,6 +16221,8 @@ function renderAdminPanel() {
     if ($('saGlobalNoticeType') && document.activeElement !== $('saGlobalNoticeType')) $('saGlobalNoticeType').value = meta.globalNoticeType || 'info';
     if ($('saGlobalNoticeSpeed') && document.activeElement !== $('saGlobalNoticeSpeed')) $('saGlobalNoticeSpeed').value = meta.globalNoticeSpeed || 'slow';
     if ($('saLoginBanner') && document.activeElement !== $('saLoginBanner')) $('saLoginBanner').value = meta.loginBanner || '';
+    if ($('saTermsText') && document.activeElement !== $('saTermsText')) $('saTermsText').value = meta.customTermsText || '';
+    if ($('saPrivacyText') && document.activeElement !== $('saPrivacyText')) $('saPrivacyText').value = meta.customPrivacyText || '';
     if (typeof renderSaLiveUpdateAdminStatus === 'function') renderSaLiveUpdateAdminStatus();
     const subCfg = readSubscriptionConfig();
     if ($('subPriceDaily') && document.activeElement !== $('subPriceDaily')) $('subPriceDaily').value = num(subCfg.plans.daily.price);
@@ -21759,12 +21765,195 @@ function setSnoozedUpdateEpoch(epoch) {
 }
 function getDefaultChangelogItems() {
   return [
+    L('ব্যবহারের শর্তাবলি (Terms) ও গোপনীয়তা নীতি (Privacy Policy): রেডি-মেড প্রফেশনাল নীতিমালা এখন সাইন-আপ ও সেটিংসে যুক্ত।', 'Terms & Conditions & Privacy Policy: Ready-to-use professional legal docs added to sign-up and Settings.'),
     L('স্মার্ট আপডেট সিস্টেম: সাধারণ আপডেটে “Not Now” বাটন এবং অ্যাডমিন চাইলে বাধ্যতামূলক (Force) আপডেট লক।', 'Smart Update System: Optional updates with "Not Now" and Admin-controlled Mandatory Force Update lock.'),
     L('সফটওয়্যার ও আপডেট সেন্টার: বর্তমান ভার্সন, পরিচিতি, আপডেট চেক ও নতুন ফিচারের তালিকা এক জায়গায়।', 'Software & Update Center: Current version, about info, update check, and release notes in one place.'),
-    L('২-অংশের ফ্রি WhatsApp রিপোর্ট: শুধু উপরের হিসাব, শুধু অ্যাড বিস্তারিত, অথবা ১+২ একসাথে পাঠানোর সুবিধা।', '2-Part Free WhatsApp Report: Send Top Summary, Detailed Ads, or both together.'),
-    L('অটো মেটা ক্যাম্পেইন সিঙ্ক: চলমান নতুন ক্যাম্পেইন স্বয়ংক্রিয়ভাবে কাজের তালিকায় যুক্ত হওয়ার নিরাপদ অপশন।', 'Auto Meta Campaign Sync: Safe auto-import for newly running matched campaigns.')
+    L('২-অংশের ফ্রি WhatsApp রিপোর্ট: শুধু উপরের হিসাব, শুধু অ্যাড বিস্তারিত, অথবা ১+২ একসাথে পাঠানোর সুবিধা।', '2-Part Free WhatsApp Report: Send Top Summary, Detailed Ads, or both together.')
   ];
 }
+
+// === TERMS & CONDITIONS + PRIVACY POLICY (Ready-Made Bilingual SaaS Defaults) ===
+let activeLegalDocTab = 'terms';
+function getDefaultTermsText() {
+  const agName = (typeof getAgencyDisplayName === 'function' ? getAgencyDisplayName(db?.agency || {}) : '') || 'Ads হিসাব ম্যানেজার Pro';
+  return L(
+    [
+      `${agName} — ব্যবহারের শর্তাবলি (Terms & Conditions)`,
+      `সর্বশেষ আপডেট: ২০২৬`,
+      ``,
+      `১. শর্তাবলি গ্রহণ`,
+      `এই সফটওয়্যার ব্যবহার বা অ্যাকাউন্ট তৈরি করার মাধ্যমে আপনি নিচের সব শর্তাবলি মেনে নিচ্ছেন। শর্তে সম্মত না হলে অনুগ্রহ করে সফটওয়্যারটি ব্যবহার করবেন না।`,
+      ``,
+      `২. অ্যাকাউন্ট ও পাসওয়ার্ড নিরাপত্তা`,
+      `আপনার অ্যাকাউন্টের ইউজারনেম, পাসওয়ার্ড ও স্টাফ অ্যাক্সেস নিরাপদ রাখার দায়িত্ব আপনার নিজের। আপনার অ্যাকাউন্ট থেকে করা যেকোনো এন্ট্রি বা পরিবর্তনের জন্য আপনি দায়ী থাকবেন।`,
+      ``,
+      `৩. হিসাব-নিকাশ ও তথ্যের সঠিকতা`,
+      `এই সফটওয়্যার আপনার দেওয়া ডলার রেট, খরচ, পেমেন্ট ও ক্যাম্পেইন তথ্যের ভিত্তিতে হিসাব তৈরি করে। কোনো ভুল এন্ট্রি বা তৃতীয় পক্ষের (Meta/Google/YouTube/TikTok) চার্জ পরিবর্তনের ফলে হিসাবের পার্থক্য হলে তা যাচাই করার দায়িত্ব ব্যবহারকারীর।`,
+      ``,
+      `৪. সাবস্ক্রিপশন, পেমেন্ট ও রিফান্ড`,
+      `পেইড প্ল্যান বা সেবা গ্রহণের আগে প্রদর্শিত মূল্য ও মেয়াদ দেখে নিশ্চিত হয়ে নিন। একবার অ্যাক্টিভ হওয়া সাবস্ক্রিপশন সাধারণত অফেরতযোগ্য (Non-refundable), তবে প্রযুক্তিগত সমস্যা হলে সাপোর্টে যোগাযোগ করলে সমাধান দেওয়া হবে।`,
+      ``,
+      `৫. নিষিদ্ধ ব্যবহার`,
+      `অবৈধ বিজ্ঞাপন, প্রতারণা, অন্যের অ্যাকাউন্টে অননুমোদিত প্রবেশ, স্প্যামিং, অথবা সফটওয়্যারের ক্ষতি করার মতো কোনো কার্যক্রম সম্পূর্ণ নিষিদ্ধ।`,
+      ``,
+      `৬. আপডেট ও পরিবর্তন`,
+      `সফটওয়্যারের মান, ফিচার ও নিরাপত্তা বাড়াতে যেকোনো সময় আপডেট দেওয়া হতে পারে। গুরুত্বপূর্ণ নিরাপত্তা আপডেটের ক্ষেত্রে সবার জন্য বাধ্যতামূলক আপডেট চালু করা হতে পারে।`,
+      ``,
+      `৭. দায়বদ্ধতার সীমা`,
+      `ইন্টারনেট বিভ্রাট, ব্রাউজার সমস্যা, ডিভাইস হারানো অথবা Meta/Google/WhatsApp-এর মতো বাইরের প্ল্যাটফর্মের সার্ভার বন্ধ থাকা বা নীতিমালার পরিবর্তনের কারণে সৃষ্ট ক্ষতির জন্য সফটওয়্যার কর্তৃপক্ষ দায়ী থাকবে না।`,
+      ``,
+      `৮. অ্যাকাউন্ট স্থগিত বা বাতিল`,
+      `শর্ত ভঙ্গ বা নিরাপত্তার ঝুঁকি দেখা গেলে কর্তৃপক্ষ যেকোনো অ্যাকাউন্ট সাময়িকভাবে স্থগিত বা স্থায়ীভাবে বন্ধ করার অধিকার রাখে।`,
+      ``,
+      `৯. যোগাযোগ ও সহায়তা`,
+      `যেকোনো প্রশ্ন বা অভিযোগ থাকলে অ্যাপের ভেতরে “সেটিংস → সাপোর্ট ও সহায়তা” থেকে আমাদের সাথে যোগাযোগ করুন।`
+    ].join('\n'),
+    [
+      `${agName} — Terms & Conditions`,
+      `Last Updated: 2026`,
+      ``,
+      `1. Acceptance of Terms`,
+      `By creating an account or using this software, you agree to these Terms & Conditions. If you do not agree, please discontinue use.`,
+      ``,
+      `2. Account & Password Security`,
+      `You are responsible for keeping your login credentials and staff permissions secure. All actions performed under your account remain your responsibility.`,
+      ``,
+      `3. Data Accuracy & Billing Calculations`,
+      `The software calculates reports, bills, and balances based on the rates, spend, and payments you enter or sync. Users are responsible for reviewing final figures and invoices.`,
+      ``,
+      `4. Subscriptions, Payments & Refunds`,
+      `Paid plans are billed at the displayed rate and duration. Activated subscriptions are generally non-refundable, though technical billing issues will be resolved via support.`,
+      ``,
+      `5. Prohibited Use`,
+      `Fraud, unauthorized access, abuse, scraping, spamming, or any illegal activity is strictly prohibited.`,
+      ``,
+      `6. Updates & Maintenance`,
+      `We may release updates, improvements, or maintenance notices at any time. Critical security or breaking changes may require a mandatory update before continued use.`,
+      ``,
+      `7. Limitation of Liability`,
+      `We are not liable for losses caused by internet outages, user input errors, device loss, or third-party service disruptions (including Meta, Google, YouTube, TikTok, or WhatsApp).`,
+      ``,
+      `8. Suspension & Termination`,
+      `Accounts violating these terms or posing security risks may be suspended or terminated.`,
+      ``,
+      `9. Support & Contact`,
+      `For questions or help, please reach out via Settings → Support inside the app.`
+    ].join('\n')
+  );
+}
+function getDefaultPrivacyText() {
+  const agName = (typeof getAgencyDisplayName === 'function' ? getAgencyDisplayName(db?.agency || {}) : '') || 'Ads হিসাব ম্যানেজার Pro';
+  return L(
+    [
+      `${agName} — গোপনীয়তা নীতি (Privacy Policy)`,
+      `সর্বশেষ আপডেট: ২০২৬`,
+      ``,
+      `১. আমরা কী কী তথ্য সংগ্রহ করি`,
+      `অ্যাকাউন্ট তৈরি ও সফটওয়্যার ব্যবহারের জন্য আপনার নাম, ইউজারনেম, ইমেইল, মোবাইল নম্বর এবং আপনি নিজে যেসব ক্লায়েন্ট, ক্যাম্পেইন, পেমেন্ট ও হিসাবের তথ্য সংরক্ষণ করেন—শুধু সেগুলোই রাখা হয়।`,
+      ``,
+      `২. তথ্য কীভাবে ব্যবহার করা হয়`,
+      `আপনার ড্যাশবোর্ড, ইনভয়েস, ক্লায়েন্ট পোর্টাল, WhatsApp রিপোর্ট, আপডেট নোটিশ এবং সাপোর্ট সেবা সঠিকভাবে চালানোর জন্য এসব তথ্য ব্যবহৃত হয়।`,
+      ``,
+      `৩. কার্ড ও পেমেন্ট তথ্যের নিরাপত্তা`,
+      `নিরাপত্তার স্বার্থে ব্যাংক কার্ডের পুরো নম্বর নয়—শুধু শেষ ৪ ডিজিট (মাস্কড) রাখা হয়। আমরা কখনোই আপনার কার্ডের CVV/CVC বা PIN চাই না বা সংরক্ষণ করি না।`,
+      ``,
+      `৪. তৃতীয় পক্ষের সংযোগ (API ও WhatsApp)`,
+      `আপনি নিজে Meta বা Google API কানেক্ট করলে শুধু আপনার অনুমোদিত ক্যাম্পেইন খরচ ও রিপোর্ট দেখানোর জন্যই সেটি ব্যবহৃত হয়। WhatsApp রিপোর্ট পাঠানোর সময় মেসেজটি সরাসরি আপনার নিজের WhatsApp অ্যাপে ওপেন হয়।`,
+      ``,
+      `৫. ক্যাশ, ব্রাউজার ও ক্লাউড ব্যাকআপ`,
+      `দ্রুত লোড হওয়ার জন্য ব্রাউজারে কিছু অস্থায়ী ফাইল (Cache) থাকে। “ক্যাশ পরিষ্কার” করলে শুধু ওই পুরোনো অ্যাপ ফাইল মুছে নতুন ভার্সন আসে—আপনার কাস্টমার, অ্যাড বা হিসাবের কোনো ডেটা মুছে যায় না।`,
+      ``,
+      `৬. ডেটা বিক্রি না করার অঙ্গীকার`,
+      `আমরা কখনোই আপনার বা আপনার ক্লায়েন্টদের ব্যক্তিগত বা ব্যবসার তথ্য কোনো তৃতীয় পক্ষের কাছে বিক্রি বা ভাড়া দিই না।`,
+      ``,
+      `৭. আপনার অধিকার`,
+      `আপনি যেকোনো সময় আপনার তথ্য দেখতে, সম্পাদনা করতে, ব্যাকআপ/এক্সপোর্ট করতে অথবা অ্যাকাউন্ট মুছে ফেলার অনুরোধ করতে পারবেন।`,
+      ``,
+      `৮. নীতিমালা পরিবর্তন ও যোগাযোগ`,
+      `প্রয়োজন অনুযায়ী এই গোপনীয়তা নীতি হালনাগাদ হতে পারে। কোনো প্রশ্ন থাকলে “সেটিংস → সাপোর্ট ও সহায়তা” থেকে যোগাযোগ করুন।`
+    ].join('\n'),
+    [
+      `${agName} — Privacy Policy`,
+      `Last Updated: 2026`,
+      ``,
+      `1. Information We Collect`,
+      `We collect only the account details you provide (name, username, email, phone) and the business records (clients, campaigns, payments, notes) you choose to save.`,
+      ``,
+      `2. How We Use Information`,
+      `Your data is used solely to operate your dashboard, generate invoices and reports, power client portals, send requested notifications, and provide support.`,
+      ``,
+      `3. Card & Payment Data Safety`,
+      `For security, only the last 4 masked digits of a card may be recorded. We never request or store CVV/CVC codes or card PINs.`,
+      ``,
+      `4. Third-Party Integrations`,
+      `When you connect Meta or Google integrations, data is fetched strictly to display your campaign spend and metrics. WhatsApp report buttons open directly inside your own WhatsApp app.`,
+      ``,
+      `5. Browser Cache & Storage`,
+      `Temporary app files may be cached for speed. Clearing cache only refreshes old app files and never deletes your customers, ads, or financial records.`,
+      ``,
+      `6. No Selling of Data`,
+      `We never sell, rent, or trade your personal or client business information to third parties.`,
+      ``,
+      `7. Your Rights`,
+      `You may review, edit, export/backup your records, or request account deletion at any time.`,
+      ``,
+      `8. Policy Updates & Contact`,
+      `This policy may be updated as features evolve. Contact us via Settings → Support for any privacy questions.`
+    ].join('\n')
+  );
+}
+function getEffectiveLegalDocText(tab) {
+  const meta = typeof readSuperAdminMeta === 'function' ? readSuperAdminMeta() : {};
+  if (tab === 'privacy') {
+    const custom = String(meta.customPrivacyText || '').trim();
+    return custom || getDefaultPrivacyText();
+  }
+  const custom = String(meta.customTermsText || '').trim();
+  return custom || getDefaultTermsText();
+}
+window.switchLegalDocTab = tab => {
+  activeLegalDocTab = tab === 'privacy' ? 'privacy' : 'terms';
+  if ($('legalTabTerms')) $('legalTabTerms').classList.toggle('active', activeLegalDocTab === 'terms');
+  if ($('legalTabPrivacy')) $('legalTabPrivacy').classList.toggle('active', activeLegalDocTab === 'privacy');
+  if ($('legalModalTitle')) {
+    $('legalModalTitle').textContent = activeLegalDocTab === 'privacy'
+      ? L('🔒 গোপনীয়তা নীতি (Privacy Policy)', '🔒 Privacy Policy')
+      : L('📜 ব্যবহারের শর্তাবলি (Terms & Conditions)', '📜 Terms & Conditions');
+  }
+  if ($('legalModalSub')) {
+    const agName = (typeof getAgencyDisplayName === 'function' ? getAgencyDisplayName(db?.agency || {}) : '') || 'Ads হিসাব ম্যানেজার Pro';
+    $('legalModalSub').textContent = `${agName} · ${APP_VERSION_DISPLAY}`;
+  }
+  if ($('legalDocBody')) $('legalDocBody').textContent = getEffectiveLegalDocText(activeLegalDocTab);
+};
+window.openLegalModal = (tab = 'terms') => {
+  if (!$('legalDocsModal')) return;
+  switchLegalDocTab(tab);
+  $('legalDocsModal').style.display = 'flex';
+};
+window.copyCurrentLegalDoc = () => {
+  copyText(getEffectiveLegalDocText(activeLegalDocTab), L('নীতিমালার লেখা কপি হয়েছে!', 'Document text copied!'));
+};
+window.saveLegalDocsFromAdmin = () => {
+  if (!isSuperAdmin()) return;
+  const meta = readSuperAdminMeta();
+  meta.customTermsText = ($('saTermsText')?.value || '').trim();
+  meta.customPrivacyText = ($('saPrivacyText')?.value || '').trim();
+  writeSuperAdminMeta(meta);
+  if (typeof triggerAccountCloudSync === 'function') triggerAccountCloudSync();
+  toast(L('✅ Terms & Conditions ও Privacy Policy সেভ হয়েছে!', '✅ Terms & Privacy Policy saved!'));
+};
+window.resetLegalDocsToDefault = () => {
+  if (!isSuperAdmin()) return;
+  const meta = readSuperAdminMeta();
+  meta.customTermsText = '';
+  meta.customPrivacyText = '';
+  writeSuperAdminMeta(meta);
+  if ($('saTermsText')) $('saTermsText').value = '';
+  if ($('saPrivacyText')) $('saPrivacyText').value = '';
+  if (typeof triggerAccountCloudSync === 'function') triggerAccountCloudSync();
+  toast(L('↺ ডিফল্ট প্রফেশনাল Terms & Privacy ফিরিয়ে আনা হয়েছে!', '↺ Restored default professional Terms & Privacy!'));
+};
 
 function isLiveUpdatePendingState() {
   const st = liveUpdateState || { stage: 'idle', updateMode: 'optional', reloadEpoch: 1, targetBuildHash: '' };

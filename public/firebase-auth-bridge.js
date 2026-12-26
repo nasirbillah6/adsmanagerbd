@@ -7,6 +7,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
 import {
   getFirestore,
+  initializeFirestore,
   doc,
   getDoc,
   getDocFromServer,
@@ -51,12 +52,16 @@ function handleFirestoreError(error, operationType, path) {
 }
 
 async function testConnection() {
-  if (!fbDb) return;
+  if (!fbDb || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
   try {
     await getDocFromServer(doc(fbDb, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    const msg = error instanceof Error ? error.message : String(error || '');
+    if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
+      return;
+    }
+    if (msg.includes('the client is offline')) {
+      console.warn('Firestore connection check: backend temporarily unreachable (offline mode).');
     }
   }
 }
@@ -69,7 +74,12 @@ async function initFirebaseBridge() {
     if (!cfg || !cfg.projectId || cfg.projectId === 'remixed-project-id') return false;
     const app = getApps().length ? getApp() : initializeApp(cfg);
     fbAuth = getAuth(app);
-    fbDb = getFirestore(app, cfg.firestoreDatabaseId);
+    const dbId = cfg.firestoreDatabaseId || undefined;
+    try {
+      fbDb = initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, dbId);
+    } catch {
+      fbDb = getFirestore(app, dbId);
+    }
     googleProvider = new GoogleAuthProvider();
     googleProvider.setCustomParameters({ prompt: 'select_account' });
     if (typeof window !== 'undefined') {
