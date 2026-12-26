@@ -6,6 +6,7 @@ import fs from "fs";
 import http from "http";
 import net from "net";
 import path from "path";
+import zlib from "zlib";
 import { fileURLToPath } from "url";
 import nodemailer from "nodemailer";
 import { GoogleGenAI, Modality, ThinkingLevel, Type } from "@google/genai";
@@ -3016,8 +3017,329 @@ async function startServer() {
   syncBuildHashUpdateStatus(true);
 
   const app = express();
+  app.disable("x-powered-by");
   app.set("trust proxy", 1);
+
+  // Iframe-safe security headers (never sets X-Frame-Options or blocks same-origin popups)
+  app.use((req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), payment=()");
+    res.setHeader("X-DNS-Prefetch-Control", "off");
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+    const isHttps = req.secure || String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim() === "https";
+    if (process.env.NODE_ENV === "production" && isHttps) {
+      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
+    next();
+  });
+
+  // Lightweight bounded in-memory sliding-window rate limiter for API routes
+  const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+  const RATE_WINDOW_MS = 60_000;
+  const RATE_MAX_BUCKETS = 10_000;
+  const rateCleanupTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [k, v] of rateBuckets) {
+      if (v.resetAt <= now) rateBuckets.delete(k);
+    }
+  }, 60_000);
+  if (typeof rateCleanupTimer.unref === "function") rateCleanupTimer.unref();
+
+  app.use("/api", (req, res, next) => {
+    const p = req.path || "";
+    if (p === "/health" || p === "/app-version" || p === "/live-voice" || p === "/team-room") {
+      next();
+      return;
+    }
+    const clientIp = String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 80);
+    const isAuthWrite = req.method === "POST" && p.startsWith("/auth/");
+    const limit = isAuthWrite ? 40 : 240;
+    const key = `${isAuthWrite ? "auth" : "api"}:${clientIp}`;
+    const now = Date.now();
+    let bucket = rateBuckets.get(key);
+    if (!bucket || bucket.resetAt <= now) {
+      if (rateBuckets.size >= RATE_MAX_BUCKETS) {
+        const oldestKey = rateBuckets.keys().next().value;
+        if (oldestKey) rateBuckets.delete(oldestKey);
+      }
+      bucket = { count: 0, resetAt: now + RATE_WINDOW_MS };
+      rateBuckets.set(key, bucket);
+    }
+    bucket.count += 1;
+    if (bucket.count > limit) {
+      const retryAfter = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
+      res.setHeader("Retry-After", String(retryAfter));
+      res.status(429).json({
+        error: tSrv(reqLang(req), "অনেক বেশি অনুরোধ পাঠানো হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।", "Too many requests. Please try again shortly."),
+      });
+      return;
+    }
+    next();
+  });
+
   app.use(express.json({ limit: "8mb" }));
+
+  // Helper to resolve canonical public origin for SEO files & legal pages
+  const resolvePublicOrigin = (req: express.Request): string => {
+    const configured = String(process.env.APP_URL || "").trim().replace(/\/+$/, "");
+    if (/^https?:\/\//i.test(configured) && !configured.includes("MY_APP_URL")) return configured;
+    const protoRaw = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
+    const proto = protoRaw === "http" ? "http" : "https";
+    const hostRaw = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+    const safeHost = /^[a-zA-Z0-9._:\-]+$/.test(hostRaw) ? hostRaw : "adsmanagerbd.onrender.com";
+    return `${proto}://${safeHost}`;
+  };
+
+  const escHtml = (value: unknown): string =>
+    String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+
+  const getPublicLegalText = (kind: "terms" | "privacy", lang: "bn" | "en", brandName: string): string => {
+    const meta = workspaceStore.superAdminMeta && typeof workspaceStore.superAdminMeta === "object"
+      ? (workspaceStore.superAdminMeta as Record<string, unknown>)
+      : {};
+    const custom = String(kind === "privacy" ? meta.customPrivacyText || "" : meta.customTermsText || "").trim();
+    if (custom) return custom;
+    if (kind === "privacy") {
+      return lang === "en"
+        ? [
+            `${brandName} — Privacy Policy`,
+            `Last Updated: 2026`,
+            ``,
+            `1. Information We Collect`,
+            `We collect only the account details you provide (name, username, email, phone) and the business records (clients, campaigns, payments, notes) you choose to save.`,
+            ``,
+            `2. How We Use Information`,
+            `Your data is used solely to operate your dashboard, generate invoices and reports, power client portals, send requested notifications, and provide support.`,
+            ``,
+            `3. Card & Payment Data Safety`,
+            `For security, only the last 4 masked digits of a card may be recorded. We never request or store CVV/CVC codes or card PINs.`,
+            ``,
+            `4. Third-Party Integrations`,
+            `When you connect Meta or Google integrations, data is fetched strictly to display your campaign spend and metrics. WhatsApp report buttons open directly inside your own WhatsApp app.`,
+            ``,
+            `5. Browser Cache & Storage`,
+            `Temporary app files may be cached for speed. Clearing cache only refreshes old app files and never deletes your customers, ads, or financial records.`,
+            ``,
+            `6. No Selling of Data`,
+            `We never sell, rent, or trade your personal or client business information to third parties.`,
+            ``,
+            `7. Your Rights`,
+            `You may review, edit, export/backup your records, or request account deletion at any time.`,
+            ``,
+            `8. Policy Updates & Contact`,
+            `This policy may be updated as features evolve. Contact us via Settings → Support inside the app for any privacy questions.`,
+          ].join("\n")
+        : [
+            `${brandName} — গোপনীয়তা নীতি (Privacy Policy)`,
+            `সর্বশেষ আপডেট: ২০২৬`,
+            ``,
+            `১. আমরা কী কী তথ্য সংগ্রহ করি`,
+            `অ্যাকাউন্ট তৈরি ও সফটওয়্যার ব্যবহারের জন্য আপনার নাম, ইউজারনেম, ইমেইল, মোবাইল নম্বর এবং আপনি নিজে যেসব ক্লায়েন্ট, ক্যাম্পেইন, পেমেন্ট ও হিসাবের তথ্য সংরক্ষণ করেন—শুধু সেগুলোই রাখা হয়।`,
+            ``,
+            `২. তথ্য কীভাবে ব্যবহার করা হয়`,
+            `আপনার ড্যাশবোর্ড, ইনভয়েস, ক্লায়েন্ট পোর্টাল, WhatsApp রিপোর্ট, আপডেট নোটিশ এবং সাপোর্ট সেবা সঠিকভাবে চালানোর জন্য এসব তথ্য ব্যবহৃত হয়।`,
+            ``,
+            `৩. কার্ড ও পেমেন্ট তথ্যের নিরাপত্তা`,
+            `নিরাপত্তার স্বার্থে ব্যাংক কার্ডের পুরো নম্বর নয়—শুধু শেষ ৪ ডিজিট (মাস্কড) রাখা হয়। আমরা কখনোই আপনার কার্ডের CVV/CVC বা PIN চাই না বা সংরক্ষণ করি না।`,
+            ``,
+            `৪. তৃতীয় পক্ষের সংযোগ (API ও WhatsApp)`,
+            `আপনি নিজে Meta বা Google API কানেক্ট করলে শুধু আপনার অনুমোদিত ক্যাম্পেইন খরচ ও রিপোর্ট দেখানোর জন্যই সেটি ব্যবহৃত হয়। WhatsApp রিপোর্ট পাঠানোর সময় মেসেজটি সরাসরি আপনার নিজের WhatsApp অ্যাপে ওপেন হয়।`,
+            ``,
+            `৫. ক্যাশ, ব্রাউজার ও ক্লাউড ব্যাকআপ`,
+            `দ্রুত লোড হওয়ার জন্য ব্রাউজারে কিছু অস্থায়ী ফাইল (Cache) থাকে। “ক্যাশ পরিষ্কার” করলে শুধু ওই পুরোনো অ্যাপ ফাইল মুছে নতুন ভার্সন আসে—আপনার কাস্টমার, অ্যাড বা হিসাবের কোনো ডেটা মুছে যায় না।`,
+            ``,
+            `৬. ডেটা বিক্রি না করার অঙ্গীকার`,
+            `আমরা কখনোই আপনার বা আপনার ক্লায়েন্টদের ব্যক্তিগত বা ব্যবসার তথ্য কোনো তৃতীয় পক্ষের কাছে বিক্রি বা ভাড়া দিই না।`,
+            ``,
+            `৭. আপনার অধিকার`,
+            `আপনি যেকোনো সময় আপনার তথ্য দেখতে, সম্পাদনা করতে, ব্যাকআপ/এক্সপোর্ট করতে অথবা অ্যাকাউন্ট মুছে ফেলার অনুরোধ করতে পারবেন।`,
+            ``,
+            `৮. নীতিমালা পরিবর্তন ও যোগাযোগ`,
+            `প্রয়োজন অনুযায়ী এই গোপনীয়তা নীতি হালনাগাদ হতে পারে। কোনো প্রশ্ন থাকলে অ্যাপের ভেতরে “সেটিংস → সাপোর্ট ও সহায়তা” থেকে যোগাযোগ করুন।`,
+          ].join("\n");
+    }
+    return lang === "en"
+      ? [
+          `${brandName} — Terms & Conditions`,
+          `Last Updated: 2026`,
+          ``,
+          `1. Acceptance of Terms`,
+          `By creating an account or using this software, you agree to these Terms & Conditions. If you do not agree, please discontinue use.`,
+          ``,
+          `2. Account & Password Security`,
+          `You are responsible for keeping your login credentials and staff permissions secure. All actions performed under your account remain your responsibility.`,
+          ``,
+          `3. Data Accuracy & Billing Calculations`,
+          `The software calculates reports, bills, and balances based on the rates, spend, and payments you enter or sync. Users are responsible for reviewing final figures and invoices.`,
+          ``,
+          `4. Subscriptions, Payments & Refunds`,
+          `Paid plans are billed at the displayed rate and duration. Activated subscriptions are generally non-refundable, though technical billing issues will be resolved via support.`,
+          ``,
+          `5. Prohibited Use`,
+          `Fraud, unauthorized access, abuse, scraping, spamming, or any illegal activity is strictly prohibited.`,
+          ``,
+          `6. Updates & Maintenance`,
+          `We may release updates, improvements, or maintenance notices at any time. Critical security or breaking changes may require a mandatory update before continued use.`,
+          ``,
+          `7. Limitation of Liability`,
+          `We are not liable for losses caused by internet outages, user input errors, device loss, or third-party service disruptions (including Meta, Google, YouTube, TikTok, or WhatsApp).`,
+          ``,
+          `8. Suspension & Termination`,
+          `Accounts violating these terms or posing security risks may be suspended or terminated.`,
+          ``,
+          `9. Support & Contact`,
+          `For questions or help, please reach out via Settings → Support inside the app.`,
+        ].join("\n")
+      : [
+          `${brandName} — ব্যবহারের শর্তাবলি (Terms & Conditions)`,
+          `সর্বশেষ আপডেট: ২০২৬`,
+          ``,
+          `১. শর্তাবলি গ্রহণ`,
+          `এই সফটওয়্যার ব্যবহার বা অ্যাকাউন্ট তৈরি করার মাধ্যমে আপনি নিচের সব শর্তাবলি মেনে নিচ্ছেন। শর্তে সম্মত না হলে অনুগ্রহ করে সফটওয়্যারটি ব্যবহার করবেন না।`,
+          ``,
+          `২. অ্যাকাউন্ট ও পাসওয়ার্ড নিরাপত্তা`,
+          `আপনার অ্যাকাউন্টের ইউজারনেম, পাসওয়ার্ড ও স্টাফ অ্যাক্সেস নিরাপদ রাখার দায়িত্ব আপনার নিজের। আপনার অ্যাকাউন্ট থেকে করা যেকোনো এন্ট্রি বা পরিবর্তনের জন্য আপনি দায়ী থাকবেন।`,
+          ``,
+          `৩. হিসাব-নিকাশ ও তথ্যের সঠিকতা`,
+          `এই সফটওয়্যার আপনার দেওয়া ডলার রেট, খরচ, পেমেন্ট ও ক্যাম্পেইন তথ্যের ভিত্তিতে হিসাব তৈরি করে। কোনো ভুল এন্ট্রি বা তৃতীয় পক্ষের (Meta/Google/YouTube/TikTok) চার্জ পরিবর্তনের ফলে হিসাবের পার্থক্য হলে তা যাচাই করার দায়িত্ব ব্যবহারকারীর।`,
+          ``,
+          `৪. সাবস্ক্রিপশন, পেমেন্ট ও রিফান্ড`,
+          `পেইড প্ল্যান বা সেবা গ্রহণের আগে প্রদর্শিত মূল্য ও মেয়াদ দেখে নিশ্চিত হয়ে নিন। একবার অ্যাক্টিভ হওয়া সাবস্ক্রিপশন সাধারণত অফেরতযোগ্য (Non-refundable), তবে প্রযুক্তিগত সমস্যা হলে সাপোর্টে যোগাযোগ করলে সমাধান দেওয়া হবে।`,
+          ``,
+          `৫. নিষিদ্ধ ব্যবহার`,
+          `অবৈধ বিজ্ঞাপন, প্রতারণা, অন্যের অ্যাকাউন্টে অননুমোদিত প্রবেশ, স্প্যামিং, অথবা সফটওয়্যারের ক্ষতি করার মতো কোনো কার্যক্রম সম্পূর্ণ নিষিদ্ধ।`,
+          ``,
+          `৬. আপডেট ও পরিবর্তন`,
+          `সফটওয়্যারের মান, ফিচার ও নিরাপত্তা বাড়াতে যেকোনো সময় আপডেট দেওয়া হতে পারে। গুরুত্বপূর্ণ নিরাপত্তা আপডেটের ক্ষেত্রে সবার জন্য বাধ্যতামূলক আপডেট চালু করা হতে পারে।`,
+          ``,
+          `৭. দায়বদ্ধতার সীমা`,
+          `ইন্টারনেট বিভ্রাট, ব্রাউজার সমস্যা, ডিভাইস হারানো অথবা Meta/Google/WhatsApp-এর মতো বাইরের প্ল্যাটফর্মের সার্ভার বন্ধ থাকা বা নীতিমালার পরিবর্তনের কারণে সৃষ্ট ক্ষতির জন্য সফটওয়্যার কর্তৃপক্ষ দায়ী থাকবে না।`,
+          ``,
+          `৮. অ্যাকাউন্ট স্থগিত বা বাতিল`,
+          `শর্ত ভঙ্গ বা নিরাপত্তার ঝুঁকি দেখা গেলে কর্তৃপক্ষ যেকোনো অ্যাকাউন্ট সাময়িকভাবে স্থগিত বা স্থায়ীভাবে বন্ধ করার অধিকার রাখে।`,
+          ``,
+          `৯. যোগাযোগ ও সহায়তা`,
+          `যেকোনো প্রশ্ন বা অভিযোগ থাকলে অ্যাপের ভেতরে “সেটিংস → সাপোর্ট ও সহায়তা” থেকে আমাদের সাথে যোগাযোগ করুন।`,
+        ].join("\n");
+  };
+
+  const renderLegalPage = (req: express.Request, res: express.Response, kind: "terms" | "privacy") => {
+    const lang: "bn" | "en" = String(req.query?.lang || "").toLowerCase() === "en" ? "en" : "bn";
+    const brandName = String(process.env.APP_BRAND_NAME || "").trim() || "Ads হিসাব ম্যানেজার Pro";
+    const title = kind === "privacy"
+      ? (lang === "en" ? `Privacy Policy — ${brandName}` : `গোপনীয়তা নীতি (Privacy Policy) — ${brandName}`)
+      : (lang === "en" ? `Terms & Conditions — ${brandName}` : `ব্যবহারের শর্তাবলি (Terms & Conditions) — ${brandName}`);
+    const bodyText = getPublicLegalText(kind, lang, brandName);
+    const origin = resolvePublicOrigin(req);
+    const canonical = `${origin}/${kind}`;
+    const otherKind = kind === "privacy" ? "terms" : "privacy";
+    const otherLabel = otherKind === "privacy"
+      ? (lang === "en" ? "Privacy Policy" : "গোপনীয়তা নীতি")
+      : (lang === "en" ? "Terms & Conditions" : "ব্যবহারের শর্তাবলি");
+    const backLabel = lang === "en" ? "← Back to App" : "← অ্যাপে ফিরে যান";
+    const html = `<!doctype html>
+<html lang="${lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escHtml(title)}</title>
+<meta name="description" content="${escHtml(title)}">
+<link rel="canonical" href="${escHtml(canonical)}">
+<style>
+  :root{color-scheme:light dark}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Hind Siliguri','Noto Sans Bengali',Roboto,sans-serif;background:#f4f6fb;color:#0f172a;line-height:1.7;padding:24px 16px}
+  .wrap{max-width:780px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:28px 26px;box-shadow:0 12px 32px rgba(15,23,42,.06)}
+  .top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid #e2e8f0;padding-bottom:14px;margin-bottom:20px}
+  .brand{font-weight:800;font-size:15px;color:#3157e8;text-decoration:none}
+  .nav{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .btn{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:10px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;text-decoration:none;font-size:12.5px;font-weight:600}
+  .btn:hover{background:#eef2ff;border-color:#93c5fd;color:#1d4ed8}
+  .btn.active{background:#3157e8;border-color:#3157e8;color:#fff}
+  h1{margin:0 0 14px;font-size:22px;line-height:1.35;color:#0f172a}
+  .doc{white-space:pre-wrap;font-size:14.5px;color:#1e293b;margin:0}
+  .foot{margin-top:24px;padding-top:14px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px;color:#64748b}
+  @media (prefers-color-scheme:dark){
+    body{background:#0b1120;color:#e2e8f0}
+    .wrap{background:#111827;border-color:#1f2937;box-shadow:0 16px 40px rgba(0,0,0,.35)}
+    .top,.foot{border-color:#1f2937}
+    h1{color:#f8fafc}
+    .doc{color:#cbd5e1}
+    .btn{background:#1f2937;border-color:#334155;color:#e2e8f0}
+    .btn:hover{background:#1e3a8a;border-color:#60a5fa;color:#fff}
+    .brand{color:#93c5fd}
+  }
+</style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="top">
+      <a class="brand" href="/">${escHtml(brandName)}</a>
+      <nav class="nav" aria-label="Legal navigation">
+        <a class="btn ${lang === "bn" ? "active" : ""}" href="/${kind}?lang=bn">বাংলা</a>
+        <a class="btn ${lang === "en" ? "active" : ""}" href="/${kind}?lang=en">English</a>
+        <a class="btn" href="/${otherKind}?lang=${lang}">${escHtml(otherLabel)}</a>
+      </nav>
+    </header>
+    <h1>${escHtml(title)}</h1>
+    <div class="doc">${escHtml(bodyText)}</div>
+    <footer class="foot">
+      <a class="btn" href="/">${escHtml(backLabel)}</a>
+      <span>© 2026 ${escHtml(brandName)}</span>
+    </footer>
+  </main>
+</body>
+</html>`;
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.type("html").send(html);
+  };
+
+  app.get("/privacy", (req, res) => renderLegalPage(req, res, "privacy"));
+  app.get("/privacy-policy", (req, res) => res.redirect(301, req.query?.lang === "en" ? "/privacy?lang=en" : "/privacy"));
+  app.get("/terms", (req, res) => renderLegalPage(req, res, "terms"));
+  app.get("/terms-and-conditions", (req, res) => res.redirect(301, req.query?.lang === "en" ? "/terms?lang=en" : "/terms"));
+
+  app.get("/robots.txt", (req, res) => {
+    const origin = resolvePublicOrigin(req);
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.type("text/plain").send(`User-agent: *\nAllow: /\nAllow: /privacy\nAllow: /terms\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`);
+  });
+
+  app.get("/sitemap.xml", (req, res) => {
+    const origin = resolvePublicOrigin(req);
+    const today = new Date().toISOString().slice(0, 10);
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>${escHtml(origin)}/</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>${escHtml(origin)}/privacy</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>${escHtml(origin)}/terms</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+</urlset>
+`;
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.type("application/xml").send(xml);
+  });
+
   let broadcastCommunity = () => {};
   let broadcastTeamEvent = (_payload: Record<string, unknown>) => {};
   let broadcastTeamEventToSuperAdmins = (_payload: Record<string, unknown>) => {};
@@ -11161,6 +11483,69 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
   } else {
     const distDir = path.resolve(__dirname, "dist");
     const publicDir = path.resolve(__dirname, "public");
+    const gzipCache = new Map<string, { mtimeMs: number; gz: Buffer; contentType: string }>();
+    const sendGzippedIfAccepted = (req: express.Request, res: express.Response, filePath: string, contentType: string, cacheControl: string): boolean => {
+      const acceptEnc = String(req.headers["accept-encoding"] || "");
+      if (!acceptEnc.includes("gzip")) return false;
+      try {
+        const stat = fs.statSync(filePath);
+        if (stat.size < 1024 || stat.size > 10 * 1024 * 1024) return false;
+        let entry = gzipCache.get(filePath);
+        if (!entry || entry.mtimeMs !== stat.mtimeMs) {
+          if (gzipCache.size >= 40) gzipCache.clear();
+          const raw = fs.readFileSync(filePath);
+          entry = { mtimeMs: stat.mtimeMs, gz: zlib.gzipSync(raw, { level: 6 }), contentType };
+          gzipCache.set(filePath, entry);
+        }
+        res.setHeader("Cache-Control", cacheControl);
+        res.setHeader("Content-Type", entry.contentType);
+        res.setHeader("Content-Encoding", "gzip");
+        res.setHeader("Vary", "Accept-Encoding");
+        res.send(entry.gz);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const GZIP_EXT_TYPES: Record<string, string> = {
+      ".js": "application/javascript; charset=utf-8",
+      ".css": "text/css; charset=utf-8",
+      ".html": "text/html; charset=utf-8",
+      ".svg": "image/svg+xml; charset=utf-8",
+    };
+    // Serve gzip-compressed static assets from dist/ and public/ only for fast loads
+    app.use((req, res, next) => {
+      if (req.method !== "GET" || !String(req.headers["accept-encoding"] || "").includes("gzip")) {
+        next();
+        return;
+      }
+      const reqPath = req.path || "";
+      if (reqPath.includes("\0") || reqPath.includes("..") || reqPath.startsWith("/api/")) {
+        next();
+        return;
+      }
+      const ext = path.extname(reqPath).toLowerCase();
+      const ct = GZIP_EXT_TYPES[ext];
+      if (!ct) {
+        next();
+        return;
+      }
+      const rel = reqPath.replace(/^\/public\//, "/").replace(/^\/+/, "");
+      if (!rel) {
+        next();
+        return;
+      }
+      const candidateDirs = [distDir, publicDir];
+      for (const baseDir of candidateDirs) {
+        if (!fs.existsSync(baseDir)) continue;
+        const resolved = path.resolve(baseDir, rel);
+        if (!resolved.startsWith(baseDir + path.sep)) continue;
+        if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+          if (sendGzippedIfAccepted(req, res, resolved, ct, "no-store, no-cache, must-revalidate")) return;
+        }
+      }
+      next();
+    });
     const staticOpts = {
       setHeaders: (res: express.Response, filePath: string) => {
         if (/\.(html|js|css)$/i.test(filePath) || path.basename(filePath) === "sw.js") {
@@ -11184,6 +11569,10 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
         if (req.path === "/assets/mp4-muxer.js") candidates.push(path.resolve(__dirname, "mp4-muxer.js"));
         const hit = candidates.find(p => fs.existsSync(p));
         if (hit) {
+          const ext = path.extname(hit).toLowerCase();
+          if (GZIP_EXT_TYPES[ext] && sendGzippedIfAccepted(req, res, hit, GZIP_EXT_TYPES[ext], "no-store, no-cache, must-revalidate")) {
+            return;
+          }
           res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
           res.sendFile(hit);
           return;
@@ -11193,10 +11582,13 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
         res.status(404).type("text/plain").send("Asset not found");
         return;
       }
-      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       const entry = fs.existsSync(path.join(distDir, "index.html"))
         ? path.join(distDir, "index.html")
         : path.resolve(__dirname, "index.html");
+      if (sendGzippedIfAccepted(req, res, entry, "text/html; charset=utf-8", "no-store, no-cache, must-revalidate")) {
+        return;
+      }
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       res.sendFile(entry);
     });
   }
