@@ -451,8 +451,10 @@ interface ServerAccount {
   pic?: string;
   coverPic?: string;
   bio?: string;
+  website?: string;
   agencyName?: string;
   agencyTagline?: string;
+  agencyWebsite?: string;
   agencyLogoUrl?: string;
   agencyCoverUrl?: string;
   twoFactor?: TwoFactorConfig;
@@ -1662,6 +1664,24 @@ function sanitizeProfileMediaUrl(raw: unknown): string {
   return "";
 }
 
+function sanitizeWebsiteUrl(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  let val = raw.trim();
+  if (!val || val.length > 300) return "";
+  if (/^(?:javascript|data|vbscript|file):/i.test(val)) return "";
+  if (!/^https?:\/\//i.test(val)) {
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,}(?:[/:?#].*)?$/.test(val)) return "";
+    val = `https://${val}`;
+  }
+  try {
+    const parsed = new URL(val);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+    return parsed.href;
+  } catch {
+    return "";
+  }
+}
+
 function stripSecretFieldsFromGlobalRules(rules?: Record<string, unknown> | null): Record<string, unknown> {
   const copy = rules && typeof rules === "object" ? { ...rules } : {};
   delete copy.masterPin;
@@ -1692,8 +1712,10 @@ function sanitizeAccountForClient(acc: ServerAccount): Record<string, unknown> {
     pic: String(acc.pic || ""),
     coverPic: String(acc.coverPic || ""),
     bio: String(acc.bio || ""),
+    website: sanitizeWebsiteUrl(acc.website || ""),
     agencyName: String(acc.agencyName || owner?.agencyName || ""),
     agencyTagline: String(acc.agencyTagline || owner?.agencyTagline || ""),
+    agencyWebsite: sanitizeWebsiteUrl(acc.agencyWebsite || owner?.agencyWebsite || ""),
     agencyLogoUrl: String(acc.agencyLogoUrl || owner?.agencyLogoUrl || ""),
     agencyCoverUrl: String(acc.agencyCoverUrl || owner?.agencyCoverUrl || ""),
     referralCode: acc.referralCode || generateReferralCode(acc.userNumber || 2, acc.username),
@@ -1886,8 +1908,10 @@ function buildSuperAdminAccountPayload() {
     pic: String(workspaceStore.adminProfile?.pic || ""),
     coverPic: String(workspaceStore.adminProfile?.coverPic || ""),
     bio: String(workspaceStore.adminProfile?.bio || ""),
+    website: sanitizeWebsiteUrl(workspaceStore.adminProfile?.website || ""),
     agencyName: String(workspaceStore.adminProfile?.agencyName || masterAg?.name || ""),
     agencyTagline: String(workspaceStore.adminProfile?.agencyTagline || masterAg?.tagline || ""),
+    agencyWebsite: sanitizeWebsiteUrl(workspaceStore.adminProfile?.agencyWebsite || masterAg?.website || ""),
     agencyLogoUrl: sanitizeProfileMediaUrl(workspaceStore.adminProfile?.agencyLogoUrl || masterAg?.logoUrl || ""),
     agencyCoverUrl: sanitizeProfileMediaUrl(workspaceStore.adminProfile?.agencyCoverUrl || masterAg?.coverUrl || ""),
     role: "super_admin",
@@ -1920,8 +1944,10 @@ function buildPublicProfilesList() {
     pic: sa.pic,
     coverPic: sa.coverPic,
     bio: sa.bio,
+    website: sa.website,
     agencyName: sa.agencyName,
     agencyTagline: sa.agencyTagline,
+    agencyWebsite: sa.agencyWebsite,
     agencyLogoUrl: sa.agencyLogoUrl,
     agencyCoverUrl: sa.agencyCoverUrl,
     verified: verifiedSet.has(String(sa.username || "admin").toLowerCase()) || verifiedSet.has("admin"),
@@ -1943,6 +1969,7 @@ function buildPublicProfilesList() {
     const wsAg = ws?.agency as Record<string, unknown> | undefined;
     const agName = String(acc.agencyName || owner?.agencyName || wsAg?.name || "").trim();
     const agTagline = String(acc.agencyTagline || owner?.agencyTagline || wsAg?.tagline || "").trim();
+    const agWebsite = sanitizeWebsiteUrl(acc.agencyWebsite || owner?.agencyWebsite || wsAg?.website || "");
     const agLogoUrl = sanitizeProfileMediaUrl(acc.agencyLogoUrl || owner?.agencyLogoUrl || wsAg?.logoUrl || "");
     const agCoverUrl = sanitizeProfileMediaUrl(acc.agencyCoverUrl || owner?.agencyCoverUrl || wsAg?.coverUrl || "");
     const clientsCount = Array.isArray(ws?.customers) ? ws!.customers.length : 0;
@@ -1955,8 +1982,10 @@ function buildPublicProfilesList() {
       pic: sanitizeProfileMediaUrl(acc.pic || ""),
       coverPic: sanitizeProfileMediaUrl(acc.coverPic || ""),
       bio: String(acc.bio || ""),
+      website: sanitizeWebsiteUrl(acc.website || ""),
       agencyName: agName,
       agencyTagline: agTagline,
+      agencyWebsite: agWebsite,
       agencyLogoUrl: agLogoUrl,
       agencyCoverUrl: agCoverUrl,
       verified: verifiedSet.has(uname),
@@ -4847,6 +4876,7 @@ async function startServer() {
       if (incAg && typeof incAg === "object") {
         const agName = typeof incAg.name === "string" ? incAg.name.trim().slice(0, 90) : "";
         const agTagline = typeof incAg.tagline === "string" ? incAg.tagline.trim().slice(0, 140) : "";
+        const agWebsite = sanitizeWebsiteUrl(incAg.website);
         const agLogoUrl = sanitizeProfileMediaUrl(incAg.logoUrl);
         const agCoverUrl = sanitizeProfileMediaUrl(incAg.coverUrl);
         if (claims.id === "legacy-super-admin" || claims.role === "super_admin") {
@@ -4854,6 +4884,7 @@ async function startServer() {
             ...workspaceStore.adminProfile,
             agencyName: agName,
             agencyTagline: agTagline,
+            agencyWebsite: agWebsite,
             agencyLogoUrl: agLogoUrl,
             agencyCoverUrl: agCoverUrl,
           };
@@ -4865,6 +4896,7 @@ async function startServer() {
           if (ownerAcc && (!selfAcc?.ownerAccountId || selfAcc.role === "admin")) {
             ownerAcc.agencyName = agName;
             ownerAcc.agencyTagline = agTagline;
+            ownerAcc.agencyWebsite = agWebsite;
             ownerAcc.agencyLogoUrl = agLogoUrl;
             ownerAcc.agencyCoverUrl = agCoverUrl;
             ownerAcc.updatedAt = Date.now();
@@ -7858,15 +7890,19 @@ async function startServer() {
     const hasPic = typeof req.body?.pic === "string";
     const hasCoverPic = typeof req.body?.coverPic === "string";
     const hasBio = typeof req.body?.bio === "string";
+    const hasWebsite = typeof req.body?.website === "string";
     const hasAgencyName = typeof req.body?.agencyName === "string";
     const hasAgencyTagline = typeof req.body?.agencyTagline === "string";
+    const hasAgencyWebsite = typeof req.body?.agencyWebsite === "string";
     const hasAgencyLogo = typeof req.body?.agencyLogoUrl === "string";
     const hasAgencyCover = typeof req.body?.agencyCoverUrl === "string";
     const nextPic = hasPic ? sanitizeProfileMediaUrl(req.body.pic) : undefined;
     const nextCoverPic = hasCoverPic ? sanitizeProfileMediaUrl(req.body.coverPic) : undefined;
     const nextBio = hasBio ? String(req.body.bio).trim().slice(0, 240) : undefined;
+    const nextWebsite = hasWebsite ? sanitizeWebsiteUrl(req.body.website) : undefined;
     const nextAgencyName = hasAgencyName ? String(req.body.agencyName).trim().slice(0, 90) : undefined;
     const nextAgencyTagline = hasAgencyTagline ? String(req.body.agencyTagline).trim().slice(0, 140) : undefined;
+    const nextAgencyWebsite = hasAgencyWebsite ? sanitizeWebsiteUrl(req.body.agencyWebsite) : undefined;
     const nextAgencyLogo = hasAgencyLogo ? sanitizeProfileMediaUrl(req.body.agencyLogoUrl) : undefined;
     const nextAgencyCover = hasAgencyCover ? sanitizeProfileMediaUrl(req.body.agencyCoverUrl) : undefined;
     if (!name) {
@@ -7884,8 +7920,10 @@ async function startServer() {
         ...(hasPic ? { pic: nextPic } : {}),
         ...(hasCoverPic ? { coverPic: nextCoverPic } : {}),
         ...(hasBio ? { bio: nextBio } : {}),
+        ...(hasWebsite ? { website: nextWebsite } : {}),
         ...(hasAgencyName ? { agencyName: nextAgencyName } : {}),
         ...(hasAgencyTagline ? { agencyTagline: nextAgencyTagline } : {}),
+        ...(hasAgencyWebsite ? { agencyWebsite: nextAgencyWebsite } : {}),
         ...(hasAgencyLogo ? { agencyLogoUrl: nextAgencyLogo } : {}),
         ...(hasAgencyCover ? { agencyCoverUrl: nextAgencyCover } : {}),
       };
@@ -7926,8 +7964,10 @@ async function startServer() {
     if (hasPic) acc.pic = nextPic;
     if (hasCoverPic) acc.coverPic = nextCoverPic;
     if (hasBio) acc.bio = nextBio;
+    if (hasWebsite) acc.website = nextWebsite;
     if (hasAgencyName) acc.agencyName = nextAgencyName;
     if (hasAgencyTagline) acc.agencyTagline = nextAgencyTagline;
+    if (hasAgencyWebsite) acc.agencyWebsite = nextAgencyWebsite;
     if (hasAgencyLogo) acc.agencyLogoUrl = nextAgencyLogo;
     if (hasAgencyCover) acc.agencyCoverUrl = nextAgencyCover;
     acc.updatedAt = Date.now();

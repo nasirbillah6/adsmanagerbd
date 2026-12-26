@@ -1496,7 +1496,23 @@ const cardRentalDueTk = r => +(cardRentalTotalBill(r) - num(r?.paidTk)).toFixed(
 const cardRentalCostRate = r => num(r?.costRate) > 0 ? num(r.costRate) : (cardAvgRate(r?.cardId) || num(db.agency?.defaultRate) || 120);
 const cardRentalProfit = r => +(cardRentalBillUsd(r) * (num(r?.rate) - cardRentalCostRate(r))).toFixed(2);
 const quoteTotal = q => { const b = num(q.dollar) * num(q.rate), f = num(q.serviceFee); return b + (!f ? 0 : (q.serviceFeeType === 'pct' ? b * (f / 100) : f)); };
-const agencyContactLine = (ag = db.agency || {}) => [ag.phone ? L(`মোবাইল: ${ag.phone}`, `Phone: ${ag.phone}`) : '', ag.email ? L(`ইমেইল: ${ag.email}`, `Email: ${ag.email}`) : '', ag.address ? L(`ঠিকানা: ${ag.address}`, `Address: ${ag.address}`) : ''].filter(Boolean).join(' · ') || L('প্রফেশনাল ইনভয়েস ও ক্যাশ মেমো', 'Professional Invoice & Cash Memo');
+function sanitizeWebsiteUrl(raw) {
+  let val = String(raw || '').trim();
+  if (!val || val.length > 300) return '';
+  if (/^(?:javascript|data|vbscript|file):/i.test(val)) return '';
+  if (!/^https?:\/\//i.test(val)) {
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]{2,}(?:[/:?#].*)?$/.test(val)) return '';
+    val = 'https://' + val;
+  }
+  try {
+    const u = new URL(val);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    return u.href;
+  } catch (_) {
+    return '';
+  }
+}
+const agencyContactLine = (ag = db.agency || {}) => [ag.phone ? L(`মোবাইল: ${ag.phone}`, `Phone: ${ag.phone}`) : '', ag.email ? L(`ইমেইল: ${ag.email}`, `Email: ${ag.email}`) : '', ag.website ? L(`ওয়েব: ${ag.website.replace(/^https?:\/\//i, '').replace(/\/$/, '')}`, `Web: ${ag.website.replace(/^https?:\/\//i, '').replace(/\/$/, '')}`) : '', ag.address ? L(`ঠিকানা: ${ag.address}`, `Address: ${ag.address}`) : ''].filter(Boolean).join(' · ') || L('প্রফেশনাল ইনভয়েস ও ক্যাশ মেমো', 'Professional Invoice & Cash Memo');
 
 function rateFor(date) { return db.rates.filter(r => r.date <= date).sort(byDateDesc)[0]?.value || num(db.agency?.defaultRate) || 0; }
 function buyRateFor(date) {
@@ -8324,8 +8340,19 @@ function applyAgencyBranding() {
   if ($('sideBrandSub')) $('sideBrandSub').textContent = tagline;
   if ($('agHeroDisplayName')) $('agHeroDisplayName').textContent = title;
   if ($('agHeroTagline')) $('agHeroTagline').textContent = tagline;
+  const agWebClean = sanitizeWebsiteUrl(ag.website || '');
+  if ($('agHeroWebsiteLink')) {
+    if (agWebClean) {
+      $('agHeroWebsiteLink').href = agWebClean;
+      $('agHeroWebsiteLink').textContent = `🌐 ${agWebClean.replace(/^https?:\/\//i, '').replace(/\/$/, '')}`;
+      $('agHeroWebsiteLink').style.display = 'inline-block';
+    } else {
+      $('agHeroWebsiteLink').style.display = 'none';
+      $('agHeroWebsiteLink').removeAttribute('href');
+    }
+  }
   if ($('agName')) $('agName').value = activeAccount ? title : ''; if ($('agTagline')) $('agTagline').value = activeAccount ? tagline : '';
-  if ($('agPhone')) $('agPhone').value = ag.phone || ''; if ($('agEmail')) $('agEmail').value = ag.email || ''; if ($('agAddress')) $('agAddress').value = ag.address || '';
+  if ($('agPhone')) $('agPhone').value = ag.phone || ''; if ($('agEmail')) $('agEmail').value = ag.email || ''; if ($('agWebsite')) $('agWebsite').value = ag.website || ''; if ($('agAddress')) $('agAddress').value = ag.address || '';
   if ($('agDefaultRate')) $('agDefaultRate').value = activeAccount ? (ag.defaultRate || 125) : ''; if ($('agDefaultFee')) $('agDefaultFee').value = activeAccount ? (ag.defaultFeePct || 0) : ''; if ($('agMonthlyGoal')) $('agMonthlyGoal').value = activeAccount ? (num(ag.monthlyGoal) || 100000) : ''; if ($('agMonthlyBillGoal')) $('agMonthlyBillGoal').value = activeAccount ? (num(ag.monthlyBillGoal) || 500000) : ''; if ($('agMonthlyUsdGoal')) $('agMonthlyUsdGoal').value = activeAccount ? (num(ag.monthlyUsdGoal) || 4000) : '';
   pendingAgLogoData = ag.logoUrl || ''; pendingAgCoverData = ag.coverUrl || ''; pendingAgQrData = ag.qrUrl || '';
   if ($('agLogoUrl')) { $('agLogoUrl').value = pendingAgLogoData.startsWith('data:') ? '' : pendingAgLogoData; $('agLogoUrl').placeholder = pendingAgLogoData.startsWith('data:') ? L('আপলোড করা লোগো/পিক সেভ আছে', 'Uploaded agency pic saved') : 'https://...'; }
@@ -8426,6 +8453,7 @@ async function persistAgencyBrandingNow(extra = {}) {
   if (activeAccount) {
     if (typeof extra.name === 'string') activeAccount.agencyName = extra.name;
     if (typeof extra.tagline === 'string') activeAccount.agencyTagline = extra.tagline;
+    if (typeof extra.website === 'string') activeAccount.agencyWebsite = extra.website;
     if (typeof extra.logoUrl === 'string') activeAccount.agencyLogoUrl = extra.logoUrl;
     if (typeof extra.coverUrl === 'string') activeAccount.agencyCoverUrl = extra.coverUrl;
     try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (_) {}
@@ -8510,7 +8538,7 @@ if ($('agencyForm')) $('agencyForm').onsubmit = async e => {
   }
   const nextAgencyData = {
     ...db.agency,
-    name: $('agName').value.trim() || 'Ads Hisab Manager', tagline: $('agTagline').value.trim() || 'Agency OS · Pro v81', phone: $('agPhone').value.trim(), email: $('agEmail')?.value.trim() || '', address: $('agAddress')?.value.trim() || '',
+    name: $('agName').value.trim() || 'Ads Hisab Manager', tagline: $('agTagline').value.trim() || 'Agency OS · Pro v81', phone: $('agPhone').value.trim(), email: $('agEmail')?.value.trim() || '', website: sanitizeWebsiteUrl($('agWebsite')?.value.trim() || ''), address: $('agAddress')?.value.trim() || '',
     defaultRate: num($('agDefaultRate').value) || 125, defaultFeePct: num($('agDefaultFee').value) || 0, monthlyGoal: num($('agMonthlyGoal')?.value) || 0, monthlyBillGoal: num($('agMonthlyBillGoal')?.value) || 0, monthlyUsdGoal: num($('agMonthlyUsdGoal')?.value) || 0,
     logoUrl: safeClientMediaUrl($('agLogoUrl')?.value.trim() || pendingAgLogoData || ''),
     coverUrl: safeClientMediaUrl($('agCoverUrl')?.value.trim() || pendingAgCoverData || ''),
@@ -8709,6 +8737,7 @@ function updateHeaderAndProfile() {
   }
   if ($('profileName')) $('profileName').value = activeAccount ? currentName : ''; if ($('profileEmail')) { $('profileEmail').value = activeAccount ? (p.email || activeAccount?.email || '') : ''; delete $('profileEmail').dataset.userEdited; } if ($('profilePhone')) { $('profilePhone').value = activeAccount ? (p.phone || activeAccount?.phone || '') : ''; delete $('profilePhone').dataset.userEdited; }
   if ($('profileBio')) $('profileBio').value = activeAccount ? (p.bio || activeAccount?.bio || '') : '';
+  if ($('profileWebsite')) $('profileWebsite').value = activeAccount ? (p.website || activeAccount?.website || '') : '';
   pendingProfilePicData = activeAccount ? (p.pic || activeAccount?.pic || '') : '';
   pendingCoverPicData = activeAccount ? (p.coverPic || activeAccount?.coverPic || '') : '';
   if ($('profilePicInput')) { $('profilePicInput').value = pendingProfilePicData.startsWith('data:image/') ? '' : pendingProfilePicData; $('profilePicInput').placeholder = pendingProfilePicData.startsWith('data:image/') ? L('আপলোড করা ছবি সেভ আছে', 'Uploaded photo saved') : 'https://...'; }
@@ -8798,7 +8827,7 @@ if ($('removeCoverPicBtn')) $('removeCoverPicBtn').onclick = async () => {
   triggerAccountCloudSync();
   toast(L('কভার ছবি সরানো হয়েছে', 'Cover photo removed'), 'warn');
 };
-async function saveProfileData(name, email, phone, pic, bio, coverPic) {
+async function saveProfileData(name, email, phone, pic, bio, coverPic, website) {
   if (isDemoMode()) {
     updateHeaderAndProfile();
     promptDemoAccountSignup(L('প্রোফাইল তথ্য সেভ করতে একটি ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create a free account to save profile changes!'));
@@ -8806,6 +8835,7 @@ async function saveProfileData(name, email, phone, pic, bio, coverPic) {
   }
   const prev = readProfile();
   const nextBio = typeof bio === 'string' ? bio : (prev.bio || '');
+  const nextWebsite = typeof website === 'string' ? sanitizeWebsiteUrl(website) : sanitizeWebsiteUrl(prev.website || activeAccount?.website || '');
   const nextPic = safeClientMediaUrl(pic);
   const nextCoverPic = safeClientMediaUrl(typeof coverPic === 'string' ? coverPic : (prev.coverPic || pendingCoverPicData || ''));
   const curUname = String(activeAccount?.username || prev.username || '').trim().toLowerCase();
@@ -8814,25 +8844,25 @@ async function saveProfileData(name, email, phone, pic, bio, coverPic) {
       const sr = await serverFetch('/api/auth/update-profile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, phone, pic: nextPic, coverPic: nextCoverPic, bio: nextBio })
+        body: JSON.stringify({ name, email, phone, pic: nextPic, coverPic: nextCoverPic, bio: nextBio, website: nextWebsite })
       });
       const sd = await sr.json().catch(() => null);
       if (!sr.ok || !sd?.ok) {
         return toast(sd?.error || L('সার্ভারে প্রোফাইল সেভ হয়নি!', 'Failed to update profile on server!'), 'error');
       }
       if (sd.account) {
-        activeAccount = { ...activeAccount, ...sd.account, pic: sd.account.pic ?? nextPic, coverPic: sd.account.coverPic ?? nextCoverPic, bio: sd.account.bio ?? nextBio };
+        activeAccount = { ...activeAccount, ...sd.account, pic: sd.account.pic ?? nextPic, coverPic: sd.account.coverPic ?? nextCoverPic, bio: sd.account.bio ?? nextBio, website: sd.account.website ?? nextWebsite };
         try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (_) {}
       }
     } catch (_) {
       return toast(L('সার্ভার সংযোগ পাওয়া যায়নি—প্রোফাইল আপডেট হয়নি!', 'Server unreachable — profile not updated!'), 'error');
     }
   }
-  try { localStorage.setItem(PROFILEKEY, JSON.stringify({ ...(curUname ? { username: curUname } : {}), name, email, phone, pic: nextPic, coverPic: nextCoverPic, bio: nextBio })); } catch (e) { return toast(L('ছবি বড় হওয়ায় সেভ হয়নি!', 'Image too large to save!'), 'error'); }
+  try { localStorage.setItem(PROFILEKEY, JSON.stringify({ ...(curUname ? { username: curUname } : {}), name, email, phone, pic: nextPic, coverPic: nextCoverPic, bio: nextBio, website: nextWebsite })); } catch (e) { return toast(L('ছবি বড় হওয়ায় সেভ হয়নি!', 'Image too large to save!'), 'error'); }
   if (activeAccount) {
     const emailChanged = email && email.toLowerCase() !== String(activeAccount.email || '').trim().toLowerCase();
     const phoneChanged = phone && phone !== String(activeAccount.phone || '').trim();
-    activeAccount.name = name; activeAccount.email = email; activeAccount.phone = phone; activeAccount.pic = nextPic; activeAccount.coverPic = nextCoverPic; activeAccount.bio = nextBio;
+    activeAccount.name = name; activeAccount.email = email; activeAccount.phone = phone; activeAccount.pic = nextPic; activeAccount.coverPic = nextCoverPic; activeAccount.bio = nextBio; activeAccount.website = nextWebsite;
     if (emailChanged && !serverAuthToken) { activeAccount.emailVerified = false; activeAccount.emailVerifiedAt = 0; }
     if (phoneChanged && !serverAuthToken) { activeAccount.phoneVerified = false; activeAccount.phoneVerifiedAt = 0; }
     try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (e) {}
@@ -8849,7 +8879,7 @@ async function saveProfileData(name, email, phone, pic, bio, coverPic) {
   if ($('profilePhone')) delete $('profilePhone').dataset.userEdited;
   logActivity(L(`প্রোফাইল আপডেট: ${name}`, `Profile updated: ${name}`)); updateHeaderAndProfile(); triggerAccountCloudSync(); if (typeof syncTeamRoomHello === 'function') syncTeamRoomHello(); toast(L('প্রোফাইল আপডেট ও সিঙ্ক হয়েছে!', 'Profile updated and synced!'));
 }
-if ($('profileForm')) $('profileForm').onsubmit = e => { e.preventDefault(); saveProfileData($('profileName').value.trim(), $('profileEmail').value.trim(), $('profilePhone').value.trim(), $('profilePicInput').value.trim() || pendingProfilePicData || '', $('profileBio')?.value.trim() || '', $('profileCoverInput')?.value.trim() || pendingCoverPicData || ''); };
+if ($('profileForm')) $('profileForm').onsubmit = e => { e.preventDefault(); saveProfileData($('profileName').value.trim(), $('profileEmail').value.trim(), $('profilePhone').value.trim(), $('profilePicInput').value.trim() || pendingProfilePicData || '', $('profileBio')?.value.trim() || '', $('profileCoverInput')?.value.trim() || pendingCoverPicData || '', $('profileWebsite')?.value.trim() || ''); };
 if ($('settingsPasswordForm')) $('settingsPasswordForm').onsubmit = async e => {
   e.preventDefault();
   if (isDemoMode()) { promptDemoAccountSignup(L('নিজের পাসওয়ার্ড ও নিরাপত্তা সেট করতে ফ্রি অ্যাকাউন্ট তৈরি করুন!', 'Create an account to manage your password!')); return; }
@@ -9525,6 +9555,7 @@ if ($('customerForm')) $('customerForm').onsubmit = e => {
     pkgEnd: $('custPkgEnd')?.value || '',
     referredBy: $('custReferredBy')?.value || '',
     assignedStaff: $('custAssignedStaff')?.value || '',
+    website: sanitizeWebsiteUrl($('custWebsite')?.value.trim() || ''),
     note: $('custNote').value.trim()
   };
   let linkedExisting = null;
@@ -9582,6 +9613,7 @@ window.openEditCustomerModal = custId => {
     fillStaffSelect('editCustAssignedStaff');
     $('editCustAssignedStaff').value = c.assignedStaff || '';
   }
+  if ($('editCustWebsite')) $('editCustWebsite').value = c.website || '';
   $('editCustNote').value = c.note || '';
   if ($('ecChkPage')) $('ecChkPage').checked = Boolean(chk.pageAccess);
   if ($('ecChkBm')) $('ecChkBm').checked = Boolean(chk.bmLinked);
@@ -9602,6 +9634,7 @@ if ($('editCustomerForm')) $('editCustomerForm').onsubmit = e => {
     c.pkgEnd = $('editCustPkgEnd')?.value || '';
     c.referredBy = $('editCustReferredBy')?.value || '';
     c.assignedStaff = $('editCustAssignedStaff')?.value || '';
+    c.website = sanitizeWebsiteUrl($('editCustWebsite')?.value.trim() || '');
     c.note = $('editCustNote').value.trim();
     c.checklist = { pageAccess: Boolean($('ecChkPage')?.checked), bmLinked: Boolean($('ecChkBm')?.checked), pixelReady: Boolean($('ecChkPixel')?.checked), creativeReady: Boolean($('ecChkCreative')?.checked), advancePaid: Boolean($('ecChkAdvance')?.checked) };
     c.updatedAt = Date.now(); save(); logActivity(L(`কাস্টমার আপডেট: ${c.name}`, `Updated customer: ${c.name}`)); closeModal('editCustomerModal'); toast(L('কাস্টমার আপডেট হয়েছে!', 'Customer updated!'));
@@ -10521,6 +10554,7 @@ window.openClientProfile = (custId, tab = null, keepFocus = false) => {
             ${refByCust ? ` · 🤝 ${L('রেফার্ড বাই', 'Referred by')}: <span class="cp-name-link" onclick="openClientProfile('${refByCust.id}')">${esc(refByCust.name)}</span>` : ''}
             ${referredKids.length ? ` · 🎁 ${L('রেফার করেছে', 'Referred')}: <strong>${referredKids.length} ${L('জন', 'clients')}</strong>` : ''}
           </div>
+          ${(() => { const wUrl = sanitizeWebsiteUrl(c.website || ''); return wUrl ? `<div style="margin-top:3px"><strong>🌐 ${L('ওয়েবসাইট', 'Website')}:</strong> <a href="${esc(wUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--brand);font-weight:600;word-break:break-all">${esc(wUrl.replace(/^https?:\/\//i, '').replace(/\/$/, ''))} ↗</a></div>` : ''; })()}
           ${c.note ? `<div class="muted" style="margin-top:3px">📝 <strong>${L('নোট', 'Note')}:</strong> ${esc(c.note)}</div>` : ''}
         </div>
         <div class="cp-action-bar">
@@ -20053,12 +20087,14 @@ function renderPublicProfileBody(uname, fallbackName = '', fallbackRole = 'user'
   const pic = safeClientMediaUrl(pubSnap.pic || prof.pic || acc?.pic || '') || defaultAvatarUrl(displayName);
   const coverPic = safeClientMediaUrl(pubSnap.coverPic || prof.coverPic || acc?.coverPic || '');
   const bio = pubSnap.bio || prof.bio || acc?.bio || (role === 'super_admin' ? L('এজেন্সি ওনার ও সিস্টেম অ্যাডমিন', 'Agency Owner & System Admin') : L('ডিজিটাল মার্কেটিং ও অ্যাডস টিম মেম্বার', 'Digital Marketing & Ads Team Member'));
+  const userWeb = sanitizeWebsiteUrl(pubSnap.website || prof.website || acc?.website || '');
 
   const agName = pubSnap.agencyName || acc?.agencyName || '';
   const agTagline = pubSnap.agencyTagline || acc?.agencyTagline || '';
+  const agWeb = sanitizeWebsiteUrl(pubSnap.agencyWebsite || acc?.agencyWebsite || '');
   const agLogo = safeClientMediaUrl(pubSnap.agencyLogoUrl || acc?.agencyLogoUrl || '');
   const agCover = safeClientMediaUrl(pubSnap.agencyCoverUrl || acc?.agencyCoverUrl || '');
-  const hasAgencyCard = Boolean(agName || agLogo || agCover || agTagline);
+  const hasAgencyCard = Boolean(agName || agLogo || agCover || agTagline || agWeb);
 
   const peers = getTeamPeersSnapshot();
   const isOnline = peers.some(p => String(p.username || '').toLowerCase() === uname);
@@ -20130,6 +20166,7 @@ function renderPublicProfileBody(uname, fallbackName = '', fallbackRole = 'user'
           <div style="font-size:11px;font-weight:700;color:var(--brand);text-transform:uppercase;letter-spacing:.3px">🏢 ${L('এজেন্সি পরিচিতি', 'Agency Identity')}</div>
           <strong style="font-size:15px;display:block;word-break:break-word">${esc(agName || displayName)}</strong>
           ${agTagline ? `<small class="muted">${esc(agTagline)}</small>` : ''}
+          ${agWeb ? `<div style="margin-top:3px"><a href="${esc(agWeb)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;color:var(--brand);font-weight:600;word-break:break-all">🌐 ${esc(agWeb.replace(/^https?:\/\//i, '').replace(/\/$/, ''))} ↗</a></div>` : ''}
         </div>
       </div>
     </div>` : '';
@@ -20148,6 +20185,7 @@ function renderPublicProfileBody(uname, fallbackName = '', fallbackRole = 'user'
         </div>
         <small class="muted">@${esc(uname)}</small>
         <p style="margin:6px 0 0;font-size:13px">${esc(bio)}</p>
+        ${userWeb ? `<p style="margin:4px 0 0;font-size:12.5px"><a href="${esc(userWeb)}" target="_blank" rel="noopener noreferrer" style="color:var(--brand);font-weight:600;word-break:break-all">🌐 ${esc(userWeb.replace(/^https?:\/\//i, '').replace(/\/$/, ''))} ↗</a></p>` : ''}
       </div>
     </div>
     ${agencyCardHtml}
