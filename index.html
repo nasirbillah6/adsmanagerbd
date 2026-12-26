@@ -51,6 +51,24 @@
   </div>
 </div>
 
+<!-- SMART UPDATE PROMPT MODAL (Optional w/ Not Now OR Mandatory Force Update) -->
+<div id="appUpdatePromptModal" class="global-screen-lock noprint" role="dialog" aria-modal="true" aria-labelledby="uPromptTitle" style="display:none;z-index:999998">
+  <div class="gsl-card" style="width:min(490px,100%);text-align:left;align-items:stretch;gap:12px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <span id="uPromptBadge" class="gsl-pill">✨ নতুন আপডেট</span>
+      <span id="uPromptVerPill" style="font-size:11.5px;color:#94a3b8;font-weight:700">v82-165</span>
+    </div>
+    <h2 id="uPromptTitle" style="margin:0;font-size:20px;color:#fff">নতুন আপডেট পাওয়া গেছে!</h2>
+    <p id="uPromptMessage" style="margin:0;font-size:13.5px;line-height:1.55;color:#cbd5e1;max-width:none">সর্বশেষ ফিচার ও নিরাপত্তা উন্নতির জন্য এখনই আপডেট নিন।</p>
+    <div id="uPromptChangelogBox" style="display:none;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid rgba(148,163,184,.2);font-size:12.5px;line-height:1.55;color:#e2e8f0;white-space:pre-line;max-height:150px;overflow:auto"></div>
+    <p id="uPromptForceNote" style="display:none;margin:0;padding:8px 10px;border-radius:10px;background:rgba(239,68,68,.16);border:1px solid rgba(248,113,113,.38);color:#fecaca;font-size:12px;line-height:1.45">🔒 এটি একটি বাধ্যতামূলক আপডেট। সফটওয়্যার ব্যবহার চালিয়ে যেতে এখনই আপডেট নিতে হবে।</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:4px">
+      <button type="button" id="uPromptNotNowBtn" class="secondary sm" style="margin:0;background:rgba(148,163,184,.18);color:#f1f5f9;border-color:rgba(148,163,184,.35);padding:9px 14px" onclick="snoozeLiveAppUpdate()">পরে দেব (Not Now)</button>
+      <button type="button" id="uPromptApplyBtn" class="sm" style="margin:0;background:linear-gradient(95deg,#10b981,#059669);color:#fff;font-weight:700;padding:9px 18px" onclick="applyLiveAppUpdate()">🔄 এখনই আপডেট নিন</button>
+    </div>
+  </div>
+</div>
+
 <div id="toastContainer"></div>
 <div id="sidebarBackdrop"></div>
 
@@ -3640,6 +3658,7 @@
           <button type="button" data-settings-panel="usernamePanel">🔐 ইউজারনেম</button>
           <button type="button" data-settings-panel="passwordPanel">🔑 পাসওয়ার্ড</button>
           <button type="button" data-settings-panel="supportPanel">🆘 সাপোর্ট ও সহায়তা</button>
+          <button type="button" data-settings-panel="aboutSoftwarePanel">ℹ️ সফটওয়্যার ও আপডেট <span id="aboutUpdateDot" style="display:none;width:8px;height:8px;border-radius:50%;background:#ef4444;margin-left:5px;vertical-align:middle"></span></button>
           <button type="button" id="settingsMenuLogoutBtn" style="color:var(--danger);border-color:rgba(220,38,38,.3)" onclick="performLocalLogout()">↪ লগ আউট</button>
         </nav>
         <div>
@@ -4375,12 +4394,102 @@
             </div>
             <div style="padding:12px 14px;border-radius:11px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
               <div>
-                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-164</span></strong>
+                <strong style="font-size:13px;display:block">Ads হিসাব ম্যানেজার Pro · <span id="supAppVersion">v82-165</span></strong>
                 <small class="muted">আপনার ডিভাইসে অ্যাপের সর্বশেষ সংস্করণ ও ক্যাশ যাচাই করুন</small>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="secondary sm" style="margin:0" onclick="switchSettingsTab('aboutSoftwarePanel')">ℹ️ সফটওয়্যার ও আপডেট</button>
                 <button type="button" class="secondary sm" style="margin:0" onclick="if(typeof startAppTour==='function')startAppTour();else toast(L('ট্যুর লোড হয়নি','Tour not loaded'),'warn');">🧭 সফটওয়্যার ট্যুর</button>
                 <button type="button" class="secondary sm" style="margin:0" onclick="refreshAppCacheFromSettings()">🔄 আপডেট চেক / রিফ্রেশ</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- About Software & Updates Panel -->
+          <div id="aboutSoftwarePanel" class="settings-panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+              <div>
+                <h3 style="margin:0">ℹ️ সফটওয়্যার পরিচিতি ও আপডেট সেন্টার</h3>
+                <small class="muted">বর্তমান ভার্সন, নতুন ফিচার, আপডেট স্ট্যাটাস, নিরাপত্তা ও সিস্টেমের পূর্ণ তথ্য</small>
+              </div>
+              <span id="aboutUpdateStatusBadge" class="badge-success">✅ সর্বশেষ ভার্সনে আছেন</span>
+            </div>
+
+            <div class="card-add-box" style="margin-bottom:12px;border:1.5px solid rgba(49,87,232,.25);background:linear-gradient(135deg,rgba(49,87,232,.06),rgba(16,185,129,.05))">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+                <div style="display:flex;align-items:center;gap:12px">
+                  <div style="width:52px;height:52px;border-radius:14px;background:linear-gradient(135deg,#3157e8,#059669);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;box-shadow:0 8px 20px rgba(49,87,232,.28)">📊</div>
+                  <div>
+                    <strong style="font-size:16px;display:block" id="aboutAppName">Ads হিসাব ম্যানেজার Pro</strong>
+                    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px">
+                      <span class="badge-admin" id="aboutVersionPill">ভার্সন: v82-165</span>
+                      <span class="badge-success" id="aboutPlatformPill">PWA · Web &amp; Mobile</span>
+                    </div>
+                  </div>
+                </div>
+                <div style="display:flex;gap:7px;flex-wrap:wrap">
+                  <button type="button" class="sm" style="margin:0" id="aboutCheckUpdateBtn" onclick="checkAppUpdateManually()">🔍 আপডেট চেক করুন</button>
+                  <button type="button" class="wa-btn sm" style="margin:0;display:none" id="aboutInstallUpdateBtn" onclick="applyLiveAppUpdate()">🔄 এখনই আপডেট নিন</button>
+                  <button type="button" class="secondary sm" style="margin:0" onclick="refreshAppCacheFromSettings()">🧹 ক্যাশ ক্লিয়ার</button>
+                </div>
+              </div>
+              <div id="aboutPendingUpdateNote" style="display:none;margin-top:10px;padding:9px 12px;border-radius:10px;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.35);font-size:12.5px"></div>
+            </div>
+
+            <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px">
+              <div class="card-add-box" style="margin:0;padding:12px">
+                <small class="muted" style="display:block">বর্তমান সংস্করণ</small>
+                <strong id="aboutStatVersion" style="font-size:15px">v82-165</strong>
+              </div>
+              <div class="card-add-box" style="margin:0;padding:12px">
+                <small class="muted" style="display:block">সর্বশেষ চেক</small>
+                <strong id="aboutStatLastCheck" style="font-size:13.5px">—</strong>
+              </div>
+              <div class="card-add-box" style="margin:0;padding:12px">
+                <small class="muted" style="display:block">সার্ভার ও কানেকশন</small>
+                <strong id="aboutStatServer" style="font-size:13.5px;color:#059669">🟢 অনলাইন</strong>
+              </div>
+              <div class="card-add-box" style="margin:0;padding:12px">
+                <small class="muted" style="display:block">অ্যাকাউন্ট / রোল</small>
+                <strong id="aboutStatPlan" style="font-size:13.5px">—</strong>
+              </div>
+            </div>
+
+            <div class="card-add-box" style="margin-bottom:12px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                <h4 style="margin:0">✨ সর্বশেষ আপডেটে যা যা নতুন (What's New)</h4>
+                <small class="muted" id="aboutReleaseDate">রিলিজ: v82-165</small>
+              </div>
+              <div id="aboutChangelogBody" style="font-size:13px;line-height:1.65;color:var(--text)">
+                <ul style="margin:0;padding-left:18px">
+                  <li><strong>স্মার্ট আপডেট সিস্টেম:</strong> সাধারণ আপডেটে “Not Now” অপশন এবং অ্যাডমিন চাইলে বাধ্যতামূলক (Force) আপডেট লক।</li>
+                  <li><strong>সফটওয়্যার ও আপডেট সেন্টার:</strong> ভার্সন, পরিচিতি, আপডেট চেক ও নতুন ফিচারের তালিকা এক জায়গায়।</li>
+                  <li><strong>২-অংশের ফ্রি WhatsApp রিপোর্ট:</strong> শুধু উপরের হিসাব, শুধু অ্যাড বিস্তারিত, অথবা ১+২ একসাথে পাঠানোর সুবিধা।</li>
+                  <li><strong>অটো মেটা ক্যাম্পেইন সিঙ্ক:</strong> চলমান নতুন ক্যাম্পেইন স্বয়ংক্রিয়ভাবে কাজের তালিকায় যুক্ত হওয়ার নিরাপদ অপশন।</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="card-add-box" style="margin-bottom:12px">
+              <h4 style="margin:0 0 8px">🏢 সফটওয়্যার পরিচিতি ও ডেভেলপার তথ্য</h4>
+              <p style="margin:0 0 8px;font-size:13px;line-height:1.6">
+                <strong>Ads হিসাব ম্যানেজার Pro</strong> হলো ডিজিটাল মার্কেটিং ও অ্যাড এজেন্সির জন্য নির্মিত একটি পূর্ণাঙ্গ হিসাব-নিকাশ, ক্যাম্পেইন ট্র্যাকিং ও ক্লায়েন্ট ম্যানেজমেন্ট সফটওয়্যার। এর মাধ্যমে Meta, Google, YouTube ও TikTok অ্যাডের খরচ, ডলার রেট, লাভ-ক্ষতি, কার্ড লিমিট, বকেয়া আদায় ও লাইভ ক্লায়েন্ট পোর্টাল সহজেই পরিচালনা করা যায়।
+              </p>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;font-size:12.5px">
+                <div><span class="muted">প্রকাশক / এজেন্সি:</span> <strong id="aboutPublisherName">—</strong></div>
+                <div><span class="muted">যোগাযোগ:</span> <strong id="aboutPublisherContact">—</strong></div>
+                <div><span class="muted">লাইসেন্স ও কপিরাইট:</span> <strong id="aboutCopyrightText">© 2026 Ads হিসাব ম্যানেজার Pro</strong></div>
+                <div><span class="muted">ডেটা নিরাপত্তা:</span> <strong>রোল-বেজড অ্যাক্সেস · কার্ড মাস্কিং · ক্লাউড ব্যাকআপ</strong></div>
+              </div>
+            </div>
+
+            <div class="card-add-box" style="margin:0">
+              <h4 style="margin:0 0 8px">⚡ দ্রুত শর্টকাট</h4>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="secondary sm" style="margin:0" onclick="copySoftwareInfoText()">📋 ভার্সন তথ্য কপি করুন</button>
+                <button type="button" class="secondary sm" style="margin:0" onclick="switchSettingsTab('supportPanel')">🆘 সাপোর্ট ইনবক্স</button>
+                <button type="button" class="secondary sm" style="margin:0" onclick="if(typeof startAppTour==='function')startAppTour();else toast(L('ট্যুর লোড হয়নি','Tour not loaded'),'warn');">🧭 সফটওয়্যার ট্যুর</button>
+                <button type="button" class="secondary sm" style="margin:0" onclick="refreshAppCacheFromSettings()">🔄 ক্যাশ পরিষ্কার ও রিফ্রেশ</button>
               </div>
             </div>
           </div>
@@ -4778,11 +4887,25 @@
             </div>
             <span id="saLiveUpdateBadge" class="badge-admin">🟢 স্বাভাবিক</span>
           </div>
-          <div class="grid" style="grid-template-columns:2fr auto auto auto auto;align-items:end;gap:8px">
-            <div class="field" style="margin:0"><label>আপডেট বার্তা (ঐচ্ছিক)</label><input id="saUpdateCustomMsg" placeholder="যেমন: নতুন ফিচার আপডেট চলছে, ১-২ মিনিট অপেক্ষা করুন..."></div>
+          <div class="grid" style="grid-template-columns:1.5fr 1fr;gap:8px;margin-bottom:8px">
+            <div class="field" style="margin:0"><label>আপডেট বার্তা (ঐচ্ছিক)</label><input id="saUpdateCustomMsg" placeholder="যেমন: নতুন ফিচার আপডেট এসেছে, এখনই আপডেট নিন..."></div>
+            <div class="field" style="margin:0">
+              <label>আপডেটের ধরন (Mode)</label>
+              <select id="saUpdateModeSelect">
+                <option value="optional">🟡 সাধারণ আপডেট (Not Now বাটন থাকবে)</option>
+                <option value="force">🔴 বাধ্যতামূলক (আপডেট না দিয়ে চালানো যাবে না)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" style="margin:0 0 8px">
+            <label>নতুন কী এসেছে / Changelog (ঐচ্ছিক — পপ-আপ ও সেটিংসে দেখাবে)</label>
+            <textarea id="saUpdateChangelog" rows="2" placeholder="যেমন: • নতুন WhatsApp ২-অংশের রিপোর্ট যুক্ত হয়েছে&#10;• বাগ ফিক্স ও স্পিড উন্নতি"></textarea>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <button type="button" id="saScreenLockToggleBtn" class="sm" style="background:#0f172a;color:#fff;margin:0;padding:9px 12px" onclick="toggleSystemScreenLock()">🌑 কালো আপডেট লক চালু করুন</button>
             <button type="button" class="sm" style="background:#4f46e5;margin:0;padding:9px 12px" onclick="triggerSystemUpdateStatus('start_updating')">🔄 আপডেট চলছে দেখান</button>
-            <button type="button" class="sm" style="background:#059669;margin:0;padding:9px 12px" onclick="triggerSystemUpdateStatus('finish_ready')">✅ আপডেট শেষ · রিলোড পাঠান</button>
+            <button type="button" class="sm" style="background:#059669;margin:0;padding:9px 12px" onclick="triggerSystemUpdateStatus('finish_ready')">✅ আপডেট পাবলিশ ও সবার কাছে পাঠান</button>
+            <button type="button" class="sm" style="background:#dc2626;color:#fff;margin:0;padding:9px 12px" onclick="triggerSystemUpdateStatus('force_update')">🔒 এখনই বাধ্যতামূলক আপডেট</button>
             <button type="button" class="secondary sm" style="margin:0;padding:9px 11px" onclick="triggerSystemUpdateStatus('clear')">✕ বন্ধ করুন</button>
           </div>
         </div>
@@ -5413,6 +5536,6 @@ document.addEventListener('click', function(e) {
 }, true);
 </script>
 <script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-113';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-113';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-164" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-164';document.body.appendChild(_s);}"></script>
+<script src="./app.js?v=82-165" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-165';document.body.appendChild(_s);}"></script>
 </body>
 </html>

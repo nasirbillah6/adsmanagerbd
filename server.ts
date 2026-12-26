@@ -492,6 +492,9 @@ interface LiveUpdateStatus {
   versionLabel: string;
   reloadEpoch: number;
   screenLock?: boolean;
+  updateMode?: "optional" | "force";
+  changelog?: string;
+  targetBuildHash?: string;
   updatedAt: number;
   updatedBy?: string;
 }
@@ -855,6 +858,9 @@ function createDefaultLiveUpdateStatus(): LiveUpdateStatus {
     versionLabel: cachedPkgVersion,
     reloadEpoch: 1,
     screenLock: false,
+    updateMode: "optional",
+    changelog: "",
+    targetBuildHash: "",
     updatedAt: Date.now(),
   };
 }
@@ -862,12 +868,16 @@ function createDefaultLiveUpdateStatus(): LiveUpdateStatus {
 function normalizeLiveUpdateStatus(raw?: Partial<LiveUpdateStatus> | null): LiveUpdateStatus {
   const def = createDefaultLiveUpdateStatus();
   const stage = raw?.stage === "updating" || raw?.stage === "ready" ? raw.stage : "idle";
+  const updateMode = raw?.updateMode === "force" ? "force" : "optional";
   return {
     stage,
     message: typeof raw?.message === "string" ? raw.message.trim().slice(0, 240) : "",
     versionLabel: typeof raw?.versionLabel === "string" && raw.versionLabel.trim() ? raw.versionLabel.trim().slice(0, 40) : def.versionLabel,
     reloadEpoch: Math.max(1, Number(raw?.reloadEpoch) || 1),
     screenLock: stage === "updating" && Boolean(raw?.screenLock),
+    updateMode,
+    changelog: typeof raw?.changelog === "string" ? raw.changelog.trim().slice(0, 600) : "",
+    targetBuildHash: typeof raw?.targetBuildHash === "string" ? raw.targetBuildHash.trim().slice(0, 80) : "",
     updatedAt: Number(raw?.updatedAt) || def.updatedAt,
     updatedBy: typeof raw?.updatedBy === "string" ? raw.updatedBy.slice(0, 40) : undefined,
   };
@@ -1313,6 +1323,9 @@ function syncBuildHashUpdateStatus(persistOnChange = true) {
         versionLabel: cachedPkgVersion,
         reloadEpoch: Math.max(1, Number(workspaceStore.liveUpdateStatus.reloadEpoch) || 1) + 1,
         screenLock: false,
+        updateMode: workspaceStore.liveUpdateStatus.updateMode === "force" ? "force" : "optional",
+        changelog: String(workspaceStore.liveUpdateStatus.changelog || "").slice(0, 600),
+        targetBuildHash: initialBuildHash,
         updatedAt: Date.now(),
         updatedBy: "system",
       };
@@ -3050,7 +3063,10 @@ async function startServer() {
     }
     const action = String(req.body?.action || "").trim();
     const customMsg = typeof req.body?.message === "string" ? req.body.message.trim().slice(0, 240) : "";
+    const changelog = typeof req.body?.changelog === "string" ? req.body.changelog.trim().slice(0, 600) : "";
+    const reqMode = req.body?.updateMode === "force" ? "force" : "optional";
     const curEpoch = Math.max(1, Number(workspaceStore.liveUpdateStatus?.reloadEpoch) || 1);
+    const buildHash = getAppBuildHash(true);
 
     if (action === "start_updating") {
       workspaceStore.liveUpdateStatus = {
@@ -3059,6 +3075,9 @@ async function startServer() {
         versionLabel: cachedPkgVersion,
         reloadEpoch: curEpoch,
         screenLock: Boolean(req.body?.screenLock),
+        updateMode: reqMode,
+        changelog: changelog || String(workspaceStore.liveUpdateStatus?.changelog || ""),
+        targetBuildHash: String(workspaceStore.liveUpdateStatus?.targetBuildHash || ""),
         updatedAt: Date.now(),
         updatedBy: claims.username,
       };
@@ -3069,16 +3088,25 @@ async function startServer() {
         versionLabel: cachedPkgVersion,
         reloadEpoch: curEpoch,
         screenLock: true,
+        updateMode: "force",
+        changelog: changelog || String(workspaceStore.liveUpdateStatus?.changelog || ""),
+        targetBuildHash: String(workspaceStore.liveUpdateStatus?.targetBuildHash || ""),
         updatedAt: Date.now(),
         updatedBy: claims.username,
       };
-    } else if (action === "finish_ready") {
+    } else if (action === "finish_ready" || action === "force_update") {
+      const effectiveMode: "optional" | "force" = action === "force_update" ? "force" : reqMode;
       workspaceStore.liveUpdateStatus = {
         stage: "ready",
-        message: customMsg || tSrv(lang, "নতুন আপডেট যুক্ত হয়েছে! সর্বশেষ ফিচার পেতে রিলোড নিন।", "New update ready! Reload to get the latest features."),
+        message: customMsg || (effectiveMode === "force"
+          ? tSrv(lang, "গুরুত্বপূর্ণ সিস্টেম আপডেট এসেছে! সফটওয়্যার ব্যবহার করতে এখনই আপডেট নিন।", "A mandatory update is required! Please update now to continue.")
+          : tSrv(lang, "নতুন আপডেট যুক্ত হয়েছে! সর্বশেষ ফিচার পেতে এখনই আপডেট নিন বা পরে দিন।", "New update ready! Update now or choose Not Now to update later.")),
         versionLabel: cachedPkgVersion,
         reloadEpoch: curEpoch + 1,
         screenLock: false,
+        updateMode: effectiveMode,
+        changelog: changelog || String(workspaceStore.liveUpdateStatus?.changelog || ""),
+        targetBuildHash: buildHash,
         updatedAt: Date.now(),
         updatedBy: claims.username,
       };
@@ -3089,15 +3117,17 @@ async function startServer() {
         versionLabel: cachedPkgVersion,
         reloadEpoch: curEpoch,
         screenLock: false,
+        updateMode: "optional",
+        changelog: String(workspaceStore.liveUpdateStatus?.changelog || ""),
+        targetBuildHash: buildHash,
         updatedAt: Date.now(),
         updatedBy: claims.username,
       };
     } else {
-      res.status(400).json({ error: tSrv(lang, "সঠিক অ্যাকশন দিন (start_updating, start_screen_lock, finish_ready, clear)।", "Provide a valid action (start_updating, start_screen_lock, finish_ready, clear).") });
+      res.status(400).json({ error: tSrv(lang, "সঠিক অ্যাকশন দিন (start_updating, start_screen_lock, finish_ready, force_update, clear)।", "Provide a valid action (start_updating, start_screen_lock, finish_ready, force_update, clear).") });
       return;
     }
 
-    const buildHash = getAppBuildHash(true);
     workspaceStore.lastDeployedBuildHash = buildHash;
     persistWorkspaceStore();
     broadcastTeamEvent({

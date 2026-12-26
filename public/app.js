@@ -106,15 +106,18 @@ let regGoogleVerifyState = { email: '', canonical: '', idToken: '', name: '' };
 let regGoogleDirectFallbackAllowed = false;
 
 // Live App Update & Deploy Broadcast state (initialized at top before applyLanguage runs)
+const APP_VERSION_DISPLAY = 'v82-165';
 const ACK_RELOAD_EPOCH_KEY = 'ads_hisab_ack_reload_epoch_v82';
+const SNOOZED_UPDATE_EPOCH_KEY = 'ads_hisab_snoozed_update_v82';
 let clientInitialBuildHash = '';
 let newServerBuildDetected = false;
 let swRegistrationRef = null;
 let swWaitingWorker = null;
 let swUpdateDetected = false;
-let liveUpdateState = { stage: 'idle', screenLock: false, message: '', versionLabel: '', reloadEpoch: 1, updatedAt: 0 };
+let liveUpdateState = { stage: 'idle', screenLock: false, updateMode: 'optional', message: '', changelog: '', targetBuildHash: '', versionLabel: '', reloadEpoch: 1, updatedAt: 0 };
 let dismissedLiveBuildTag = '';
 let gslAdminBypassed = false;
+let lastUpdateCheckAt = 0;
 
 const $ = id => document.getElementById(id);
 const today = () => { const d = new Date(), z = d.getTimezoneOffset(); return new Date(d.getTime() - z * 60000).toISOString().slice(0, 10); };
@@ -6174,6 +6177,7 @@ document.querySelectorAll('[data-settings-panel]').forEach(b => b.addEventListen
   if (b.dataset.settingsPanel === 'businessDocsPanel' && typeof renderBusinessDocsPanel === 'function') renderBusinessDocsPanel();
   if (b.dataset.settingsPanel === 'notifSettingsPanel' && typeof syncNotifSettingsUi === 'function') syncNotifSettingsUi();
   if (b.dataset.settingsPanel === 'supportPanel' && typeof renderSupportPanel === 'function') renderSupportPanel();
+  if (b.dataset.settingsPanel === 'aboutSoftwarePanel' && typeof renderAboutSoftwarePanel === 'function') renderAboutSoftwarePanel();
 }));
 
 // Selects
@@ -21747,6 +21751,35 @@ function getAckedReloadEpoch() {
 function setAckedReloadEpoch(epoch) {
   try { localStorage.setItem(ACK_RELOAD_EPOCH_KEY, String(Math.max(0, Number(epoch) || 0))); } catch (_) {}
 }
+function getSnoozedUpdateEpoch() {
+  try { return Number(localStorage.getItem(SNOOZED_UPDATE_EPOCH_KEY) || '0') || 0; } catch (_) { return 0; }
+}
+function setSnoozedUpdateEpoch(epoch) {
+  try { localStorage.setItem(SNOOZED_UPDATE_EPOCH_KEY, String(Math.max(0, Number(epoch) || 0))); } catch (_) {}
+}
+function getDefaultChangelogItems() {
+  return [
+    L('স্মার্ট আপডেট সিস্টেম: সাধারণ আপডেটে “Not Now” বাটন এবং অ্যাডমিন চাইলে বাধ্যতামূলক (Force) আপডেট লক।', 'Smart Update System: Optional updates with "Not Now" and Admin-controlled Mandatory Force Update lock.'),
+    L('সফটওয়্যার ও আপডেট সেন্টার: বর্তমান ভার্সন, পরিচিতি, আপডেট চেক ও নতুন ফিচারের তালিকা এক জায়গায়।', 'Software & Update Center: Current version, about info, update check, and release notes in one place.'),
+    L('২-অংশের ফ্রি WhatsApp রিপোর্ট: শুধু উপরের হিসাব, শুধু অ্যাড বিস্তারিত, অথবা ১+২ একসাথে পাঠানোর সুবিধা।', '2-Part Free WhatsApp Report: Send Top Summary, Detailed Ads, or both together.'),
+    L('অটো মেটা ক্যাম্পেইন সিঙ্ক: চলমান নতুন ক্যাম্পেইন স্বয়ংক্রিয়ভাবে কাজের তালিকায় যুক্ত হওয়ার নিরাপদ অপশন।', 'Auto Meta Campaign Sync: Safe auto-import for newly running matched campaigns.')
+  ];
+}
+
+function isLiveUpdatePendingState() {
+  const st = liveUpdateState || { stage: 'idle', updateMode: 'optional', reloadEpoch: 1, targetBuildHash: '' };
+  const epoch = Math.max(1, Number(st.reloadEpoch || 1));
+  const acked = getAckedReloadEpoch();
+  const hashMatchesTarget = Boolean(
+    clientInitialBuildHash &&
+    st.targetBuildHash &&
+    clientInitialBuildHash === st.targetBuildHash
+  );
+  const epochReady = st.stage === 'ready' && epoch > acked && !hashMatchesTarget;
+  const hasReadyUpdate = Boolean(newServerBuildDetected || swUpdateDetected || epochReady);
+  const isForceMode = st.stage === 'ready' && st.updateMode === 'force' && epoch > acked && !hashMatchesTarget;
+  return { epoch, acked, hashMatchesTarget, epochReady, hasReadyUpdate, isForceMode };
+}
 
 window.bypassScreenLockForAdminLogin = () => {
   if (activeAccount) return;
@@ -21757,8 +21790,17 @@ window.bypassScreenLockForAdminLogin = () => {
 function renderSaLiveUpdateAdminStatus() {
   const badge = $('saLiveUpdateBadge');
   const lockBtn = $('saScreenLockToggleBtn');
+  const modeSel = $('saUpdateModeSelect');
+  const clInput = $('saUpdateChangelog');
   const st = liveUpdateState || {};
   const isLocked = st.stage === 'updating' && Boolean(st.screenLock);
+  const isForceReady = st.stage === 'ready' && st.updateMode === 'force';
+  if (modeSel && document.activeElement !== modeSel && st.updateMode) {
+    modeSel.value = st.updateMode === 'force' ? 'force' : 'optional';
+  }
+  if (clInput && document.activeElement !== clInput && !clInput.value && st.changelog) {
+    clInput.value = st.changelog;
+  }
   if (lockBtn) {
     if (isLocked) {
       lockBtn.textContent = L('🌞 কালো লক বন্ধ করুন', '🌞 Turn Off Dark Lock');
@@ -21774,29 +21816,138 @@ function renderSaLiveUpdateAdminStatus() {
   if (isLocked) {
     badge.className = 'badge-danger';
     badge.textContent = L('🌑 কালো লোডিং লক চালু (সবাই লকড)', '🌑 Dark Lock ON (Users Locked)');
+  } else if (isForceReady) {
+    badge.className = 'badge-danger';
+    badge.textContent = L('🔒 বাধ্যতামূলক আপডেট চালু', '🔒 Force Update Active');
   } else if (st.stage === 'updating') {
     badge.className = 'badge-warn';
     badge.textContent = L('🔄 আপডেট চলছে (সবাই দেখছে)', '🔄 Updating (Visible to All)');
   } else if (st.stage === 'ready' || newServerBuildDetected || swUpdateDetected) {
     badge.className = 'badge-success';
-    badge.textContent = L(`✨ আপডেট রেডি (v${st.versionLabel || '82'})`, `✨ Update Ready (v${st.versionLabel || '82'})`);
+    badge.textContent = L(`✨ সাধারণ আপডেট রেডি (${APP_VERSION_DISPLAY})`, `✨ Optional Update Ready (${APP_VERSION_DISPLAY})`);
   } else {
     badge.className = 'badge-admin';
     badge.textContent = L('🟢 স্বাভাবিক', '🟢 Normal');
   }
 }
 
+window.renderAboutSoftwarePanel = () => {
+  const st = liveUpdateState || {};
+  const { hasReadyUpdate, isForceMode } = isLiveUpdatePendingState();
+  const verTxt = APP_VERSION_DISPLAY;
+  if ($('supAppVersion')) $('supAppVersion').textContent = verTxt;
+  if ($('aboutVersionPill')) $('aboutVersionPill').textContent = `${L('ভার্সন', 'Version')}: ${verTxt}`;
+  if ($('aboutStatVersion')) $('aboutStatVersion').textContent = verTxt;
+  if ($('aboutReleaseDate')) $('aboutReleaseDate').textContent = `${L('রিলিজ', 'Release')}: ${verTxt}${st.updatedAt ? ' · ' + new Date(st.updatedAt).toLocaleDateString() : ''}`;
+  if ($('aboutStatLastCheck')) {
+    $('aboutStatLastCheck').textContent = lastUpdateCheckAt
+      ? new Date(lastUpdateCheckAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : L('এখনো চেক হয়নি', 'Not checked yet');
+  }
+  if ($('aboutStatServer')) {
+    $('aboutStatServer').textContent = navigator.onLine
+      ? (staticHostDetected ? L('🟢 স্ট্যাটিক / অনলাইন', '🟢 Online') : L('🟢 অনলাইন ও সিঙ্কড', '🟢 Online & Synced'))
+      : L('🟠 অফলাইন মোড', '🟠 Offline Mode');
+    $('aboutStatServer').style.color = navigator.onLine ? '#059669' : '#d97706';
+  }
+  if ($('aboutStatPlan')) {
+    const roleTxt = isSuperAdmin() ? 'Super Admin' : (activeAccount?.role || L('অ্যাকাউন্ট', 'Account'));
+    $('aboutStatPlan').textContent = activeAccount?.name ? `${activeAccount.name} (${roleTxt})` : roleTxt;
+  }
+  const ag = db?.agency || {};
+  if ($('aboutPublisherName')) $('aboutPublisherName').textContent = getAgencyDisplayName(ag) || 'Ads হিসাব ম্যানেজার Pro';
+  if ($('aboutPublisherContact')) $('aboutPublisherContact').textContent = (typeof agencyContactLine === 'function' ? agencyContactLine(ag) : '') || ag.phone || ag.email || '—';
+  if ($('aboutCopyrightText')) $('aboutCopyrightText').textContent = `© ${new Date().getFullYear()} ${getAgencyDisplayName(ag) || 'Ads হিসাব ম্যানেজার Pro'}`;
+
+  const dot = $('aboutUpdateDot');
+  if (dot) dot.style.display = hasReadyUpdate ? 'inline-block' : 'none';
+
+  const statusBadge = $('aboutUpdateStatusBadge');
+  const installBtn = $('aboutInstallUpdateBtn');
+  const noteBox = $('aboutPendingUpdateNote');
+  if (statusBadge) {
+    if (isForceMode) {
+      statusBadge.className = 'badge-danger';
+      statusBadge.textContent = L('🔒 বাধ্যতামূলক আপডেট বাকি', '🔒 Mandatory Update Pending');
+    } else if (hasReadyUpdate) {
+      statusBadge.className = 'badge-warn';
+      statusBadge.textContent = L('✨ নতুন আপডেট পাওয়া গেছে', '✨ Update Available');
+    } else {
+      statusBadge.className = 'badge-success';
+      statusBadge.textContent = L('✅ সর্বশেষ ভার্সনে আছেন', '✅ Up to date');
+    }
+  }
+  if (installBtn) installBtn.style.display = hasReadyUpdate ? 'inline-flex' : 'none';
+  if (noteBox) {
+    if (hasReadyUpdate) {
+      noteBox.style.display = 'block';
+      noteBox.textContent = st.message
+        ? autoLocalizeText(st.message)
+        : L('নতুন আপডেট প্রস্তুত রয়েছে — নিচের “এখনই আপডেট নিন” বাটনে ক্লিক করে সর্বশেষ ভার্সন চালু করুন।', 'A new update is ready — click "Update Now" above to apply it.');
+    } else {
+      noteBox.style.display = 'none';
+    }
+  }
+  const clBody = $('aboutChangelogBody');
+  if (clBody) {
+    const customLines = String(st.changelog || '').split(/\n+/).map(s => s.replace(/^[\s•*\-]+/, '').trim()).filter(Boolean);
+    const items = customLines.length ? customLines : getDefaultChangelogItems();
+    clBody.innerHTML = `<ul style="margin:0;padding-left:18px">${items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+  }
+};
+
+window.copySoftwareInfoText = () => {
+  const txt = [
+    `Ads হিসাব ম্যানেজার Pro (${APP_VERSION_DISPLAY})`,
+    `${L('এজেন্সি', 'Agency')}: ${getAgencyDisplayName(db?.agency || {})}`,
+    `${L('স্ট্যাটাস', 'Status')}: ${isLiveUpdatePendingState().hasReadyUpdate ? L('নতুন আপডেট আছে', 'Update Available') : L('সর্বশেষ ভার্সনে আছে', 'Up to date')}`,
+    `${L('প্ল্যাটফর্ম', 'Platform')}: Web / PWA`
+  ].join('\n');
+  copyText(txt, L('সফটওয়্যার ও ভার্সন তথ্য কপি হয়েছে!', 'Software & version info copied!'));
+};
+
+window.checkAppUpdateManually = async () => {
+  const btn = $('aboutCheckUpdateBtn');
+  if (btn) { btn.disabled = true; btn.textContent = L('⏳ চেক হচ্ছে...', '⏳ Checking...'); }
+  try {
+    await pollAppVersionStatus(true);
+    lastUpdateCheckAt = Date.now();
+    renderAboutSoftwarePanel();
+    const { hasReadyUpdate, isForceMode } = isLiveUpdatePendingState();
+    if (isForceMode) {
+      toast(L('🔒 একটি বাধ্যতামূলক আপডেট পাওয়া গেছে! এখনই আপডেট নিন।', '🔒 A mandatory update is required! Please update now.'), 'warn');
+    } else if (hasReadyUpdate) {
+      setSnoozedUpdateEpoch(0);
+      dismissedLiveBuildTag = '';
+      renderAppLiveUpdateBanner();
+      toast(L('✨ নতুন আপডেট পাওয়া গেছে! পপ-আপ থেকে আপডেট নিন।', '✨ New update found! Apply it from the popup.'), 'ok');
+    } else {
+      toast(L(`✅ আপনি ইতোমধ্যেই সর্বশেষ ভার্সনে (${APP_VERSION_DISPLAY}) আছেন!`, `✅ You are already on the latest version (${APP_VERSION_DISPLAY})!`));
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = L('🔍 আপডেট চেক করুন', '🔍 Check for Updates'); }
+  }
+};
+
 function renderAppLiveUpdateBanner() {
-  const st = liveUpdateState || { stage: 'idle', screenLock: false, message: '', reloadEpoch: 1 };
-  const acked = getAckedReloadEpoch();
-  const epochReady = st.stage === 'ready' && Number(st.reloadEpoch || 1) > acked;
+  const st = liveUpdateState || { stage: 'idle', screenLock: false, updateMode: 'optional', message: '', changelog: '', reloadEpoch: 1 };
+  const { epoch, hashMatchesTarget, hasReadyUpdate, isForceMode } = isLiveUpdatePendingState();
   const isUpdating = st.stage === 'updating';
   const lockActive = Boolean(isUpdating && st.screenLock);
   const isSaViewer = Boolean(isSuperAdmin() || isRealSuperAdmin());
-  const hasReadyUpdate = Boolean(newServerBuildDetected || swUpdateDetected || epochReady);
-  const currentTag = `${clientInitialBuildHash}|${st.stage}|${st.screenLock ? 1 : 0}|${st.reloadEpoch}|${swUpdateDetected ? 1 : 0}|${newServerBuildDetected ? 1 : 0}`;
-  const isDismissed = !isUpdating && dismissedLiveBuildTag === currentTag;
 
+  // Auto-ack when user already loaded the latest target build (solves stale banner on fresh open/login!)
+  if (st.stage === 'ready' && hashMatchesTarget && !newServerBuildDetected && !swUpdateDetected && epoch > getAckedReloadEpoch()) {
+    setAckedReloadEpoch(epoch);
+  }
+
+  const snoozedEpoch = getSnoozedUpdateEpoch();
+  const isSnoozed = !isForceMode && !isUpdating && (
+    (snoozedEpoch > 0 && snoozedEpoch >= epoch && !newServerBuildDetected && !swUpdateDetected) ||
+    dismissedLiveBuildTag === `${clientInitialBuildHash}|${st.stage}|${st.updateMode}|${epoch}|${swUpdateDetected ? 1 : 0}|${newServerBuildDetected ? 1 : 0}`
+  );
+
+  // Dark loading lock during maintenance
   const lockOverlay = $('globalUpdateScreenLock');
   const shouldShowScreenLock = lockActive && !isSaViewer && !(gslAdminBypassed && !activeAccount);
   if (lockOverlay) {
@@ -21811,53 +21962,104 @@ function renderAppLiveUpdateBanner() {
     if ($('gslAdminBypassBtn')) $('gslAdminBypassBtn').style.display = (!activeAccount && shouldShowScreenLock) ? 'inline-flex' : 'none';
   }
 
+  // Smart Update Prompt Modal (Optional w/ Not Now OR Force/Mandatory blocking)
+  const promptModal = $('appUpdatePromptModal');
+  const shouldShowPrompt = Boolean(
+    !shouldShowScreenLock &&
+    hasReadyUpdate &&
+    (isForceMode ? (!isSaViewer) : !isSnoozed)
+  );
+  if (promptModal) {
+    promptModal.style.display = shouldShowPrompt ? 'flex' : 'none';
+    if (shouldShowPrompt) {
+      if ($('uPromptBadge')) {
+        $('uPromptBadge').textContent = isForceMode ? L('🔒 বাধ্যতামূলক আপডেট', '🔒 Mandatory Update') : L('✨ নতুন আপডেট', '✨ New Update');
+        $('uPromptBadge').style.background = isForceMode ? 'rgba(239,68,68,.24)' : 'rgba(99,102,241,.2)';
+        $('uPromptBadge').style.color = isForceMode ? '#fecaca' : '#c7d2fe';
+      }
+      if ($('uPromptVerPill')) $('uPromptVerPill').textContent = `${APP_VERSION_DISPLAY}${st.versionLabel ? ' → ' + st.versionLabel : ''}`;
+      if ($('uPromptTitle')) {
+        $('uPromptTitle').textContent = isForceMode
+          ? L('আপডেট না দিয়ে ব্যবহার করা যাবে না', 'Update Required to Continue')
+          : L('সফটওয়্যারের নতুন আপডেট এসেছে!', 'New Software Update Available!');
+      }
+      if ($('uPromptMessage')) {
+        $('uPromptMessage').textContent = st.message
+          ? autoLocalizeText(st.message)
+          : (isForceMode
+            ? L('গুরুত্বপূর্ণ পরিবর্তন ও নিরাপত্তার জন্য এখনই আপডেট নিন।', 'Please update now to continue using the app safely.')
+            : L('সর্বশেষ ফিচার ও উন্নতি পেতে এখনই আপডেট নিতে পারেন অথবা “পরে দেব” চেপে পরেও নিতে পারবেন।', 'Update now for the latest features, or tap "Not Now" to update later.'));
+      }
+      const clBox = $('uPromptChangelogBox');
+      if (clBox) {
+        const clTxt = String(st.changelog || '').trim();
+        if (clTxt) {
+          clBox.style.display = 'block';
+          clBox.textContent = clTxt;
+        } else {
+          clBox.style.display = 'none';
+        }
+      }
+      if ($('uPromptForceNote')) $('uPromptForceNote').style.display = isForceMode ? 'block' : 'none';
+      if ($('uPromptNotNowBtn')) $('uPromptNotNowBtn').style.display = isForceMode ? 'none' : 'inline-flex';
+      if ($('uPromptApplyBtn')) {
+        $('uPromptApplyBtn').textContent = isForceMode
+          ? L('🔄 এখনই আপডেট করে শুরু করুন', '🔄 Update Now to Continue')
+          : L('🔄 এখনই আপডেট নিন', '🔄 Update Now');
+      }
+    }
+  }
+
+  // Top banner: ONLY show during active "updating" state or for Super Admin preview when force update is active
   const mainBanner = $('appLiveUpdateBanner');
   const mainBadge = $('appLiveUpdateBadge');
   const mainText = $('appLiveUpdateText');
   const mainApplyBtn = $('appLiveUpdateApplyBtn');
   const mainDismissBtn = $('appLiveUpdateDismissBtn');
-
   const authBanner = $('authLiveUpdateBanner');
   const authText = $('authLiveUpdateText');
   const authBtn = $('authLiveUpdateBtn');
 
-  if (!isUpdating && (!hasReadyUpdate || isDismissed)) {
+  const showTopBanner = isUpdating || (isForceMode && isSaViewer);
+  if (!showTopBanner) {
     if (mainBanner) mainBanner.style.display = 'none';
     if (authBanner) authBanner.style.display = 'none';
-    renderSaLiveUpdateAdminStatus();
-    return;
+  } else {
+    const modeClass = isUpdating ? 'is-updating' : 'is-ready';
+    const msgText = isUpdating
+      ? (lockActive && isSaViewer
+          ? L('🌑 কালো আপডেট লক চালু আছে (সব ইউজারের স্ক্রিন এখন লকড — সুপার অ্যাডমিন হিসেবে আপনার স্ক্রিন আনলক আছে)', '🌑 Dark Update Lock is ON for all users (unlocked for Super Admin)')
+          : (st.message ? autoLocalizeText(st.message) : L('সিস্টেমে নতুন আপডেট চলছে — কিছুক্ষণের মধ্যেই নতুন ফিচার যুক্ত হবে।', 'System update in progress — new features will be live shortly.')))
+      : L('🔒 সব ইউজারের জন্য বাধ্যতামূলক আপডেট চালু আছে (সুপার অ্যাডমিন হিসেবে আপনার স্ক্রিন খোলা)।', '🔒 Mandatory Force Update is active for all users (Super Admin unlocked).');
+
+    if (mainBanner) {
+      mainBanner.className = `live-update-banner noprint ${modeClass}`;
+      mainBanner.style.display = 'flex';
+      if (mainBadge) mainBadge.textContent = lockActive ? L('🌑 কালো লক চালু', '🌑 Dark Lock ON') : (isForceMode ? L('🔒 বাধ্যতামূলক চালু', '🔒 Force Active') : L('🔄 আপডেট চলছে', '🔄 Updating'));
+      if (mainText) mainText.textContent = msgText;
+      if (mainApplyBtn) mainApplyBtn.style.display = hasReadyUpdate ? 'inline-flex' : 'none';
+      if (mainDismissBtn) mainDismissBtn.style.display = 'none';
+    }
+    if (authBanner) {
+      authBanner.className = `live-update-banner ${modeClass}`;
+      authBanner.style.display = 'flex';
+      if (authText) authText.textContent = msgText;
+      if (authBtn) authBtn.style.display = hasReadyUpdate ? 'inline-flex' : 'none';
+    }
   }
 
-  const modeClass = isUpdating ? 'is-updating' : 'is-ready';
-  const msgText = isUpdating
-    ? (lockActive && isSaViewer
-        ? L('🌑 কালো আপডেট লক চালু আছে (সব ইউজারের স্ক্রিন এখন লকড — সুপার অ্যাডমিন হিসেবে আপনার স্ক্রিন আনলক আছে)', '🌑 Dark Update Lock is ON for all users (unlocked for Super Admin)')
-        : (st.message ? autoLocalizeText(st.message) : L('সিস্টেমে নতুন আপডেট চলছে — কিছুক্ষণের মধ্যেই নতুন ফিচার যুক্ত হবে।', 'System update in progress — new features will be live shortly.')))
-    : (st.message ? autoLocalizeText(st.message) : L('নতুন আপডেট চলে এসেছে! সর্বশেষ পরিবর্তন পেতে রিলোড দিন।', 'New update is ready! Reload to get the latest version.'));
-
-  if (mainBanner) {
-    mainBanner.className = `live-update-banner noprint ${modeClass}`;
-    mainBanner.style.display = 'flex';
-    if (mainBadge) mainBadge.textContent = lockActive ? L('🌑 কালো লক চালু', '🌑 Dark Lock ON') : (isUpdating ? L('🔄 আপডেট চলছে', '🔄 Updating') : L('✨ নতুন আপডেট', '✨ New Update'));
-    if (mainText) mainText.textContent = msgText;
-    if (mainApplyBtn) mainApplyBtn.style.display = hasReadyUpdate ? 'inline-flex' : 'none';
-    if (mainDismissBtn) mainDismissBtn.style.display = (!isUpdating && hasReadyUpdate) ? 'inline-flex' : 'none';
-  }
-  if (authBanner) {
-    authBanner.className = `live-update-banner ${modeClass}`;
-    authBanner.style.display = 'flex';
-    if (authText) authText.textContent = msgText;
-    if (authBtn) authBtn.style.display = hasReadyUpdate ? 'inline-flex' : 'none';
-  }
   renderSaLiveUpdateAdminStatus();
+  renderAboutSoftwarePanel();
 }
 
 function handleServerVersionSnapshot(data, fromBroadcast) {
   if (!data || typeof data !== 'object') return;
+  lastUpdateCheckAt = Date.now();
   const incomingHash = String(data.buildHash || '').trim();
   const prevStage = liveUpdateState?.stage || 'idle';
   const prevLock = Boolean(liveUpdateState?.screenLock);
   const prevEpoch = Number(liveUpdateState?.reloadEpoch || 1);
+  const prevMode = liveUpdateState?.updateMode || 'optional';
 
   if (incomingHash) {
     if (!clientInitialBuildHash) {
@@ -21869,39 +22071,57 @@ function handleServerVersionSnapshot(data, fromBroadcast) {
   if (data.updateStatus && typeof data.updateStatus === 'object') {
     const nextStage = data.updateStatus.stage || 'idle';
     const nextLock = nextStage === 'updating' && Boolean(data.updateStatus.screenLock);
+    const nextMode = data.updateStatus.updateMode === 'force' ? 'force' : 'optional';
     liveUpdateState = {
       stage: nextStage,
       screenLock: nextLock,
+      updateMode: nextMode,
       message: String(data.updateStatus.message || ''),
+      changelog: String(data.updateStatus.changelog || ''),
+      targetBuildHash: String(data.updateStatus.targetBuildHash || ''),
       versionLabel: String(data.updateStatus.versionLabel || data.version || ''),
       reloadEpoch: Math.max(1, Number(data.updateStatus.reloadEpoch) || 1),
       updatedAt: Number(data.updateStatus.updatedAt) || Date.now(),
     };
     if (!nextLock) gslAdminBypassed = false;
-    if (prevStage !== liveUpdateState.stage || prevLock !== nextLock || prevEpoch !== liveUpdateState.reloadEpoch) {
+    if (prevStage !== liveUpdateState.stage || prevLock !== nextLock || prevEpoch !== liveUpdateState.reloadEpoch || prevMode !== nextMode) {
       dismissedLiveBuildTag = '';
+      if (liveUpdateState.reloadEpoch > prevEpoch || (nextMode === 'force' && prevMode !== 'force')) {
+        setSnoozedUpdateEpoch(0);
+      }
     }
-    if (fromBroadcast && (prevStage !== liveUpdateState.stage || prevLock !== nextLock)) {
+    if (fromBroadcast && (prevStage !== liveUpdateState.stage || prevLock !== nextLock || prevMode !== nextMode || liveUpdateState.reloadEpoch > prevEpoch)) {
       if (liveUpdateState.stage === 'updating' && liveUpdateState.screenLock) {
         if (isSuperAdmin() || isRealSuperAdmin()) toast(L('🌑 সব ইউজারের স্ক্রিনে কালো লোডিং লক চালু হয়েছে!', '🌑 Dark screen lock enabled for all users!'), 'warn');
       } else if (liveUpdateState.stage === 'updating') {
         toast(`🔄 ${liveUpdateState.message ? autoLocalizeText(liveUpdateState.message) : L('সিস্টেমে নতুন আপডেট চলছে...', 'System update in progress...')}`, 'warn');
       } else if (liveUpdateState.stage === 'ready') {
-        toast(`✨ ${liveUpdateState.message ? autoLocalizeText(liveUpdateState.message) : L('নতুন আপডেট চলে এসেছে — রিলোড দিন!', 'New update is ready — reload!')}`, 'ok');
+        toast(nextMode === 'force'
+          ? L('🔒 বাধ্যতামূলক আপডেট এসেছে — এখনই আপডেট নিন!', '🔒 Mandatory update required — update now!')
+          : `✨ ${liveUpdateState.message ? autoLocalizeText(liveUpdateState.message) : L('নতুন আপডেট চলে এসেছে!', 'New update is ready!')}`, nextMode === 'force' ? 'warn' : 'ok');
       }
     }
   }
   renderAppLiveUpdateBanner();
 }
 
-window.dismissLiveAppUpdate = () => {
-  const st = liveUpdateState || { stage: 'idle', screenLock: false, reloadEpoch: 1 };
-  dismissedLiveBuildTag = `${clientInitialBuildHash}|${st.stage}|${st.screenLock ? 1 : 0}|${st.reloadEpoch}|${swUpdateDetected ? 1 : 0}|${newServerBuildDetected ? 1 : 0}`;
+window.snoozeLiveAppUpdate = () => {
+  const st = liveUpdateState || { stage: 'idle', updateMode: 'optional', reloadEpoch: 1 };
+  if (st.stage === 'ready' && st.updateMode === 'force' && !(isSuperAdmin() || isRealSuperAdmin())) return;
+  const epoch = Math.max(1, Number(st.reloadEpoch || 1));
+  setSnoozedUpdateEpoch(epoch);
+  dismissedLiveBuildTag = `${clientInitialBuildHash}|${st.stage}|${st.updateMode}|${epoch}|${swUpdateDetected ? 1 : 0}|${newServerBuildDetected ? 1 : 0}`;
   renderAppLiveUpdateBanner();
+  toast(L('পরে আপডেট দিতে পারবেন: সেটিংস → সফটওয়্যার ও আপডেট', 'Update later anytime from Settings → Software & Updates'), 'info');
 };
 
+window.dismissLiveAppUpdate = () => window.snoozeLiveAppUpdate();
+
 window.applyLiveAppUpdate = async () => {
-  if (liveUpdateState?.reloadEpoch) setAckedReloadEpoch(liveUpdateState.reloadEpoch);
+  if (liveUpdateState?.reloadEpoch) {
+    setAckedReloadEpoch(liveUpdateState.reloadEpoch);
+    setSnoozedUpdateEpoch(0);
+  }
   try {
     if (swWaitingWorker) swWaitingWorker.postMessage({ type: 'SKIP_WAITING' });
     if (swRegistrationRef?.waiting) swRegistrationRef.waiting.postMessage({ type: 'SKIP_WAITING' });
@@ -21923,23 +22143,29 @@ window.triggerSystemUpdateStatus = async action => {
   if (!isSuperAdmin()) return;
   if (!serverAuthToken) return toast(L('সুপার অ্যাডমিন সার্ভার লগইন প্রয়োজন', 'Super Admin server login required'), 'error');
   const message = ($('saUpdateCustomMsg')?.value || '').trim();
+  const changelog = ($('saUpdateChangelog')?.value || '').trim();
+  const updateMode = action === 'force_update' ? 'force' : ($('saUpdateModeSelect')?.value === 'force' ? 'force' : 'optional');
   try {
     const res = await serverFetch('/api/system/update-status', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, message }),
+      body: JSON.stringify({ action, message, changelog, updateMode }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || L('আপডেট স্ট্যাটাস পাঠানো যায়নি', 'Failed to send update status'));
-    if (action === 'finish_ready' && data.updateStatus?.reloadEpoch) {
+    if ((action === 'finish_ready' || action === 'force_update') && data.updateStatus?.reloadEpoch) {
       setAckedReloadEpoch(data.updateStatus.reloadEpoch);
+      setSnoozedUpdateEpoch(0);
     }
     handleServerVersionSnapshot(data, false);
     if (action === 'start_screen_lock') toast(L('🌑 সব ইউজারের স্ক্রিনে কালো আপডেট/লোডিং লক চালু হয়েছে! (আপনার স্ক্রিন খোলা থাকবে)', '🌑 Dark loading/update lock enabled for all users! (Your screen stays open)'));
     else if (action === 'stop_screen_lock') toast(L('🌞 কালো আপডেট লক বন্ধ হয়েছে — সব ইউজারের স্ক্রিন খুলে গেছে!', '🌞 Dark update lock turned off — all users unlocked!'));
     else if (action === 'start_updating') toast(L('🔄 সব ইউজারের স্ক্রিনে "আপডেট চলছে" বার্তা পাঠানো হয়েছে!', '🔄 "Updating" notice sent to all users!'));
-    else if (action === 'finish_ready') toast(L('✅ সবার স্ক্রিনে নতুন আপডেট ও রিলোড নোটিশ পাঠানো হয়েছে!', '✅ Reload notice sent to all users!'));
-    else toast(L('🟢 লাইভ আপডেট ব্যানার বন্ধ করা হয়েছে।', '🟢 Live update banner dismissed.'));
+    else if (action === 'force_update') toast(L('🔒 বাধ্যতামূলক আপডেট পাঠানো হয়েছে — আপডেট না দিয়ে কেউ চালাতে পারবে না!', '🔒 Mandatory Force Update sent to all users!'));
+    else if (action === 'finish_ready') toast(updateMode === 'force'
+      ? L('🔒 বাধ্যতামূলক আপডেট পাবলিশ হয়েছে!', '🔒 Mandatory update published!')
+      : L('✅ সাধারণ আপডেট (Not Now সহ) সবার কাছে পাঠানো হয়েছে!', '✅ Optional update (with Not Now) sent to all users!'));
+    else toast(L('🟢 লাইভ আপডেট ব্যানার/লক বন্ধ করা হয়েছে।', '🟢 Live update banner/lock turned off.'));
   } catch (err) {
     toast(err.message || L('সার্ভার এরর', 'Server error'), 'error');
   }
