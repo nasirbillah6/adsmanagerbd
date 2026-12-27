@@ -31,7 +31,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Roboto:wght@400;500;700&family=Tiro+Bangla&display=swap" media="all">
-<link rel="stylesheet" href="./style.css?v=82-167" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-167';}">
+<link rel="stylesheet" href="./style.css?v=82-168" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-168';}">
 <script>if(location.protocol!=='file:'){var _m=document.createElement('link');_m.rel='manifest';_m.href='./manifest.json';document.head.appendChild(_m);}</script>
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
@@ -54,6 +54,10 @@
 </style>
 </head>
 <body>
+<div id="gmpQuotaBanner" class="gmp-quota-banner" role="alert" style="display:none">
+  <span>Google Maps Platform quota reached. If you are the app owner, visit <a href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors" target="_blank" rel="noopener noreferrer">maps developer site</a> for instructions to update your account.</span>
+  <button type="button" onclick="this.parentElement.style.display='none'" aria-label="Close">✕</button>
+</div>
 
 <div id="globalUpdateScreenLock" class="global-screen-lock noprint" role="dialog" aria-modal="true" aria-labelledby="gslTitle">
   <div class="gsl-card">
@@ -540,8 +544,8 @@
       <div class="field"><label>কাস্টমার *</label><select id="qpCustomer" required></select></div>
       <div class="field"><label>প্ল্যাটফর্ম *</label><select id="qpPlatform"><option value="Meta">Meta / Facebook</option><option value="Google">Google Ads</option><option value="YouTube">YouTube Ads</option><option value="TikTok">TikTok Ads</option></select></div>
       <div class="field"><label>পেজ / চ্যানেল / ওয়েবসাইটের নাম *</label><input id="qpName" required placeholder="নাম লিখুন"></div>
-      <div class="field"><label>লিংক / URL</label><input id="qpLink" type="url" placeholder="https://..."></div>
-      <div class="field"><label>Ad Account ID</label><input id="qpAdId" placeholder="act_... / 123-456-7890"></div>
+      <div class="field"><label>লিংক / URL</label><input id="qpLink" type="url" placeholder="https://..."><small id="qpLinkIdHint" class="muted" style="display:none;margin-top:4px;font-size:11px"></small></div>
+      <div class="field"><label>Ad Account / Page ID</label><input id="qpAdId" placeholder="Page ID (সংখ্যা) বা act_..."></div>
       <div class="field"><label>Pixel / Tag ID</label><input id="qpPixelId" placeholder="Pixel বা G-/AW- ID"></div>
       <button type="submit" style="width:100%">+ সেভ ও নির্বাচন করুন</button>
     </form>
@@ -820,11 +824,11 @@
       <input type="hidden" id="editPageId">
       <div class="field"><label>প্ল্যাটফর্ম</label><select id="editPagePlatform"><option value="Meta">Meta / Facebook</option><option value="Google">Google Ads</option><option value="YouTube">YouTube Ads</option><option value="TikTok">TikTok Ads</option></select></div>
       <div class="field"><label>পেজ / চ্যানেল / ওয়েবসাইট নাম *</label><input id="editPageName" required></div>
-      <div class="field"><label>লিংক / URL</label><input id="editPageLink" type="url"></div>
+      <div class="field"><label>লিংক / URL</label><input id="editPageLink" type="url"><small id="editPageLinkIdHint" class="muted" style="display:none;margin-top:4px;font-size:11px"></small></div>
       <div class="field">
-        <label>Ad Account ID</label>
+        <label>Ad Account / Page ID</label>
         <select id="editPageAdAccountPick" style="margin-bottom:6px"><option value="">— নিজের সেভ করা অ্যাড অ্যাকাউন্ট থেকে বাছুন (ঐচ্ছিক) —</option></select>
-        <input id="editPageAdId" placeholder="অথবা কাস্টমারের দেওয়া ID লিখুন">
+        <input id="editPageAdId" placeholder="Page ID (সংখ্যা) বা কাস্টমারের দেওয়া ID লিখুন">
       </div>
       <div class="field"><label>Pixel / Tag ID</label><input id="editPagePixelId"></div>
       <button type="submit">আপডেট করুন</button>
@@ -886,6 +890,7 @@
         <div class="field"><label>ক্রিয়েটিভ লিংক</label><input id="ewCreativeLink" type="url"></div>
         <div class="field"><label>স্ট্যাটাস</label><select id="ewStatus"><option value="running">চলমান (Running)</option><option value="completed">সম্পন্ন (Completed)</option><option value="paused">পজ (Paused)</option></select></div>
         <div class="field"><label>প্রুফ স্ক্রিনশট আপলোড</label><input id="ewProofFile" type="file" accept="image/*" style="padding:5px"><img id="ewProofPreview" class="thumb-preview" style="margin-top:5px" alt="Proof"></div>
+        <div class="field" style="grid-column:span 2"><label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;font-weight:700;margin:0"><input id="ewSpendLocked" type="checkbox" style="width:16px;height:16px"> 🔒 খরচ স্থায়ী লক (Meta/Google সিঙ্কে বদলাবে না)</label><small class="muted" style="display:block;font-size:11px;margin-top:2px">বিল চূড়ান্ত হয়ে গেলে এটি চালু রাখুন। বন্ধ থাকলে সিঙ্কে শুধু বাড়তি খরচ যোগ হবে (কখনো কমবে না)।</small></div>
         <div class="field" style="grid-column:span 2"><label>নোট</label><input id="ewNote"></div>
       </div>
       <details class="brief-box">
@@ -1738,13 +1743,13 @@
         <div class="field"><label>Meta Ad Account ID *</label><input id="metaAdAccInput" placeholder="যেমন: act_123456789012"></div>
         <div class="field"><label>সময়কাল (Date Preset)</label>
           <select id="metaDatePreset" onchange="toggleMetaCustomRange()">
-            <option value="today" selected>আজকে (Today)</option>
+            <option value="maximum" selected>মোট আজীবন (Lifetime — সব পুরোনোসহ)</option>
+            <option value="today">আজকে (Today)</option>
             <option value="yesterday">গতকাল (Yesterday)</option>
             <option value="last_7d">গত ৭ দিন</option>
             <option value="this_month">চলতি মাস</option>
             <option value="last_30d">গত ৩০ দিন</option>
             <option value="custom">নির্দিষ্ট তারিখ (Custom)</option>
-            <option value="maximum">মোট আজীবন (Lifetime — সব পুরোনোসহ)</option>
           </select>
         </div>
       </div>
@@ -1786,6 +1791,7 @@
           </select>
         </div>
         <small id="metaAutoSyncStatus" class="muted" style="width:100%;font-size:11.5px"></small>
+        <small class="muted" style="width:100%;font-size:11px;color:#059669">🛡️ স্মার্ট সুরক্ষা চালু: আগের খরচ কখনো কমবে না · বন্ধ অ্যাড আবার চালু হলে শুধু বাড়তি খরচ যোগ হবে · 🔒 লক করা কাজ কখনো বদলাবে না।</small>
       </div>
     </div>
 
@@ -2344,6 +2350,25 @@
   </div>
 </div>
 
+<!-- MODAL: MOBILE PNG PREVIEW & SAVE/SHARE -->
+<div class="modal-overlay" id="mobilePngModal" style="z-index:100026">
+  <div class="modal-box" style="width:min(480px,96vw);max-height:92vh;overflow-y:auto">
+    <div class="modal-head">
+      <h3 id="mobilePngModalTitle">🖼️ PNG তৈরি হয়েছে</h3>
+      <button type="button" class="modal-close" onclick="closeModal('mobilePngModal')">✕</button>
+    </div>
+    <p id="mobilePngHint" style="margin:0 0 10px;font-size:12.5px;line-height:1.45;color:var(--muted)">মোবাইলে ছবিটি চেপে ধরে <strong>Save Image / Download</strong> করতে পারেন, অথবা নিচের বাটনে গ্যালারি/WhatsApp-এ শেয়ার ও ডাউনলোড করুন:</p>
+    <div style="background:var(--soft);border:1px dashed var(--line);border-radius:12px;padding:10px;text-align:center;margin-bottom:12px">
+      <img id="mobilePngPreviewImg" alt="PNG Preview" style="max-width:100%;max-height:52vh;height:auto;border-radius:8px;display:block;margin:0 auto;box-shadow:0 4px 14px rgba(15,23,42,.12);-webkit-touch-callout:default;user-select:auto">
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+      <button type="button" id="mobilePngShareBtn" style="margin:0;flex:1 1 180px">📤 গ্যালারি / WhatsApp-এ শেয়ার</button>
+      <button type="button" class="secondary" id="mobilePngDownloadBtn" style="margin:0;flex:1 1 140px">⬇️ ফাইলে ডাউনলোড</button>
+      <button type="button" class="secondary" onclick="closeModal('mobilePngModal')" style="margin:0">বন্ধ</button>
+    </div>
+  </div>
+</div>
+
 <!-- MODAL: EDIT DOLLAR CARD -->
 <div class="modal-overlay" id="editCardModal">
   <div class="modal-box" style="width:min(560px,96vw)">
@@ -2898,9 +2923,9 @@
           <div class="field"><label>কাস্টমার *</label><select id="pageCustomer" required></select></div>
           <div class="field"><label>প্ল্যাটফর্ম *</label><select id="pagePlatform"><option value="Meta">📘 Meta / Facebook</option><option value="Google">🔍 Google Ads</option><option value="YouTube">▶️ YouTube Ads</option><option value="TikTok">🎵 TikTok Ads</option></select></div>
           <div class="field"><label>পেজ / চ্যানেল / ওয়েবসাইট নাম *</label><input id="pageName" required placeholder="পেজ, চ্যানেল বা সাইটের নাম"></div>
-          <div class="field"><label>লিংক / URL</label><input id="pageLink" type="url" placeholder="https://..."></div>
+          <div class="field"><label>লিংক / URL</label><input id="pageLink" type="url" placeholder="https://..."><small id="pageLinkIdHint" class="muted" style="display:none;margin-top:4px;font-size:11px"></small></div>
           <div class="field">
-            <label>Ad Account ID</label>
+            <label>Ad Account / Page ID</label>
             <select id="pageAdAccountPick" style="margin-bottom:6px"><option value="">— নিজের সেভ করা অ্যাড অ্যাকাউন্ট থেকে বাছুন (ঐচ্ছিক) —</option></select>
             <input id="pageAdId" placeholder="Page ID (সংখ্যা) / act_... / কাস্টমারের ID">
           </div>
@@ -3794,7 +3819,7 @@
             <div style="margin-top:18px;padding:12px;border-radius:10px;background:var(--soft);border:1px solid var(--line)"><div style="display:flex;justify-content:space-between;font-size:12px"><span>💾 ব্রাউজার ডেটা স্টোরেজ</span><strong id="setStorageText">0 KB / 5 MB</strong></div><div class="prog-wrap" style="margin-top:6px"><div id="setStorageBar" class="prog-bar" style="width:0%;background:#3157e8"></div></div></div>
             <div style="margin-top:14px;padding:14px;border-radius:12px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
               <div><strong style="display:block;font-size:13.5px">🔒 সেশন ও সিকিউরিটি</strong><small class="muted">আপনার অ্যাকাউন্ট সুরক্ষিত রাখতে স্ক্রিন লক ও ২-ধাপের 2FA নিরাপত্তা ব্যবহার করুন।</small></div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="secondary sm" onclick="openTwoFactorSecurityPanel()">🔐 2FA সেটিংস</button><button type="button" class="secondary sm" onclick="$('lockScreenBtn')?.click()">🔒 স্ক্রিন লক করুন</button></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="secondary sm" id="myGpsShareBtn" onclick="toggleMyGpsLocationShare()" title="ঐচ্ছিক — যেকোনো সময় বন্ধ করতে পারবেন">📍 লোকেশন শেয়ার: বন্ধ</button><button type="button" class="secondary sm" onclick="openTwoFactorSecurityPanel()">🔐 2FA সেটিংস</button><button type="button" class="secondary sm" onclick="$('lockScreenBtn')?.click()">🔒 স্ক্রিন লক করুন</button></div>
             </div>
           </div>
           <div id="agencyPanel" class="settings-panel">
@@ -4920,6 +4945,40 @@
         </div>
       </div>
       <div id="adminSessionsSubPanel" class="superadmin-only" style="display:none">
+        <div class="card-add-box sa-loc-map-card">
+          <div class="sa-map-head">
+            <div>
+              <h3 style="margin:0">🗺️ লাইভ ইউজার লোকেশন ম্যাপ (Google Maps)</h3>
+              <small class="muted">কে কোন শহর বা দেশ থেকে অ্যাপ চালাচ্ছে পিন আকারে দেখুন (IP থেকে আনুমানিক শহর, আর অনুমতি দিলে GPS থেকে নির্ভুল অবস্থান)</small>
+            </div>
+            <div class="sa-map-actions">
+              <button type="button" class="secondary sm" style="margin:0" onclick="pinMyCurrentGpsOnMap()" title="আপনার ব্রাউজার GPS দিয়ে এখনই নিজের অবস্থান দেখুন">📍 আমার অবস্থান</button>
+              <button type="button" class="secondary sm" style="margin:0" onclick="fitSaUserMapBounds()">⌖ সব পিন দেখুন</button>
+              <button type="button" class="secondary sm" style="margin:0" onclick="loadLiveSessions(true)">🔄 রিফ্রেশ</button>
+            </div>
+          </div>
+          <div class="sa-map-toolbar">
+            <div class="sa-map-filter-row" role="tablist" aria-label="Map filter">
+              <button type="button" class="sa-map-chip active" id="saMapFilterAll" onclick="setSaUserMapFilter('all')">🌐 সব</button>
+              <button type="button" class="sa-map-chip" id="saMapFilterOnline" onclick="setSaUserMapFilter('online')">🟢 অনলাইন</button>
+              <button type="button" class="sa-map-chip" id="saMapFilterRecent" onclick="setSaUserMapFilter('recent')">📜 সাম্প্রতিক লগইন</button>
+            </div>
+            <div class="sa-map-stats">
+              <span class="badge-success" id="saMapStatOnline">🟢 অনলাইন: 0</span>
+              <span class="badge-admin" id="saMapStatPins">📍 ম্যাপ পিন: 0</span>
+              <span class="badge-warn" id="saMapStatCities">🏙️ শহর: 0</span>
+            </div>
+          </div>
+          <div id="saUserLocationMapWrap" class="sa-map-frame">
+            <div id="saUserLocationMap" class="sa-map-canvas"></div>
+            <div id="saUserLocationMapOverlay" class="sa-map-overlay" style="display:none"></div>
+          </div>
+          <div id="saMapCityChips" class="sa-map-city-chips"></div>
+          <div id="saMapLocationList" class="sa-map-loc-list"></div>
+          <div class="sa-map-legal">
+            <small class="muted">🔒 প্রাইভেসি নোট: শুধু সুপার অ্যাডমিন এই ম্যাপ দেখতে পারবেন। ইউজারদের GPS লোকেশন সম্পূর্ণ ঐচ্ছিক ও যেকোনো সময় বন্ধযোগ্য; GPS না থাকলে IP থেকে কেবল আনুমানিক শহর/দেশ দেখানো হয় (সর্বোচ্চ ৩০ দিন)। Google Maps ব্যবহার <a href="https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_mcp_codeassist_v1_aistudio" target="_blank" rel="noopener noreferrer">Google Maps Platform Terms</a>-এর অধীন।</small>
+          </div>
+        </div>
         <div class="card-add-box">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
             <div><h3 style="margin:0">🌐 লাইভ অনলাইন সেশন, IP ও ডিভাইস মনিটর</h3><small class="muted">কে কোন ডিভাইস ও IP থেকে অনলাইনে আছে দেখুন এবং ১ ক্লিকে রিমোট ফোর্স-লগআউট করুন</small></div>
@@ -4932,7 +4991,7 @@
         </div>
         <div class="card-add-box">
           <h3 style="margin:0 0 8px">📜 সাম্প্রতিক লগইন IP ও ডিভাইস অডিট লগ</h3>
-          <div class="tablewrap" style="max-height:260px"><table><thead><tr><th>সময়</th><th>ইউজার</th><th>রোল</th><th>ডিভাইস</th><th>IP</th></tr></thead><tbody id="saLoginAuditRows"></tbody></table></div>
+          <div class="tablewrap" style="max-height:260px"><table><thead><tr><th>সময়</th><th>ইউজার</th><th>রোল</th><th>ডিভাইস</th><th>লোকেশন ও IP</th></tr></thead><tbody id="saLoginAuditRows"></tbody></table></div>
         </div>
         <div class="card-add-box">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
@@ -5627,7 +5686,7 @@ document.addEventListener('click', function(e) {
   if (btn) window.openVideoStudio(e);
 }, true);
 </script>
-<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-167';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-167';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-167" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-167';document.body.appendChild(_s);}"></script>
+<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-168';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-168';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
+<script src="./app.js?v=82-168" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-168';document.body.appendChild(_s);}"></script>
 </body>
 </html>

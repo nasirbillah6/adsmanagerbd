@@ -168,6 +168,19 @@ interface CommunityNotification {
   time: string;
 }
 
+interface GeoLocationInfo {
+  lat: number;
+  lng: number;
+  city?: string;
+  region?: string;
+  country?: string;
+  countryCode?: string;
+  isp?: string;
+  accuracy?: number;
+  source: "ip" | "gps";
+  updatedAt: number;
+}
+
 interface LoginAuditEntry {
   id: string;
   username: string;
@@ -177,6 +190,7 @@ interface LoginAuditEntry {
   device: string;
   ts: number;
   time: string;
+  location?: GeoLocationInfo;
 }
 
 interface FailedLoginAttempt {
@@ -3593,10 +3607,125 @@ async function startServer() {
     connectedAt: number;
     lastSeen: number;
     currentTab: string;
+    location?: GeoLocationInfo;
   }
   const httpActiveSessions = new Map<string, HttpActiveSession>();
   const HTTP_SESSION_TTL_MS = 95000;
+  const GEO_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+  const GEO_MAX_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+  const ipGeoCache = new Map<string, { data: GeoLocationInfo | null; expiresAt: number }>();
+  const ipGeoInFlight = new Map<string, Promise<GeoLocationInfo | null>>();
+  const userOptInGpsMap = new Map<string, GeoLocationInfo>();
   let broadcastLiveSessionsToAdmins: (immediate?: boolean) => void = () => {};
+
+  function isPublicRoutableIp(rawIp: string): boolean {
+    const clean = String(rawIp || "").trim().replace(/^::ffff:/, "");
+    const ver = net.isIP(clean);
+    if (ver === 4) {
+      const parts = clean.split(".").map((n) => Number(n));
+      if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return false;
+      const [a, b] = parts;
+      if (a === 0 || a === 10 || a === 127) return false;
+      if (a === 169 && b === 254) return false;
+      if (a === 172 && b >= 16 && b <= 31) return false;
+      if (a === 192 && b === 168) return false;
+      if (a === 100 && b >= 64 && b <= 127) return false;
+      if (a >= 224) return false;
+      return true;
+    }
+    if (ver === 6) {
+      const low = clean.toLowerCase();
+      if (low === "::" || low === "::1") return false;
+      if (low.startsWith("fe80:") || low.startsWith("fc") || low.startsWith("fd")) return false;
+      return true;
+    }
+    return false;
+  }
+
+  function getCachedIpGeo(rawIp: string): GeoLocationInfo | null {
+    const clean = String(rawIp || "").trim().replace(/^::ffff:/, "");
+    if (!isPublicRoutableIp(clean)) return null;
+    const hit = ipGeoCache.get(clean);
+    if (!hit) return null;
+    if (hit.expiresAt < Date.now()) {
+      ipGeoCache.delete(clean);
+      return null;
+    }
+    return hit.data;
+  }
+
+  async function lookupIpGeo(rawIp: string): Promise<GeoLocationInfo | null> {
+    const clean = String(rawIp || "").trim().replace(/^::ffff:/, "");
+    if (!isPublicRoutableIp(clean)) return null;
+    const cached = getCachedIpGeo(clean);
+    if (cached) return cached;
+    const existingHit = ipGeoCache.get(clean);
+    if (existingHit && existingHit.expiresAt >= Date.now()) return existingHit.data;
+    const pending = ipGeoInFlight.get(clean);
+    if (pending) return pending;
+
+    const job = (async (): Promise<GeoLocationInfo | null> => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3500);
+      try {
+        // Strict allowlisted HTTPS lookup using validated IPv4/IPv6 only
+        const resp = await fetch(`https://ipwho.is/${encodeURIComponent(clean)}`, {
+          method: "GET",
+          headers: { Accept: "application/json" },
+          signal: ctrl.signal,
+        });
+        if (!resp.ok) {
+          ipGeoCache.set(clean, { data: null, expiresAt: Date.now() + 10 * 60 * 1000 });
+          return null;
+        }
+        const j = (await resp.json()) as Record<string, unknown>;
+        const lat = Number(j?.latitude);
+        const lng = Number(j?.longitude);
+        if (!j?.success || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+          ipGeoCache.set(clean, { data: null, expiresAt: Date.now() + 10 * 60 * 1000 });
+          return null;
+        }
+        const conn = (j.connection && typeof j.connection === "object" ? j.connection : {}) as Record<string, unknown>;
+        const info: GeoLocationInfo = {
+          lat: Number(lat.toFixed(5)),
+          lng: Number(lng.toFixed(5)),
+          city: String(j.city || "").trim().slice(0, 64),
+          region: String(j.region || "").trim().slice(0, 64),
+          country: String(j.country || "").trim().slice(0, 64),
+          countryCode: String(j.country_code || "").trim().slice(0, 8),
+          isp: String(conn.isp || conn.org || "").trim().slice(0, 80),
+          source: "ip",
+          updatedAt: Date.now(),
+        };
+        if (ipGeoCache.size >= 500) {
+          const oldestKey = ipGeoCache.keys().next().value;
+          if (oldestKey) ipGeoCache.delete(oldestKey);
+        }
+        ipGeoCache.set(clean, { data: info, expiresAt: Date.now() + GEO_CACHE_TTL_MS });
+        return info;
+      } catch {
+        ipGeoCache.set(clean, { data: null, expiresAt: Date.now() + 5 * 60 * 1000 });
+        return null;
+      } finally {
+        clearTimeout(timer);
+        ipGeoInFlight.delete(clean);
+      }
+    })();
+    ipGeoInFlight.set(clean, job);
+    return job;
+  }
+
+  function resolveFreshGpsForUser(username: string): GeoLocationInfo | undefined {
+    const uname = String(username || "").trim().toLowerCase();
+    if (!uname) return undefined;
+    const g = userOptInGpsMap.get(uname);
+    if (!g) return undefined;
+    if (Date.now() - g.updatedAt > GEO_MAX_RETENTION_MS) {
+      userOptInGpsMap.delete(uname);
+      return undefined;
+    }
+    return g;
+  }
 
   function recordActiveHttpSession(req: express.Request, claims: AuthSessionClaims, currentTab?: string): void {
     const uname = String(claims.username || "").trim().toLowerCase();
@@ -3607,19 +3736,97 @@ async function startServer() {
       ? currentTab.trim().slice(0, 48)
       : (prev?.currentTab || "dash");
     const acc = workspaceStore.accounts.find((a) => a.id === claims.id || a.username === uname);
+    const ip = extractClientIp(req);
+    const loc = resolveFreshGpsForUser(uname) || getCachedIpGeo(ip) || prev?.location;
     httpActiveSessions.set(uname, {
       clientId: prev?.clientId || `http_${uname}`,
       userId: String(claims.id || acc?.id || ""),
       username: uname,
       name: String(acc?.name || claims.name || uname).slice(0, 60),
       role: String(acc?.role || claims.role || "user"),
-      ip: extractClientIp(req),
+      ip,
       device: parseDeviceLabel(String(req.headers["user-agent"] || "")),
       connectedAt: prev?.connectedAt || now,
       lastSeen: now,
       currentTab: cleanTab,
+      location: loc,
     });
+    if (!loc && isPublicRoutableIp(ip)) {
+      void lookupIpGeo(ip).then((geo) => {
+        if (!geo) return;
+        const cur = httpActiveSessions.get(uname);
+        if (cur && cur.ip === ip && cur.location?.source !== "gps") {
+          cur.location = geo;
+          broadcastLiveSessionsToAdmins(false);
+        }
+      });
+    }
   }
+
+  app.post("/api/sessions/location", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ ok: false, error: tSrv(lang, "লগইন সেশন অনুমোদিত নয়।", "Unauthorized session.") });
+      return;
+    }
+    const uname = String(claims.username || "").trim().toLowerCase();
+    if (!uname) {
+      res.status(400).json({ ok: false, error: tSrv(lang, "ইউজার পাওয়া যায়নি।", "User not found.") });
+      return;
+    }
+    if (req.body?.clear === true) {
+      userOptInGpsMap.delete(uname);
+      const hs = httpActiveSessions.get(uname);
+      if (hs && hs.location?.source === "gps") {
+        hs.location = getCachedIpGeo(hs.ip) || undefined;
+      }
+      teamPeers.forEach((p) => {
+        if (String(p.username || "").toLowerCase() === uname && p.location?.source === "gps") {
+          p.location = getCachedIpGeo(p.ip) || undefined;
+        }
+      });
+      broadcastLiveSessionsToAdmins(true);
+      res.json({ ok: true, cleared: true });
+      return;
+    }
+    const lat = Number(req.body?.lat);
+    const lng = Number(req.body?.lng);
+    const accRaw = Number(req.body?.accuracy);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      res.status(400).json({ ok: false, error: tSrv(lang, "সঠিক অক্ষাংশ ও দ্রাঘিমাংশ পাওয়া যায়নি।", "Invalid coordinates.") });
+      return;
+    }
+    const geo: GeoLocationInfo = {
+      lat: Number(lat.toFixed(5)),
+      lng: Number(lng.toFixed(5)),
+      accuracy: Number.isFinite(accRaw) && accRaw > 0 ? Math.min(50000, Math.round(accRaw)) : undefined,
+      source: "gps",
+      updatedAt: Date.now(),
+    };
+    const ipGeo = getCachedIpGeo(extractClientIp(req));
+    if (ipGeo) {
+      geo.city = ipGeo.city;
+      geo.region = ipGeo.region;
+      geo.country = ipGeo.country;
+      geo.countryCode = ipGeo.countryCode;
+    }
+    userOptInGpsMap.set(uname, geo);
+    const hs = httpActiveSessions.get(uname);
+    if (hs) hs.location = geo;
+    teamPeers.forEach((p) => {
+      if (String(p.username || "").toLowerCase() === uname) {
+        p.location = geo;
+      }
+    });
+    const recentAud = (communityStore.moderation.loginAudit || []).find((a) => String(a.username || "").toLowerCase() === uname);
+    if (recentAud) {
+      recentAud.location = geo;
+      persistCommunityStore();
+    }
+    broadcastLiveSessionsToAdmins(true);
+    res.json({ ok: true, location: geo });
+  });
 
   app.post("/api/sessions/ping", (req, res) => {
     const lang = reqLang(req);
@@ -11409,7 +11616,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
   let getLiveSessionsSnapshot: () => Record<string, unknown>[] = () => [];
   let forceLogoutMatchingPeers: (opts: { clientId?: string; targetUsername?: string; excludeAdmin?: boolean; reason?: string }) => number = () => 0;
 
-  app.get("/api/sessions", (req, res) => {
+  app.get("/api/sessions", async (req, res) => {
     const lang = reqLang(req);
     const claims = extractBearer(req);
     if (!claims || claims.role !== "super_admin") {
@@ -11418,17 +11625,59 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
     }
     recordActiveHttpSession(req, claims);
     const now = Date.now();
+    const sessions = getLiveSessionsSnapshot();
+    const rawAudit = (communityStore.moderation.loginAudit || []).slice(0, 60);
+    // Warm up geolocation lookup for up to 10 distinct uncached public IPs
+    const ipsToResolve = new Set<string>();
+    for (const s of sessions) {
+      const ip = String((s as Record<string, unknown>).ip || "");
+      if (isPublicRoutableIp(ip) && !getCachedIpGeo(ip)) ipsToResolve.add(ip);
+      if (ipsToResolve.size >= 10) break;
+    }
+    for (const a of rawAudit) {
+      if (ipsToResolve.size >= 10) break;
+      if (!a.location && isPublicRoutableIp(a.ip) && !getCachedIpGeo(a.ip)) ipsToResolve.add(a.ip);
+    }
+    if (ipsToResolve.size > 0) {
+      await Promise.race([
+        Promise.allSettled(Array.from(ipsToResolve).map((ip) => lookupIpGeo(ip))),
+        new Promise((resolve) => setTimeout(resolve, 1800)),
+      ]);
+    }
+    const enrichedSessions = sessions.map((s) => {
+      const rec = s as Record<string, unknown>;
+      const uname = String(rec.username || "").trim().toLowerCase();
+      const ip = String(rec.ip || "");
+      const gps = resolveFreshGpsForUser(uname);
+      const cachedGeo = getCachedIpGeo(ip);
+      const existingLoc = rec.location as GeoLocationInfo | undefined;
+      return {
+        ...rec,
+        location: gps || existingLoc || cachedGeo || undefined,
+      };
+    });
+    const loginAudit = rawAudit.map((a) => {
+      const isExpiredLoc = a.location && (now - Number(a.location.updatedAt || a.ts || 0) > GEO_MAX_RETENTION_MS);
+      const validLoc = !isExpiredLoc ? a.location : undefined;
+      const gps = resolveFreshGpsForUser(a.username);
+      const ipGeo = getCachedIpGeo(a.ip);
+      return {
+        ...a,
+        location: validLoc || ipGeo || (gps && gps.updatedAt >= (a.ts || 0) - 60000 ? gps : undefined),
+      };
+    });
     const activeBlocked: Record<string, { until: number; reason: string; by: string; ts: number }> = {};
     Object.entries(communityStore.moderation.blockedIps || {}).forEach(([ip, info]) => {
       if (info && Number(info.until) > now) activeBlocked[ip] = info;
     });
     res.json({
       ok: true,
-      sessions: getLiveSessionsSnapshot(),
-      loginAudit: (communityStore.moderation.loginAudit || []).slice(0, 60),
+      sessions: enrichedSessions,
+      loginAudit,
       failedLogins: (communityStore.moderation.failedLogins || []).slice(0, 80),
       blockedIps: activeBlocked,
       revokedUsers: communityStore.moderation.revokedUsers || {},
+      mapsApiKey: String(process.env.VITE_GOOGLE_MAPS_API_KEY || "").trim(),
     });
   });
 
@@ -11514,6 +11763,61 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
     persistCommunityStore();
     broadcastLiveSessionsToAdmins(true);
     res.json({ ok: true, kicked, sessions: getLiveSessionsSnapshot() });
+  });
+
+  // Temporary HTTPS PNG download relay (fixes mobile / Android PWA blob download failures)
+  const pngExportCache = new Map<string, { buf: Buffer; filename: string; expiresAt: number }>();
+  const cleanupPngExportCache = () => {
+    const now = Date.now();
+    for (const [k, v] of pngExportCache.entries()) {
+      if (v.expiresAt <= now) pngExportCache.delete(k);
+    }
+    while (pngExportCache.size > 80) {
+      const oldest = pngExportCache.keys().next().value;
+      if (!oldest) break;
+      pngExportCache.delete(oldest);
+    }
+  };
+  app.post("/api/export-png", (req, res) => {
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const dataUrl = typeof body.dataUrl === "string" ? body.dataUrl.trim() : "";
+    const prefix = "data:image/png;base64,";
+    if (!dataUrl.startsWith(prefix)) {
+      res.status(400).json({ error: "Invalid PNG data URL." });
+      return;
+    }
+    const b64 = dataUrl.slice(prefix.length);
+    if (!b64 || b64.length > 7_500_000) {
+      res.status(413).json({ error: "PNG payload too large." });
+      return;
+    }
+    const buf = Buffer.from(b64, "base64");
+    const isPngMagic = buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+    if (!isPngMagic) {
+      res.status(400).json({ error: "Invalid PNG header." });
+      return;
+    }
+    const rawName = String(body.filename || "export.png").replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
+    const safeName = (rawName.toLowerCase().endsWith(".png") ? rawName : `${rawName || "export"}.png`).slice(0, 96);
+    cleanupPngExportCache();
+    const token = crypto.randomBytes(18).toString("hex");
+    pngExportCache.set(token, { buf, filename: safeName, expiresAt: Date.now() + 5 * 60 * 1000 });
+    res.json({ ok: true, downloadUrl: `/api/export-png/${token}/${encodeURIComponent(safeName)}`, filename: safeName });
+  });
+  app.get("/api/export-png/:token/:filename?", (req, res) => {
+    cleanupPngExportCache();
+    const token = String(req.params.token || "").trim();
+    const entry = pngExportCache.get(token);
+    if (!entry || entry.expiresAt <= Date.now()) {
+      res.status(404).send("PNG download link expired. Please export again.");
+      return;
+    }
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader("Content-Disposition", `attachment; filename="${entry.filename}"`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    res.setHeader("Content-Length", String(entry.buf.length));
+    res.send(entry.buf);
   });
 
   const isProd = process.env.NODE_ENV === "production";
@@ -11673,6 +11977,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
     muted: boolean;
     lastSpeakTs: number;
     currentTab?: string;
+    location?: GeoLocationInfo;
   }
   const teamPeers = new Map<WebSocket, RoomPeer>();
 
@@ -11699,6 +12004,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
     inVoice: boolean;
     currentTab?: string;
     connectionType: "ws" | "http";
+    location?: GeoLocationInfo;
   }): Record<string, unknown> {
     const uname = String(item.username || "").trim().toLowerCase();
     const isLegacySa = item.role === "super_admin" || item.userId === "legacy-super-admin" || isSuperAdminReservedUsername(uname);
@@ -11706,6 +12012,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
       ? workspaceStore.accounts.find((a) => (item.userId && a.id === item.userId) || (uname && a.username.toLowerCase() === uname))
       : undefined;
     const verifiedSet = new Set((communityStore.moderation.verifiedUsers || []).map((u) => String(u).toLowerCase()));
+    const loc = resolveFreshGpsForUser(uname) || item.location || getCachedIpGeo(item.ip || "");
     return {
       clientId: item.clientId,
       accountId: isLegacySa ? "legacy-super-admin" : (acc?.id || item.userId || ""),
@@ -11720,6 +12027,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
       currentTab: item.currentTab || "dash",
       connectionType: item.connectionType,
       isOnline: true,
+      location: loc || undefined,
       plan: isLegacySa ? "Lifetime" : (acc?.plan || "Trial"),
       expiryDate: isLegacySa ? "" : (acc?.expiryDate || ""),
       subscriptionBypass: isLegacySa ? true : Boolean(acc?.subscriptionBypass),
@@ -11752,6 +12060,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
         inVoice: p.inVoice,
         currentTab: p.currentTab || httpRec?.currentTab || "dash",
         connectionType: "ws",
+        location: p.location || httpRec?.location,
       }));
     });
     for (const [uname, hs] of httpActiveSessions.entries()) {
@@ -11773,6 +12082,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
         inVoice: false,
         currentTab: hs.currentTab || "dash",
         connectionType: "http",
+        location: hs.location,
       }));
     }
     return list;
@@ -11935,8 +12245,11 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
           peer.currentTab = msg.currentTab.trim().slice(0, 48);
         }
         if (uName && uName !== prevUser) {
+          const auditId = `aud_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+          const initialLoc = resolveFreshGpsForUser(uName) || getCachedIpGeo(peer.ip) || undefined;
+          peer.location = initialLoc;
           communityStore.moderation.loginAudit.unshift({
-            id: `aud_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+            id: auditId,
             username: uName,
             name: peer.name,
             role: uRole,
@@ -11944,9 +12257,22 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
             device: peer.device,
             ts: Date.now(),
             time: fmtSrvTime("en"),
+            location: initialLoc,
           });
           communityStore.moderation.loginAudit = communityStore.moderation.loginAudit.slice(0, 100);
           persistCommunityStore();
+          if (!initialLoc && isPublicRoutableIp(peer.ip)) {
+            void lookupIpGeo(peer.ip).then((geo) => {
+              if (!geo) return;
+              if (peer.location?.source !== "gps") peer.location = geo;
+              const rec = (communityStore.moderation.loginAudit || []).find((a) => a.id === auditId);
+              if (rec && rec.location?.source !== "gps") {
+                rec.location = geo;
+                persistCommunityStore();
+              }
+              broadcastLiveSessionsToAdmins(false);
+            });
+          }
         }
         broadcastTeamJson({ type: "peers_update", peers: getPublicPeerList() });
         if (peer.role === "super_admin" && ws.readyState === WebSocket.OPEN) {

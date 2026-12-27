@@ -658,6 +658,173 @@ function openExternalUrl(url) {
     return true;
   } catch (_) { return false; }
 }
+function isStandalonePwaEnv() {
+  try {
+    return Boolean(
+      (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true
+    );
+  } catch (_) { return false; }
+}
+function isMobilePngEnv() {
+  try {
+    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const uaMob = /Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(navigator.userAgent || '');
+    return Boolean(isStandalonePwaEnv() || coarse || uaMob);
+  } catch (_) { return false; }
+}
+function dataUrlToBlobSafe(dataUrl) {
+  try {
+    const parts = String(dataUrl || '').split(',');
+    const mimeMatch = (parts[0] || '').match(/:(.*?);/);
+    const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+    const bstr = atob(parts[1] || '');
+    const u8 = new Uint8Array(bstr.length);
+    for (let i = 0; i < bstr.length; i++) u8[i] = bstr.charCodeAt(i);
+    return new Blob([u8], { type: mime });
+  } catch (_) { return null; }
+}
+function blobToDataUrlSafe(blob) {
+  return new Promise(resolve => {
+    if (!blob) return resolve('');
+    try {
+      const fr = new FileReader();
+      fr.onload = () => resolve(typeof fr.result === 'string' ? fr.result : '');
+      fr.onerror = () => resolve('');
+      fr.readAsDataURL(blob);
+    } catch (_) { resolve(''); }
+  });
+}
+function triggerHrefDownload(href, filename) {
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = filename;
+  a.rel = 'noopener noreferrer';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+async function requestServerPngUrl(dataUrl, filename) {
+  if (!dataUrl || !dataUrl.startsWith('data:image/png;base64,')) return '';
+  try {
+    const r = await fetch('/api/export-png', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataUrl, filename })
+    });
+    if (!r.ok) return '';
+    const j = await r.json();
+    return j?.ok && j.downloadUrl ? String(j.downloadUrl) : '';
+  } catch (_) { return ''; }
+}
+window.exportCanvasPng = async (canvas, filename, successMsg, opts = {}) => {
+  if (!canvas) return false;
+  const cleanName = String(filename || `export_${today()}.png`).replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '');
+  const safeName = (cleanName.toLowerCase().endsWith('.png') ? cleanName : `${cleanName || 'export'}.png`);
+  let dataUrl = '';
+  let blob = null;
+  try {
+    dataUrl = canvas.toDataURL('image/png');
+  } catch (err) {
+    toast(opts.corsErrorMsg || L('বাইরের লোগো/ছবির লিংকের কারণে PNG তৈরি করা যায়নি — ডিভাইস থেকে ছবি আপলোড করে চেষ্টা করুন।', 'External image URL blocked PNG export — try uploading the image directly from your device.'), 'error');
+    return false;
+  }
+  blob = await new Promise(resolve => {
+    try { canvas.toBlob(b => resolve(b || null), 'image/png'); } catch (_) { resolve(null); }
+  });
+  if (!blob && dataUrl) blob = dataUrlToBlobSafe(dataUrl);
+  if (!dataUrl && blob) dataUrl = await blobToDataUrlSafe(blob);
+  if (!blob && !dataUrl) {
+    toast(L('PNG তৈরি করা যায়নি!', 'Failed to create PNG!'), 'error');
+    return false;
+  }
+  const msg = successMsg || L('PNG ডাউনলোড হয়েছে!', 'PNG downloaded!');
+
+  if (!isMobilePngEnv()) {
+    const blobUrl = blob ? URL.createObjectURL(blob) : dataUrl;
+    triggerHrefDownload(blobUrl, safeName);
+    if (blob) setTimeout(() => { try { URL.revokeObjectURL(blobUrl); } catch (_) {} }, 60000);
+    toast(msg);
+    return true;
+  }
+
+  // Mobile / PWA Standalone flow: prepare server HTTPS download URL + show interactive PNG preview/share sheet
+  const serverUrlPromise = requestServerPngUrl(dataUrl, safeName);
+  const modal = $('mobilePngModal'), imgEl = $('mobilePngPreviewImg'), shareBtn = $('mobilePngShareBtn'), dlBtn = $('mobilePngDownloadBtn'), titleEl = $('mobilePngModalTitle'), hintEl = $('mobilePngHint');
+
+  if (modal && imgEl) {
+    const previewBlobUrl = (!dataUrl && blob) ? URL.createObjectURL(blob) : '';
+    imgEl.src = dataUrl || previewBlobUrl;
+    if (titleEl) titleEl.textContent = L(`🖼️ PNG প্রস্তুত — ${safeName}`, `🖼️ PNG Ready — ${safeName}`);
+    if (hintEl) {
+      hintEl.innerHTML = L(
+        'মোবাইলে ছবিটি <strong>চেপে ধরে Save Image</strong> করতে পারেন, অথবা নিচের বাটনে <strong>গ্যালারি/WhatsApp-এ শেয়ার</strong> বা <strong>ডাউনলোড</strong> করুন:',
+        'On mobile, <strong>long-press the image to Save</strong>, or use the buttons below to <strong>Share to Gallery/WhatsApp</strong> or <strong>Download</strong>:'
+      );
+    }
+    if (shareBtn) {
+      let canShareFile = false;
+      try {
+        if (blob && typeof File === 'function' && navigator.share && navigator.canShare) {
+          const testFile = new File([blob], safeName, { type: 'image/png' });
+          canShareFile = Boolean(navigator.canShare({ files: [testFile] }));
+        }
+      } catch (_) {}
+      shareBtn.style.display = canShareFile ? 'inline-flex' : 'none';
+      shareBtn.onclick = async () => {
+        if (!blob || typeof File !== 'function' || !navigator.share) return;
+        try {
+          const file = new File([blob], safeName, { type: 'image/png' });
+          await navigator.share({ files: [file], title: safeName });
+          toast(L('শেয়ার / সেভ সম্পন্ন!', 'Shared / saved!'));
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+          toast(L('শেয়ার করা যায়নি — "ফাইলে ডাউনলোড" চাপুন বা ছবিটি চেপে ধরে Save করুন।', 'Share failed — tap Download or long-press the image to Save.'), 'warn');
+        }
+      };
+    }
+    if (dlBtn) {
+      dlBtn.onclick = async () => {
+        dlBtn.disabled = true;
+        try {
+          const srvUrl = await serverUrlPromise;
+          if (srvUrl) {
+            triggerHrefDownload(srvUrl, safeName);
+            toast(msg);
+          } else {
+            const fallbackUrl = blob ? URL.createObjectURL(blob) : dataUrl;
+            triggerHrefDownload(fallbackUrl, safeName);
+            if (blob) setTimeout(() => { try { URL.revokeObjectURL(fallbackUrl); } catch (_) {} }, 60000);
+            toast(msg);
+          }
+        } finally {
+          dlBtn.disabled = false;
+        }
+      };
+    }
+    modal.style.display = 'flex';
+    // In regular mobile browser (non-standalone PWA), also trigger genuine HTTPS attachment download automatically
+    if (!isStandalonePwaEnv()) {
+      serverUrlPromise.then(srvUrl => {
+        if (srvUrl) triggerHrefDownload(srvUrl, safeName);
+      });
+    }
+    return true;
+  }
+
+  // Fallback if modal element is absent
+  const srvUrl = await serverUrlPromise;
+  if (srvUrl) {
+    triggerHrefDownload(srvUrl, safeName);
+    toast(msg);
+    return true;
+  }
+  const fallbackUrl = blob ? URL.createObjectURL(blob) : dataUrl;
+  triggerHrefDownload(fallbackUrl, safeName);
+  if (blob) setTimeout(() => { try { URL.revokeObjectURL(fallbackUrl); } catch (_) {} }, 60000);
+  toast(msg);
+  return true;
+};
 function requireMasterPin(label) {
   const guard = getDeleteSecretGuardState();
   if (!guard.enabled) return Promise.resolve(true);
@@ -5032,7 +5199,206 @@ const UI_BN_TO_EN = {
   "১৫ মিনিট পরপর": "Every 15 min",
   "৩০ মিনিট পরপর": "Every 30 min",
   "৬০ মিনিট পরপর": "Every 60 min",
-  "🔄 Meta খরচ মেলান": "🔄 Sync Meta Spend"
+  "🔄 Meta খরচ মেলান": "🔄 Sync Meta Spend",
+  "রিসিপ্ট PNG": "Receipt PNG",
+  "🖼️ রিসিপ্ট PNG": "🖼️ Receipt PNG",
+  "Ad Account / Page ID": "Ad Account / Page ID",
+  "Page ID (সংখ্যা) বা act_...": "Page ID (digits) or act_...",
+  "Page ID (সংখ্যা) বা কাস্টমারের দেওয়া ID লিখুন": "Enter Page ID (digits) or client ID",
+  "🔒 খরচ স্থায়ী লক (Meta/Google সিঙ্কে বদলাবে না)": "🔒 Permanently Lock Spend (ignore Meta/Google sync)",
+  "বিল চূড়ান্ত হয়ে গেলে এটি চালু রাখুন। বন্ধ থাকলে সিঙ্কে শুধু বাড়তি খরচ যোগ হবে (কখনো কমবে না)।": "Turn ON once the bill is finalized. When OFF, sync only adds higher spend (never decreases).",
+  "🛡️ স্মার্ট সুরক্ষা চালু: আগের খরচ কখনো কমবে না · বন্ধ অ্যাড আবার চালু হলে শুধু বাড়তি খরচ যোগ হবে · 🔒 লক করা কাজ কখনো বদলাবে না।": "🛡️ Smart Protection ON: Spend never decreases · Resumed ads only add extra spend · 🔒 Locked works never change.",
+  "✨ নতুন আপডেট": "✨ New Update",
+  "নতুন আপডেট পাওয়া গেছে!": "A new update is available!",
+  "সর্বশেষ ফিচার ও নিরাপত্তা উন্নতির জন্য এখনই আপডেট নিন।": "Update now for the latest features and security improvements.",
+  "🔒 এটি একটি বাধ্যতামূলক আপডেট। সফটওয়্যার ব্যবহার চালিয়ে যেতে এখনই আপডেট নিতে হবে।": "🔒 This is a mandatory update. You must update now to continue using the app.",
+  "পরে দেব (Not Now)": "Not Now",
+  "আমি সফটওয়্যারের": "I have read and agree to the",
+  "ব্যবহারের শর্তাবলি (Terms)": "Terms of Use",
+  "গোপনীয়তা নীতি (Privacy Policy)": "Privacy Policy",
+  "পড়েছি ও সম্মত আছি।": ".",
+  "📜 ব্যবহারের শর্তাবলি (Terms)": "📜 Terms of Use",
+  "🔒 গোপনীয়তা নীতি (Privacy)": "🔒 Privacy Policy",
+  "📜 ব্যবহারের শর্তাবলি ও গোপনীয়তা নীতি": "📜 Terms of Use & Privacy Policy",
+  "Ads হিসাব ম্যানেজার Pro · সর্বশেষ আপডেট: ২০২৬": "Ads Hisab Manager Pro · Last Updated: 2026",
+  "📜 ব্যবহারের শর্তাবলি (Terms & Conditions)": "📜 Terms & Conditions",
+  "🔒 গোপনীয়তা নীতি (Privacy Policy)": "🔒 Privacy Policy",
+  "এই নীতিমালা প্রয়োজন অনুযায়ী অ্যাডমিন প্যানেল থেকে পরিবর্তনযোগ্য।": "These policies can be updated from the Admin panel as needed.",
+  "📊 দৈনিক অ্যাড রিপোর্ট ও ব্যালেন্স (ফ্রি)": "📊 Daily Ad Report & Balance (Free)",
+  "🟢 চলমান অ্যাড আছে এমন কাস্টমার": "🟢 Clients with Running Ads",
+  "রিপোর্টের ধরন (আলাদা / একসাথে)": "Report Format (Separate / Combined)",
+  "📊 ১+২ একসাথে (উপরের হিসাব + অ্যাড বিস্তারিত)": "📊 1+2 Combined (Summary + Ad Details)",
+  "🧾 শুধু ১: উপরের হিসাব (মোট, বিল, জমা, বকেয়া)": "🧾 Only 1: Account Summary (Total, Bill, Paid, Due)",
+  "📋 শুধু ২: অ্যাডগুলো বিস্তারিত (খরচ, রেজাল্ট, CPR)": "📋 Only 2: Campaign Details (Spend, Results, CPR)",
+  "উল্লেখিত ডলার রেট (৳/$)": "Dollar Rate (৳/$)",
+  "ব্রডকাস্ট মেসেজ (সবার নাম/রিপোর্ট/বকেয়া অটো বসবে):": "Broadcast Message (name/report/due auto-fills):",
+  "মাসিক রিটেইনার ফি (৳)": "Monthly Retainer Fee (৳)",
+  "কাস্টম ডলার রেট (৳/$)": "Custom Dollar Rate (৳/$)",
+  "ব্যালেন্স: ৳0": "Balance: ৳0",
+  "নতুন বিল (৳)": "New Bill (৳)",
+  "বিল (৳)": "Bill (৳)",
+  "জমা (৳)": "Paid (৳)",
+  "রিটেইনার ফি (৳)": "Retainer Fee (৳)",
+  "বকেয়া লিমিট (৳)": "Due Limit (৳)",
+  "কাস্টম ডলার রেট (৳/$) [০ = ডিফল্ট]": "Custom USD Rate (৳/$) [0 = Default]",
+  "লো-অ্যাডভান্স অ্যালার্ট সীমা (৳)": "Low-Advance Alert Limit (৳)",
+  "🌐 কাস্টমারের ওয়েবসাইট / স্টোর লিংক (ঐচ্ছিক)": "🌐 Client Website / Store URL (Optional)",
+  "বিলিং রেট (৳/$)": "Billing Rate (৳/$)",
+  "ডিসকাউন্ট (৳)": "Discount (৳)",
+  "কেনা রেট (৳/$)": "Buy Rate (৳/$)",
+  "অন্যান্য খরচ (৳)": "Other Cost (৳)",
+  "ক্লায়েন্ট আয় (৳) [ROAS]": "Client Revenue (৳) [ROAS]",
+  "পরিমাণ (৳)": "Amount (৳)",
+  "চার্জ / সেন্ড মানি ফি (৳)": "Charge / Send Money Fee (৳)",
+  "VAT / ট্যাক্স (৳)": "VAT / Tax (৳)",
+  "ব্যাংক কেনা রেট (৳/$)": "Bank Buy Rate (৳/$)",
+  "📡 Meta & Google Ads লাইভ ডেটা সিঙ্ক (API + CSV)": "📡 Meta & Google Ads Live Sync (API + CSV)",
+  "নির্দিষ্ট তারিখ (Custom)": "Custom Date Range",
+  "মোট আজীবন (Lifetime — সব পুরোনোসহ)": "Lifetime (All-time total)",
+  "শুরুর তারিখ (From)": "Start Date (From)",
+  "শেষের তারিখ (To)": "End Date (To)",
+  "শুধু চলমান (Active) অ্যাড আনুন": "Fetch Active ads only",
+  "শুধু যেগুলোতে খরচ ($>0) হয়েছে": "Only campaigns with spend ($>0)",
+  "✨ পেজ/কাস্টমার মিললে নতুন চলমান অ্যাড নিজেই যোগ হবে (সেফ-গার্ড সহ)": "✨ Auto-add new running ads matching a saved Page/Client (safe-guarded)",
+  "ডিফল্ট কাস্টমার (ঐচ্ছিক — ↑ বাটনে চাপলে বসবে)": "Default Customer (Optional — applied via ↑ button)",
+  "☐ সব আনচেক": "☐ Uncheck All",
+  "ক্যাম্পেইন ও পেজ": "Campaign & Page",
+  "🧹 Meta / Google সিঙ্ক করা কাজ বাছাই ও ট্র্যাশে পাঠানো": "🧹 Review & Trash Synced Meta / Google Campaigns",
+  "যেসব ভুল/পুরোনো অ্যাড একসাথে ঢুকে গেছে সেগুলোতে টিক দিয়ে এক ক্লিকে": "Select any old/unwanted synced ads to move to",
+  "রিসাইকেল বিনে (ট্র্যাশ)": "Recycle Bin (Trash)",
+  "পাঠাতে পারবেন—ভুলে কাটলেও পরে রিসাইকেল বিন থেকে ফিরিয়ে আনা যাবে।": "in one click — you can restore them anytime.",
+  "☑ সব সিলেক্ট": "☑ Select All",
+  "🗑️ নির্বাচিত কাজ ট্র্যাশে পাঠান": "🗑️ Move Selected to Trash",
+  "কোনো সিঙ্ক করা কাজ পাওয়া যায়নি": "No synced campaigns found",
+  "🖼️ PNG তৈরি হয়েছে": "🖼️ PNG Ready",
+  "মোবাইলে ছবিটি চেপে ধরে": "On mobile, long-press the image to",
+  "করতে পারেন, অথবা নিচের বাটনে গ্যালারি/WhatsApp-এ শেয়ার ও ডাউনলোড করুন:": "or use the buttons below to share to Gallery/WhatsApp or download:",
+  "📤 গ্যালারি / WhatsApp-এ শেয়ার": "📤 Share to Gallery / WhatsApp",
+  "⬇️ ফাইলে ডাউনলোড": "⬇️ Download File",
+  "কার্ড নম্বর (শেষ ৪ ডিজিট / মাস্কড)": "Card Number (Last 4 digits / Masked)",
+  "নিরাপত্তার জন্য বড় নম্বর দিলে শেষ ৪ ডিজিট রাখা হবে (CVV/PIN দেবেন না)": "Only the last 4 digits are saved for security (never enter CVV/PIN)",
+  "কার্ড যোগের তারিখ": "Card Added Date",
+  "🏦 মোট (কার্ড + ওয়ালেট): ৳0": "🏦 Total (Cards + Wallets): ৳0",
+  "🌐 ওয়েবসাইট / স্টোর লিংক (ঐচ্ছিক)": "🌐 Website / Store URL (Optional)",
+  "০টি": "0",
+  "কাস্টমার ও মোবাইল": "Customer & Phone",
+  "⚡ সব কাজে এই কেনা রেট বসান": "⚡ Apply this buy rate to all works",
+  "বিলিং রেট (৳)": "Billing Rate (৳)",
+  "ব্যাংক কেনা রেট (৳)": "Bank Buy Rate (৳)",
+  "📡 Meta & Google Ads লাইভ সিঙ্ক": "📡 Meta & Google Ads Live Sync",
+  "📲 দৈনিক WhatsApp রিপোর্ট": "📲 Daily WhatsApp Report",
+  "🧹 Meta কাজ বাছাই/মুছুন": "🧹 Clean Meta Synced Ads",
+  "🆕 নতুন যোগ আগে (Recent)": "🆕 Newest Added First",
+  "📅 তারিখ অনুযায়ী নতুন": "📅 Latest Date First",
+  "✎ সর্বশেষ আপডেট আগে": "✎ Recently Updated First",
+  "🟢 চলমান কাজ আগে": "🟢 Running First",
+  "💰 বেশি বিল আগে": "💰 Highest Bill First",
+  "💵 বেশি খরচ ($) আগে": "💵 Highest Spend ($) First",
+  "✓ ফিল্টারের সব সিলেক্ট": "✓ Select All Filtered",
+  "⚠️ শুধু লো-অ্যাডভান্স (< সীমা)": "⚠️ Low-Advance Only (< Limit)",
+  "📊 পূর্ণাঙ্গ লাভ-ক্ষতি বিবরণী (P&L Accounting Pack)": "📊 Full Profit & Loss Statement (P&L Pack)",
+  "💎 হাই মার্জিন (>= ১৫%)": "💎 High Margin (>= 15%)",
+  "⚠️ লো মার্জিন (< ৮%)": "⚠️ Low Margin (< 8%)",
+  "ℹ️ সফটওয়্যার ও আপডেট": "ℹ️ Software & Updates",
+  "🌐 ওয়েবসাইট লিংক (ঐচ্ছিক)": "🌐 Website URL (Optional)",
+  "🌐 এজেন্সির ওয়েবসাইট (Website URL)": "🌐 Agency Website (URL)",
+  "ডিসপ্লে থিম (Color Mode)": "Display Theme (Color Mode)",
+  "🖥️ সিস্টেম অটো (Auto)": "🖥️ System Auto",
+  "🎨 কালার মোড, সফটওয়্যার থিম ও কাস্টম কালার": "🎨 Color Modes, Themes & Custom Color",
+  "লাইট/ডার্ক মোড, ১০টি প্রিমিয়াম থিম এবং নিজের পছন্দের কালার সেট করুন": "Choose Light/Dark/Auto mode, 10 premium themes, or a custom brand color",
+  "↺ থিম রিসেট": "↺ Reset Theme",
+  "কাস্টম ব্র্যান্ড কালার (নিজের পছন্দমতো)": "Custom Brand Color",
+  "থিমের কালার রাখুন": "Use Theme Color",
+  "ℹ️ সফটওয়্যার পরিচিতি ও আপডেট সেন্টার": "ℹ️ Software Info & Update Center",
+  "বর্তমান ভার্সন, নতুন ফিচার, আপডেট স্ট্যাটাস, নিরাপত্তা ও সিস্টেমের পূর্ণ তথ্য": "Current version, what's new, update status, security & system info",
+  "✅ সর্বশেষ ভার্সনে আছেন": "✅ Up to date",
+  "Ads হিসাব ম্যানেজার Pro": "Ads Hisab Manager Pro",
+  "ভার্সন: v82-167": "Version: v82-167",
+  "🔍 আপডেট চেক করুন": "🔍 Check Updates",
+  "🧹 ক্যাশ ক্লিয়ার": "🧹 Clear Cache",
+  "বর্তমান সংস্করণ": "Current Version",
+  "সর্বশেষ চেক": "Last Checked",
+  "সার্ভার ও কানেকশন": "Server & Connection",
+  "অ্যাকাউন্ট / রোল": "Account / Role",
+  "✨ সর্বশেষ আপডেটে যা যা নতুন (What's New)": "✨ What's New in Latest Update",
+  "রিলিজ: v82-167": "Release: v82-167",
+  "স্মার্ট আপডেট সিস্টেম:": "Smart Update System:",
+  "সাধারণ আপডেটে “Not Now” অপশন এবং অ্যাডমিন চাইলে বাধ্যতামূলক (Force) আপডেট লক।": "Optional updates show “Not Now” while admins can enforce mandatory updates.",
+  "সফটওয়্যার ও আপডেট সেন্টার:": "Software & Update Center:",
+  "ভার্সন, পরিচিতি, আপডেট চেক ও নতুন ফিচারের তালিকা এক জায়গায়।": "Version, software info, update check and changelog in one place.",
+  "২-অংশের ফ্রি WhatsApp রিপোর্ট:": "2-Part Free WhatsApp Report:",
+  "শুধু উপরের হিসাব, শুধু অ্যাড বিস্তারিত, অথবা ১+২ একসাথে পাঠানোর সুবিধা।": "Send Summary only, Ad Details only, or 1+2 combined.",
+  "অটো মেটা ক্যাম্পেইন সিঙ্ক:": "Auto Meta Campaign Sync:",
+  "চলমান নতুন ক্যাম্পেইন স্বয়ংক্রিয়ভাবে কাজের তালিকায় যুক্ত হওয়ার নিরাপদ অপশন।": "Safely auto-add new running campaigns matching saved Pages/Clients.",
+  "🏢 সফটওয়্যার পরিচিতি ও ডেভেলপার তথ্য": "🏢 Software Info & Publisher Details",
+  "হলো ডিজিটাল মার্কেটিং ও অ্যাড এজেন্সির জন্য নির্মিত একটি পূর্ণাঙ্গ হিসাব-নিকাশ, ক্যাম্পেইন ট্র্যাকিং ও ক্লায়েন্ট ম্যানেজমেন্ট প্ল্যাটফর্ম।": "is a complete accounting, campaign tracking & client management platform built for digital marketing agencies.",
+  "প্রকাশক / এজেন্সি:": "Publisher / Agency:",
+  "যোগাযোগ:": "Contact:",
+  "লাইসেন্স ও কপিরাইট:": "License & Copyright:",
+  "© 2026 Ads হিসাব ম্যানেজার Pro": "© 2026 Ads Hisab Manager Pro",
+  "ডেটা নিরাপত্তা:": "Data Security:",
+  "রোল-বেজড অ্যাক্সেস · কার্ড মাস্কিং · ক্লাউড ব্যাকআপ": "Role-based access · Card masking · Cloud backup",
+  "⚡ দ্রুত শর্টকাট": "⚡ Quick Shortcuts",
+  "📜 শর্তাবলি (Terms)": "📜 Terms",
+  "📋 ভার্সন তথ্য কপি করুন": "📋 Copy Version Info",
+  "🆘 সাপোর্ট ইনবক্স": "🆘 Support Inbox",
+  "🔄 ক্যাশ পরিষ্কার ও রিফ্রেশ": "🔄 Clear Cache & Refresh",
+  "আপডেটের ধরন (Mode)": "Update Mode",
+  "🟡 সাধারণ আপডেট (Not Now বাটন থাকবে)": "🟡 Optional Update (shows Not Now)",
+  "🔴 বাধ্যতামূলক (আপডেট না দিয়ে চালানো যাবে না)": "🔴 Force Update (blocks app until updated)",
+  "নতুন কী এসেছে / Changelog (ঐচ্ছিক — পপ-আপ ও সেটিংসে দেখাবে)": "Changelog / What's New (Optional — shown in popup & settings)",
+  "✅ আপডেট পাবলিশ ও সবার কাছে পাঠান": "✅ Publish & Broadcast Update",
+  "🔒 এখনই বাধ্যতামূলক আপডেট": "🔒 Force Update Now",
+  "📜 ব্যবহারের শর্তাবলি (Terms) ও গোপনীয়তা নীতি (Privacy Policy)": "📜 Terms of Use & Privacy Policy",
+  "ডিফল্ট প্রফেশনাল লেখা ইতোমধ্যেই বসানো আছে — চাইলে এডিট করুন অথবা ফাঁকা রেখে ডিফল্ট ব্যবহার করুন": "Professional default text is ready — edit it or leave blank to use default",
+  "👁️ প্রিভিউ দেখুন": "👁️ Preview",
+  "↺ ডিফল্টে ফিরুন": "↺ Restore Defaults",
+  "📜 Terms & Conditions (ব্যবহারের শর্তাবলি)": "📜 Terms & Conditions",
+  "🔒 Privacy Policy (গোপনীয়তা নীতি)": "🔒 Privacy Policy",
+  "💾 Terms ও Privacy সেভ করুন": "💾 Save Terms & Privacy",
+  "কাজ টেনে (Drag & Drop) বা বাটন দিয়ে ধাপ বদলান: Pending → Design/Setup → Client Review → Live · এক ক্লিকে WhatsApp স্ট্যাটাস আপডেট": "Drag & Drop or use buttons to change stage: Pending → Design/Setup → Client Review → Live · 1-click WhatsApp status update",
+  "কালার মোড ও থিম স্টুডিও": "Color Mode & Theme Studio",
+  "অটো (সিস্টেম)": "Auto (System)",
+  "কাস্টম ব্র্যান্ড কালার": "Custom Brand Color",
+  "থিম ও কালার রিসেট": "Reset Theme & Colors",
+  "খরচ লক (অটো-সিঙ্কে বদলাবে না)": "Lock Spend (ignore auto-sync)",
+  "স্মার্ট লক ও খরচ সুরক্ষা": "Smart Lock & Spend Protection",
+  "হলো ডিজিটাল মার্কেটিং ও অ্যাড এজেন্সির জন্য নির্মিত একটি পূর্ণাঙ্গ হিসাব-নিকাশ, ক্যাম্পেইন ট্র্যাকিং ও ক্লায়েন্ট ম্যানেজমেন্ট সফটওয়্যার। এর মাধ্যমে Meta, Google, YouTube ও TikTok অ্যাডের খরচ, ডলার রেট, লাভ-ক্ষতি, কার্ড লিমিট, বকেয়া আদায় ও লাইভ ক্লায়েন্ট পোর্টাল সহজেই পরিচালনা করা যায়।": "is a complete accounting, campaign tracking, and client management software built for digital marketing and ad agencies. Easily manage Meta, Google, YouTube, and TikTok ad spend, dollar rates, profit/loss, card limits, due collection, and the live client portal.",
+  "যেমন: 120": "e.g. 120",
+  "🔍 নির্দিষ্ট অ্যাড / পেজ খুঁজুন...": "🔍 Search specific ad / page...",
+  "🔍 কাজ / কাস্টমার / তারিখ খুঁজুন...": "🔍 Search campaign / client / date...",
+  "যেমন: 1234 বা **** 1234": "e.g. 1234 or **** 1234",
+  "সব কার্ড ($) এর টাকায় মূল্য + সব ওয়ালেটের (৳) মোট": "Total BDT value of all cards ($) + all wallets (৳)",
+  "Page ID (সংখ্যা) / act_... / কাস্টমারের ID": "Page ID (numeric) / act_... / Customer ID",
+  "কাস্টমার দিয়ে ফিল্টার করুন": "Filter by customer",
+  "প্ল্যাটফর্ম দিয়ে ফিল্টার করুন": "Filter by platform",
+  "🔍 নাম, মোবাইল, পেজ বা ID...": "🔍 Name, phone, page or ID...",
+  "ফিল্টার রিসেট করুন": "Reset filters",
+  "কার্ড নম্বর (শেষ ৪ ডিজিট)": "Card number (last 4 digits)",
+  "নিরাপত্তার জন্য পুরো নম্বর দিলে স্বয়ংক্রিয়ভাবে শেষ ৪ ডিজিট মাস্ক করে রাখা হবে (CVV/PIN দেবেন না)": "For security, full numbers are automatically masked to the last 4 digits (never enter CVV/PIN)",
+  "সব চলমান ক্লায়েন্টকে ফ্রি WhatsApp দৈনিক অ্যাড রিপোর্ট পাঠান": "Send free WhatsApp daily ad reports to all active clients",
+  "সিঙ্ক হওয়া ভুল/পুরোনো কাজ বাছাই করে একসাথে ট্র্যাশে পাঠান": "Select wrong/old synced campaigns and move them to Trash together",
+  "কাজ সাজানোর ক্রম": "Campaign sort order",
+  "যেমন: নতুন ফিচার আপডেট এসেছে, এখনই আপডেট নিন...": "e.g. New feature update is live, please update now...",
+  "যেমন: • নতুন WhatsApp ২-অংশের রিপোর্ট যুক্ত হয়েছে\n• বাগ ফিক্স ও স্পিড উন্নতি": "e.g. • Added new 2-part WhatsApp report\n• Bug fixes and speed improvements",
+  "ফাঁকা রাখলে সফটওয়্যারের ডিফল্ট প্রফেশনাল Terms & Conditions দেখাবে...": "Leave blank to show the default professional Terms & Conditions...",
+  "ফাঁকা রাখলে সফটওয়্যারের ডিফল্ট প্রফেশনাল Privacy Policy দেখাবে...": "Leave blank to show the default professional Privacy Policy...",
+  "🗺️ লাইভ ইউজার লোকেশন ম্যাপ (Google Maps)": "🗺️ Live User Location Map (Google Maps)",
+  "কে কোন শহর বা দেশ থেকে অ্যাপ চালাচ্ছে পিন আকারে দেখুন (IP থেকে আনুমানিক শহর, আর অনুমতি দিলে GPS থেকে নির্ভুল অবস্থান)": "See where users are using the app with map pins (approx. city from IP, or exact GPS when consented)",
+  "📍 আমার অবস্থান": "📍 My Location",
+  "আপনার ব্রাউজার GPS দিয়ে এখনই নিজের অবস্থান দেখুন": "Pin your current location using browser GPS",
+  "⌖ সব পিন দেখুন": "⌖ Fit All Pins",
+  "🌐 সব": "🌐 All",
+  "🟢 অনলাইন": "🟢 Online",
+  "📜 সাম্প্রতিক লগইন": "📜 Recent Logins",
+  "🟢 অনলাইন: 0": "🟢 Online: 0",
+  "📍 ম্যাপ পিন: 0": "📍 Map Pins: 0",
+  "🏙️ শহর: 0": "🏙️ Cities: 0",
+  "লোকেশন ও IP": "Location & IP",
+  "📍 লোকেশন শেয়ার: বন্ধ": "📍 Share Location: Off",
+  "ঐচ্ছিক — যেকোনো সময় বন্ধ করতে পারবেন": "Optional — you can turn this off anytime",
+  "🔒 প্রাইভেসি নোট: শুধু সুপার অ্যাডমিন এই ম্যাপ দেখতে পারবেন। ইউজারদের GPS লোকেশন সম্পূর্ণ ঐচ্ছিক ও যেকোনো সময় বন্ধযোগ্য; GPS না থাকলে IP থেকে কেবল আনুমানিক শহর/দেশ দেখানো হয় (সর্বোচ্চ ৩০ দিন)। Google Maps ব্যবহার": "🔒 Privacy Note: Only Super Admin can view this map. User GPS sharing is completely optional and revocable anytime; without GPS only approximate city/country from IP is shown (max 30 days). Google Maps usage is subject to",
+  "-এর অধীন।": "."
 };
 
 const BN_PHRASES_EN = [
@@ -6530,13 +6896,19 @@ window.openQuickPageModal = () => {
   $('quickPageForm')?.reset(); fillSelect('qpCustomer', db.customers, L('কাস্টমার নির্বাচন', 'Select Customer'));
   if ($('wCustomer')?.value && $('qpCustomer')) $('qpCustomer').value = $('wCustomer').value;
   if ($('wPlatform')?.value && $('qpPlatform')) $('qpPlatform').value = $('wPlatform').value;
+  if ($('qpLinkIdHint')) { $('qpLinkIdHint').style.display = 'none'; $('qpLinkIdHint').textContent = ''; }
   $('quickPageModal').style.display = 'flex'; setTimeout(() => $('qpName')?.focus(), 50);
 };
 if ($('quickPageForm')) $('quickPageForm').onsubmit = e => {
   e.preventDefault(); const id = uid(), custId = $('qpCustomer').value, name = $('qpName').value.trim(), platform = $('qpPlatform')?.value || 'Meta';
-  db.pages.push({ id, updatedAt: Date.now(), customerId: custId, platform, name, link: $('qpLink').value.trim(), adId: $('qpAdId').value.trim(), pixelId: $('qpPixelId').value.trim() });
+  const linkVal = $('qpLink').value.trim();
+  const adIdVal = $('qpAdId').value.trim();
+  const extPageId = extractFbPageIdFromLink(linkVal);
+  const resolvedAdId = adIdVal || extPageId || '';
+  const metaPageId = extPageId || (/^\d{8,}$/.test(resolvedAdId) ? resolvedAdId : '');
+  db.pages.push({ id, updatedAt: Date.now(), customerId: custId, platform, name, link: linkVal, adId: resolvedAdId, metaPageId, pixelId: $('qpPixelId').value.trim() });
   save(); logActivity(`Quick Asset (${platform}): ${name}`); if ($('wCustomer')) $('wCustomer').value = custId; updatePages(); if ($('wPage')) $('wPage').value = id;
-  closeModal('quickPageModal'); toast(`${name} ` + L('যুক্ত ও নির্বাচিত হয়েছে!', 'added & selected!'));
+  closeModal('quickPageModal'); toast(metaPageId ? L(`${name} সেভ হয়েছে! (Page ID: ${metaPageId})`, `${name} saved! (Page ID: ${metaPageId})`) : `${name} ` + L('যুক্ত ও নির্বাচিত হয়েছে!', 'added & selected!'));
 };
 let quickAdAccountTarget = 'work';
 window.openQuickAdAccountModal = (target = 'work') => {
@@ -9285,7 +9657,7 @@ window.downloadQuotePng = async () => {
   ctx.fillStyle = '#f5f3ff'; ctx.fillRect(36, 252, W - 72, 48); ctx.fillStyle = '#5b21b6'; ctx.font = 'bold 16px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('সর্বমোট প্রাক্কলিত মূল্য', 'Total Estimated Quote')}: ${money(tot)}`, 52, 282);
   if (ag.payInfo) { ctx.fillStyle = '#1e3a8a'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('পেমেন্ট মাধ্যম', 'Payment')}: ${String(ag.payInfo).slice(0, 82)}`, 36, 326); }
   ctx.textAlign = 'center'; ctx.fillStyle = '#64748b'; ctx.font = '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(L('অনুমোদনের পর অর্ডার কনফার্ম করা হবে। ধন্যবাদ!', 'Order will be confirmed upon approval. Thank you!'), W / 2, H - 14);
-  canvas.toBlob(blob => { const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `quotation_${q.custName.replace(/\s+/g, '_')}.png`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); toast(L('কোটেশন PNG ডাউনলোড হয়েছে!', 'Quotation PNG downloaded!')); }, 'image/png');
+  exportCanvasPng(canvas, `quotation_${q.custName.replace(/\s+/g, '_')}.png`, L('কোটেশন PNG ডাউনলোড হয়েছে!', 'Quotation PNG downloaded!'));
 };
 window.sendQuoteWhatsApp = id => {
   const q = db.quotations.find(x => x.id === id); if (!q) return; const wa = normalizeBdPhone(q.phone); if (!wa) return toast(L('মোবাইল নম্বর নেই!', 'No mobile number!'), 'error');
@@ -9536,7 +9908,7 @@ window.downloadPerfReportPng = async () => {
   if (w.targetLoc || w.targetAge) { ctx.fillStyle = '#475569'; ctx.font = '12.5px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('টার্গেটিং', 'Targeting')}: ${w.targetLoc || '—'} | ${L('বয়স', 'Age')}: ${w.targetAge || '—'}`, 36, y); y += 26; }
   if (proofImg) { const ph = proofH - 34; ctx.fillStyle = '#64748b'; ctx.font = 'bold 12px Inter, Arial, sans-serif'; ctx.fillText(L('অ্যাডস ম্যানেজার প্রুফ:', 'Ads Manager Proof:'), 36, y + 10); try { ctx.drawImage(proofImg, 36, y + 20, W - 72, ph); } catch (e) {} }
   ctx.textAlign = 'center'; ctx.fillStyle = '#64748b'; ctx.font = '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('তৈরি করেছে', 'Generated by')} ${getAgencyDisplayName(ag)}`, W / 2, H - 14);
-  canvas.toBlob(blob => { const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `report_${w.name.replace(/\s+/g, '_')}.png`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); toast(L('রিপোর্ট PNG ডাউনলোড হয়েছে!', 'Report PNG downloaded!')); }, 'image/png');
+  exportCanvasPng(canvas, `report_${w.name.replace(/\s+/g, '_')}.png`, L('রিপোর্ট PNG ডাউনলোড হয়েছে!', 'Report PNG downloaded!'));
 };
 window.copyWorkBrief = workId => {
   const w = db.works.find(x => x.id === workId); if (!w) return;
@@ -9953,19 +10325,36 @@ if ($('editPageAdId')) $('editPageAdId').addEventListener('input', () => {
 
 if ($('pageForm')) $('pageForm').onsubmit = e => {
   e.preventDefault(); const n = $('pageName').value.trim(), plat = $('pagePlatform')?.value || 'Meta';
-  db.pages.push({ id: uid(), updatedAt: Date.now(), customerId: $('pageCustomer').value, platform: plat, name: n, link: $('pageLink').value.trim(), adId: $('pageAdId').value.trim(), pixelId: $('pagePixelId').value.trim() });
-  save(); e.target.reset(); if ($('pageAdAccountPick')) $('pageAdAccountPick').value = ''; toast(L('পেজ / চ্যানেল সেভ হয়েছে!', 'Page / Channel saved!'));
+  const linkVal = $('pageLink').value.trim();
+  const adIdVal = $('pageAdId').value.trim();
+  const extPageId = extractFbPageIdFromLink(linkVal);
+  const resolvedAdId = adIdVal || extPageId || '';
+  const metaPageId = extPageId || (/^\d{8,}$/.test(resolvedAdId) ? resolvedAdId : '');
+  db.pages.push({ id: uid(), updatedAt: Date.now(), customerId: $('pageCustomer').value, platform: plat, name: n, link: linkVal, adId: resolvedAdId, metaPageId, pixelId: $('pagePixelId').value.trim() });
+  save(); e.target.reset(); if ($('pageAdAccountPick')) $('pageAdAccountPick').value = '';
+  if ($('pageLinkIdHint')) { $('pageLinkIdHint').style.display = 'none'; $('pageLinkIdHint').textContent = ''; }
+  toast(metaPageId ? L(`পেজ সেভ হয়েছে! (Page ID: ${metaPageId})`, `Page saved! (Page ID: ${metaPageId})`) : L('পেজ / চ্যানেল সেভ হয়েছে!', 'Page / Channel saved!'));
 };
 window.openEditPageModal = pageId => {
   if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const p = db.pages.find(x => x.id === pageId); if (!p) return;
   $('editPageId').value = p.id; if ($('editPagePlatform')) $('editPagePlatform').value = AD_PLATFORMS.includes(p.platform) ? p.platform : 'Meta';
-  $('editPageName').value = p.name; $('editPageLink').value = p.link || ''; $('editPageAdId').value = p.adId || ''; $('editPagePixelId').value = p.pixelId || '';
+  $('editPageName').value = p.name; $('editPageLink').value = p.link || ''; $('editPageAdId').value = p.adId || p.metaPageId || ''; $('editPagePixelId').value = p.pixelId || '';
   fillPageAdAccountPicker('editPageAdAccountPick', 'editPagePlatform', p.adId || '');
+  if (typeof updatePageLinkIdHint === 'function') updatePageLinkIdHint('editPageLink', 'editPageAdId', 'editPageLinkIdHint', false);
   $('editPageModal').style.display = 'flex';
 };
 if ($('editPageForm')) $('editPageForm').onsubmit = e => {
   e.preventDefault(); const p = db.pages.find(x => x.id === $('editPageId').value);
-  if (p) { p.platform = $('editPagePlatform')?.value || 'Meta'; p.name = $('editPageName').value.trim(); p.link = $('editPageLink').value.trim(); p.adId = $('editPageAdId').value.trim(); p.pixelId = $('editPagePixelId').value.trim(); p.updatedAt = Date.now(); save(); closeModal('editPageModal'); toast(L('অ্যাসেট আপডেট হয়েছে!', 'Asset updated!')); }
+  if (p) {
+    const linkVal = $('editPageLink').value.trim();
+    const adIdVal = $('editPageAdId').value.trim();
+    const extPageId = extractFbPageIdFromLink(linkVal);
+    const resolvedAdId = adIdVal || extPageId || '';
+    const metaPageId = extPageId || (/^\d{8,}$/.test(resolvedAdId) ? resolvedAdId : '');
+    p.platform = $('editPagePlatform')?.value || 'Meta'; p.name = $('editPageName').value.trim(); p.link = linkVal; p.adId = resolvedAdId; p.metaPageId = metaPageId; p.pixelId = $('editPagePixelId').value.trim(); p.updatedAt = Date.now();
+    save(); closeModal('editPageModal');
+    toast(metaPageId ? L(`অ্যাসেট আপডেট হয়েছে! (Page ID: ${metaPageId})`, `Asset updated! (Page ID: ${metaPageId})`) : L('অ্যাসেট আপডেট হয়েছে!', 'Asset updated!'));
+  }
 };
 window.deletePage = async pageId => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const p = db.pages.find(x => x.id === pageId); if (!p) return; if (!(await requireMasterPin(L(`পেজ/অ্যাসেট "${p.name}" ডিলিট`, `Delete asset "${p.name}"`)))) return; if (!(await askConfirm(L('অ্যাসেটটি রিসাইকেল বিনে পাঠাবেন?', 'Move asset to Recycle Bin?')))) return; moveToTrash('page', `${L('অ্যাসেট', 'Asset')}: ${p.name}`, p); markDeleted(pageId); db.pages = db.pages.filter(x => x.id !== pageId); save(); toast(L('রিসাইকেল বিনে পাঠানো হয়েছে', 'Moved to Recycle Bin'), 'warn'); };
 
@@ -10140,7 +10529,7 @@ window.downloadPayCardPng = async custId => {
   if (qrImg) { try { ctx.drawImage(qrImg, W - 116, payY, 88, 88); } catch (e) {} }
   ctx.textAlign = 'center'; ctx.fillStyle = '#64748b'; ctx.font = '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif';
   ctx.fillText(L('অ্যাড নিরবচ্ছিন্ন রাখতে অনুগ্রহ করে দ্রুত পেমেন্ট সম্পন্ন করুন। ধন্যবাদ!', 'Please complete payment to keep campaigns running seamlessly. Thank you!'), W / 2, H - 16);
-  canvas.toBlob(blob => { const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `pay_card_${c.name.replace(/\s+/g, '_')}.png`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); toast(L('পেমেন্ট কার্ড PNG ডাউনলোড হয়েছে!', 'Pay Card PNG downloaded!')); }, 'image/png');
+  exportCanvasPng(canvas, `pay_card_${c.name.replace(/\s+/g, '_')}.png`, L('পেমেন্ট কার্ড PNG ডাউনলোড হয়েছে!', 'Pay Card PNG downloaded!'));
 };
 
 window.sendWinBackWhatsApp = custId => {
@@ -10238,7 +10627,7 @@ window.downloadAgreementPng = async () => {
   ctx.fillStyle = '#475569'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif';
   ctx.fillText($('agreeClientSign')?.textContent || 'Client Signature', 48, H - 32);
   ctx.textAlign = 'right'; ctx.fillText($('agreeAgencySign')?.textContent || 'Agency Authorized', W - 48, H - 32);
-  canvas.toBlob(blob => { const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `agreement_${(c?.name || 'client').replace(/\s+/g, '_')}.png`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); toast(L('এগ্রিমেন্ট PNG ডাউনলোড হয়েছে!', 'Agreement PNG downloaded!')); }, 'image/png');
+  exportCanvasPng(canvas, `agreement_${(c?.name || 'client').replace(/\s+/g, '_')}.png`, L('এগ্রিমেন্ট PNG ডাউনলোড হয়েছে!', 'Agreement PNG downloaded!'));
 };
 
 let cpActiveTab = 'all', cpAdSearch = '', cpAdPlatFilter = '', cpAdStatusFilter = '', cpLastCustId = '';
@@ -10431,7 +10820,7 @@ window.openClientProfile = (custId, tab = null, keepFocus = false) => {
     platStats[pl].bill += bill(w);
   });
   const platList = Object.entries(platStats);
-  const platStripHtml = platList.length ? `<div class="cp-plat-strip">${platList.map(([pl, st]) => `<button type="button" class="cp-plat-chip ${cpAdPlatFilter === pl ? 'active' : ''}" onclick="toggleClientProfilePlatform('${c.id}','${esc(pl).replace(/'/g, "\\'")}')" title="${L('এই প্ল্যাটফর্মের অ্যাড ফিল্টার করুন', 'Filter ads by this platform')}">${platformBadge(pl)} <strong>${st.count}${L('টি', '')}</strong> · ${usd(st.usd)} · <strong>${money(st.bill)}</strong></button>`).join('')}${cpAdPlatFilter ? `<button type="button" class="secondary sm" style="margin:0" onclick="toggleClientProfilePlatform('${c.id}','${esc(cpAdPlatFilter).replace(/'/g, "\\'")}')">✕ ${L('সব প্ল্যাটফর্ম', 'All Platforms')}</button>` : ''}</div>` : '';
+  const platStripHtml = platList.length ? `<div class="cp-plat-strip">${platList.map(([pl, st]) => `<button type="button" class="cp-plat-chip ${cpAdPlatFilter === pl ? 'active' : ''}" onclick="toggleClientProfilePlatform('${c.id}','${esc(pl).replace(/'/g, "\\'")}')" title="${L('এই প্ল্যাটফর্মের অ্যাড ফিল্টার করুন', 'Filter ads by this platform')}">${platformBadge(pl)} <strong>${st.count}${L('টি', ' ads')}</strong> · ${usd(st.usd)} · ${money(st.bill)}</button>`).join('')}</div>` : '';
 
   const usedAaMap = new Map();
   cW.forEach(w => {
@@ -10860,7 +11249,7 @@ window.downloadClientPerfPng = async custId => {
   });
   ctx.textAlign = 'center'; ctx.fillStyle = '#64748b'; ctx.font = '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif';
   ctx.fillText(L('পারফরম্যান্স রিপোর্ট — আপনার ডিজিটাল মার্কেটিং পার্টনার', 'Performance Summary — Prepared by Your Agency'), W / 2, H - 16);
-  canvas.toBlob(blob => { const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `performance_${c.name.replace(/\s+/g, '_')}.png`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); toast(L('📊 পারফরম্যান্স PNG ডাউনলোড হয়েছে!', '📊 Performance PNG downloaded!')); }, 'image/png');
+  exportCanvasPng(canvas, `performance_${c.name.replace(/\s+/g, '_')}.png`, L('📊 পারফরম্যান্স PNG ডাউনলোড হয়েছে!', '📊 Performance PNG downloaded!'));
 };
 window.shareClientPerfWhatsApp = custId => {
   const c = db.customers.find(x => x.id === custId); if (!c) return;
@@ -10884,7 +11273,7 @@ window.shareClientPerfWhatsApp = custId => {
 
 // Money Receipt & Invoice
 let currentReceiptPayId = null, currentInvoiceCustId = null;
-function loadImgCors(src) { return new Promise(resolve => { if (!src) return resolve(null); const img = new Image(); if (!src.startsWith('data:')) img.crossOrigin = 'anonymous'; img.onload = () => resolve(img); img.onerror = () => resolve(null); img.src = src; }); }
+function loadImgCors(src) { return new Promise(resolve => { if (!src) return resolve(null); let done = false; const finish = v => { if (done) return; done = true; resolve(v); }; const t = setTimeout(() => finish(null), 3500); const img = new Image(); if (!src.startsWith('data:')) img.crossOrigin = 'anonymous'; img.onload = () => { clearTimeout(t); finish(img); }; img.onerror = () => { clearTimeout(t); finish(null); }; img.src = src; }); }
 function wrapTextLines(ctx, text, maxWidth) { const words = String(text || '').split(/\s+/), lines = []; let cur = ''; for (const w of words) { const test = cur ? cur + ' ' + w : w; if (ctx.measureText(test).width > maxWidth && cur) { lines.push(cur); cur = w; } else cur = test; } if (cur) lines.push(cur); return lines.length ? lines : ['']; }
 
 window.openPaymentReceipt = payId => {
@@ -10944,7 +11333,7 @@ window.downloadReceiptPng = async () => {
   ctx.font = 'bold 13px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillStyle = '#0f172a'; ctx.fillText(`${L('মোট বিল', 'Total Bill')}: ${money(billed(p.customerId))}`, 42, 303);
   ctx.textAlign = 'right'; ctx.fillStyle = bal < 0 ? '#dc2626' : '#059669'; ctx.fillText(bal < 0 ? `${L('বকেয়া', 'Due')}: ${money(-bal)}` : (bal > 0 ? `${L('অ্যাডভান্স', 'Advance')}: ${money(bal)}` : `${L('ব্যালেন্স', 'Balance')}: ৳0.00`), W - 42, 303);
   ctx.textAlign = 'center'; ctx.fillStyle = '#64748b'; ctx.font = '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(isRefund ? L('অতিরিক্ত টাকা রিফান্ড কনফার্মেশন স্লিপ', 'Excess Payment Refund Confirmation Slip') : L('পেমেন্ট করার জন্য ধন্যবাদ!', 'Thank you for your payment!'), W / 2, H - 18);
-  canvas.toBlob(blob => { const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `${isRefund ? 'refund' : 'receipt'}_${c.name.replace(/\s+/g, '_')}.png`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); toast(L('রিসিপ্ট PNG ডাউনলোড হয়েছে!', 'Receipt PNG downloaded!')); }, 'image/png');
+  exportCanvasPng(canvas, `${isRefund ? 'refund' : 'receipt'}_${c.name.replace(/\s+/g, '_')}.png`, L('রিসিপ্ট PNG ডাউনলোড হয়েছে!', 'Receipt PNG downloaded!'));
 };
 
 function getInvoiceFilteredData(custId) {
@@ -11033,7 +11422,7 @@ window.downloadInvoicePng = async () => {
   if (termsLines.length) { ctx.textAlign = 'left'; ctx.fillStyle = '#475569'; ctx.font = '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif'; termsLines.forEach((ln, li) => ctx.fillText(ln, 44, y + 14 + li * 16)); }
   if (ag.signText) { ctx.textAlign = 'right'; ctx.fillStyle = '#334155'; ctx.font = 'bold 12px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('স্বাক্ষর', 'Authorized')}: ${ag.signText}`, W - 44, H - 38); }
   ctx.textAlign = 'center'; ctx.fillStyle = '#64748b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(L('ধন্যবাদ! আপনার ব্যবসার সফলতা কামনা করছি।', 'Thank you! Wishing your business continued growth.'), W / 2, H - 14);
-  canvas.toBlob(blob => { const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `invoice_${customer.name.replace(/\s+/g, '_')}.png`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); toast(L('ইনভয়েস PNG ডাউনলোড হয়েছে!', 'Invoice PNG downloaded!')); }, 'image/png');
+  exportCanvasPng(canvas, `invoice_${customer.name.replace(/\s+/g, '_')}.png`, L('ইনভয়েস PNG ডাউনলোড হয়েছে!', 'Invoice PNG downloaded!'));
 };
 window.sendInvoiceWhatsApp = () => {
   const customer = db.customers.find(c => c.id === currentInvoiceCustId); if (!customer) return;
@@ -11853,7 +12242,7 @@ window.downloadTradeStatementPng = async () => {
     ctx.fillStyle = '#059669'; ctx.fillText(money(t.paidTk), 555, y + 19);
     ctx.textAlign = 'right'; ctx.fillStyle = rem > 0 ? '#dc2626' : '#64748b'; ctx.fillText(money(rem), W - 44, y + 19); ctx.textAlign = 'left'; y += 28;
   });
-  canvas.toBlob(blob => { const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `trade_statement_${p.name.replace(/\s+/g, '_')}.png`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); toast(L('ট্রেডিং স্টেটমেন্ট PNG ডাউনলোড হয়েছে!', 'Trading Statement PNG downloaded!')); }, 'image/png');
+  exportCanvasPng(canvas, `trade_statement_${p.name.replace(/\s+/g, '_')}.png`, L('ট্রেডিং স্টেটমেন্ট PNG ডাউনলোড হয়েছে!', 'Trading Statement PNG downloaded!'));
 };
 if ($('tradeSearch')) $('tradeSearch').oninput = renderTrades;
 
@@ -12234,6 +12623,32 @@ window.quickAddSpendAmt = (workId, amt) => {
   render();
   toast(`✅ ${w.name} — +$${amt} (Total Spend: ${usd(w.actualDollar)})`);
 };
+window.recordWorkSpendSyncDelta = (w, prevUsd, nextUsd, source = 'Meta Sync') => {
+  if (!w) return;
+  const p = Number(num(prevUsd).toFixed(2));
+  const n = Number(num(nextUsd).toFixed(2));
+  const d = Number((n - p).toFixed(2));
+  if (Math.abs(d) < 0.01) return;
+  if (!Array.isArray(w.spendSyncLog)) w.spendSyncLog = [];
+  w.spendSyncLog.push({ at: Date.now(), prev: p, next: n, delta: d, source: String(source || 'Sync').slice(0, 32) });
+  if (w.spendSyncLog.length > 15) w.spendSyncLog = w.spendSyncLog.slice(-15);
+};
+window.toggleWorkSpendLock = workId => {
+  if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  const w = (db.works || []).find(x => x.id === workId);
+  if (!w) return;
+  w.spendLocked = !w.spendLocked;
+  w.updatedAt = Date.now();
+  save();
+  logActivity(L(
+    `${w.spendLocked ? '🔒 খরচ স্থায়ী লক' : '🔓 খরচ লক খোলা'}: ${w.name}`,
+    `${w.spendLocked ? '🔒 Locked spend' : '🔓 Unlocked spend'}: ${w.name}`
+  ));
+  toast(w.spendLocked
+    ? L(`🔒 "${w.name}"-এর খরচ স্থায়ী লক হয়েছে — সিঙ্কে আর বদলাবে না।`, `🔒 Spend locked for "${w.name}" — sync will not alter it.`)
+    : L(`🔓 "${w.name}"-এর লক খোলা হয়েছে — শুধু বাড়তি খরচ যোগ হবে।`, `🔓 Spend unlocked for "${w.name}" — only higher spend will be added.`)
+  );
+};
 window.openEditWorkModal = workId => {
   if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const w = db.works.find(x => x.id === workId); if (!w) return;
   if (isLocked24h(w)) return toast(L('২৪ ঘণ্টার পুরোনো কাজ স্টাফ এডিট করতে পারবেন না!', 'Staff cannot edit entries older than 24h!'), 'error');
@@ -12258,6 +12673,7 @@ window.openEditWorkModal = workId => {
   else { $('ewCard').value = ''; $('ewActualRate').value = ''; $('ewFeePct').value = 0; $('ewOther').value = 0; }
   if ($('ewReach')) $('ewReach').value = num(w.reach); if ($('ewClicks')) $('ewClicks').value = num(w.clicks);
   $('ewRevenue').value = w.revenue || 0; $('ewConversions').value = w.conversions || 0; $('ewCreativeLink').value = w.creativeLink || ''; $('ewStatus').value = w.status || 'running'; $('ewNote').value = w.note || '';
+  if ($('ewSpendLocked')) $('ewSpendLocked').checked = Boolean(w.spendLocked);
   if ($('ewObjective')) $('ewObjective').value = w.objective || 'Messages'; if ($('ewTargetLoc')) $('ewTargetLoc').value = w.targetLoc || ''; if ($('ewTargetAge')) $('ewTargetAge').value = w.targetAge || '';
   if ($('ewPostUrl')) $('ewPostUrl').value = w.postUrl || ''; if ($('ewPolicyIssue')) $('ewPolicyIssue').value = w.policyIssue || 'None'; if ($('ewAudience')) $('ewAudience').value = w.audience || ''; if ($('ewAdCopy')) $('ewAdCopy').value = w.adCopy || '';
   pendingEditWorkProof = w.proofImg || ''; if ($('ewProofFile')) $('ewProofFile').value = '';
@@ -12266,8 +12682,10 @@ window.openEditWorkModal = workId => {
 };
 if ($('editWorkForm')) $('editWorkForm').onsubmit = e => {
   e.preventDefault(); const w = db.works.find(x => x.id === $('ewId').value); if (!w) return;
+  const prevActualDollar = num(w.actualDollar);
   w.date = $('ewDate').value; w.platform = $('ewPlatform')?.value || 'Meta'; w.customerId = $('ewCustomer').value || pageCustomer($('ewPage').value); w.pageId = $('ewPage').value || ''; w.adAccountId = $('ewAdAccount')?.value || '';
   w.name = $('ewName').value.trim(); w.days = num($('ewDays').value); w.dollar = num($('ewDollar').value); w.rate = num($('ewRate').value); w.actualDollar = num($('ewActualDollar').value);
+  if (Math.abs(w.actualDollar - prevActualDollar) >= 0.01) recordWorkSpendSyncDelta(w, prevActualDollar, w.actualDollar, L('ম্যানুয়াল এডিট', 'Manual Edit'));
   w.serviceFee = num($('ewServiceFee')?.value); w.serviceFeeType = $('ewServiceFeeType')?.value || 'fixed';
   w.discount = num($('ewDiscount')?.value); w.taxPct = num($('ewTaxPct')?.value);
   w.staffName = $('ewStaff')?.value || '';
@@ -12278,7 +12696,7 @@ if ($('editWorkForm')) $('editWorkForm').onsubmit = e => {
     w.actualRate = num($('ewActualRate').value); w.manualActualRate = w.actualRate > 0; w.feePct = num($('ewFeePct').value); w.other = num($('ewOther').value); w.commPct = num($('ewCommPct')?.value);
   }
   w.reach = num($('ewReach')?.value); w.clicks = num($('ewClicks')?.value); w.revenue = num($('ewRevenue').value); w.conversions = num($('ewConversions').value);
-  w.creativeLink = $('ewCreativeLink').value.trim(); w.status = $('ewStatus').value; w.profitRealizedAt = isProfitRealizedWork(w) ? (w.profitRealizedAt || Date.now()) : 0; w.note = $('ewNote').value.trim(); w.proofImg = pendingEditWorkProof || '';
+  w.creativeLink = $('ewCreativeLink').value.trim(); w.status = $('ewStatus').value; w.spendLocked = Boolean($('ewSpendLocked')?.checked); w.profitRealizedAt = isProfitRealizedWork(w) ? (w.profitRealizedAt || Date.now()) : 0; w.note = $('ewNote').value.trim(); w.proofImg = pendingEditWorkProof || '';
   w.objective = $('ewObjective')?.value || 'Messages'; w.targetLoc = $('ewTargetLoc')?.value.trim() || ''; w.targetAge = $('ewTargetAge')?.value.trim() || '';
   w.postUrl = $('ewPostUrl')?.value.trim() || ''; w.policyIssue = $('ewPolicyIssue')?.value || 'None'; w.audience = $('ewAudience')?.value.trim() || ''; w.adCopy = $('ewAdCopy')?.value.trim() || '';
   w.updatedAt = Date.now(); pendingEditWorkCardSplits = null; save(); logActivity(L(`কাজ এডিট (${w.platform || 'Meta'}): ${w.name} (${usd(w.actualDollar)})`, `Edited campaign (${w.platform || 'Meta'}): ${w.name} (${usd(w.actualDollar)})`)); syncCustomerPortalIfLinked(w.customerId); closeModal('editWorkModal'); toast(L('কাজের হিসাব আপডেট হয়েছে!', 'Campaign updated!'));
@@ -12784,7 +13202,7 @@ window.downloadStatementPng = async () => {
     ctx.textAlign = 'right'; ctx.fillStyle = rb < 0 ? '#dc2626' : '#059669'; ctx.fillText(rb < 0 ? '-' + money(-rb) : money(rb), W - 46, y + 19); ctx.textAlign = 'left';
     y += 28;
   });
-  canvas.toBlob(blob => { const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `statement_${c.name.replace(/\s+/g, '_')}.png`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); toast(L('স্টেটমেন্ট PNG ডাউনলোড হয়েছে!', 'Statement PNG downloaded!')); }, 'image/png');
+  exportCanvasPng(canvas, `statement_${c.name.replace(/\s+/g, '_')}.png`, L('স্টেটমেন্ট PNG ডাউনলোড হয়েছে!', 'Statement PNG downloaded!'));
 };
 window.copyStatementPortalLink = () => {
   const custId = $('stmtCustomer')?.value, c = db.customers.find(x => x.id === custId);
@@ -13352,7 +13770,7 @@ window.downloadRateCardPng = async (customRate = null) => {
   }
   ctx.textAlign = 'center'; ctx.fillStyle = '#64748b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif';
   ctx.fillText(`${L('ধন্যবাদ!', 'Thank you!')} — ${getAgencyDisplayName(ag)}`, W / 2, H - 16);
-  canvas.toBlob(blob => { const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `rate_notice_${today()}.png`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); toast(L('রেট নোটিশ PNG ডাউনলোড হয়েছে!', 'Rate Notice Card PNG downloaded!')); }, 'image/png');
+  exportCanvasPng(canvas, `rate_notice_${today()}.png`, L('রেট নোটিশ PNG ডাউনলোড হয়েছে!', 'Rate Notice Card PNG downloaded!'));
 };
 function buildCustomerTopSummaryReportText(cust) {
   const cid = cust?.id || '';
@@ -13838,7 +14256,7 @@ function renderDues() {
   });
   const lowP = dueRows.filter(x => x.bal > 0 && x.lowLim > 0 && x.bal < x.lowLim);
   const prepaidList = pf === 'all_adv' ? dueRows.filter(x => x.bal > 0).sort((a, b) => a.bal - b.bal) : lowP;
-  if ($('dueMetrics')) $('dueMetrics').innerHTML = `<div class="metric-card m4"><small>${L('মোট বকেয়া', 'Total Dues')}</small><strong>${money(onlyDuesAll.reduce((s, x) => s + (-x.bal), 0))}</strong></div><div class="metric-card m3"><small>${L('অ্যাডভান্স জমা', 'Total Advance')}</small><strong>${money(dueRows.filter(x => x.bal > 0).reduce((s, x) => s + x.bal, 0))}</strong></div><div class="metric-card m1"><small>${L('বকেয়া কাস্টমার', 'Due Customers')}</small><strong>${onlyDuesAll.length} ${L('জন', '')}</strong></div>`;
+  if ($('dueMetrics')) $('dueMetrics').innerHTML = `<div class="metric-card m4"><small>${L('মোট বকেয়া', 'Total Dues')}</small><strong>${money(onlyDuesAll.reduce((s, x) => s + (-x.bal), 0))}</strong></div><div class="metric-card m3"><small>${L('অ্যাডভান্স জমা', 'Total Advance')}</small><strong>${money(dueRows.filter(x => x.bal > 0).reduce((s, x) => s + x.bal, 0))}</strong></div><div class="metric-card m1"><small>${L('বকেয়া কাস্টমার', 'Due Customers')}</small><strong>${onlyDuesAll.length} ${L('জন', 'clients')}</strong></div>`;
   if ($('dueRows')) $('dueRows').innerHTML = onlyDues.map(x => {
     const cid = x.customer.id, due = -x.bal, sentToday = db.reminderDates?.[cid] === todayS;
     const ageCls = x.aging.bucket === '30plus' ? 'badge-danger' : (x.aging.bucket === '8to30' ? 'badge-warn' : 'badge-success');
@@ -13924,7 +14342,7 @@ window.openDueReminderListModal = () => {
   const sentCnt = list.filter(x => x.sentToday).length;
   if ($('dueReminderSummaryStrip')) {
     $('dueReminderSummaryStrip').innerHTML = `
-      <span class="badge-danger" style="padding:5px 10px">${L('মোট বকেয়া', 'Total Due')}: ${money(totalDue)} (${list.length} ${L('জন', '')})</span>
+      <span class="badge-danger" style="padding:5px 10px">${L('মোট বকেয়া', 'Total Due')}: ${money(totalDue)} (${list.length} ${L('জন', 'clients')})</span>
       <span class="badge-warn" style="padding:5px 10px">⏰ ${L('৭+ দিন ওভারডিউ', '7+d Overdue')}: ${over7Cnt}</span>
       ${promiseCnt ? `<span class="badge-admin" style="padding:5px 10px">🤝 ${L('আজ প্রতিশ্রুতি', 'Promise Due')}: ${promiseCnt}</span>` : ''}
       <span class="badge-success" style="padding:5px 10px">✓ ${L('আজ পাঠানো', 'Sent Today')}: ${sentCnt}</span>
@@ -15395,7 +15813,7 @@ function render() {
     const aaSpend = aaWorks.reduce((s, w) => s + num(w.actualDollar), 0);
     const previewList = (aaRunning.length ? aaRunning : aaWorks).slice(0, 2).map(w => `<div style="font-size:11px;margin-top:3px;color:var(--muted)">${(w.status || 'running') === 'running' ? '🟢' : '•'} <strong>${esc(w.name || '—')}</strong> (${esc(cname(w.customerId))})</div>`).join('');
     const moreCnt = aaWorks.length > (aaRunning.length ? aaRunning.slice(0, 2).length : aaWorks.slice(0, 2).length) ? `<small class="muted">+${aaWorks.length - 2} ${L('টি আরও', 'more')}</small>` : '';
-    return `<tr><td>${platformBadge(a.platform)}</td><td><strong>${esc(a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account'))}</strong><br><small class="muted">${esc(a.bm || '')}${num(a.billingDay) > 0 ? ` · 📅 ${L('বিল', 'Bill')}: ${a.billingDay}` : ''}</small></td><td>${a.adId ? `<code>${esc(a.adId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(a.adId).replace(/'/g, "\\'")}','Ad Account ID')">📋</button>` : '—'}</td><td>${esc(cc(a.cardId))}</td><td><button type="button" class="secondary sm" style="margin:0" onclick="filterWorksByAdAccount('${a.id}')" title="${L('এই অ্যাড অ্যাকাউন্টের সব কাজ দেখুন', 'View all ads on this account')}">📢 ${aaRunning.length} ${L('চলমান', 'live')} / ${aaWorks.length}${L('টি', '')} · ${usd(aaSpend)}</button>${previewList}${moreCnt}</td><td>${usd(a.threshold)} / <span class="${num(a.unpaid) > 0 ? 'bad' : ''}">${usd(a.unpaid)}</span>${num(a.dailyLimit) > 0 ? `<br><small class="muted">${L('ডেইলি লিমিট', 'Daily')}: ${usd(a.dailyLimit)}/${L('দিন', 'day')}</small>` : ''}</td><td><span class="${a.status === 'Active' ? 'badge-success' : (a.status === 'Disabled' ? 'badge-danger' : 'badge-warn')}" style="cursor:pointer" onclick="cycleAdAccountStatus('${a.id}')">${esc(translateStatus(a.status))}</span></td><td><button type="button" class="secondary sm perm-edit" onclick="openEditAdAccountModal('${a.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteAdAccount('${a.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
+    return `<tr><td>${platformBadge(a.platform)}</td><td><strong>${esc(a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account'))}</strong><br><small class="muted">${esc(a.bm || '')}${num(a.billingDay) > 0 ? ` · 📅 ${L('বিল', 'Bill')}: ${a.billingDay}` : ''}</small></td><td>${a.adId ? `<code>${esc(a.adId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(a.adId).replace(/'/g, "\\'")}','Ad Account ID')">📋</button>` : '—'}</td><td>${esc(cc(a.cardId))}</td><td><button type="button" class="secondary sm" style="margin:0" onclick="filterWorksByAdAccount('${a.id}')" title="${L('এই অ্যাড অ্যাকাউন্টের সব কাজ দেখুন', 'View all ads on this account')}">📢 ${aaRunning.length} ${L('চলমান', 'live')} / ${aaWorks.length} ${L('টি', 'ads')} · ${usd(aaSpend)}</button>${previewList}${moreCnt}</td><td>${usd(a.threshold)} / <span class="${num(a.unpaid) > 0 ? 'bad' : ''}">${usd(a.unpaid)}</span>${num(a.dailyLimit) > 0 ? `<br><small class="muted">${L('ডেইলি লিমিট', 'Daily')}: ${usd(a.dailyLimit)}/${L('দিন', 'day')}</small>` : ''}</td><td><span class="${a.status === 'Active' ? 'badge-success' : (a.status === 'Disabled' ? 'badge-danger' : 'badge-warn')}" style="cursor:pointer" onclick="cycleAdAccountStatus('${a.id}')">${esc(translateStatus(a.status))}</span></td><td><button type="button" class="secondary sm perm-edit" onclick="openEditAdAccountModal('${a.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteAdAccount('${a.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
   }).join('') || `<tr><td colspan="8">${L('কোনো অ্যাড অ্যাকাউন্ট নেই — উপরে নাম ও নম্বর দিয়ে যোগ করুন', 'No Ad Accounts yet — add Name & Number above')}</td></tr>`;
   renderAdAccountHealthAndCalendar();
   if ($('rateRows')) $('rateRows').innerHTML = [...db.rates].sort(byDateDesc).map(r => `<tr><td>${esc(r.date)}</td><td><strong>${money(r.value)}</strong></td><td class="staff-hide">${num(r.buyRate) > 0 ? `<strong class="good">${money(r.buyRate)}</strong>` : '<span class="muted">—</span>'}</td><td>${esc(r.note || '—')}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditRateModal('${r.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteRate('${r.id}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="${isStaff() ? 4 : 5}">${L('নেই', 'None')}</td></tr>`;
@@ -15455,7 +15873,15 @@ function render() {
     const updTs = num(w.updatedAt || 0);
     const editedTag = (cTs > 0 && updTs > cTs + 120000 && (Date.now() - updTs) < 86400000) ? `<br><small class="muted" style="font-size:9px" title="${esc(formatWorkExactTime(updTs))}">✎ ${L('আপডেট', 'Edited')}</small>` : '';
     const newBadge = wIsNew ? ` <span class="work-new-badge" data-ts="${cTs}" title="${L('নতুন যোগ করা হয়েছে (৬ ঘণ্টা পর্যন্ত দেখাবে)', 'Recently added (shown for 6 hours)')}" style="display:inline-block;font-size:9.5px;padding:1px 6px;border-radius:999px;background:#10b981;color:#fff;font-weight:700;vertical-align:middle;letter-spacing:.3px">✨ NEW</span>` : '';
-    return `<tr${wIsNew ? ` data-new-row="1" data-ts="${cTs}" style="box-shadow:inset 3px 0 0 #10b981"` : ''}><td><input type="checkbox" class="work-row-chk row-chk" data-id="${w.id}" ${selectedWorkIds.has(w.id) ? 'checked' : ''} onchange="toggleWorkSelect('${w.id}',this.checked)"></td><td>#${(workPage - 1) * PAGE_SIZE + idx + 1}</td><td style="white-space:nowrap">${esc(w.date)}${relLine}${editedTag}</td><td>${w.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${w.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(w.customerId))}</span>` : `<strong>${esc(cname(w.customerId))}</strong>`}${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}${cBalLine}</td><td>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong>${newBadge}${w.objective ? ` <small class="badge-admin" style="font-size:10px">${esc(w.objective)}</small>` : ''}${aaLine}${polB}${w.staffName ? `<br><small class="muted">👤 ${esc(w.staffName)}</small>` : ''}</td><td>${usd(w.actualDollar)} <small class="muted">/ ${usd(w.dollar)}</small>${quickSpendBtns}${refBadge}${progressBarHtml(num(w.actualDollar), num(w.dollar))}</td><td><strong>${money(bill(w))}</strong>${billMeta ? `<br><small class="muted">${billMeta}</small>` : ''}</td>${isStaff() ? '' : `<td class="priv-blur">${money(actual(w))}</td><td class="priv-blur ${profit(w) >= 0 ? 'good' : 'bad'}">${money(profit(w))}${profTag}</td>`}<td><small>Res: <strong>${resCnt}</strong><br>CPR: <strong>${cpr}</strong></small></td><td>${statusBadge}</td><td><button type="button" class="secondary sm" onclick="openWorkPerfReport('${w.id}')" title="${L('ক্লায়েন্ট রিপোর্ট', 'Client Report')}">📊</button><button type="button" class="secondary sm" onclick="copyWorkBrief('${w.id}')" title="${L('ব্রিফ কপি', 'Copy Brief')}">📋</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${w.customerId}','${w.id}')" title="${L('মেসেজ', 'Message')}">💬</button><button type="button" class="secondary sm perm-edit" onclick="quickAddSpend('${w.id}')" title="${L('খরচ যোগ', 'Add Spend')}">+$</button><button type="button" class="secondary sm perm-edit" onclick="refundWork('${w.id}')" title="${L('আংশিক রিফান্ড / ক্রেডিট', 'Partial Refund / Credit')}">↩️</button><button type="button" class="secondary sm perm-edit" onclick="openEditWorkModal('${w.id}')">✏️</button><button type="button" class="secondary sm perm-edit" onclick="renewWork('${w.id}')">🔄</button><button type="button" class="danger sm perm-del" onclick="deleteWork('${w.id}')">✕</button></td></tr>`;
+    const lockBadge = w.spendLocked ? ` <span class="badge-warn" style="font-size:9.5px;cursor:pointer;padding:1px 5px" onclick="toggleWorkSpendLock('${w.id}')" title="${L('খরচ স্থায়ী লক আছে — সিঙ্কে বদলাবে না (খুলতে ক্লিক করুন)', 'Spend is permanently locked — sync will not alter it (click to unlock)')}">🔒 ${L('লক', 'Locked')}</span>` : '';
+    const syncHistTip = (Array.isArray(w.spendSyncLog) && w.spendSyncLog.length)
+      ? (() => {
+        const lastLog = w.spendSyncLog[w.spendSyncLog.length - 1];
+        const allTip = w.spendSyncLog.slice(-5).reverse().map(x => `${new Date(x.at).toLocaleDateString()} · ${usd(x.prev)} → ${usd(x.next)} (${x.delta >= 0 ? '+' : ''}${usd(x.delta)})`).join('\n');
+        return `<br><small class="muted" style="font-size:9.5px;cursor:help" title="${esc(allTip)}">🕒 ${lastLog.delta >= 0 ? '+' : ''}${usd(lastLog.delta)} (${usd(lastLog.prev)}→${usd(lastLog.next)})</small>`;
+      })()
+      : '';
+    return `<tr${wIsNew ? ` data-new-row="1" data-ts="${cTs}" style="box-shadow:inset 3px 0 0 #10b981"` : ''}><td><input type="checkbox" class="work-row-chk row-chk" data-id="${w.id}" ${selectedWorkIds.has(w.id) ? 'checked' : ''} onchange="toggleWorkSelect('${w.id}',this.checked)"></td><td>#${(workPage - 1) * PAGE_SIZE + idx + 1}</td><td style="white-space:nowrap">${esc(w.date)}${relLine}${editedTag}</td><td>${w.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${w.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(w.customerId))}</span>` : `<strong>${esc(cname(w.customerId))}</strong>`}${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}${cBalLine}</td><td>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong>${newBadge}${lockBadge}${w.objective ? ` <small class="badge-admin" style="font-size:10px">${esc(w.objective)}</small>` : ''}${aaLine}${polB}${w.staffName ? `<br><small class="muted">👤 ${esc(w.staffName)}</small>` : ''}</td><td>${usd(w.actualDollar)} <small class="muted">/ ${usd(w.dollar)}</small>${syncHistTip}${quickSpendBtns}${refBadge}${progressBarHtml(num(w.actualDollar), num(w.dollar))}</td><td><strong>${money(bill(w))}</strong>${billMeta ? `<br><small class="muted">${billMeta}</small>` : ''}</td>${isStaff() ? '' : `<td class="priv-blur">${money(actual(w))}</td><td class="priv-blur ${profit(w) >= 0 ? 'good' : 'bad'}">${money(profit(w))}${profTag}</td>`}<td><small>Res: <strong>${resCnt}</strong><br>CPR: <strong>${cpr}</strong></small></td><td>${statusBadge}</td><td><button type="button" class="secondary sm perm-edit" onclick="toggleWorkSpendLock('${w.id}')" title="${w.spendLocked ? L('খরচ লক খুলুন', 'Unlock Spend') : L('খরচ স্থায়ী লক করুন', 'Lock Spend')}">${w.spendLocked ? '🔒' : '🔓'}</button><button type="button" class="secondary sm" onclick="openWorkPerfReport('${w.id}')" title="${L('ক্লায়েন্ট রিপোর্ট', 'Client Report')}">📊</button><button type="button" class="secondary sm" onclick="copyWorkBrief('${w.id}')" title="${L('ব্রিফ কপি', 'Copy Brief')}">📋</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${w.customerId}','${w.id}')" title="${L('মেসেজ', 'Message')}">💬</button><button type="button" class="secondary sm perm-edit" onclick="quickAddSpend('${w.id}')" title="${L('খরচ যোগ', 'Add Spend')}">+$</button><button type="button" class="secondary sm perm-edit" onclick="refundWork('${w.id}')" title="${L('আংশিক রিফান্ড / ক্রেডিট', 'Partial Refund / Credit')}">↩️</button><button type="button" class="secondary sm perm-edit" onclick="openEditWorkModal('${w.id}')">✏️</button><button type="button" class="secondary sm perm-edit" onclick="renewWork('${w.id}')">🔄</button><button type="button" class="danger sm perm-del" onclick="deleteWork('${w.id}')">✕</button></td></tr>`;
   }).join('') || `<tr><td colspan="${isStaff() ? 10 : 12}">${L('কোনো কাজ নেই', 'No campaigns yet')}</td></tr>`;
   renderPager('workPager', workPage, fWL.length, 'setWorkPage'); updateWorkBulkBar();
 
@@ -15503,7 +15929,7 @@ function render() {
         const u = list.reduce((s, w) => s + num(w.actualDollar), 0), b = list.reduce((s, w) => s + bill(w), 0), c = list.reduce((s, w) => s + actual(w) + num(w.other), 0), pr = b - c;
         const resCnt = list.reduce((s, w) => s + num(w.conversions), 0), rev = list.reduce((s, w) => s + num(w.revenue), 0);
         const cpr = resCnt > 0 ? usd(u / resCnt) : '—', roas = (rev > 0 && b > 0) ? (rev / b).toFixed(2) + 'x' : '—';
-        return `<tr><td>${platformBadge(plat)}</td><td>${list.length} ${L('টি', '')}</td><td><strong>${usd(u)}</strong></td><td>${money(b)}</td><td>${money(c)}</td><td class="${pr >= 0 ? 'good' : 'bad'}"><strong>${money(pr)}</strong></td><td><small>Res: <strong>${resCnt}</strong><br>CPR: <strong>${cpr}</strong></small></td><td><span class="badge-admin">${roas}</span></td></tr>`;
+        return `<tr><td>${platformBadge(plat)}</td><td>${list.length} ${L('টি', 'ads')}</td><td><strong>${usd(u)}</strong></td><td>${money(b)}</td><td>${money(c)}</td><td class="${pr >= 0 ? 'good' : 'bad'}"><strong>${money(pr)}</strong></td><td><small>Res: <strong>${resCnt}</strong><br>CPR: <strong>${cpr}</strong></small></td><td><span class="badge-admin">${roas}</span></td></tr>`;
       }).join('');
     }
     if ($('adAccountReportRows')) {
@@ -15514,11 +15940,11 @@ function render() {
         return { a, list, runCnt, u, b, c, pr: b - c };
       }).sort((x, y) => y.u - x.u || y.list.length - x.list.length);
       const unassignedWorks = db.works.filter(w => !w.adAccountId || !(db.adAccounts || []).some(a => a.id === w.adAccountId));
-      const rowsHtml = aaRepList.map(({ a, list, runCnt, u, b, c, pr }) => `<tr><td><strong>${esc(a.name)}</strong>${a.adId ? `<br><code>${esc(a.adId)}</code>` : ''}</td><td>${platformBadge(a.platform)}<br><small class="muted">${esc(cc(a.cardId))}</small></td><td><span class="badge-success">${runCnt} ${L('চলমান', 'live')}</span> / ${list.length} ${L('টি', '')}</td><td><strong>${usd(u)}</strong></td><td>${money(b)}</td><td>${money(c)}</td><td class="${pr >= 0 ? 'good' : 'bad'}"><strong>${money(pr)}</strong></td><td><button type="button" class="secondary sm" onclick="filterWorksByAdAccount('${a.id}')">🔍 ${L('অ্যাড দেখুন', 'Ads')}</button></td></tr>`).join('');
+      const rowsHtml = aaRepList.map(({ a, list, runCnt, u, b, c, pr }) => `<tr><td><strong>${esc(a.name)}</strong>${a.adId ? `<br><code>${esc(a.adId)}</code>` : ''}</td><td>${platformBadge(a.platform)}<br><small class="muted">${esc(cc(a.cardId))}</small></td><td><span class="badge-success">${runCnt} ${L('চলমান', 'live')}</span> / ${list.length} ${L('টি', 'ads')}</td><td><strong>${usd(u)}</strong></td><td>${money(b)}</td><td>${money(c)}</td><td class="${pr >= 0 ? 'good' : 'bad'}"><strong>${money(pr)}</strong></td><td><button type="button" class="secondary sm" onclick="filterWorksByAdAccount('${a.id}')">🔍 ${L('অ্যাড দেখুন', 'Ads')}</button></td></tr>`).join('');
       const unRow = unassignedWorks.length ? (() => {
         const u = unassignedWorks.reduce((s, w) => s + num(w.actualDollar), 0), b = unassignedWorks.reduce((s, w) => s + bill(w), 0), c = unassignedWorks.reduce((s, w) => s + actual(w) + num(w.other), 0), pr = b - c;
         const runCnt = unassignedWorks.filter(w => (w.status || 'running') === 'running').length;
-        return `<tr><td><span class="badge-warn">${L('অ্যাকাউন্ট যুক্ত নেই', 'Unassigned')}</span></td><td>—</td><td>${runCnt} ${L('চলমান', 'live')} / ${unassignedWorks.length} ${L('টি', '')}</td><td><strong>${usd(u)}</strong></td><td>${money(b)}</td><td>${money(c)}</td><td class="${pr >= 0 ? 'good' : 'bad'}"><strong>${money(pr)}</strong></td><td><button type="button" class="secondary sm" onclick="openAdAccountOverviewModal()">⚡ ${L('যুক্ত করুন', 'Assign')}</button></td></tr>`;
+        return `<tr><td><span class="badge-warn">${L('অ্যাকাউন্ট যুক্ত নেই', 'Unassigned')}</span></td><td>—</td><td>${runCnt} ${L('চলমান', 'live')} / ${unassignedWorks.length} ${L('টি', 'ads')}</td><td><strong>${usd(u)}</strong></td><td>${money(b)}</td><td>${money(c)}</td><td class="${pr >= 0 ? 'good' : 'bad'}"><strong>${money(pr)}</strong></td><td><button type="button" class="secondary sm" onclick="openAdAccountOverviewModal()">⚡ ${L('যুক্ত করুন', 'Assign')}</button></td></tr>`;
       })() : '';
       $('adAccountReportRows').innerHTML = (rowsHtml + unRow) || `<tr><td colspan="8">${L('কোনো অ্যাড অ্যাকাউন্ট ডেটা নেই', 'No Ad Account report data yet')}</td></tr>`;
     }
@@ -15567,7 +15993,7 @@ function render() {
         const totalEarn = s.comm + bonusAmt, payable = Math.max(0, totalEarn - s.paid);
         const pct = sTarget > 0 ? Math.min(100, Math.max(0, Math.round((s.mProfit / sTarget) * 100))) : 0;
         const escName = esc(s.name).replace(/'/g, "\\'");
-        return `<tr><td><strong>${esc(s.name)}</strong></td><td>${s.count} ${L('টি', '')}</td><td>${usd(s.usd)}</td><td>${money(s.bill)}</td><td class="${s.profit >= 0 ? 'good' : 'bad'}">${money(s.profit)}</td><td><span class="badge-admin">${roas}</span></td><td>${isAssigned && sTarget > 0 ? `<small>${pct}%</small>${bonusAmt > 0 ? `<br><span class="good">+${money(bonusAmt)}</span>` : ''}` : '—'}</td><td style="color:var(--brand);font-weight:700">${money(totalEarn)}</td><td class="good">${money(s.paid)}</td><td class="${payable > 0 ? 'bad' : 'muted'}"><strong>${money(payable)}</strong></td><td style="white-space:nowrap">${payable > 0 ? `<button type="button" class="sm" style="background:#059669" onclick="payStaffCommission('${escName}',${payable.toFixed(2)})">💸 ${L('পে করুন', 'Pay')}</button> ` : `<span class="badge-success">✓ ${L('পেইড', 'Settled')}</span> `}<button type="button" class="secondary sm" onclick="openStaffHrModal('${escName}')">🧾</button></td></tr>`;
+        return `<tr><td><strong>${esc(s.name)}</strong></td><td>${s.count} ${L('টি', 'ads')}</td><td>${usd(s.usd)}</td><td>${money(s.bill)}</td><td class="${s.profit >= 0 ? 'good' : 'bad'}">${money(s.profit)}</td><td><span class="badge-admin">${roas}</span></td><td>${isAssigned && sTarget > 0 ? `<small>${pct}%</small>${bonusAmt > 0 ? `<br><span class="good">+${money(bonusAmt)}</span>` : ''}` : '—'}</td><td style="color:var(--brand);font-weight:700">${money(totalEarn)}</td><td class="good">${money(s.paid)}</td><td class="${payable > 0 ? 'bad' : 'muted'}"><strong>${money(payable)}</strong></td><td style="white-space:nowrap">${payable > 0 ? `<button type="button" class="sm" style="background:#059669" onclick="payStaffCommission('${escName}',${payable.toFixed(2)})">💸 ${L('পে করুন', 'Pay')}</button> ` : `<span class="badge-success">✓ ${L('পেইড', 'Settled')}</span> `}<button type="button" class="secondary sm" onclick="openStaffHrModal('${escName}')">🧾</button></td></tr>`;
       }).join('') || `<tr><td colspan="11">${L('নেই', 'None')}</td></tr>`;
     }
     if ($('dayClosingHistoryRows')) {
@@ -15589,7 +16015,7 @@ function render() {
       if ($('clientProfitMetrics')) $('clientProfitMetrics').innerHTML = `
         <div class="metric-card m3" style="padding:13px"><small>${L('টপ প্রফিট ক্লায়েন্ট', 'Top Profit Client')}</small><strong>${topProfitC ? `${esc(topProfitC.c.name)}` : '—'}</strong><span class="trend">${topProfitC ? money(topProfitC.pr) : ''}</span></div>
         <div class="metric-card m2" style="padding:13px"><small>${L('সর্বোচ্চ মার্জিন', 'Best Margin')}</small><strong>${topMarginC ? `${topMarginC.margin.toFixed(1)}%` : '0%'}</strong><span class="trend">${topMarginC ? esc(topMarginC.c.name) : ''}</span></div>
-        <div class="metric-card m4" style="padding:13px"><small>${L('লো-মার্জিন / লস ক্লায়েন্ট', 'Low-Margin / Loss')}</small><strong>${lowMarginCnt} ${L('জন', '')}</strong></div>
+        <div class="metric-card m4" style="padding:13px"><small>${L('লো-মার্জিন / লস ক্লায়েন্ট', 'Low-Margin / Loss')}</small><strong>${lowMarginCnt} ${L('জন', 'clients')}</strong></div>
         <div class="metric-card m1" style="padding:13px"><small>${L('গড় পোর্টফোলিও মার্জিন', 'Avg Portfolio Margin')}</small><strong>${avgPortMargin}%</strong></div>
       `;
       const rpFilter = $('repProfitFilter')?.value || 'all', rpSearch = ($('repCustSearch')?.value || '').toLowerCase();
@@ -17249,11 +17675,8 @@ window.downloadPortalReceiptPng = () => {
   c.strokeStyle = '#10b981'; c.lineWidth = 2; c.strokeRect(36, 412, 688, 60);
   c.fillStyle = '#065f46'; c.font = 'bold 24px system-ui, sans-serif';
   c.fillText(`Amount: ${money(ctxData.amount)}   ✓ VERIFIED`, 56, 450);
-  const a = document.createElement('a');
-  a.download = `receipt_${String(ctxData.date || today())}_${String(ctxData.ref || ctxData.receiptNo || 'pay').replace(/[^a-zA-Z0-9_-]/g, '')}.png`;
-  a.href = cv.toDataURL('image/png');
-  a.click();
-  toast(L('রিসিপ্ট PNG ডাউনলোড হয়েছে ✅', 'Receipt PNG downloaded ✅'));
+  const portalFile = `receipt_${String(ctxData.date || today())}_${String(ctxData.ref || ctxData.receiptNo || 'pay').replace(/[^a-zA-Z0-9_-]/g, '')}.png`;
+  exportCanvasPng(cv, portalFile, L('রিসিপ্ট PNG ডাউনলোড হয়েছে ✅', 'Receipt PNG downloaded ✅'));
 };
 
 async function checkAndRenderPortal() {
@@ -18050,21 +18473,12 @@ window.downloadGfxPosterPng = () => {
   const canvas = $('gfxCanvas');
   if (!canvas) return;
   renderGfxPoster();
-  try {
-    canvas.toBlob(blob => {
-      if (!blob) return toast(L('PNG তৈরি করা যায়নি', 'Failed to export PNG'), 'error');
-      const u = URL.createObjectURL(blob), a = document.createElement('a');
-      a.href = u;
-      a.download = `ads_poster_${gfxStudioState.w}x${gfxStudioState.h}_${today()}.png`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(u), 1200);
-      toast(L('পোস্টার PNG ডাউনলোড হয়েছে!', 'Poster PNG downloaded!'));
-    }, 'image/png');
-  } catch (err) {
-    toast(L('বাইরের লোগো লিংকের কারণে PNG এক্সপোর্ট ব্লক হয়েছে — লোগো গ্যালারি থেকে আপলোড করুন বা লোগো চেকবক্স আনচেক করুন।', 'External logo URL blocked canvas export — upload logo from device or uncheck logo.'), 'error');
-  }
+  exportCanvasPng(
+    canvas,
+    `ads_poster_${gfxStudioState.w}x${gfxStudioState.h}_${today()}.png`,
+    L('পোস্টার PNG ডাউনলোড হয়েছে!', 'Poster PNG downloaded!'),
+    { corsErrorMsg: L('বাইরের লোগো লিংকের কারণে PNG এক্সপোর্ট ব্লক হয়েছে — লোগো গ্যালারি থেকে আপলোড করুন বা লোগো চেকবক্স আনচেক করুন।', 'External logo URL blocked canvas export — upload logo from device or uncheck logo.') }
+  );
 };
 
 window.saveGfxPosterToVault = () => {
@@ -21730,13 +22144,7 @@ window.downloadStaffPayslipPng = () => {
   ctx.fillText(L('নিট প্রদেয় (Net Payable):', 'Net Payable:'), 48, y + 44);
   ctx.textAlign = 'right'; ctx.font = 'bold 22px Inter, sans-serif';
   ctx.fillText(money(d.netPayable), W - 48, y + 46);
-  c.toBlob(blob => {
-    const url = URL.createObjectURL(blob), a = document.createElement('a');
-    a.href = url; a.download = `payslip_${d.staff.replace(/\s+/g, '_')}_${d.ym}.png`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast(L('স্যালারি পেস্লিপ PNG ডাউনলোড হয়েছে!', 'Salary payslip PNG downloaded!'));
-  }, 'image/png');
+  exportCanvasPng(c, `payslip_${d.staff.replace(/\s+/g, '_')}_${d.ym}.png`, L('স্যালারি পেস্লিপ PNG ডাউনলোড হয়েছে!', 'Salary payslip PNG downloaded!'));
 };
 
 // 5. AI Ad Copy, Hooks & Reels Script Generator + Client Brand Kits
@@ -21981,13 +22389,7 @@ window.downloadClientSummaryPng = async () => {
   ctx.fillStyle = '#64748b'; ctx.font = '12px "Hind Siliguri", Inter, sans-serif';
   ctx.fillText(agencyContactLine(ag), 32, 415);
   ctx.fillText(`Generated on ${today()}`, 32, 442);
-  c.toBlob(blob => {
-    const url = URL.createObjectURL(blob), a = document.createElement('a');
-    a.href = url; a.download = `client_report_${d.cust.name.replace(/\s+/g, '_')}.png`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast(L('ক্লায়েন্ট রিপোর্ট কার্ড PNG ডাউনলোড হয়েছে!', 'Client Report Card PNG downloaded!'));
-  }, 'image/png');
+  exportCanvasPng(c, `client_report_${d.cust.name.replace(/\s+/g, '_')}.png`, L('ক্লায়েন্ট রিপোর্ট কার্ড PNG ডাউনলোড হয়েছে!', 'Client Report Card PNG downloaded!'));
 };
 
 // === LIVE APP UPDATE & DEPLOY BROADCAST SYSTEM === (state initialized at top)
@@ -22856,10 +23258,12 @@ window.renderSaSessionRowsFromList = sessions => {
     const mins = Math.max(0, Math.round((Date.now() - num(s.connectedAt)) / 60000));
     const isSelf = s.clientId === teamClientId || s.role === 'super_admin';
     const tabLbl = typeof getLocalizedTabLabel === 'function' ? getLocalizedTabLabel(s.currentTab || 'dash') : (s.currentTab || 'dash');
+    const locTxt = (typeof formatGeoLocationShort === 'function') ? formatGeoLocationShort(s.location) : '';
+    const locBadge = locTxt ? `<br><small class="muted">${s.location?.source === 'gps' ? '🎯' : '🌍'} ${esc(locTxt)}</small>` : '';
     return `<tr>
       <td><strong style="cursor:pointer;color:var(--brand)" onclick="openSaOnlineUserModal('${esc(s.clientId || '')}','${esc(s.username || '')}','${esc(s.accountId || '')}')">${esc(s.name || 'User')}</strong><br><small class="muted">@${esc(s.username || 'guest')} · ${esc(translateStatus(s.role || 'user'))}</small></td>
       <td>${esc(s.device || 'Browser')}<br><span class="sa-online-tab-tag" style="margin-top:3px">📍 ${esc(tabLbl)}</span></td>
-      <td><code>${esc(s.ip || 'local')}</code></td>
+      <td><code>${esc(s.ip || 'local')}</code>${locBadge}</td>
       <td><small>${mins} ${L('মিনিট ধরে', 'min active')}</small></td>
       <td>${s.inVoice ? `<span class="badge-success">🎙️ ${L('কথা বলছে', 'In Voice')}</span>` : '<span class="muted">—</span>'}</td>
       <td>${isSelf ? `<span class="badge-admin">${L('বর্তমান সেশন', 'Current Session')}</span>` : `<button type="button" class="secondary sm" onclick="openSaOnlineUserModal('${esc(s.clientId || '')}','${esc(s.username || '')}','${esc(s.accountId || '')}')">🎛️ ${L('নিয়ন্ত্রণ', 'Control')}</button> <button type="button" class="danger sm" onclick="forceLogoutSession('${esc(s.clientId)}','${esc(s.username)}','${esc(s.name)}')">📤 ${L('লগআউট', 'Logout')}</button>`}</td>
@@ -23092,11 +23496,22 @@ window.loadLiveSessions = async (showToast = false) => {
     const audit = Array.isArray(data.loginAudit) ? data.loginAudit : [];
     const failed = Array.isArray(data.failedLogins) ? data.failedLogins : [];
     const blockedIps = data.blockedIps && typeof data.blockedIps === 'object' ? data.blockedIps : {};
+    if (typeof data.mapsApiKey === 'string' && data.mapsApiKey.trim()) {
+      saMapsApiKeyCache = data.mapsApiKey.trim();
+    }
+    saLoginAuditCache = audit;
     renderSaSessionRowsFromList(sessions);
     renderSaOnlineBar();
     refreshOpenSaOnlineModal();
+    if (typeof renderSaUserLocationMap === 'function') {
+      void renderSaUserLocationMap();
+    }
     if ($('saLoginAuditRows')) {
-      $('saLoginAuditRows').innerHTML = audit.map(a => `<tr><td><small>${esc(fmtTs(a.ts, a.time))}</small></td><td><strong>${esc(a.name)}</strong> <small class="muted">(@${esc(a.username)})</small></td><td><span class="badge-admin">${esc(translateStatus(a.role))}</span></td><td>${esc(a.device)}</td><td><code>${esc(a.ip)}</code></td></tr>`).join('') || `<tr><td colspan="5">${L('কোনো লগইন অডিট ইতিহাস নেই।', 'No login audit history.')}</td></tr>`;
+      $('saLoginAuditRows').innerHTML = audit.map(a => {
+        const locTxt = formatGeoLocationShort(a.location);
+        const locHtml = locTxt ? `<small class="muted">${a.location?.source === 'gps' ? '🎯' : '🌍'} ${esc(locTxt)}</small><br>` : '';
+        return `<tr><td><small>${esc(fmtTs(a.ts, a.time))}</small></td><td><strong>${esc(a.name)}</strong> <small class="muted">(@${esc(a.username)})</small></td><td><span class="badge-admin">${esc(translateStatus(a.role))}</span></td><td>${esc(a.device)}</td><td>${locHtml}<code>${esc(a.ip)}</code></td></tr>`;
+      }).join('') || `<tr><td colspan="5">${L('কোনো লগইন অডিট ইতিহাস নেই।', 'No login audit history.')}</td></tr>`;
     }
     if ($('saBlockedIpChips')) {
       const blkEntries = Object.entries(blockedIps);
@@ -23140,6 +23555,438 @@ window.loadLiveSessions = async (showToast = false) => {
     }
   }
 };
+
+// ===== Google Maps Live User Location Map (Super Admin Only) =====
+let saMapsApiKeyCache = '';
+let saLoginAuditCache = [];
+let saUserMapFilter = 'all';
+let saGoogleMapInstance = null;
+let saGoogleMapInfoWindow = null;
+let saGoogleMapMarkers = [];
+let saGoogleMapMarkerMap = new Map();
+let saGoogleMapsLoadPromise = null;
+let saGoogleMapsLoadedKey = '';
+let saGoogleMapQuotaHit = false;
+let saGoogleMapsLibRef = null;
+let saGoogleMarkerLibRef = null;
+
+// Tier-1 Demo Key Quota Guardrails (gmp-quota-exceeded)
+(function installGmpQuotaGuard() {
+  if (window.__gmpQuotaGuardInstalled) return;
+  window.__gmpQuotaGuardInstalled = true;
+  const showBanner = () => {
+    saGoogleMapQuotaHit = true;
+    const b = document.getElementById('gmpQuotaBanner');
+    if (b) b.style.display = 'flex';
+  };
+  window.addEventListener('gmp-quota-exceeded', showBanner);
+  const prevAuthFail = window.gm_authFailure;
+  window.gm_authFailure = () => {
+    if (typeof prevAuthFail === 'function') { try { prevAuthFail(); } catch (_) {} }
+    window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+  };
+  const origErr = console.error;
+  console.error = (...args) => {
+    origErr.apply(console, args);
+    const msg = args.map(a => String(a || '')).join(' ');
+    if (msg.includes('OverQuotaMapError') || msg.includes('QuotaExceededError')) {
+      window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+    }
+  };
+})();
+
+function formatGeoLocationShort(loc) {
+  if (!loc || typeof loc !== 'object') return '';
+  const parts = [loc.city, loc.country].map(x => String(x || '').trim()).filter(Boolean);
+  if (parts.length) return parts.join(', ');
+  const lat = Number(loc.lat), lng = Number(loc.lng);
+  if (Number.isFinite(lat) && Number.isFinite(lng)) return `${lat.toFixed(2)}, ${lng.toFixed(2)}`;
+  return '';
+}
+
+function getMyGpsPrefKey() {
+  return 'ads_hisab_gps_share_enabled_v1';
+}
+
+function updateMyGpsShareBtnUi() {
+  const btn = $('myGpsShareBtn');
+  if (!btn) return;
+  const on = localStorage.getItem(getMyGpsPrefKey()) === '1';
+  btn.textContent = on ? L('📍 লোকেশন শেয়ার: চালু', '📍 Share Location: On') : L('📍 লোকেশন শেয়ার: বন্ধ', '📍 Share Location: Off');
+  btn.style.borderColor = on ? '#059669' : '';
+  btn.style.color = on ? '#059669' : '';
+}
+
+window.toggleMyGpsLocationShare = async () => {
+  if (!serverAuthToken || isDemoMode()) {
+    toast(L('লোকেশন শেয়ার করতে প্রথমে লগইন করুন।', 'Please sign in to share your location.'), 'warn');
+    return;
+  }
+  const isOn = localStorage.getItem(getMyGpsPrefKey()) === '1';
+  if (isOn) {
+    localStorage.setItem(getMyGpsPrefKey(), '0');
+    updateMyGpsShareBtnUi();
+    try {
+      await serverFetch('/api/sessions/location', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clear: true })
+      });
+    } catch (_) {}
+    toast(L('GPS লোকেশন শেয়ার বন্ধ করা হয়েছে।', 'GPS location sharing turned off.'));
+    if (isSuperAdmin() && typeof loadLiveSessions === 'function') void loadLiveSessions(false);
+    return;
+  }
+  await pinMyCurrentGpsOnMap(true);
+};
+
+window.pinMyCurrentGpsOnMap = async (persistOptIn = true) => {
+  if (!navigator.geolocation) {
+    toast(L('এই ব্রাউজার GPS লোকেশন সাপোর্ট করে না।', 'Browser does not support GPS geolocation.'), 'error');
+    return;
+  }
+  toast(L('📍 অবস্থান নেওয়া হচ্ছে...', '📍 Getting your location...'));
+  navigator.geolocation.getCurrentPosition(async pos => {
+    const lat = pos?.coords?.latitude;
+    const lng = pos?.coords?.longitude;
+    const accuracy = pos?.coords?.accuracy;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      toast(L('অবস্থান পাওয়া যায়নি।', 'Could not read location coordinates.'), 'error');
+      return;
+    }
+    try {
+      const r = await serverFetch('/api/sessions/location', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lat, lng, accuracy })
+      });
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        throw new Error(err?.error || `HTTP ${r.status}`);
+      }
+      if (persistOptIn) {
+        localStorage.setItem(getMyGpsPrefKey(), '1');
+        updateMyGpsShareBtnUi();
+      }
+      toast(L('🎯 আপনার GPS অবস্থান ম্যাপে যুক্ত হয়েছে!', '🎯 Your GPS location is now pinned on the map!'));
+      if (isSuperAdmin()) {
+        await loadLiveSessions(false);
+        const myUname = String(activeAccount?.username || 'admin').toLowerCase();
+        setTimeout(() => focusSaMapPin(myUname), 350);
+      }
+    } catch (e) {
+      toast(e?.message || L('লোকেশন সেভ করা যায়নি।', 'Failed to save location.'), 'error');
+    }
+  }, err => {
+    const msg = err?.code === 1
+      ? L('ব্রাউজারে লোকেশন পারমিশন দেওয়া হয়নি।', 'Location permission was denied in your browser.')
+      : L('বর্তমান GPS অবস্থান পাওয়া যায়নি — পরে আবার চেষ্টা করুন।', 'Unable to fetch GPS location — please try again.');
+    toast(msg, 'warn');
+  }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+};
+
+function loadGoogleMapsDynamic(apiKey) {
+  if (!apiKey) return Promise.reject(new Error('MISSING_KEY'));
+  if (saGoogleMapsLoadPromise && saGoogleMapsLoadedKey === apiKey) return saGoogleMapsLoadPromise;
+  saGoogleMapsLoadedKey = apiKey;
+  saGoogleMapsLoadPromise = new Promise((resolve, reject) => {
+    if (window.google?.maps?.importLibrary) return resolve(window.google.maps);
+    try {
+      ((g) => {
+        var h, a, k, p = 'The Google Maps JavaScript API', c = 'google', l = 'importLibrary', q = '__ib__', m = document, b = window;
+        b = b[c] || (b[c] = {});
+        var d = b.maps || (b.maps = {}), r = new Set(), e = new URLSearchParams(), u = () => h || (h = new Promise(async (f, n) => {
+          await (a = m.createElement('script'));
+          e.set('libraries', [...r] + '');
+          for (k in g) e.set(k.replace(/[A-Z]/g, t => '_' + t[0].toLowerCase()), g[k]);
+          e.set('callback', c + '.maps.' + q);
+          a.src = `https://maps.${c}apis.com/maps/api/js?` + e;
+          d[q] = f;
+          a.onerror = () => h = n(Error(p + ' could not load.'));
+          a.nonce = m.querySelector('script[nonce]')?.nonce || '';
+          m.head.append(a);
+        }));
+        d[l] ? console.warn(p + ' only loads once. Ignoring:', g) : d[l] = (f, ...n) => r.add(f) && u().then(() => d[l](f, ...n));
+      })({
+        key: apiKey,
+        v: 'weekly',
+        language: isEn() ? 'en' : 'bn',
+        region: 'BD'
+      });
+      resolve(window.google.maps);
+    } catch (err) {
+      saGoogleMapsLoadPromise = null;
+      reject(err);
+    }
+  });
+  return saGoogleMapsLoadPromise;
+}
+
+function getSaMapEntries() {
+  const map = new Map();
+  const liveList = Array.isArray(saLiveSessionsCache) ? saLiveSessionsCache : [];
+  const auditList = Array.isArray(saLoginAuditCache) ? saLoginAuditCache : [];
+  const pushItem = (raw, isOnline) => {
+    const uname = String(raw?.username || raw?.name || '').trim().toLowerCase();
+    const key = uname || String(raw?.clientId || raw?.id || raw?.ip || Math.random());
+    const loc = raw?.location;
+    const hasCoords = loc && Number.isFinite(Number(loc.lat)) && Number.isFinite(Number(loc.lng));
+    const entry = {
+      key,
+      clientId: String(raw?.clientId || ''),
+      accountId: String(raw?.accountId || ''),
+      name: String(raw?.name || uname || 'User'),
+      username: uname || 'guest',
+      role: String(raw?.role || 'user'),
+      device: String(raw?.device || 'Browser'),
+      ip: String(raw?.ip || 'local'),
+      currentTab: String(raw?.currentTab || ''),
+      ts: num(raw?.lastSeen || raw?.ts || Date.now()),
+      isOnline: Boolean(isOnline),
+      location: hasCoords ? {
+        lat: Number(loc.lat),
+        lng: Number(loc.lng),
+        city: String(loc.city || ''),
+        region: String(loc.region || ''),
+        country: String(loc.country || ''),
+        isp: String(loc.isp || ''),
+        accuracy: num(loc.accuracy),
+        source: loc.source === 'gps' ? 'gps' : 'ip',
+      } : null
+    };
+    const prev = map.get(key);
+    if (!prev || (entry.isOnline && !prev.isOnline) || (entry.location && !prev.location) || (entry.location?.source === 'gps' && prev.location?.source !== 'gps')) {
+      map.set(key, entry);
+    }
+  };
+  if (saUserMapFilter === 'all' || saUserMapFilter === 'online') {
+    liveList.forEach(s => pushItem(s, true));
+  }
+  if (saUserMapFilter === 'all' || saUserMapFilter === 'recent') {
+    auditList.forEach(a => pushItem(a, false));
+  }
+  return Array.from(map.values()).sort((a, b) => (Number(b.isOnline) - Number(a.isOnline)) || (b.ts - a.ts));
+}
+
+window.setSaUserMapFilter = mode => {
+  saUserMapFilter = ['all', 'online', 'recent'].includes(mode) ? mode : 'all';
+  [['all', 'saMapFilterAll'], ['online', 'saMapFilterOnline'], ['recent', 'saMapFilterRecent']].forEach(([m, id]) => {
+    const el = $(id);
+    if (el) el.classList.toggle('active', saUserMapFilter === m);
+  });
+  void renderSaUserLocationMap();
+};
+
+function clearSaMapMarkers() {
+  saGoogleMapMarkers.forEach(m => { try { m.map = null; } catch (_) {} });
+  saGoogleMapMarkers = [];
+  saGoogleMapMarkerMap.clear();
+}
+
+window.focusSaMapPin = key => {
+  const entry = getSaMapEntries().find(e => e.key === key && e.location);
+  const marker = saGoogleMapMarkerMap.get(key);
+  if (!entry || !entry.location || !saGoogleMapInstance) return;
+  saGoogleMapInstance.panTo({ lat: entry.location.lat, lng: entry.location.lng });
+  saGoogleMapInstance.setZoom(entry.location.source === 'gps' ? 14 : 10);
+  if (marker && saGoogleMapInfoWindow) {
+    openSaMarkerInfoWindow(entry, marker);
+  }
+};
+
+function openSaMarkerInfoWindow(entry, marker) {
+  if (!saGoogleMapInfoWindow || !saGoogleMapInstance) return;
+  const loc = entry.location;
+  const locName = formatGeoLocationShort(loc) || L('অজানা এলাকা', 'Unknown area');
+  const srcLabel = loc?.source === 'gps'
+    ? L('🎯 GPS নির্ভুল অবস্থান', '🎯 Consented GPS')
+    : L('🌍 IP আনুমানিক শহর', '🌍 Approx. IP City');
+  const statusLabel = entry.isOnline ? L('🟢 এখন অনলাইনে', '🟢 Online Now') : L('⚪ সাম্প্রতিক লগইন', '⚪ Recent Login');
+  const accLine = (loc?.source === 'gps' && loc.accuracy > 0) ? ` (±${Math.round(loc.accuracy)}m)` : '';
+  const isSelf = entry.role === 'super_admin' || entry.username === String(activeAccount?.username || '').toLowerCase();
+  const safeCid = esc(entry.clientId).replace(/'/g, "\\'");
+  const safeUn = esc(entry.username).replace(/'/g, "\\'");
+  const safeAid = esc(entry.accountId).replace(/'/g, "\\'");
+  const safeNm = esc(entry.name).replace(/'/g, "\\'");
+  const actionsHtml = (!isSelf && entry.isOnline)
+    ? `<div class="iw-btns"><button type="button" onclick="openSaOnlineUserModal('${safeCid}','${safeUn}','${safeAid}')">🎛️ ${L('নিয়ন্ত্রণ', 'Control')}</button><button type="button" class="danger" onclick="forceLogoutSession('${safeCid}','${safeUn}','${safeNm}')">📤 ${L('লগআউট', 'Logout')}</button></div>`
+    : '';
+  const wrap = document.createElement('div');
+  wrap.className = 'sa-map-iw';
+  wrap.innerHTML = `
+    <strong>${esc(entry.name)}</strong>
+    <div class="iw-sub">@${esc(entry.username)} · ${esc(translateStatus(entry.role))} · ${statusLabel}</div>
+    <div class="iw-row"><strong>${srcLabel}:</strong> ${esc(locName)}${esc(accLine)}</div>
+    ${loc?.isp ? `<div class="iw-row"><strong>ISP:</strong> ${esc(loc.isp)}</div>` : ''}
+    <div class="iw-row"><strong>IP:</strong> <code>${esc(entry.ip)}</code></div>
+    <div class="iw-row"><strong>${L('ডিভাইস', 'Device')}:</strong> ${esc(entry.device)}</div>
+    <div class="iw-row"><strong>${L('সময়', 'Time')}:</strong> ${esc(fmtTs(entry.ts))}</div>
+    ${actionsHtml}
+  `;
+  saGoogleMapInfoWindow.setContent(wrap);
+  saGoogleMapInfoWindow.open({ map: saGoogleMapInstance, anchor: marker });
+}
+
+window.fitSaUserMapBounds = () => {
+  if (!saGoogleMapInstance) return;
+  const pinned = getSaMapEntries().filter(e => e.location);
+  if (!pinned.length) {
+    saGoogleMapInstance.setCenter({ lat: 23.685, lng: 90.3563 });
+    saGoogleMapInstance.setZoom(7);
+    return;
+  }
+  if (pinned.length === 1) {
+    saGoogleMapInstance.setCenter({ lat: pinned[0].location.lat, lng: pinned[0].location.lng });
+    saGoogleMapInstance.setZoom(pinned[0].location.source === 'gps' ? 12 : 8);
+    return;
+  }
+  if (window.google?.maps?.LatLngBounds) {
+    const bounds = new window.google.maps.LatLngBounds();
+    pinned.forEach(p => bounds.extend({ lat: p.location.lat, lng: p.location.lng }));
+    saGoogleMapInstance.fitBounds(bounds, 56);
+  }
+};
+
+window.renderSaUserLocationMap = async () => {
+  if (!isSuperAdmin()) return;
+  const mapEl = $('saUserLocationMap');
+  const overlayEl = $('saUserLocationMapOverlay');
+  if (!mapEl) return;
+
+  const entries = getSaMapEntries();
+  const pinned = entries.filter(e => e.location);
+  const onlineCount = (Array.isArray(saLiveSessionsCache) ? saLiveSessionsCache : []).length;
+  const cityCounts = new Map();
+  pinned.forEach(p => {
+    const lbl = p.location.city || p.location.country || L('অন্যান্য', 'Other');
+    if (!cityCounts.has(lbl)) cityCounts.set(lbl, { count: 0, sampleKey: p.key });
+    cityCounts.get(lbl).count += 1;
+  });
+
+  if ($('saMapStatOnline')) $('saMapStatOnline').textContent = L(`🟢 অনলাইন: ${onlineCount}`, `🟢 Online: ${onlineCount}`);
+  if ($('saMapStatPins')) $('saMapStatPins').textContent = L(`📍 ম্যাপ পিন: ${pinned.length}`, `📍 Map Pins: ${pinned.length}`);
+  if ($('saMapStatCities')) $('saMapStatCities').textContent = L(`🏙️ শহর: ${cityCounts.size}`, `🏙️ Cities: ${cityCounts.size}`);
+
+  if ($('saMapCityChips')) {
+    const cityArr = Array.from(cityCounts.entries()).sort((a, b) => b[1].count - a[1].count).slice(0, 10);
+    $('saMapCityChips').innerHTML = cityArr.map(([city, info]) =>
+      `<button type="button" class="sa-city-pill" onclick="focusSaMapPin('${esc(info.sampleKey).replace(/'/g, "\\'")}')">📍 ${esc(city)} <strong>(${info.count})</strong></button>`
+    ).join('');
+  }
+
+  if ($('saMapLocationList')) {
+    $('saMapLocationList').innerHTML = entries.slice(0, 18).map(e => {
+      const locTxt = e.location ? (formatGeoLocationShort(e.location) || L('স্থানাঙ্ক পাওয়া গেছে', 'Coordinates available')) : L('লোকেশন পাওয়া যায়নি (লোকাল/প্রাইভেট IP)', 'Location unavailable (local/private IP)');
+      const cls = `${e.isOnline ? 'online' : ''}${e.location?.source === 'gps' ? ' gps' : ''}`;
+      const clickAttr = e.location ? `onclick="focusSaMapPin('${esc(e.key).replace(/'/g, "\\'")}')"` : 'disabled style="opacity:.72;cursor:default"';
+      return `<button type="button" class="sa-loc-item" ${clickAttr}>
+        <span class="sa-loc-dot ${cls}"></span>
+        <span class="sa-loc-meta">
+          <strong>${esc(e.name)} <small style="display:inline;color:var(--muted)">@${esc(e.username)}</small></strong>
+          <small>${e.location?.source === 'gps' ? '🎯' : (e.location ? '🌍' : '🏠')} ${esc(locTxt)}</small>
+        </span>
+      </button>`;
+    }).join('') || `<small class="muted">${L('এখনো কোনো ইউজার লোকেশন ডেটা নেই।', 'No user location entries yet.')}</small>`;
+  }
+
+  if (saGoogleMapQuotaHit) {
+    if (overlayEl) {
+      overlayEl.style.display = 'flex';
+      overlayEl.innerHTML = `<strong>⚠️ ${L('Google Maps কোটা সীমা পূর্ণ হয়েছে', 'Google Maps quota reached')}</strong><small class="muted">${L('উপরের ব্যানারের লিংকে গিয়ে Google Maps অ্যাকাউন্ট আপডেট করুন।', 'Check the banner above to update your Google Maps account.')}</small>`;
+    }
+    return;
+  }
+
+  if (!saMapsApiKeyCache) {
+    if (overlayEl) {
+      overlayEl.style.display = 'flex';
+      overlayEl.innerHTML = `<strong>🗺️ ${L('Google Maps কী পাওয়া যায়নি', 'Google Maps key not configured')}</strong><small class="muted">${L('লাইভ ম্যাপ দেখাতে সার্ভারে VITE_GOOGLE_MAPS_API_KEY সেট করুন।', 'Set VITE_GOOGLE_MAPS_API_KEY on the server to display the live map.')}</small>`;
+    }
+    return;
+  }
+
+  try {
+    await loadGoogleMapsDynamic(saMapsApiKeyCache);
+    if (!saGoogleMapsLibRef) {
+      saGoogleMapsLibRef = await window.google.maps.importLibrary('maps');
+    }
+    if (!saGoogleMarkerLibRef) {
+      saGoogleMarkerLibRef = await window.google.maps.importLibrary('marker');
+    }
+    const { Map: GMap, InfoWindow } = saGoogleMapsLibRef;
+    const { AdvancedMarkerElement } = saGoogleMarkerLibRef;
+
+    if (!saGoogleMapInstance) {
+      saGoogleMapInstance = new GMap(mapEl, {
+        center: { lat: 23.685, lng: 90.3563 },
+        zoom: 7,
+        mapId: 'DEMO_MAP_ID',
+        gestureHandling: 'cooperative',
+        mapTypeControl: false,
+        streetViewControl: false,
+        internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],
+      });
+      saGoogleMapInfoWindow = new InfoWindow();
+    }
+
+    clearSaMapMarkers();
+    pinned.forEach((entry, idx) => {
+      // Slight spiral offset when multiple users share the exact same city center coords
+      const sameIdx = pinned.slice(0, idx).filter(p => Math.abs(p.location.lat - entry.location.lat) < 0.0002 && Math.abs(p.location.lng - entry.location.lng) < 0.0002).length;
+      const angle = sameIdx * 2.1;
+      const jitter = sameIdx > 0 ? 0.008 * Math.ceil(sameIdx / 4) : 0;
+      const pos = {
+        lat: entry.location.lat + Math.sin(angle) * jitter,
+        lng: entry.location.lng + Math.cos(angle) * jitter,
+      };
+      const pinEl = document.createElement('div');
+      pinEl.className = `sa-map-pin${entry.isOnline ? ' online' : ''}${entry.location.source === 'gps' ? ' gps' : ''}`;
+      const dot = document.createElement('span');
+      dot.className = 'sa-map-pin-dot';
+      const lbl = document.createElement('span');
+      lbl.textContent = (entry.name || entry.username).slice(0, 14);
+      pinEl.appendChild(dot);
+      pinEl.appendChild(lbl);
+
+      const marker = new AdvancedMarkerElement({
+        map: saGoogleMapInstance,
+        position: pos,
+        title: `${entry.name} (${formatGeoLocationShort(entry.location)})`,
+      });
+      marker.append(pinEl);
+      marker.addEventListener('click', () => openSaMarkerInfoWindow(entry, marker));
+      pinEl.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openSaMarkerInfoWindow(entry, marker);
+      });
+      saGoogleMapMarkers.push(marker);
+      saGoogleMapMarkerMap.set(entry.key, marker);
+    });
+
+    if (overlayEl) {
+      if (!pinned.length) {
+        overlayEl.style.display = 'flex';
+        overlayEl.innerHTML = `<strong>📍 ${L('এখনো কোনো পাবলিক লোকেশন পিন পাওয়া যায়নি', 'No public location pins yet')}</strong><small class="muted">${L('লাইভ ডোমেইন থেকে ইউজার লগইন করলে শহর/দেশ অনুযায়ী স্বয়ংক্রিয়ভাবে পিন দেখাবে। এখনই দেখতে "📍 আমার অবস্থান" চাপুন।', 'Pins appear automatically when users sign in from public IPs. Tap "📍 My Location" to test your own pin now.')}</small>`;
+      } else {
+        overlayEl.style.display = 'none';
+      }
+    }
+
+    if (pinned.length && !saGoogleMapInstance.__didAutoFit) {
+      saGoogleMapInstance.__didAutoFit = true;
+      fitSaUserMapBounds();
+    }
+  } catch (err) {
+    if (overlayEl) {
+      overlayEl.style.display = 'flex';
+      overlayEl.innerHTML = `<strong>⚠️ ${L('ম্যাপ লোড করা যায়নি', 'Unable to load map')}</strong><small class="muted">${L('নেটওয়ার্ক সংযোগ বা Google Maps API কোটা চেক করুন।', 'Please check your network or API quota.')}</small>`;
+    }
+  }
+};
+
+document.addEventListener('DOMContentLoaded', () => {
+  updateMyGpsShareBtnUi();
+});
 
 window.forceLogoutSession = async (clientId, targetUsername, displayName) => {
   if (!isSuperAdmin()) return;
@@ -23289,7 +24136,7 @@ window.renderSaRevenueAndCoupons = () => {
     $('saRevKpis').innerHTML = `
       <div class="sa-rev-card"><small>💰 ${L('মোট সাবস্ক্রিপশন আয়', 'Total SaaS Revenue')}</small><strong class="good">${money(totalRev)}</strong><small class="muted">${paidReqs.length} ${L('টি পেইড অর্ডার', 'paid orders')}</small></div>
       <div class="sa-rev-card"><small>📆 ${L(`চলতি মাস (${ym})`, `This Month (${ym})`)}</small><strong style="color:var(--brand)">${money(monthRev)}</strong><small class="muted">${L('পেন্ডিং:', 'Pending:')} ${money(pendRev)}</small></div>
-      <div class="sa-rev-card"><small>💎 ${L('সক্রিয় পেইড ইউজার', 'Active Paid Users')}</small><strong>${paidAccs} ${L('জন', '')}</strong><small class="muted">${L('ট্রায়াল:', 'Trial:')} ${trialAccs} · ${L('ফ্রি:', 'Free:')} ${freeAccs}</small></div>
+      <div class="sa-rev-card"><small>💎 ${L('সক্রিয় পেইড ইউজার', 'Active Paid Users')}</small><strong>${paidAccs} ${L('জন', 'users')}</strong><small class="muted">${L('ট্রায়াল:', 'Trial:')} ${trialAccs} · ${L('ফ্রি:', 'Free:')} ${freeAccs}</small></div>
       <div class="sa-rev-card"><small>🎟️ ${L('সক্রিয় কুপন / ব্যবহার', 'Active Coupons')}</small><strong>${saCouponsCache.filter(c => c.active).length} / ${saCouponsCache.length}</strong><small class="muted">${L('মোট ব্যবহৃত:', 'Redeemed:')} ${saCouponsCache.reduce((s, c) => s + num(c.usedCount), 0)}x</small></div>
     `;
   }
@@ -23729,13 +24576,7 @@ window.downloadExecReportPng = () => {
   });
   ctx.fillStyle = '#64748b'; ctx.font = '12px "Hind Siliguri", Inter, sans-serif';
   ctx.fillText(`Generated by Super Admin · ${today()}`, 32, 496);
-  c.toBlob(blob => {
-    const u = URL.createObjectURL(blob), a = document.createElement('a');
-    a.href = u; a.download = `executive_report_${period}_${today()}.png`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(u), 1000);
-    toast(L('📥 এক্সিকিউটিভ রিপোর্ট PNG ডাউনলোড হয়েছে!', '📥 Executive Report PNG downloaded!'));
-  }, 'image/png');
+  exportCanvasPng(c, `executive_report_${period}_${today()}.png`, L('📥 এক্সিকিউটিভ রিপোর্ট PNG ডাউনলোড হয়েছে!', '📥 Executive Report PNG downloaded!'));
 };
 
 window.renderSuperAdminPowerGuide = () => {
@@ -23837,7 +24678,7 @@ function extractFbAssetIds(raw) {
     /\/videos\/(\d{6,})/gi,
     /\/reel\/(\d{6,})/gi,
     /\/posts\/(\d{6,})/gi,
-    /[?&](?:v|story_fbid|fbid|id)=(\d{6,})/gi,
+    /[?&](?:v|story_fbid|fbid|id|page_id|asset_id|selected_asset_id)=(\d{6,})/gi,
     /(pfbid[a-zA-Z0-9]+)/g,
     /\b(\d{6,})_(\d{6,})\b/g,
   ];
@@ -23857,6 +24698,60 @@ function extractFbAssetIds(raw) {
   });
   return ids;
 }
+function extractFbPageIdFromLink(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^\d{8,20}$/.test(s)) return s;
+  if (!/(?:facebook\.com|fb\.com)/i.test(s)) return '';
+  if (/\/(?:share|posts|videos|reel|reels|watch|photo|photos)\//i.test(s)) return '';
+  const mParam = s.match(/[?&](?:id|page_id|asset_id|selected_asset_id)=(\d{8,20})/i);
+  if (mParam && mParam[1]) return mParam[1];
+  const mPeople = s.match(/\/people\/[^/]+\/(\d{8,20})(?:[/?#]|$)/i);
+  if (mPeople && mPeople[1]) return mPeople[1];
+  const mTrail = s.match(/(?:facebook\.com|fb\.com)\/(?:[^/?#]*-)?(\d{10,20})(?:[/?#]|$)/i);
+  if (mTrail && mTrail[1]) return mTrail[1];
+  return '';
+}
+function updatePageLinkIdHint(linkInputId, adIdInputId, hintId, autoFill = true) {
+  const linkEl = $(linkInputId), adEl = $(adIdInputId), hintEl = $(hintId);
+  if (!linkEl || !hintEl) return '';
+  const raw = String(linkEl.value || '').trim();
+  if (!raw) {
+    hintEl.style.display = 'none';
+    hintEl.textContent = '';
+    return '';
+  }
+  const pid = extractFbPageIdFromLink(raw);
+  if (pid) {
+    if (autoFill && adEl) {
+      const cur = String(adEl.value || '').trim();
+      if (!cur || /^\d{8,20}$/.test(cur)) adEl.value = pid;
+    }
+    hintEl.style.display = 'block';
+    hintEl.style.color = '#059669';
+    hintEl.textContent = L(`✓ লিংক থেকে Page ID পাওয়া গেছে: ${pid} (অটো-বসানো হয়েছে)`, `✓ Extracted Page ID from link: ${pid} (auto-filled)`);
+    return pid;
+  }
+  if (/facebook\.com\/share\//i.test(raw)) {
+    hintEl.style.display = 'block';
+    hintEl.style.color = '#b45309';
+    hintEl.textContent = L('ℹ️ share লিংকে Page ID থাকে না — পেজের আসল লিংক বা Page Transparency থেকে ID দিন।', 'ℹ️ share links hide the Page ID — use the real page URL or ID from Page Transparency.');
+    return '';
+  }
+  hintEl.style.display = 'none';
+  hintEl.textContent = '';
+  return '';
+}
+[
+  ['pageLink', 'pageAdId', 'pageLinkIdHint'],
+  ['editPageLink', 'editPageAdId', 'editPageLinkIdHint'],
+  ['qpLink', 'qpAdId', 'qpLinkIdHint'],
+].forEach(([lId, aId, hId]) => {
+  const el = $(lId);
+  if (!el) return;
+  el.addEventListener('input', () => updatePageLinkIdHint(lId, aId, hId, true));
+  el.addEventListener('paste', () => setTimeout(() => updatePageLinkIdHint(lId, aId, hId, true), 20));
+});
 function matchMetaRowByLink(metaRow, work) {
   if (!metaRow || !work) return false;
   const metaCid = String(metaRow.campaignId || '').trim();
@@ -23896,8 +24791,10 @@ function matchMetaRowToPageStrict(metaRow, pagesList) {
   const metaAdIds = new Set([...(metaRow.videoIds || []), ...(metaRow.postIds || [])].map(x => String(x || '').trim().toLowerCase()).filter(Boolean));
   const metaAdUrls = new Set((metaRow.creativeUrls || []).map(normLinkForMatch).filter(Boolean));
 
-  // 1) Exact Page ID match (from pg.adId or numeric Page ID inside pg.link)
+  // 1) Exact Page ID match (from pg.metaPageId, pg.adId, or numeric Page ID inside pg.link)
   const idHits = pagesList.filter(pg => {
+    const pgMetaId = String(pg.metaPageId || '').trim().toLowerCase();
+    if (pgMetaId && metaPids.has(pgMetaId)) return true;
     const pgAdId = String(pg.adId || '').trim().toLowerCase();
     if (pgAdId && !pgAdId.startsWith('act_') && metaPids.has(pgAdId)) return true;
     const pgLinkIds = extractFbAssetIds(pg.link || '');
@@ -24178,7 +25075,7 @@ window.applyAdSyncPreviewFilter = () => {
 
 window.fetchMetaCampaignInsights = async () => {
   const adAccountId = ($('metaAdAccInput')?.value || '').trim();
-  const datePreset = $('metaDatePreset')?.value || 'today';
+  const datePreset = $('metaDatePreset')?.value || 'maximum';
   const since = datePreset === 'custom' ? ($('metaSinceDate')?.value || today()) : '';
   const until = datePreset === 'custom' ? ($('metaUntilDate')?.value || today()) : '';
   const activeOnly = Boolean($('metaActiveOnlyChk')?.checked);
@@ -24353,7 +25250,7 @@ window.importMetaRowsToWorks = async () => {
   const touchedCustIds = new Set();
   const seenImportCampIds = new Set();
   const claimedWorkIds = new Set();
-  let importedCnt = 0, updatedCnt = 0, skippedDupes = 0, skippedConflicts = 0;
+  let importedCnt = 0, updatedCnt = 0, skippedDupes = 0, skippedConflicts = 0, skippedLocked = 0, protectedLower = 0;
   indicesToImport.forEach(i => {
     const r = lastAdSyncRows[i];
     if (!r) return;
@@ -24418,6 +25315,10 @@ window.importMetaRowsToWorks = async () => {
       }
       claimedWorkIds.add(existing.id);
       if (campKey) seenImportCampIds.add(campKey);
+      if (existing.spendLocked) {
+        skippedLocked++;
+        return;
+      }
       if (!existing.customerId) existing.customerId = customerId;
       if (!existing.pageId && r._pageId) {
         const pgObj = (db.pages || []).find(p => p.id === r._pageId);
@@ -24429,17 +25330,30 @@ window.importMetaRowsToWorks = async () => {
       if (num(existing.rate) <= 0 && effRate > 0) existing.rate = effRate;
       if (num(existing.actualRate) <= 0 && actRate > 0) existing.actualRate = actRate;
       if (num(existing.dollar) <= 0) existing.dollar = num(r.budgetUsd) > 0 ? Number(num(r.budgetUsd).toFixed(2)) : usdSpend;
-      const isPartialWindow = ['today', 'yesterday', 'TODAY', 'YESTERDAY'].includes(r._datePreset);
-      if (!(isPartialWindow && num(existing.actualDollar) > usdSpend + 0.01)) {
+      const prevSpend = Number(num(existing.actualDollar).toFixed(2));
+      const spendIncreased = usdSpend > prevSpend + 0.01;
+      const spendDecreased = prevSpend > usdSpend + 0.01;
+      // Never Decrease policy: never overwrite existing spend with a lower value from a shorter date range or delayed reporting
+      if (spendIncreased) {
         existing.actualDollar = usdSpend;
+        recordWorkSpendSyncDelta(existing, prevSpend, usdSpend, plat === 'Google' ? 'Google Sync' : 'Meta Sync');
+      } else if (spendDecreased) {
+        protectedLower++;
       }
-      existing.reach = num(r.impressions);
-      existing.clicks = num(r.clicks);
-      existing.conversions = num(r.results);
+      if (!spendDecreased) {
+        existing.reach = Math.max(num(existing.reach), num(r.impressions));
+        existing.clicks = Math.max(num(existing.clicks), num(r.clicks));
+        existing.conversions = Math.max(num(existing.conversions), num(r.results));
+      }
       if (r.objective) existing.objective = r.objective;
       if (r.resultType) existing.resultType = r.resultType;
-      if (revTk > 0) existing.revenue = revTk;
-      existing.status = resolvedStatus;
+      if (revTk > num(existing.revenue)) existing.revenue = revTk;
+      // Smart Resume: if spend increased and Meta reports running, resume status automatically; otherwise respect completed/paused when spend didn't change
+      if (spendIncreased && resolvedStatus === 'running') {
+        existing.status = 'running';
+      } else if (existing.status !== 'completed' || resolvedStatus === 'completed') {
+        existing.status = resolvedStatus;
+      }
       if (isProfitRealizedWork(existing)) {
         ensureWorkRatesForProfit(existing);
         if (!existing.profitRealizedAt) existing.profitRealizedAt = Date.now();
@@ -24487,6 +25401,8 @@ window.importMetaRowsToWorks = async () => {
   const parts = [];
   if (importedCnt) parts.push(L(`${importedCnt}টি নতুন যোগ`, `${importedCnt} added`));
   if (updatedCnt) parts.push(L(`${updatedCnt}টি আপডেট`, `${updatedCnt} updated`));
+  if (skippedLocked) parts.push(L(`🔒 ${skippedLocked}টি লক করা কাজ অপরিবর্তিত`, `🔒 ${skippedLocked} locked unchanged`));
+  if (protectedLower) parts.push(L(`🛡️ ${protectedLower}টি কম খরচ উপেক্ষা করা হয়েছে`, `🛡️ ${protectedLower} lower spend ignored`));
   if (skippedDupes) parts.push(L(`${skippedDupes}টি ডুপ্লিকেট বাদ`, `${skippedDupes} dupes skipped`));
   if (skippedConflicts) parts.push(L(`⚠️ ${skippedConflicts}টি কনফ্লিক্ট বাদ (কাস্টমার মিলেনি)`, `⚠️ ${skippedConflicts} conflict(s) skipped`));
   const aaNote = autoRegisteredAcc ? L(' (অ্যাড অ্যাকাউন্টও অটো-সেভ হয়েছে)', ' (Ad Account auto-saved)') : '';
@@ -25536,7 +26452,7 @@ function renderReferralHub() {
   const totalBonus = rewards.reduce((s, r) => s + num(r.amount), 0);
   if (statsEl) {
     statsEl.innerHTML = `
-      <div class="runway-card"><small>🤝 ${L('মোট রেফার্ড ক্লায়েন্ট', 'Total Referred Clients')}</small><strong style="font-size:18px;color:var(--brand)">${referredCusts.length} ${L('জন', '')}</strong><small class="muted">${custs.length ? Math.round((referredCusts.length / custs.length) * 100) : 0}% ${L('মোট ক্লায়েন্টের', 'of all clients')}</small></div>
+      <div class="runway-card"><small>🤝 ${L('মোট রেফার্ড ক্লায়েন্ট', 'Total Referred Clients')}</small><strong style="font-size:18px;color:var(--brand)">${referredCusts.length} ${L('জন', 'clients')}</strong><small class="muted">${custs.length ? Math.round((referredCusts.length / custs.length) * 100) : 0}% ${L('মোট ক্লায়েন্টের', 'of all clients')}</small></div>
       <div class="runway-card"><small>💼 ${L('রেফারেল থেকে মোট বিল', 'Billed from Referrals')}</small><strong class="good" style="font-size:18px">${money(totalRefBill)}</strong><small class="muted">${L('রেফারেন্স আয়ের মূল্য', 'Referral-sourced billing')}</small></div>
       <div class="runway-card"><small>🎁 ${L('প্রদত্ত মোট বোনাস', 'Total Rewards Granted')}</small><strong style="font-size:18px;color:#d97706">${money(totalBonus)}</strong><small class="muted">${rewards.length} ${L('বার বোনাস দেওয়া হয়েছে', 'reward payouts')}</small></div>
     `;
@@ -25572,7 +26488,7 @@ function renderReferralHub() {
   })).sort((a, b) => b.kidsBill - a.kidsBill || b.rewSum - a.rewSum);
   rowsEl.innerHTML = sorted.map(r => `<tr>
     <td><span class="cp-name-link" onclick="openClientProfile('${r.refId}')">${esc(r.name)}</span></td>
-    <td><strong>${r.kids.length} ${L('জন', '')}</strong>${r.kids.length ? `<br><small class="muted">${r.kids.slice(0, 3).map(k => esc(k.name)).join(', ')}${r.kids.length > 3 ? ` +${r.kids.length - 3}` : ''}</small>` : ''}</td>
+    <td><strong>${r.kids.length} ${L('জন', 'clients')}</strong>${r.kids.length ? `<br><small class="muted">${r.kids.slice(0, 3).map(k => esc(k.name)).join(', ')}${r.kids.length > 3 ? ` +${r.kids.length - 3}` : ''}</small>` : ''}</td>
     <td class="good"><strong>${money(r.kidsBill)}</strong></td>
     <td style="color:#d97706"><strong>${money(r.rewSum)}</strong></td>
     <td><small>${esc(r.lastDate || '—')}</small>${r.lastNote ? `<br><small class="muted">${esc(r.lastNote)}</small>` : ''}</td>
@@ -25839,12 +26755,8 @@ window.saveUtmToClientVault = () => {
 };
 window.downloadUtmQrPng = () => {
   const canvas = $('utmQrCanvas'); if (!canvas) return;
-  const a = document.createElement('a');
-  a.href = canvas.toDataURL('image/png');
   const slug = (($('utmLabel')?.value || $('utmCampaign')?.value || 'campaign').trim().replace(/[^a-z0-9_-]+/gi, '_') || 'qr').toLowerCase();
-  a.download = `qr_${slug}_${today()}.png`;
-  document.body.appendChild(a); a.click(); a.remove();
-  toast(L('📥 QR কোড PNG ডাউনলোড হয়েছে!', '📥 QR code PNG downloaded!'));
+  exportCanvasPng(canvas, `qr_${slug}_${today()}.png`, L('📥 QR কোড PNG ডাউনলোড হয়েছে!', '📥 QR code PNG downloaded!'));
 };
 
 // Feature 3: Platform ROI & Cost-per-Result Benchmark
@@ -26547,7 +27459,7 @@ window.loadSaAnnouncements = async (notify = false) => {
       return `<tr>
         <td><small>${esc(fmtTs(a.createdAt, a.time))}</small><br><span class="badge-admin" style="font-size:10px">${esc(a.target.toUpperCase())} · ${esc(a.level)}</span></td>
         <td><strong>${esc(a.title)}</strong><br><small class="muted">${esc(a.message.slice(0, 90))}${a.message.length > 90 ? '...' : ''}</small></td>
-        <td><strong>${reads.length} ${L('জন', '')}</strong>${reads.length ? `<br><small class="muted">${esc(reads.slice(0, 4).join(', '))}${reads.length > 4 ? ` +${reads.length - 4}` : ''}</small>` : ''}</td>
+        <td><strong>${reads.length} ${L('জন', 'users')}</strong>${reads.length ? `<br><small class="muted">${esc(reads.slice(0, 4).join(', '))}${reads.length > 4 ? ` +${reads.length - 4}` : ''}</small>` : ''}</td>
         <td>${a.active ? `<span class="badge-success">${L('চালু', 'Active')}</span>` : `<span class="badge-danger">${L('বন্ধ', 'Off')}</span>`}</td>
         <td><button type="button" class="secondary sm" onclick="toggleSaAnnouncement('${esc(a.id)}')">${a.active ? '⏸' : '▶'}</button><button type="button" class="danger sm" onclick="deleteSaAnnouncement('${esc(a.id)}')">✕</button></td>
       </tr>`;
@@ -28047,7 +28959,7 @@ window.renderSaOverviewDashboard = () => {
       </div>
       <div class="sa-ov-kpi" onclick="openSaPlatformTab('sessions')">
         <div class="sa-ov-kpi-lbl">${L('মাস্টার টিম ও নিরাপত্তা', 'Master Team & Security')}</div>
-        <div class="sa-ov-kpi-val">${masterTeam.length} ${L('জন', '')}</div>
+        <div class="sa-ov-kpi-val">${masterTeam.length} ${L('জন', 'members')}</div>
         <div class="sa-ov-kpi-meta">${locked ? L('জরুরি লকডাউন চালু', 'Emergency Lockdown Active') : (rules.maintenanceMode ? L('মেইনটেন্যান্স মোড চালু', 'Maintenance Mode On') : L('সিস্টেম স্বাভাবিক · ৭ দিনে মেয়াদ শেষ ' + expSoonBuyers, `Normal operation · ${expSoonBuyers} expiring soon`))}</div>
       </div>
     `;
@@ -30086,7 +30998,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
   const ignoredCampIds = getMetaIgnoredCampaignIds();
   _metaAutoSyncRunning = true;
   updateMetaAutoSyncUi();
-  let matched = 0, updated = 0, autoAdded = 0, seenTotal = 0, totalSpend = 0, okAcc = 0, nonUsdCount = 0, skippedConflicts = 0, skippedDupes = 0, lastErr = '';
+  let matched = 0, updated = 0, autoAdded = 0, seenTotal = 0, totalSpend = 0, okAcc = 0, nonUsdCount = 0, skippedConflicts = 0, skippedDupes = 0, skippedLocked = 0, protectedLower = 0, lastErr = '';
   const touchedCustIds = new Set();
   const usedMetaCampIds = new Set();
   const usedWorkIds = new Set();
@@ -30199,6 +31111,10 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           }
           usedWorkIds.add(w.id);
           matched++;
+          if (w.spendLocked) {
+            skippedLocked++;
+            return;
+          }
           const custRate = (w.customerId ? num((db.customers || []).find(c => c.id === w.customerId)?.customRate) : 0) || num(db.agency?.defaultRate) || rateFor(today()) || 125;
           const needRate = num(w.rate) <= 0 && spend > 0;
           const effCardId = w.cardId || (!isStaff() ? (acc.cardId || '') : '');
@@ -30207,24 +31123,39 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           const fixSameRate = !w.manualActualRate && num(w.actualRate) > 0 && Math.abs(num(w.actualRate) - num(w.rate)) < 0.01 && realCardBuy > 0 && Math.abs(realCardBuy - num(w.rate)) >= 0.01;
           const needActRate = (num(w.actualRate) <= 0 || fixSameRate) && spend > 0;
           const nextRev = Number((num(r.revenueUsd) * (num(w.rate) || custRate)).toFixed(2));
-          const nextStatus = r.status || w.status || 'running';
-          const effectiveSpend = ((datePreset === 'today' || datePreset === 'yesterday') && num(w.actualDollar) > spend + 0.01) ? num(w.actualDollar) : spend;
+          const metaStatus = r.status || w.status || 'running';
+          const prevSpend = Number(num(w.actualDollar).toFixed(2));
+          const spendIncreased = spend > prevSpend + 0.01;
+          const spendDecreased = prevSpend > spend + 0.01;
+          if (spendDecreased) protectedLower++;
+          // Strict Never Decrease: keep existing spend if Meta reports less
+          const effectiveSpend = spendIncreased ? spend : prevSpend;
+          // Smart Resume: resume completed/paused campaign only if spend actually increased and Meta says running
+          const nextStatus = (spendIncreased && metaStatus === 'running')
+            ? 'running'
+            : ((w.status === 'completed' && !spendIncreased && metaStatus !== 'completed') ? 'completed' : metaStatus);
+          const nextReach = spendDecreased ? num(w.reach) : Math.max(num(w.reach), num(r.impressions));
+          const nextClicks = spendDecreased ? num(w.clicks) : Math.max(num(w.clicks), num(r.clicks));
+          const nextConv = spendDecreased ? num(w.conversions) : Math.max(num(w.conversions), num(r.results));
           const changed =
-            Math.abs(num(w.actualDollar) - effectiveSpend) >= 0.01 ||
+            spendIncreased ||
             (w.status || 'running') !== nextStatus ||
-            num(w.reach) !== num(r.impressions) ||
-            num(w.clicks) !== num(r.clicks) ||
-            num(w.conversions) !== num(r.results) ||
-            (nextRev > 0 && Math.abs(num(w.revenue) - nextRev) >= 0.01) ||
+            num(w.reach) !== nextReach ||
+            num(w.clicks) !== nextClicks ||
+            num(w.conversions) !== nextConv ||
+            (nextRev > num(w.revenue) + 0.01) ||
             (r.resultType && w.resultType !== r.resultType) ||
             needRate || needActRate;
           if (changed) {
-            w.actualDollar = effectiveSpend;
+            if (spendIncreased) {
+              w.actualDollar = effectiveSpend;
+              recordWorkSpendSyncDelta(w, prevSpend, effectiveSpend, 'Meta Auto-Sync');
+            }
             if (needRate) w.rate = custRate;
             if (needActRate) w.actualRate = autoActRate;
             if (!w.cardId && effCardId) w.cardId = effCardId;
             if (!w.adAccountId && acc.id) w.adAccountId = acc.id;
-            if (num(w.dollar) <= 0) w.dollar = num(r.budgetUsd) > 0 ? Number(num(r.budgetUsd).toFixed(2)) : spend;
+            if (num(w.dollar) <= 0) w.dollar = num(r.budgetUsd) > 0 ? Number(num(r.budgetUsd).toFixed(2)) : effectiveSpend;
             w.status = nextStatus;
             if (isProfitRealizedWork(w)) {
               ensureWorkRatesForProfit(w);
@@ -30232,12 +31163,12 @@ window.runMetaAutoSpendSync = async (manual = false) => {
             } else {
               w.profitRealizedAt = 0;
             }
-            w.reach = num(r.impressions);
-            w.clicks = num(r.clicks);
-            w.conversions = num(r.results);
+            w.reach = nextReach;
+            w.clicks = nextClicks;
+            w.conversions = nextConv;
             if (r.objective) w.objective = r.objective;
             if (r.resultType) w.resultType = r.resultType;
-            if (nextRev > 0) w.revenue = nextRev;
+            if (nextRev > num(w.revenue)) w.revenue = nextRev;
             if (cidStr && !w.metaCampaignId) w.metaCampaignId = cidStr;
             if (!w.pageId && w.customerId) {
               // Strictly only link a page that belongs to THIS exact customer
@@ -30275,12 +31206,14 @@ window.runMetaAutoSpendSync = async (manual = false) => {
       render();
       if (manual) {
         const extraAdd = autoAdded > 0 ? L(` · ✨ নতুন যোগ: ${autoAdded}টি`, ` · ✨ Auto-added: ${autoAdded}`) : '';
+        const extraLock = skippedLocked > 0 ? L(` · 🔒 লক করা: ${skippedLocked}টি`, ` · 🔒 Locked: ${skippedLocked}`) : '';
+        const extraProt = protectedLower > 0 ? L(` · 🛡️ কম খরচ উপেক্ষা: ${protectedLower}টি`, ` · 🛡️ Lower protected: ${protectedLower}`) : '';
         const extraUnm = unmatched > 0 ? L(` · অমিল/খালি: ${unmatched}টি`, ` · Unmatched: ${unmatched}`) : '';
         const extraConf = skippedConflicts > 0 ? L(` · ⚠️ কনফ্লিক্ট এড়ানো: ${skippedConflicts}টি`, ` · ⚠️ Conflicts skipped: ${skippedConflicts}`) : '';
         const extraDup = skippedDupes > 0 ? L(` · ডুপ্লিকেট বাদ: ${skippedDupes}টি`, ` · Dupes skipped: ${skippedDupes}`) : '';
         toast(L(
-          `✅ ফেসবুক সিঙ্ক সম্পন্ন! ${okAcc}/${metaAccs.length} অ্যাকাউন্ট · মোট খরচ: $${roundedTot.toFixed(2)} · মিলেছে: ${matched}/${seenTotal}টি · আপডেট: ${updated}টি${extraAdd}${extraUnm}${extraConf}${extraDup}`,
-          `✅ Meta synced! ${okAcc}/${metaAccs.length} accounts · Total: $${roundedTot.toFixed(2)} · Matched: ${matched}/${seenTotal} · Updated: ${updated}${extraAdd}${extraUnm}${extraConf}${extraDup}`
+          `✅ ফেসবুক সিঙ্ক সম্পন্ন! ${okAcc}/${metaAccs.length} অ্যাকাউন্ট · মোট খরচ: $${roundedTot.toFixed(2)} · মিলেছে: ${matched}/${seenTotal}টি · আপডেট: ${updated}টি${extraAdd}${extraLock}${extraProt}${extraUnm}${extraConf}${extraDup}`,
+          `✅ Meta synced! ${okAcc}/${metaAccs.length} accounts · Total: $${roundedTot.toFixed(2)} · Matched: ${matched}/${seenTotal} · Updated: ${updated}${extraAdd}${extraLock}${extraProt}${extraUnm}${extraConf}${extraDup}`
         ));
       }
     } else if (lastErr) {
@@ -30345,7 +31278,7 @@ window.syncAllMetaAdAccountsInsights = async () => {
         if (Array.isArray(data.warnings)) data.warnings.forEach(w => warnSet.add(w));
         (data.rows || []).forEach(r => {
           totalSpend += num(r.spend);
-          combined.push({ ...r, platform: 'Meta', _adAccountId: acc.id, _adAccountName: acc.name, _accountSummary: data.accountSummary || null, _currency: cur });
+          combined.push({ ...r, platform: 'Meta', _adAccountId: acc.id, _adAccountName: acc.name, _accountSummary: data.accountSummary || null, _currency: cur, _datePreset: datePreset });
         });
         okCount++;
       } catch (err) {
