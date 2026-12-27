@@ -1263,4 +1263,26 @@ body.dark .theme-studio-popover{box-shadow:0 18px 42px rgba(0,0,0,.55)}
 .sa-map-legal a{color:var(--brand);font-weight:600}
 @media(max-width:640px){.sa-map-frame{height:330px;min-height:280px}}
 
+/* 12-Language Picker Popover, RTL Support & Pro Feature Sections */
+.lang-picker-popover{position:fixed;top:62px;right:16px;width:320px;max-width:calc(100vw - 24px);background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:0 18px 42px rgba(15,23,42,.24);z-index:1007;padding:13px;color:var(--ink)}
+body.dark .lang-picker-popover{box-shadow:0 18px 42px rgba(0,0,0,.55)}
+.lang-picker-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.lang-pick-btn{margin:0;padding:8px 9px;border-radius:10px;border:1.5px solid var(--line);background:var(--soft);color:var(--ink);font-size:12px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:6px;text-align:left;transition:all .14s}
+.lang-pick-btn:hover{border-color:var(--brand);color:var(--brand)}
+.lang-pick-btn.active{background:color-mix(in srgb,var(--brand) 14%,var(--surface));border-color:var(--brand);color:var(--brand)}
+.lang-pick-btn .lp-flag{font-size:16px;line-height:1;flex-shrink:0}
+.lang-pick-btn .lp-meta{min-width:0;line-height:1.2}
+.lang-pick-btn .lp-meta small{display:block;font-size:10px;font-weight:500;color:var(--muted)}
+html[dir="rtl"] body{direction:rtl;text-align:right}
+html[dir="rtl"] .side-menu button,html[dir="rtl"] .nav-folder-head{text-align:right}
+html[dir="rtl"] .lang-picker-popover,html[dir="rtl"] .theme-studio-popover{right:auto;left:16px}
+.pro-sec-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.pro-fx-result{padding:9px 12px;border-radius:10px;background:var(--soft);border:1px solid var(--line);font-weight:800;font-size:16px;color:var(--brand)}
+.pro-fx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:7px;margin-top:10px}
+.pro-fx-chip{padding:7px 9px;border-radius:9px;background:var(--soft);border:1px solid var(--line);font-size:12px;display:flex;justify-content:space-between;align-items:center;gap:4px}
+.pro-fx-chip strong{color:var(--ink)}
+.pro-fx-chip span{color:var(--brand);font-weight:700}
+.pro-rec-summary{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+
+
 

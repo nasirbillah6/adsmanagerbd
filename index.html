@@ -31,7 +31,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Roboto:wght@400;500;700&family=Tiro+Bangla&display=swap" media="all">
-<link rel="stylesheet" href="./style.css?v=82-168" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-168';}">
+<link rel="stylesheet" href="./style.css?v=82-169" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.href='./public/style.css?v=82-169';}">
 <script>if(location.protocol!=='file:'){var _m=document.createElement('link');_m.rel='manifest';_m.href='./manifest.json';document.head.appendChild(_m);}</script>
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
@@ -2558,7 +2558,7 @@
         <button type="button" class="nav-folder-head" onclick="toggleNavFolder('client')">
           <span class="hub-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
           <span id="nfClientLbl">ক্লায়েন্ট ও সেলস</span>
-          <span class="hub-count">6</span>
+          <span class="hub-count">7</span>
           <span class="nav-folder-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
         </button>
         <div class="nav-folder-body">
@@ -2567,6 +2567,7 @@
           <button data-tab="works" id="navWorksSales">⚡ কাজের হিসাব</button>
           <button data-tab="payments" id="navPay">💰 পেমেন্ট ও মোবাইল ওয়ালেট</button>
           <button data-tab="dues" id="navDue">📑 বকেয়া ও ১-ক্লিক WhatsApp</button>
+          <button data-tab="proApprovals" id="navProApprovals">✅ ই-সাইন ও রিকোয়েস্ট</button>
           <button type="button" id="navHistoryHub" onclick="openWalletLedgerModal('__ALL__')">📜 হিস্ট্রি ও ক্যাশ-আউট</button>
         </div>
       </div>
@@ -2575,13 +2576,14 @@
         <button type="button" class="nav-folder-head" onclick="toggleNavFolder('finance')">
           <span class="hub-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg></span>
           <span id="nfFinanceLbl">কার্ড ও ফাইন্যান্স</span>
-          <span class="hub-count">4</span>
+          <span class="hub-count">5</span>
           <span class="nav-folder-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
         </button>
         <div class="nav-folder-body">
           <button data-tab="cards" id="navCards" class="staff-hide">💳 ডলার ও কার্ড হিসাব</button>
           <button data-tab="trading" id="navTrading" class="staff-hide">💱 ডলার ট্রেডিং (Buy/Sell)</button>
           <button data-tab="rates" id="navRates">📈 দৈনিক ডলার রেট</button>
+          <button data-tab="reconcile" id="navReconcile">🧾 স্টেটমেন্ট ও FX</button>
           <button data-tab="expenses" id="navExp">💸 অফিস ও অন্যান্য খরচ</button>
         </div>
       </div>
@@ -2590,13 +2592,14 @@
         <button type="button" class="nav-folder-head" onclick="toggleNavFolder('studio')">
           <span class="hub-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg></span>
           <span id="nfStudioLbl">অ্যাডস ও ক্রিয়েটিভ AI</span>
-          <span class="hub-count">4</span>
+          <span class="hub-count">5</span>
           <span class="nav-folder-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
         </button>
         <div class="nav-folder-body">
           <button data-tab="pixelGen" id="navPixel">🎯 অ্যাড অ্যাকাউন্ট ও পিক্সেল</button>
           <button data-tab="graphicsHub" id="navGfx">🎨 গ্রাফিক্স ও পোস্টার স্টুডিও</button>
           <button data-tab="aiAdStudio" id="navAiAdStudio">✨ AI অ্যাড কপি ও ROI প্রিডিক্টর</button>
+          <button data-tab="aiOcr" id="navAiOcr">🤖 AI স্ক্রিনশট OCR</button>
           <button type="button" id="navVideoStudio" onclick="openVideoStudio()">🎬 ভিডিও মেকার স্টুডিও</button>
         </div>
       </div>
@@ -2606,7 +2609,7 @@
           <span class="hub-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
           <span id="nfTeamLbl">অ্যানালিটিক্স ও টিম</span>
           <span id="commFolderBadge" class="badge-danger" style="display:none;font-size:10px;padding:1px 6px;margin-left:auto">0</span>
-          <span class="hub-count" id="teamHubCount">7</span>
+          <span class="hub-count" id="teamHubCount">8</span>
           <span class="nav-folder-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
         </button>
         <div class="nav-folder-body">
@@ -2615,6 +2618,7 @@
           <button data-tab="teamBoard" id="navTeamBoard">📋 টিম টাস্ক ও অ্যাপ্রুভাল বোর্ড</button>
           <button data-tab="monthly" id="navMonthly">📅 মাসিক হিসাব</button>
           <button data-tab="reports" id="navRep" class="staff-hide">📂 রিপোর্ট, কমিশন ও ব্যাকআপ</button>
+          <button data-tab="sheetsSync" id="navSheetsSync">☁️ Sheets / Drive সিঙ্ক</button>
           <button data-tab="newsFeed" id="navNewsFeed"><span>📰 নিউজ ফিড ও পোস্ট</span><span id="feedUnreadBadge" class="badge-admin" style="display:none;margin-left:auto;font-size:10px;padding:1px 6px">0</span></button>
           <button data-tab="liveChat" id="navChat"><span id="navChatLabel">💬 টিম চ্যাট ও ভয়েস</span><span id="chatUnreadBadge" class="badge-danger" style="display:none;margin-left:auto;font-size:10px;padding:1px 6px">0</span></button>
           <button type="button" id="navLiveVoice" onclick="openLiveVoiceModal()">🎙️ লাইভ ভয়েস (কথা বলুন)</button>
@@ -2660,7 +2664,7 @@
       </div>
       <button type="button" id="saMobileModeBtn" class="sa-mobile-mode-btn superadmin-only" data-tip="পার্ট বদলান" data-tip-en="Switch Workspace Part" onclick="toggleSaWorkspaceMode()">💼 কাজের পার্ট</button>
       <button type="button" id="headerBroadcastBtn" class="icon-btn wa-icon-btn" data-tip="WhatsApp ব্রডকাস্ট — সব কাস্টমারকে মেসেজ পাঠান" data-tip-en="WhatsApp Broadcast (1-Click)" aria-label="WhatsApp Broadcast" onclick="openBroadcastModal('rate')">📢</button>
-      <button type="button" id="headerLangBtn" class="icon-btn" data-tip="ভাষা পরিবর্তন (বাংলা / English)" data-tip-en="Language: English / বাংলা" aria-label="Change Language" onclick="toggleLanguage()">🌐</button>
+      <button type="button" id="headerLangBtn" class="icon-btn" data-tip="১২টি ভাষা পরিবর্তন করুন" data-tip-en="Switch from 12 Languages" aria-label="Change Language" onclick="toggleLangPickerPopover(event)">🌐</button>
       <button type="button" id="headerPlanBtn" class="secondary sm hdr-plan-btn" style="display:none;margin:0;white-space:nowrap" data-tip="সাবস্ক্রিপশন ও প্ল্যান" data-tip-en="Subscription & Plan" onclick="isDemoMode() ? exitDemoToAuth('register') : openSubscriptionModal()">💎</button>
       <button type="button" id="pwaInstallBtn" class="icon-btn" style="display:none" data-tip="অ্যাপ ইনস্টল করুন" data-tip-en="Install App">📲</button>
       <button type="button" id="syncStatusBtn" class="icon-btn sync-pill" data-tip="সিঙ্ক স্ট্যাটাস: লোকাল" data-tip-en="Sync Status: Local" aria-label="Sync Status">⚪<span class="sync-txt">Local</span></button>
@@ -3819,7 +3823,7 @@
             <div style="margin-top:18px;padding:12px;border-radius:10px;background:var(--soft);border:1px solid var(--line)"><div style="display:flex;justify-content:space-between;font-size:12px"><span>💾 ব্রাউজার ডেটা স্টোরেজ</span><strong id="setStorageText">0 KB / 5 MB</strong></div><div class="prog-wrap" style="margin-top:6px"><div id="setStorageBar" class="prog-bar" style="width:0%;background:#3157e8"></div></div></div>
             <div style="margin-top:14px;padding:14px;border-radius:12px;background:var(--soft);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
               <div><strong style="display:block;font-size:13.5px">🔒 সেশন ও সিকিউরিটি</strong><small class="muted">আপনার অ্যাকাউন্ট সুরক্ষিত রাখতে স্ক্রিন লক ও ২-ধাপের 2FA নিরাপত্তা ব্যবহার করুন।</small></div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="secondary sm" id="myGpsShareBtn" onclick="toggleMyGpsLocationShare()" title="ঐচ্ছিক — যেকোনো সময় বন্ধ করতে পারবেন">📍 লোকেশন শেয়ার: বন্ধ</button><button type="button" class="secondary sm" onclick="openTwoFactorSecurityPanel()">🔐 2FA সেটিংস</button><button type="button" class="secondary sm" onclick="$('lockScreenBtn')?.click()">🔒 স্ক্রিন লক করুন</button></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="secondary sm" id="webPushToggleBtn" onclick="enableWebPushNotifications()" title="লো-ব্যালেন্স, বকেয়া ও নতুন লগইন অ্যালার্ট">🔔 পুশ নোটিফিকেশন</button><button type="button" class="secondary sm" id="myGpsShareBtn" onclick="toggleMyGpsLocationShare()" title="ঐচ্ছিক — যেকোনো সময় বন্ধ করতে পারবেন">📍 লোকেশন শেয়ার: বন্ধ</button><button type="button" class="secondary sm" onclick="openTwoFactorSecurityPanel()">🔐 2FA সেটিংস</button><button type="button" class="secondary sm" onclick="$('lockScreenBtn')?.click()">🔒 স্ক্রিন লক করুন</button></div>
             </div>
           </div>
           <div id="agencyPanel" class="settings-panel">
@@ -4012,7 +4016,50 @@
               <p id="secAdminLoginSecretMsg" class="muted" style="margin:8px 0 0;font-size:12px;font-weight:600"></p>
             </div>
           </div>
-          <div id="languagePanel" class="settings-panel"><h3>ভাষা সেটিংস</h3><div class="field"><label>ভাষা</label><select id="languageSelect"><option value="bn">বাংলা</option><option value="en">English</option></select></div><button type="button" id="applyLanguageBtn">পরিবর্তন করুন</button></div>
+          <div id="languagePanel" class="settings-panel">
+            <h3>🌐 ভাষা ও হোয়াইট-লেবেল সেটিংস (12 Languages)</h3>
+            <div class="card-add-box" style="margin-bottom:12px">
+              <div class="field">
+                <label>সফটওয়্যারের ভাষা নির্বাচন করুন (বাংলা, English, Arabic, Chinese সহ ১২টি)</label>
+                <select id="languageSelect">
+                  <option value="bn">🇧🇩 বাংলা (Bengali)</option>
+                  <option value="en">🇬🇧 English</option>
+                  <option value="ar">🇸🇦 العربية (Arabic · RTL)</option>
+                  <option value="zh">🇨🇳 中文 (Chinese)</option>
+                  <option value="hi">🇮🇳 हिन्दी (Hindi)</option>
+                  <option value="ur">🇵🇰 اردو (Urdu · RTL)</option>
+                  <option value="es">🇪🇸 Español (Spanish)</option>
+                  <option value="fr">🇫🇷 Français (French)</option>
+                  <option value="de">🇩🇪 Deutsch (German)</option>
+                  <option value="tr">🇹🇷 Türkçe (Turkish)</option>
+                  <option value="id">🇮🇩 Bahasa Indonesia</option>
+                  <option value="ms">🇲🇾 Bahasa Melayu</option>
+                </select>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <button type="button" id="applyLanguageBtn">✓ ভাষা প্রয়োগ করুন</button>
+                <button type="button" class="secondary sm" onclick="toggleLangPickerPopover()">🌐 দ্রুত ভাষা পিকার</button>
+              </div>
+              <small id="langAutoTranslateStatus" class="muted" style="display:block;margin-top:8px"></small>
+            </div>
+            <div class="card-add-box">
+              <h4 style="margin:0 0 8px">🏷️ হোয়াইট-লেবেল কাস্টম ডোমেইন ও ব্র্যান্ডিং (White-Label SaaS)</h4>
+              <div class="formgrid">
+                <div class="field"><label>কাস্টম ডোমেইন (Custom Domain)</label><input id="wlCustomDomain" placeholder="app.youragency.com"></div>
+                <div class="field"><label>ব্র্যান্ড সাবটাইটেল / ট্যাগলাইন</label><input id="wlBrandTagline" placeholder="Your Agency Ads OS"></div>
+                <div class="field"><label>সাপোর্ট ইমেইল</label><input id="wlSupportEmail" placeholder="support@youragency.com"></div>
+                <div class="field"><label>সাপোর্ট WhatsApp</label><input id="wlSupportWa" placeholder="8801XXXXXXXXX"></div>
+              </div>
+              <label style="display:flex;align-items:center;gap:8px;margin:8px 0 10px;cursor:pointer;font-size:12.5px">
+                <input id="wlHideCredit" type="checkbox" style="width:17px;height:17px;min-height:17px;margin:0">
+                <span>ফুটার/পোর্টালে মূল প্ল্যাটফর্মের ক্রেডিট লুকান (White-Label Mode)</span>
+              </label>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="sm" onclick="saveWhiteLabelSettings()">💾 হোয়াইট-লেবেল সেভ করুন</button>
+                <small class="muted" style="align-self:center">কাস্টম ডোমেইন চালু করতে DNS-এ CNAME রেকর্ড আপনার Render/ক্লাউড হোস্টে পয়েন্ট করুন।</small>
+              </div>
+            </div>
+          </div>
 
           <!-- Text & Display Panel -->
           <div id="textDisplayPanel" class="settings-panel">
@@ -5659,7 +5706,188 @@
         <div class="guide-card"><h3>৭. গ্রাফিক্স, অ্যাড পোস্টার ও ডিজাইন হাব</h3><ol><li><strong>🎨 গ্রাফিক্স ও পোস্টার স্টুডিও</strong> থেকে 1:1, 4:5, 16:9 বা 9:16 সাইজের অ্যাড পোস্টার বানিয়ে PNG ডাউনলোড ও Creative Vault-এ সেভ করুন।</li><li>ডিজাইন অর্ডার, রিভিশন সংখ্যা, ডেডলাইন ও ডিজাইনার খরচ ট্র্যাক করে ১ ক্লিকে বিলে যোগ করুন।</li></ol></div>
       </div>
     </section>
+
+    <!-- 18: CLIENT BOOST/PAUSE REQUESTS & E-SIGN DIGITAL APPROVAL -->
+    <section id="proApprovals">
+      <div class="pro-sec-head">
+        <div>
+          <h2 style="margin:0">✅ ক্লায়েন্ট রিকোয়েস্ট ও ডিজিটাল ই-সাইন (E-Sign Approval)</h2>
+          <small class="muted">ক্লায়েন্ট বুস্ট/পজ/ক্রিয়েটিভ রিকোয়েস্ট ট্র্যাক করুন এবং ১-ক্লিকে শেয়ারেবল E-Sign অ্যাপ্রুভাল লিংক পাঠান</small>
+        </div>
+        <button type="button" class="secondary sm" onclick="loadProRequests(true)">🔄 রিফ্রেশ</button>
+      </div>
+      <div class="card-add-box">
+        <h3 style="margin:0 0 10px">➕ নতুন রিকোয়েস্ট বা ই-সাইন এগ্রিমেন্ট তৈরি করুন</h3>
+        <form id="proReqForm" class="formgrid" onsubmit="return submitProRequestForm(event)">
+          <div class="field"><label>ধরন</label><select id="proReqKind"><option value="esign">✍️ E-Sign চুক্তি / অ্যাপ্রুভাল লিংক</option><option value="boost">🚀 নতুন অ্যাড বুস্ট রিকোয়েস্ট</option><option value="pause">⏸️ অ্যাড পজ রিকোয়েস্ট</option><option value="resume">▶️ অ্যাড পুনরায় চালু</option><option value="creative">🎨 ক্রিয়েটিভ / ব্যানার আপলোড</option></select></div>
+          <div class="field"><label>ক্লায়েন্টের নাম *</label><input id="proReqClient" required placeholder="যেমন: Rahman Fashion"></div>
+          <div class="field"><label>WhatsApp / মোবাইল</label><input id="proReqPhone" placeholder="017XXXXXXXX"></div>
+          <div class="field"><label>বাজেট ($ USD, ঐচ্ছিক)</label><input id="proReqBudget" type="number" step="0.01" min="0" placeholder="যেমন: 50"></div>
+          <div class="field" style="grid-column:1/-1"><label>শিরোনাম / ক্যাম্পেইন নাম *</label><input id="proReqTitle" required placeholder="যেমন: Eid Collection Meta Campaign Approval"></div>
+          <div class="field" style="grid-column:1/-1"><label>বিস্তারিত শর্ত / নির্দেশনা</label><textarea id="proReqDetails" rows="2" placeholder="ক্যাম্পেইন টার্গেট, বাজেট শর্তাবলি বা অ্যাড পজ/বুট করার নোট..."></textarea></div>
+          <div style="grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap"><button type="submit">💾 তৈরি করুন ও লিংক পান</button></div>
+        </form>
+      </div>
+      <div class="card-add-box">
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>ধরন</th><th>ক্লায়েন্ট</th><th>শিরোনাম ও বিবরণ</th><th>বাজেট</th><th>অবস্থা</th><th>E-Sign / অ্যাকশন</th></tr></thead>
+            <tbody id="proReqRows"><tr><td colspan="6" class="muted">কোনো রিকোয়েস্ট নেই।</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 19: BANK / bKash STATEMENT RECONCILIATION & MULTI-CURRENCY FX -->
+    <section id="reconcile">
+      <div class="pro-sec-head">
+        <div>
+          <h2 style="margin:0">🧾 স্টেটমেন্ট রিকনসিলিয়েশন ও মাল্টি-কারেন্সি (FX)</h2>
+          <small class="muted">bKash/Nagad/ব্যাংক CSV স্টেটমেন্ট মিলিয়ে ডুপ্লিকেট ও মিসিং পেমেন্ট ধরুন এবং লাইভ কারেন্সি কনভার্ট করুন</small>
+        </div>
+        <button type="button" class="secondary sm" onclick="loadLiveFxRates(true)">🔄 FX রেট আপডেট</button>
+      </div>
+      <div class="card-add-box">
+        <h3 style="margin:0 0 8px">💱 মাল্টি-কারেন্সি কনভার্টার (USD · BDT · EUR · GBP · AED · SAR · INR · MYR · CNY)</h3>
+        <div class="formgrid">
+          <div class="field"><label>পরিমাণ (Amount)</label><input id="fxAmount" type="number" step="0.01" value="100" oninput="recalcFxConverter()"></div>
+          <div class="field"><label>থেকে (From)</label><select id="fxFrom" onchange="recalcFxConverter()"><option value="USD">USD ($)</option><option value="BDT">BDT (৳)</option><option value="EUR">EUR (€)</option><option value="GBP">GBP (£)</option><option value="AED">AED (د.إ)</option><option value="SAR">SAR (﷼)</option><option value="INR">INR (₹)</option><option value="MYR">MYR (RM)</option><option value="CNY">CNY (¥)</option></select></div>
+          <div class="field"><label>হিসাবে (To)</label><select id="fxTo" onchange="recalcFxConverter()"><option value="BDT">BDT (৳)</option><option value="USD">USD ($)</option><option value="EUR">EUR (€)</option><option value="GBP">GBP (£)</option><option value="AED">AED (د.إ)</option><option value="SAR">SAR (﷼)</option><option value="INR">INR (₹)</option><option value="MYR">MYR (RM)</option><option value="CNY">CNY (¥)</option></select></div>
+          <div class="field"><label>ফলাফল</label><div id="fxResultBox" class="pro-fx-result">৳ 12,200.00</div></div>
+        </div>
+        <div id="fxRatesGrid" class="pro-fx-grid"></div>
+      </div>
+      <div class="card-add-box">
+        <h3 style="margin:0 0 8px">🧾 bKash / Nagad / ব্যাংক স্টেটমেন্ট অটো-ম্যাচিং</h3>
+        <p class="muted" style="margin:0 0 8px;font-size:12px">CSV ফাইল আপলোড করুন অথবা প্রতি লাইনে <code>TrxID,Amount,Phone,Date,Method</code> পেস্ট করুন।</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center">
+          <input type="file" id="recCsvFile" accept=".csv,.txt" onchange="loadReconcileCsvFile(event)" style="max-width:260px">
+          <button type="button" class="sm" onclick="runStatementReconcile()">🔍 মিলিয়ে দেখুন</button>
+          <button type="button" class="secondary sm" onclick="clearStatementReconcile()">🧹 পরিষ্কার</button>
+        </div>
+        <textarea id="recCsvInput" rows="4" placeholder="DLR1FH9RML,2700,01744686976,2026-12-27,bKash&#10;TXN88412AB,5000,01812345678,2026-12-26,Nagad" style="width:100%;font-family:ui-monospace,monospace;font-size:12px"></textarea>
+        <div id="recSummaryBar" class="pro-rec-summary"></div>
+        <div class="tablewrap" style="margin-top:8px">
+          <table>
+            <thead><tr><th>TrxID</th><th>টাকা</th><th>মোবাইল / মাধ্যম</th><th>তারিখ</th><th>স্ট্যাটাস</th><th>অ্যাকশন</th></tr></thead>
+            <tbody id="recResultRows"><tr><td colspan="6" class="muted">স্টেটমেন্ট দিয়ে "মিলিয়ে দেখুন" চাপুন।</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 20: AI SCREENSHOT / RECEIPT OCR AUTO-ENTRY -->
+    <section id="aiOcr">
+      <div class="pro-sec-head">
+        <div>
+          <h2 style="margin:0">🤖 AI স্ক্রিনশট ও রিসিপ্ট OCR অটো-এন্ট্রি</h2>
+          <small class="muted">bKash/Nagad রিসিপ্ট অথবা Meta/Google Ads Manager স্ক্রিনশট আপলোড করলেই AI অটো তথ্য পড়ে ফর্মে বসিয়ে দেবে</small>
+        </div>
+      </div>
+      <div class="card-add-box">
+        <div class="formgrid">
+          <div class="field">
+            <label>স্ক্রিনশটের ধরন</label>
+            <select id="ocrModeSelect">
+              <option value="payment">💳 পেমেন্ট রিসিপ্ট (bKash / Nagad / Rocket / Bank)</option>
+              <option value="ad_spend">📊 Ads Manager খরচ (Meta / Google / YouTube / TikTok)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>স্ক্রিনশট / ছবি নির্বাচন করুন (PNG/JPG/WebP)</label>
+            <input type="file" id="ocrImageInput" accept="image/png,image/jpeg,image/webp" onchange="previewOcrImage(event)">
+          </div>
+        </div>
+        <div id="ocrPreviewWrap" style="display:none;margin:10px 0;text-align:center">
+          <img id="ocrPreviewImg" alt="Screenshot preview" style="max-width:100%;max-height:280px;border-radius:12px;border:1px solid var(--line)">
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <button type="button" id="ocrRunBtn" onclick="runAiOcrExtract()">🤖 AI দিয়ে স্ক্যান করুন</button>
+          <button type="button" class="secondary sm" onclick="clearAiOcr()">🧹 রিসেট</button>
+        </div>
+      </div>
+      <div id="ocrResultCard" class="card-add-box" style="display:none">
+        <h3 style="margin:0 0 8px">✅ পাওয়া তথ্য (প্রয়োজনে সম্পাদনা করে ফর্মে বসান)</h3>
+        <div class="formgrid" id="ocrFieldsGrid"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button type="button" id="ocrApplyBtn" onclick="applyOcrToForm()">⚡ ফর্মে অটো বসান</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 21: GOOGLE SHEETS / DRIVE AUTO-SYNC & PUSH ALERTS HUB -->
+    <section id="sheetsSync">
+      <div class="pro-sec-head">
+        <div>
+          <h2 style="margin:0">☁️ Google Sheets / Drive সিঙ্ক ও পুশ অ্যালার্ট</h2>
+          <small class="muted">সব হিসাব ১-ক্লিকে Google Sheets-এ নিন, Apps Script অটো-সিঙ্ক চালু করুন এবং লাইভ পুশ নোটিফিকেশন সেট করুন</small>
+        </div>
+      </div>
+      <div class="card-add-box">
+        <h3 style="margin:0 0 8px">📊 ১-ক্লিক Google Sheets / CSV এক্সপোর্ট</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="sm" onclick="exportProCsv('customers')">👥 কাস্টমার CSV</button>
+          <button type="button" class="sm" onclick="exportProCsv('works')">⚡ ক্যাম্পেইন / খরচ CSV</button>
+          <button type="button" class="sm" onclick="exportProCsv('payments')">💰 পেমেন্ট CSV</button>
+          <button type="button" class="sm" onclick="exportProCsv('dues')">📑 বকেয়া রিপোর্ট CSV</button>
+          <button type="button" class="secondary sm" onclick="copyProTsvForSheets('works')">📋 Sheets-এ পেস্ট কপি</button>
+        </div>
+      </div>
+      <div class="card-add-box">
+        <h3 style="margin:0 0 8px">🔗 Google Apps Script / Drive অটো-সিঙ্ক Webhook</h3>
+        <small class="muted" style="display:block;margin-bottom:8px">আপনার Google Sheet-এ একটি Apps Script Web App বানিয়ে তার HTTPS লিংক দিন (নিরাপত্তার জন্য শুধু script.google.com অনুমোদিত)।</small>
+        <div class="formgrid">
+          <div class="field" style="grid-column:1/-1"><label>Apps Script Webhook URL</label><input id="sheetsWebhookUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec"></div>
+          <div class="field"><label>সিঙ্ক ফ্রিকোয়েন্সি</label><select id="sheetsSyncFreq"><option value="manual">ম্যানুয়াল</option><option value="daily">দৈনিক (অ্যাপ ওপেন হলে)</option><option value="weekly">সাপ্তাহিক</option></select></div>
+          <div class="field"><label>শেষ সিঙ্ক</label><div id="sheetsLastSyncLbl" class="pro-fx-result" style="font-size:12.5px">এখনো সিঙ্ক হয়নি</div></div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <button type="button" class="sm" onclick="saveSheetsWebhookPrefs()">💾 সেটিংস সেভ করুন</button>
+          <button type="button" class="secondary sm" onclick="triggerSheetsWebhookSync()">☁️ এখনই Sheets-এ সিঙ্ক করুন</button>
+        </div>
+      </div>
+      <div class="card-add-box">
+        <h3 style="margin:0 0 8px">🔔 রিয়েল-টাইম ব্রাউজার / PWA পুশ নোটিফিকেশন</h3>
+        <div id="pushPermBadge" class="muted" style="font-size:12.5px;margin-bottom:8px">অবস্থা: যাচাই করা হচ্ছে...</div>
+        <div class="set-toggle-list" style="margin-bottom:10px">
+          <label class="set-toggle-row"><div><strong>💳 নতুন পেমেন্ট ক্লেইম ও বকেয়া রিমাইন্ডার</strong><small>ক্লায়েন্ট পেমেন্ট ক্লেইম করলে বা বড় বকেয়া থাকলে অ্যালার্ট</small></div><input type="checkbox" id="pushPrefPayment" checked onchange="savePushAlertPrefs()"></label>
+          <label class="set-toggle-row"><div><strong>⚠️ কার্ড লো-ব্যালেন্স অ্যালার্ট</strong><small>কার্ড ব্যালেন্স $২০-এর নিচে নামলে সতর্কতা</small></div><input type="checkbox" id="pushPrefLowCard" checked onchange="savePushAlertPrefs()"></label>
+          <label class="set-toggle-row"><div><strong>🔐 নতুন ডিভাইস / লগইন অ্যালার্ট</strong><small>সুপার অ্যাডমিন সেশনে নতুন লগইন হলে নোটিফিকেশন</small></div><input type="checkbox" id="pushPrefLogin" checked onchange="savePushAlertPrefs()"></label>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="sm" onclick="enableWebPushNotifications()">🔔 নোটিফিকেশন চালু করুন</button>
+          <button type="button" class="secondary sm" onclick="sendTestWebPush()">🧪 টেস্ট নোটিফিকেশন</button>
+        </div>
+      </div>
+    </section>
   </main>
+</div>
+
+<!-- 12-Language Quick Picker Popover -->
+<div id="langPickerPopover" class="lang-picker-popover noprint" role="dialog" aria-label="Language Picker" style="display:none">
+  <div class="ts-head">
+    <strong>🌐 ভাষা নির্বাচন (12 Languages)</strong>
+    <button type="button" class="secondary sm" style="margin:0;padding:2px 8px;min-height:24px" onclick="closeLangPickerPopover()">✕</button>
+  </div>
+  <div id="langPickerGrid" class="lang-picker-grid"></div>
+  <small class="muted" style="display:block;margin-top:8px;font-size:11px">আরবি ও উর্দু স্বয়ংক্রিয়ভাবে RTL লেআউটে চালু হয়।</small>
+</div>
+
+<!-- Public E-Sign Client Signing Modal -->
+<div id="esignClientModal" class="modal noprint" style="display:none">
+  <div class="modal-card" style="max-width:480px">
+    <h3 id="esignModalTitle" style="margin:0 0 6px">✍️ ডিজিটাল অনুমোদন ও ই-সাইন</h3>
+    <div id="esignModalMeta" class="muted" style="font-size:12.5px;margin-bottom:10px"></div>
+    <div id="esignModalBody" style="padding:12px;border-radius:10px;background:var(--soft);border:1px solid var(--line);font-size:13px;white-space:pre-wrap;margin-bottom:12px"></div>
+    <div id="esignSignFormWrap">
+      <div class="field"><label>আপনার পূর্ণ নাম (ডিজিটাল স্বাক্ষর হিসেবে সংরক্ষিত হবে) *</label><input id="esignSignerName" placeholder="যেমন: Md. Karim Rahman"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+        <button type="button" class="secondary sm" onclick="closeEsignClientModal()">বন্ধ করুন</button>
+        <button type="button" class="sm" onclick="submitPublicEsign()">✅ স্বাক্ষর করে অ্যাপ্রুভ করুন</button>
+      </div>
+    </div>
+    <div id="esignAlreadySignedBox" style="display:none;padding:10px;border-radius:10px;background:rgba(16,185,129,.12);color:#059669;font-weight:700;font-size:13px;text-align:center"></div>
+  </div>
 </div>
 
 <button type="button" class="float-ai-fab noprint" id="floatAiGuideBtn" title="AI সফটওয়্যার গাইড (যেকোনো প্রশ্ন করুন)" onclick="openAiGuideModal()">🤖</button>
@@ -5686,7 +5914,7 @@ document.addEventListener('click', function(e) {
   if (btn) window.openVideoStudio(e);
 }, true);
 </script>
-<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-168';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-168';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
-<script src="./app.js?v=82-168" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-168';document.body.appendChild(_s);}"></script>
+<script>if(location.protocol!=='file:'){var _fb=document.createElement('script');_fb.type='module';_fb.src='./firebase-auth-bridge.js?v=82-169';_fb.onerror=function(){if(!this.dataset.fb){this.dataset.fb='1';var _fb2=document.createElement('script');_fb2.type='module';_fb2.src='./public/firebase-auth-bridge.js?v=82-169';document.body.appendChild(_fb2);}};document.body.appendChild(_fb);}</script>
+<script src="./app.js?v=82-169" onerror="if(!window.__appFb){window.__appFb=1;var _s=document.createElement('script');_s.src='./public/app.js?v=82-169';document.body.appendChild(_s);}"></script>
 </body>
 </html>

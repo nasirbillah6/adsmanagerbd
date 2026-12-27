@@ -11820,6 +11820,434 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
     res.send(entry.buf);
   });
 
+  // ===== PRO FEATURES: 12-Lang Auto Translate, AI OCR, Multi-Currency FX, E-Sign/Client Requests, Sheets Webhook =====
+  const PRO_ALLOWED_LANGS = new Map<string, string>([
+    ["bn", "Bengali"],
+    ["en", "English"],
+    ["ar", "Arabic"],
+    ["zh", "Simplified Chinese"],
+    ["hi", "Hindi"],
+    ["ur", "Urdu"],
+    ["es", "Spanish"],
+    ["fr", "French"],
+    ["de", "German"],
+    ["tr", "Turkish"],
+    ["id", "Indonesian"],
+    ["ms", "Malay"],
+  ]);
+  const uiTranslateCache = new Map<string, string>();
+  const translateRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+  app.post("/api/translate-batch", async (req, res) => {
+    const ip = extractClientIp(req);
+    const now = Date.now();
+    const bucket = translateRateBuckets.get(ip);
+    if (!bucket || bucket.resetAt < now) {
+      translateRateBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
+    } else if (bucket.count >= 40) {
+      res.status(429).json({ ok: false, error: "Too many translation requests. Please wait a moment." });
+      return;
+    } else {
+      bucket.count += 1;
+    }
+    const targetLang = String(req.body?.targetLang || "").trim().toLowerCase();
+    const targetName = PRO_ALLOWED_LANGS.get(targetLang);
+    if (!targetName || targetLang === "bn" || targetLang === "en") {
+      res.status(400).json({ ok: false, error: "Unsupported target language." });
+      return;
+    }
+    const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+    const cleaned: string[] = [];
+    const seen = new Set<string>();
+    for (const item of rawItems) {
+      const s = String(item || "").trim();
+      if (!s || s.length > 180 || seen.has(s)) continue;
+      seen.add(s);
+      cleaned.push(s);
+      if (cleaned.length >= 60) break;
+    }
+    if (!cleaned.length) {
+      res.json({ ok: true, translations: {} });
+      return;
+    }
+    const translations: Record<string, string> = {};
+    const missing: string[] = [];
+    for (const s of cleaned) {
+      const cKey = `${targetLang}::${s}`;
+      const hit = uiTranslateCache.get(cKey);
+      if (hit) translations[s] = hit;
+      else missing.push(s);
+    }
+    if (!missing.length) {
+      res.json({ ok: true, translations, cached: true });
+      return;
+    }
+    const ai = getAiClient();
+    if (!ai) {
+      res.status(503).json({ ok: false, translations, error: "AI translation service unavailable." });
+      return;
+    }
+    try {
+      const interaction = await ai.interactions.create({
+        model: "gemini-helium",
+        system_instruction: `You are a concise SaaS UI translator. Translate each UI label into natural, idiomatic ${targetName}. Preserve emojis, numbers, currency symbols, brand names (Meta, Google, YouTube, TikTok, bKash, Nagad, WhatsApp, Ads), and formatting. Return ONLY a JSON object with key "items" containing an array of translated strings in the exact same order and length as input.`,
+        input: JSON.stringify(missing),
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: {
+            type: "object",
+            properties: {
+              items: { type: "array", items: { type: "string" } },
+            },
+            required: ["items"],
+          },
+        },
+        generation_config: { thinking_level: "minimal" },
+        store: false,
+      });
+      const parsed = JSON.parse(interaction.output_text || "{}") as { items?: unknown[] };
+      const arr = Array.isArray(parsed.items) ? parsed.items : [];
+      missing.forEach((src, i) => {
+        const val = typeof arr[i] === "string" && arr[i].trim() ? arr[i].trim().slice(0, 240) : src;
+        translations[src] = val;
+        if (uiTranslateCache.size >= 8000) {
+          const oldKey = uiTranslateCache.keys().next().value;
+          if (oldKey) uiTranslateCache.delete(oldKey);
+        }
+        uiTranslateCache.set(`${targetLang}::${src}`, val);
+      });
+      res.json({ ok: true, translations });
+    } catch (err) {
+      res.status(500).json({ ok: false, translations, error: (err as Error)?.message || "Translation failed." });
+    }
+  });
+
+  app.post("/api/ai-ocr-entry", async (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ ok: false, error: tSrv(lang, "লগইন সেশন প্রয়োজন।", "Sign in required.") });
+      return;
+    }
+    const mode = req.body?.mode === "ad_spend" ? "ad_spend" : "payment";
+    const dataUrl = typeof req.body?.imageDataUrl === "string" ? req.body.imageDataUrl.trim() : "";
+    const match = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,(.+)$/i);
+    if (!match) {
+      res.status(400).json({ ok: false, error: tSrv(lang, "সঠিক PNG/JPG/WebP ছবি আপলোড করুন।", "Upload a valid PNG/JPG/WebP image.") });
+      return;
+    }
+    const mimeType = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
+    const base64Data = match[2];
+    if (base64Data.length > 8_000_000) {
+      res.status(413).json({ ok: false, error: tSrv(lang, "ছবির সাইজ অনেক বড় (সর্বোচ্চ ~৫ MB)।", "Image too large (max ~5 MB).") });
+      return;
+    }
+    const ai = getAiClient();
+    if (!ai) {
+      res.status(503).json({ ok: false, error: tSrv(lang, "AI স্ক্যান সেবা এখন উপলব্ধ নয়।", "AI OCR service is currently unavailable.") });
+      return;
+    }
+    try {
+      const prompt = mode === "ad_spend"
+        ? "Extract advertising spend metrics from this Meta/Google/YouTube/TikTok Ads Manager screenshot. Return structured JSON with campaignName, platform (Meta|Google|YouTube|TikTok), amount (numeric spend), currency (USD|BDT|EUR|etc), reach, clicks, date (YYYY-MM-DD if visible), and notes."
+        : "Extract mobile banking or bank receipt details from this bKash/Nagad/Rocket/Bank screenshot. Return structured JSON with method (bKash|Nagad|Rocket|Bank|Cash), amount (numeric), currency (BDT|USD|etc), trxId (transaction ID), senderPhone, date (YYYY-MM-DD if visible), and notes.";
+      const interaction = await ai.interactions.create({
+        model: "gemini-helium",
+        system_instruction: "You are a precise OCR extractor for agency accounting receipts and ad manager screenshots. Never invent missing fields; return empty string or 0 when unreadable.",
+        input: [
+          { type: "image", mime_type: mimeType, data: base64Data },
+          { type: "text", text: prompt },
+        ],
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: {
+            type: "object",
+            properties: {
+              amount: { type: "number" },
+              currency: { type: "string" },
+              method: { type: "string" },
+              trxId: { type: "string" },
+              senderPhone: { type: "string" },
+              campaignName: { type: "string" },
+              platform: { type: "string" },
+              reach: { type: "number" },
+              clicks: { type: "number" },
+              date: { type: "string" },
+              notes: { type: "string" },
+            },
+            required: ["amount"],
+          },
+        },
+        generation_config: { thinking_level: "low" },
+        store: false,
+      });
+      const extracted = JSON.parse(interaction.output_text || "{}") as Record<string, unknown>;
+      res.json({ ok: true, mode, data: extracted });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: (err as Error)?.message || tSrv(lang, "স্ক্রিনশট পড়া যায়নি।", "Could not read screenshot.") });
+    }
+  });
+
+  const DEFAULT_FX_RATES: Record<string, number> = {
+    USD: 1, BDT: 122.0, EUR: 0.92, GBP: 0.79, AED: 3.67, SAR: 3.75, INR: 84.5, MYR: 4.45, CNY: 7.24,
+  };
+  let cachedFxPayload: { base: string; rates: Record<string, number>; updatedAt: number; source: string } = {
+    base: "USD",
+    rates: { ...DEFAULT_FX_RATES },
+    updatedAt: 0,
+    source: "fallback",
+  };
+  app.get("/api/fx-rates", async (_req, res) => {
+    const now = Date.now();
+    if (cachedFxPayload.updatedAt > 0 && now - cachedFxPayload.updatedAt < 6 * 60 * 60 * 1000) {
+      res.json({ ok: true, ...cachedFxPayload });
+      return;
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    try {
+      const r = await fetch("https://open.er-api.com/v6/latest/USD", { signal: ctrl.signal });
+      if (r.ok) {
+        const j = (await r.json()) as { result?: string; rates?: Record<string, number> };
+        if (j?.result === "success" && j.rates) {
+          const picked: Record<string, number> = { USD: 1 };
+          for (const code of Object.keys(DEFAULT_FX_RATES)) {
+            const v = Number(j.rates[code]);
+            if (Number.isFinite(v) && v > 0) picked[code] = Number(v.toFixed(4));
+          }
+          cachedFxPayload = { base: "USD", rates: picked, updatedAt: now, source: "live" };
+        }
+      }
+    } catch {
+      if (!cachedFxPayload.updatedAt) cachedFxPayload.updatedAt = now;
+    } finally {
+      clearTimeout(timer);
+    }
+    res.json({ ok: true, ...cachedFxPayload });
+  });
+
+  // Persisted Client Boost/Pause Requests & E-Sign Contracts
+  const PRO_STORE_FILE = path.join(DATA_DIR, ".pro-features-store.json");
+  interface ProRequestRecord {
+    id: string;
+    ownerUsername: string;
+    kind: "boost" | "pause" | "resume" | "creative" | "esign";
+    clientName: string;
+    clientPhone?: string;
+    title: string;
+    details: string;
+    budgetUsd?: number;
+    status: "pending" | "approved" | "signed" | "completed" | "rejected";
+    esignToken?: string;
+    signedByName?: string;
+    signedAt?: number;
+    signedIp?: string;
+    createdAt: number;
+    updatedAt: number;
+  }
+  const loadProRequests = (): ProRequestRecord[] => {
+    try {
+      if (fs.existsSync(PRO_STORE_FILE)) {
+        const raw = JSON.parse(fs.readFileSync(PRO_STORE_FILE, "utf8")) as { requests?: ProRequestRecord[] };
+        if (Array.isArray(raw?.requests)) return raw.requests;
+      }
+    } catch { /* ignore */ }
+    return [];
+  };
+  let proRequests: ProRequestRecord[] = loadProRequests();
+  const persistProRequests = () => {
+    try {
+      fs.writeFileSync(PRO_STORE_FILE, JSON.stringify({ requests: proRequests.slice(0, 400) }, null, 2));
+    } catch { /* ignore */ }
+  };
+
+  app.get("/api/pro-requests", (req, res) => {
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ ok: false, error: "Unauthorized" });
+      return;
+    }
+    const uname = String(claims.username || "").toLowerCase();
+    const list = claims.role === "super_admin"
+      ? proRequests
+      : proRequests.filter((r) => r.ownerUsername === uname);
+    res.json({ ok: true, requests: list.slice(0, 200) });
+  });
+
+  app.post("/api/pro-requests", (req, res) => {
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ ok: false, error: "Unauthorized" });
+      return;
+    }
+    const uname = String(claims.username || "").toLowerCase();
+    const rawKind = String(req.body?.kind || "boost").trim();
+    const kind = (["boost", "pause", "resume", "creative", "esign"].includes(rawKind) ? rawKind : "boost") as ProRequestRecord["kind"];
+    const clientName = String(req.body?.clientName || "").trim().slice(0, 90);
+    const title = String(req.body?.title || "").trim().slice(0, 140);
+    const details = String(req.body?.details || "").trim().slice(0, 1200);
+    const clientPhone = String(req.body?.clientPhone || "").trim().slice(0, 32);
+    const budgetUsd = Number(req.body?.budgetUsd || 0);
+    if (!clientName || !title) {
+      res.status(400).json({ ok: false, error: "Client name and title are required." });
+      return;
+    }
+    const now = Date.now();
+    const rec: ProRequestRecord = {
+      id: `prq_${now.toString(36)}_${crypto.randomBytes(3).toString("hex")}`,
+      ownerUsername: uname,
+      kind,
+      clientName,
+      clientPhone,
+      title,
+      details,
+      budgetUsd: Number.isFinite(budgetUsd) && budgetUsd > 0 ? Number(budgetUsd.toFixed(2)) : undefined,
+      status: "pending",
+      esignToken: kind === "esign" ? crypto.randomBytes(16).toString("hex") : undefined,
+      createdAt: now,
+      updatedAt: now,
+    };
+    proRequests.unshift(rec);
+    proRequests = proRequests.slice(0, 400);
+    persistProRequests();
+    res.json({ ok: true, request: rec });
+  });
+
+  app.post("/api/pro-requests/:id/status", (req, res) => {
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ ok: false, error: "Unauthorized" });
+      return;
+    }
+    const uname = String(claims.username || "").toLowerCase();
+    const id = String(req.params.id || "").trim();
+    const rawSt = String(req.body?.status || "").trim();
+    if (!["pending", "approved", "signed", "completed", "rejected"].includes(rawSt)) {
+      res.status(400).json({ ok: false, error: "Invalid status." });
+      return;
+    }
+    const rec = proRequests.find((r) => r.id === id && (claims.role === "super_admin" || r.ownerUsername === uname));
+    if (!rec) {
+      res.status(404).json({ ok: false, error: "Request not found." });
+      return;
+    }
+    rec.status = rawSt as ProRequestRecord["status"];
+    rec.updatedAt = Date.now();
+    persistProRequests();
+    res.json({ ok: true, request: rec });
+  });
+
+  app.delete("/api/pro-requests/:id", (req, res) => {
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ ok: false, error: "Unauthorized" });
+      return;
+    }
+    const uname = String(claims.username || "").toLowerCase();
+    const id = String(req.params.id || "").trim();
+    const idx = proRequests.findIndex((r) => r.id === id && (claims.role === "super_admin" || r.ownerUsername === uname));
+    if (idx === -1) {
+      res.status(404).json({ ok: false, error: "Not found." });
+      return;
+    }
+    proRequests.splice(idx, 1);
+    persistProRequests();
+    res.json({ ok: true });
+  });
+
+  // Public Token-Scoped E-Sign Approval API
+  app.get("/api/esign/:token", (req, res) => {
+    const tok = String(req.params.token || "").trim();
+    if (!/^[a-f0-9]{24,64}$/.test(tok)) {
+      res.status(404).json({ ok: false, error: "Invalid signing link." });
+      return;
+    }
+    const rec = proRequests.find((r) => r.esignToken === tok);
+    if (!rec) {
+      res.status(404).json({ ok: false, error: "Document not found." });
+      return;
+    }
+    res.json({
+      ok: true,
+      doc: {
+        id: rec.id,
+        clientName: rec.clientName,
+        title: rec.title,
+        details: rec.details,
+        budgetUsd: rec.budgetUsd,
+        status: rec.status,
+        signedByName: rec.signedByName,
+        signedAt: rec.signedAt,
+        createdAt: rec.createdAt,
+      },
+    });
+  });
+
+  app.post("/api/esign/:token/sign", (req, res) => {
+    const tok = String(req.params.token || "").trim();
+    if (!/^[a-f0-9]{24,64}$/.test(tok)) {
+      res.status(404).json({ ok: false, error: "Invalid signing link." });
+      return;
+    }
+    const rec = proRequests.find((r) => r.esignToken === tok);
+    if (!rec) {
+      res.status(404).json({ ok: false, error: "Document not found." });
+      return;
+    }
+    const signerName = String(req.body?.signerName || "").trim().slice(0, 90);
+    if (signerName.length < 2) {
+      res.status(400).json({ ok: false, error: "Please enter your full name to sign." });
+      return;
+    }
+    rec.status = "signed";
+    rec.signedByName = signerName;
+    rec.signedAt = Date.now();
+    rec.signedIp = extractClientIp(req);
+    rec.updatedAt = Date.now();
+    persistProRequests();
+    res.json({ ok: true, signedByName: rec.signedByName, signedAt: rec.signedAt, status: rec.status });
+  });
+
+  // SSRF-safe Google Sheets / Apps Script Webhook Auto-Sync forwarder
+  app.post("/api/sheets-webhook-sync", async (req, res) => {
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ ok: false, error: "Unauthorized" });
+      return;
+    }
+    const webhookUrl = String(req.body?.webhookUrl || "").trim();
+    let parsed: URL;
+    try {
+      parsed = new URL(webhookUrl);
+    } catch {
+      res.status(400).json({ ok: false, error: "Invalid webhook URL." });
+      return;
+    }
+    const allowedHosts = new Set(["script.google.com", "script.googleusercontent.com"]);
+    if (parsed.protocol !== "https:" || !allowedHosts.has(parsed.hostname.toLowerCase())) {
+      res.status(400).json({ ok: false, error: "Only HTTPS Google Apps Script (script.google.com) URLs are allowed." });
+      return;
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    try {
+      const payload = req.body?.payload && typeof req.body.payload === "object" ? req.body.payload : {};
+      const resp = await fetch(parsed.toString(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: ctrl.signal,
+      });
+      res.json({ ok: resp.ok, status: resp.status });
+    } catch (err) {
+      res.status(502).json({ ok: false, error: (err as Error)?.message || "Failed to reach Google Sheets webhook." });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   const isProd = process.env.NODE_ENV === "production";
   if (!isProd) {
     const { createServer } = await import("vite");

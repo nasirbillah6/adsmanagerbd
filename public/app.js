@@ -2,8 +2,16 @@ const REMEMBER_LOGIN_KEY = 'ads_hisab_remember_login_v72';
 try { localStorage.removeItem('ads_hisab_saved_pass_v82'); } catch (_) {}
 const SESSION_ACC_KEY = 'ads_hisab_session_v77';
 const LANG_KEY = 'ads_hisab_lang_v72';
-const isEn = () => (localStorage.getItem(LANG_KEY) || 'bn') === 'en';
-const L = (bn, en) => isEn() ? en : bn;
+const SUPPORTED_LANG_CODES = new Set(['bn', 'en', 'ar', 'zh', 'hi', 'ur', 'es', 'fr', 'de', 'tr', 'id', 'ms']);
+const RTL_LANG_CODES = new Set(['ar', 'ur']);
+const getAppLang = () => {
+  try {
+    const c = String(localStorage.getItem(LANG_KEY) || 'bn').toLowerCase();
+    return SUPPORTED_LANG_CODES.has(c) ? c : 'bn';
+  } catch (_) { return 'bn'; }
+};
+const isEn = () => getAppLang() !== 'bn';
+const L = (bn, en) => getAppLang() === 'bn' ? bn : en;
 const MASTER_DB_KEY = 'ads_hisab_user_data_v72_legacy-super-admin';
 const ACCOUNTSKEY = 'ads_hisab_local_accounts_v72';
 const NEXTUSERIDKEY = 'ads_hisab_next_user_id_v72';
@@ -2555,7 +2563,8 @@ const DYNAMIC_I18N_SKIP_IDS = new Set([
   'radarBoxTitle','radarBoxSub','radarScorePane','radarFindingsList','radarToggleBtn','radarCopyBriefBtn',
   'custInvSummaryStrip','custInvPaymentRows','custInvSummaryRows','invActivePlanCard','invSummaryStrip','settingsInvoiceRows',
   'bizDocProgressText','bizDocChecklist','bizVerifyStatusBadge','bizDocCountBadge','bizDocsGrid',
-  'browserNotifPermText','supOnlineBadge','supportContactCards','dispFontSizeLabel','notifVolumeLabel','supAppVersion','saSupOpenCount','saSupTicketRows','metaAutoSyncStatus','worksMetaAutoSyncBtn'
+  'browserNotifPermText','supOnlineBadge','supportContactCards','dispFontSizeLabel','notifVolumeLabel','supAppVersion','saSupOpenCount','saSupTicketRows','metaAutoSyncStatus','worksMetaAutoSyncBtn',
+  'proReqRows','fxRatesGrid','fxResultBox','recResultRows','recSummaryBar','ocrFieldsGrid','langPickerGrid','langAutoTranslateStatus','sheetsLastSyncLbl','pushPermBadge','esignModalBody','esignModalMeta','esignAlreadySignedBox'
 ]);
 
 const UI_BN_TO_EN = {
@@ -5909,6 +5918,247 @@ function isInsideDynamicContainer(node) {
   return false;
 }
 
+const LANG_CATALOG = [
+  { code: 'bn', flag: '🇧🇩', native: 'বাংলা', name: 'Bengali', rtl: false },
+  { code: 'en', flag: '🇬🇧', native: 'English', name: 'English', rtl: false },
+  { code: 'ar', flag: '🇸🇦', native: 'العربية', name: 'Arabic', rtl: true },
+  { code: 'zh', flag: '🇨🇳', native: '中文', name: 'Chinese', rtl: false },
+  { code: 'hi', flag: '🇮🇳', native: 'हिन्दी', name: 'Hindi', rtl: false },
+  { code: 'ur', flag: '🇵🇰', native: 'اردو', name: 'Urdu', rtl: true },
+  { code: 'es', flag: '🇪🇸', native: 'Español', name: 'Spanish', rtl: false },
+  { code: 'fr', flag: '🇫🇷', native: 'Français', name: 'French', rtl: false },
+  { code: 'de', flag: '🇩🇪', native: 'Deutsch', name: 'German', rtl: false },
+  { code: 'tr', flag: '🇹🇷', native: 'Türkçe', name: 'Turkish', rtl: false },
+  { code: 'id', flag: '🇮🇩', native: 'Bahasa Indonesia', name: 'Indonesian', rtl: false },
+  { code: 'ms', flag: '🇲🇾', native: 'Bahasa Melayu', name: 'Malay', rtl: false }
+];
+
+const MULTILANG_CORE_DICT = {
+  ar: {
+    navDash: 'لوحة التحكم', navCust: '👥 العملاء و CRM', navQuotes: '📝 عروض الأسعار', navWorksSales: '⚡ الحملات والعمل', navCards: '💳 البطاقات والدولار', navTrading: '💱 تداول الدولار',
+    navRates: '📈 أسعار الدولار اليومية', navWorks: 'الحملات', navGfx: '🎨 استوديو التصميم', navPixel: '🎯 الحسابات والبكسل', navExp: '💸 مصاريف المكتب', navPay: '💰 المدفوعات والمحافظ',
+    navDue: '📑 المستحقات و WhatsApp', navMonthly: '📅 التقرير الشهري', navRep: '📂 التقارير والنسخ الاحتياطي', navSet: '⚙ الإعدادات', navChat: '💬 دردشة الفريق والصوت', navTraining: '🎓 دليل الاستخدام',
+    nfClientLbl: 'العملاء والمبيعات', nfFinanceLbl: 'البطاقات والمالية', nfStudioLbl: 'الإعلانات والذكاء الاصطناعي', nfTeamLbl: 'التحليلات والفريق', nfSystemLbl: 'الإعدادات والدعم',
+    headerSub: 'إدارة إعلانات Meta و Google و YouTube و TikTok والأرباح'
+  },
+  zh: {
+    navDash: '仪表盘', navCust: '👥 客户与 CRM', navQuotes: '📝 报价单', navWorksSales: '⚡ 广告与任务', navCards: '💳 银行卡与美元', navTrading: '💱 美元买卖',
+    navRates: '📈 每日汇率', navWorks: '广告任务', navGfx: '🎨 海报设计室', navPixel: '🎯 账户与像素', navExp: '💸 办公支出', navPay: '💰 收款与钱包',
+    navDue: '📑 欠款与 WhatsApp', navMonthly: '📅 月度报表', navRep: '📂 报表与备份', navSet: '⚙ 设置', navChat: '💬 团队聊天与语音', navTraining: '🎓 使用指南',
+    nfClientLbl: '客户与销售', nfFinanceLbl: '卡片与财务', nfStudioLbl: '广告与创意 AI', nfTeamLbl: '分析与团队', nfSystemLbl: '设置与支持',
+    headerSub: '管理 Meta、Google、YouTube 和 TikTok 广告账户与利润'
+  },
+  hi: {
+    navDash: 'डैशबोर्ड', navCust: '👥 ग्राहक व CRM', navQuotes: '📝 कोटेशन', navWorksSales: '⚡ कैंपेन / काम', navCards: '💳 कार्ड व USD', navTrading: '💱 USD ट्रेडिंग',
+    navRates: '📈 दैनिक डॉलर रेट', navWorks: 'कैंपेन', navGfx: '🎨 पोस्टर स्टूडियो', navPixel: '🎯 ऐड अकाउंट व पिक्सल', navExp: '💸 ऑफिस खर्च', navPay: '💰 पेमेंट व वॉलेट',
+    navDue: '📑 बकाया व WhatsApp', navMonthly: '📅 मासिक रिपोर्ट', navRep: '📂 रिपोर्ट व बैकअप', navSet: '⚙ सेटिंग्स', navChat: '💬 टीम चैट व वॉइस', navTraining: '🎓 गाइड हब',
+    nfClientLbl: 'क्लाइंट व सेल्स', nfFinanceLbl: 'कार्ड व फाइनेंस', nfStudioLbl: 'ऐड्स व AI', nfTeamLbl: 'एनालिटिक्स व टीम', nfSystemLbl: 'सेटिंग्स व सहायता',
+    headerSub: 'Meta, Google, YouTube और TikTok विज्ञापन और लाभ प्रबंधित करें'
+  },
+  ur: {
+    navDash: 'ڈیش بورڈ', navCust: '👥 کسٹمرز اور CRM', navQuotes: '📝 کوٹیشن', navWorksSales: '⚡ مہمات / کام', navCards: '💳 کارڈز اور ڈالر', navTrading: '💱 ڈالر ٹریڈنگ',
+    navRates: '📈 یومیہ ڈالر ریٹ', navWorks: 'مہمات', navGfx: '🎨 پوسٹر اسٹوڈیو', navPixel: '🎯 ایڈ اکاؤنٹس اور پکسل', navExp: '💸 آفس اخراجات', navPay: '💰 ادائیگیاں اور والیٹ',
+    navDue: '📑 واجبات اور WhatsApp', navMonthly: '📅 ماہانہ رپورٹ', navRep: '📂 رپورٹس اور بیک اپ', navSet: '⚙ سیٹنگز', navChat: '💬 ٹیم چیٹ اور وائس', navTraining: '🎓 رہنمائی ہب',
+    nfClientLbl: 'کلائنٹس اور سیلز', nfFinanceLbl: 'کارڈز اور فنانس', nfStudioLbl: 'ایڈز اور AI', nfTeamLbl: 'تجزیات اور ٹیم', nfSystemLbl: 'سیٹنگز اور سپورٹ',
+    headerSub: 'Meta، Google، YouTube اور TikTok اشتہارات اور منافع کا انتظام کریں'
+  },
+  es: {
+    navDash: 'Panel', navCust: '👥 Clientes y CRM', navQuotes: '📝 Cotizaciones', navWorksSales: '⚡ Campañas', navCards: '💳 Tarjetas y USD', navTrading: '💱 Cambio USD',
+    navRates: '📈 Tasa USD diaria', navWorks: 'Campañas', navGfx: '🎨 Estudio de Diseño', navPixel: '🎯 Cuentas y Píxeles', navExp: '💸 Gastos de oficina', navPay: '💰 Pagos y Billeteras',
+    navDue: '📑 Saldos y WhatsApp', navMonthly: '📅 Reporte Mensual', navRep: '📂 Reportes y Respaldo', navSet: '⚙ Ajustes', navChat: '💬 Chat de Equipo', navTraining: '🎓 Guía',
+    nfClientLbl: 'Clientes y Ventas', nfFinanceLbl: 'Tarjetas y Finanzas', nfStudioLbl: 'Ads e IA Creativa', nfTeamLbl: 'Analítica y Equipo', nfSystemLbl: 'Ajustes y Soporte',
+    headerSub: 'Gestiona campañas de Meta, Google, YouTube y TikTok'
+  },
+  fr: {
+    navDash: 'Tableau de bord', navCust: '👥 Clients & CRM', navQuotes: '📝 Devis', navWorksSales: '⚡ Campagnes', navCards: '💳 Cartes & USD', navTrading: '💱 Échange USD',
+    navRates: '📈 Taux USD du jour', navWorks: 'Campagnes', navGfx: '🎨 Studio Créatif', navPixel: '🎯 Comptes & Pixels', navExp: '💸 Dépenses', navPay: '💰 Paiements',
+    navDue: '📑 Impayés & WhatsApp', navMonthly: '📅 Rapport Mensuel', navRep: '📂 Rapports & Sauvegarde', navSet: '⚙ Paramètres', navChat: '💬 Chat Équipe', navTraining: '🎓 Guide',
+    nfClientLbl: 'Clients & Ventes', nfFinanceLbl: 'Cartes & Finance', nfStudioLbl: 'Ads & IA Créative', nfTeamLbl: 'Analyses & Équipe', nfSystemLbl: 'Paramètres & Aide',
+    headerSub: 'Gérez vos publicités Meta, Google, YouTube et TikTok'
+  },
+  de: {
+    navDash: 'Dashboard', navCust: '👥 Kunden & CRM', navQuotes: '📝 Angebote', navWorksSales: '⚡ Kampagnen', navCards: '💳 Karten & USD', navTrading: '💱 USD-Handel',
+    navRates: '📈 Täglicher USD-Kurs', navWorks: 'Kampagnen', navGfx: '🎨 Design-Studio', navPixel: '🎯 Konten & Pixel', navExp: '💸 Ausgaben', navPay: '💰 Zahlungen',
+    navDue: '📑 Außenstände & WA', navMonthly: '📅 Monatsbericht', navRep: '📂 Berichte & Backup', navSet: '⚙ Einstellungen', navChat: '💬 Team-Chat', navTraining: '🎓 Anleitung',
+    nfClientLbl: 'Kunden & Vertrieb', nfFinanceLbl: 'Karten & Finanzen', nfStudioLbl: 'Ads & Kreativ-KI', nfTeamLbl: 'Analyse & Team', nfSystemLbl: 'System & Hilfe',
+    headerSub: 'Verwalten Sie Meta-, Google-, YouTube- und TikTok-Anzeigen'
+  },
+  tr: {
+    navDash: 'Panel', navCust: '👥 Müşteriler ve CRM', navQuotes: '📝 Teklifler', navWorksSales: '⚡ Kampanyalar', navCards: '💳 Kartlar ve USD', navTrading: '💱 USD Alım/Satım',
+    navRates: '📈 Günlük USD Kuru', navWorks: 'Kampanyalar', navGfx: '🎨 Poster Stüdyosu', navPixel: '🎯 Hesaplar ve Piksel', navExp: '💸 Ofis Giderleri', navPay: '💰 Ödemeler',
+    navDue: '📑 Alacaklar ve WA', navMonthly: '📅 Aylık Rapor', navRep: '📂 Raporlar ve Yedek', navSet: '⚙ Ayarlar', navChat: '💬 Ekip Sohbeti', navTraining: '🎓 Kullanım Rehberi',
+    nfClientLbl: 'Müşteri ve Satış', nfFinanceLbl: 'Kartlar ve Finans', nfStudioLbl: 'Reklam ve AI', nfTeamLbl: 'Analitik ve Ekip', nfSystemLbl: 'Ayarlar ve Destek',
+    headerSub: 'Meta, Google, YouTube ve TikTok reklamlarınızı yönetin'
+  },
+  id: {
+    navDash: 'Dasbor', navCust: '👥 Pelanggan & CRM', navQuotes: '📝 Penawaran', navWorksSales: '⚡ Kampanye', navCards: '💳 Kartu & USD', navTrading: '💱 Jual/Beli USD',
+    navRates: '📈 Kurs USD Harian', navWorks: 'Kampanye', navGfx: '🎨 Studio Poster', navPixel: '🎯 Akun & Pixel', navExp: '💸 Biaya Kantor', navPay: '💰 Pembayaran',
+    navDue: '📑 Piutang & WhatsApp', navMonthly: '📅 Laporan Bulanan', navRep: '📂 Laporan & Cadangan', navSet: '⚙ Pengaturan', navChat: '💬 Obrolan Tim', navTraining: '🎓 Panduan',
+    nfClientLbl: 'Klien & Penjualan', nfFinanceLbl: 'Kartu & Keuangan', nfStudioLbl: 'Iklan & AI', nfTeamLbl: 'Analitik & Tim', nfSystemLbl: 'Pengaturan & Bantuan',
+    headerSub: 'Kelola iklan Meta, Google, YouTube & TikTok secara efisien'
+  },
+  ms: {
+    navDash: 'Papan Pemuka', navCust: '👥 Pelanggan & CRM', navQuotes: '📝 Sebut Harga', navWorksSales: '⚡ Kempen', navCards: '💳 Kad & USD', navTrading: '💱 Dagangan USD',
+    navRates: '📈 Kadar USD Harian', navWorks: 'Kempen', navGfx: '🎨 Studio Poster', navPixel: '🎯 Akaun & Piksel', navExp: '💸 Perbelanjaan', navPay: '💰 Pembayaran',
+    navDue: '📑 Tunggakan & WA', navMonthly: '📅 Laporan Bulanan', navRep: '📂 Laporan & Sandaran', navSet: '⚙ Tetapan', navChat: '💬 Sembang Pasukan', navTraining: '🎓 Panduan',
+    nfClientLbl: 'Pelanggan & Jualan', nfFinanceLbl: 'Kad & Kewangan', nfStudioLbl: 'Iklan & AI', nfTeamLbl: 'Analitik & Pasukan', nfSystemLbl: 'Tetapan & Sokongan',
+    headerSub: 'Urus iklan Meta, Google, YouTube & TikTok dengan mudah'
+  }
+};
+
+let __i18nRunSeq = 0;
+function getLangCacheKey(code) { return `ads_hisab_i18n_cache_v1_${code}`; }
+function readLangCache(code) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(getLangCacheKey(code)) || '{}');
+    return (raw && typeof raw === 'object') ? raw : {};
+  } catch (_) { return {}; }
+}
+function writeLangCache(code, map) {
+  try {
+    const keys = Object.keys(map || {});
+    if (keys.length > 2500) {
+      const trimmed = {};
+      keys.slice(keys.length - 2000).forEach(k => { trimmed[k] = map[k]; });
+      localStorage.setItem(getLangCacheKey(code), JSON.stringify(trimmed));
+      return;
+    }
+    localStorage.setItem(getLangCacheKey(code), JSON.stringify(map || {}));
+  } catch (_) {}
+}
+
+function renderLangPickerGrid() {
+  const grid = $('langPickerGrid');
+  if (!grid) return;
+  const active = getAppLang();
+  grid.innerHTML = LANG_CATALOG.map(it => `
+    <button type="button" class="lang-pick-btn${it.code === active ? ' active' : ''}" onclick="selectAppLanguage('${it.code}')">
+      <span>${it.flag}</span>
+      <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.native)}</span>
+      ${it.rtl ? '<small style="opacity:.65;font-size:10px">RTL</small>' : ''}
+    </button>
+  `).join('');
+}
+
+window.toggleLangPickerPopover = ev => {
+  if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+  const pop = $('langPickerPopover');
+  if (!pop) { window.toggleLanguage(); return; }
+  const open = pop.style.display !== 'block';
+  if (open) {
+    renderLangPickerGrid();
+    pop.style.display = 'block';
+  } else {
+    pop.style.display = 'none';
+  }
+};
+window.closeLangPickerPopover = () => {
+  const pop = $('langPickerPopover');
+  if (pop) pop.style.display = 'none';
+};
+window.selectAppLanguage = code => {
+  const safe = SUPPORTED_LANG_CODES.has(String(code || '').toLowerCase()) ? String(code).toLowerCase() : 'bn';
+  applyLanguage(safe);
+  closeLangPickerPopover();
+  const meta = LANG_CATALOG.find(x => x.code === safe);
+  toast(meta ? `${meta.flag} ${meta.native}` : `Language: ${safe}`);
+};
+document.addEventListener('click', ev => {
+  const pop = $('langPickerPopover');
+  if (!pop || pop.style.display !== 'block') return;
+  if (pop.contains(ev.target) || ev.target?.closest?.('#headerLangBtn')) return;
+  pop.style.display = 'none';
+});
+
+function applyExtraLangMapToDom(map) {
+  if (!document.body || !map) return;
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+  let node;
+  while ((node = walker.nextNode())) {
+    if (!node.nodeValue || !node.nodeValue.trim()) continue;
+    if (isInsideDynamicContainer(node)) continue;
+    if (node._origEnBase === undefined) continue;
+    const key = node._origEnBase.replace(/\s+/g, ' ').trim();
+    if (key && Object.prototype.hasOwnProperty.call(map, key) && map[key]) {
+      node.nodeValue = node._origEnBase.replace(node._origEnBase.trim(), map[key]);
+    }
+  }
+  document.querySelectorAll('input[placeholder],textarea[placeholder]').forEach(el => {
+    const key = (el.dataset.origEnPh || '').replace(/\s+/g, ' ').trim();
+    if (key && Object.prototype.hasOwnProperty.call(map, key) && map[key]) {
+      el.setAttribute('placeholder', map[key]);
+    }
+  });
+}
+
+async function autoTranslateVisibleDomToLang(targetLang) {
+  if (!document.body || targetLang === 'bn' || targetLang === 'en') return;
+  const seq = ++__i18nRunSeq;
+  const statusEl = $('langAutoTranslateStatus');
+  const cache = readLangCache(targetLang);
+  applyExtraLangMapToDom(cache);
+
+  const missingSet = new Set();
+  const collectText = raw => {
+    const key = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!key || key.length < 2 || key.length > 160) return;
+    if (!/[A-Za-z]/.test(key)) return;
+    if (/^https?:\/\/|^[\d\s.,:$৳+\-/*%()=]+$/.test(key)) return;
+    if (Object.prototype.hasOwnProperty.call(cache, key)) return;
+    missingSet.add(key);
+  };
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+  let node;
+  while ((node = walker.nextNode())) {
+    if (!node.nodeValue || !node.nodeValue.trim()) continue;
+    if (isInsideDynamicContainer(node)) continue;
+    collectText(node._origEnBase || node.nodeValue);
+    if (missingSet.size >= 360) break;
+  }
+  document.querySelectorAll('input[placeholder],textarea[placeholder]').forEach(el => {
+    if (missingSet.size >= 360) return;
+    collectText(el.dataset.origEnPh || el.getAttribute('placeholder') || '');
+  });
+
+  const missing = [...missingSet];
+  if (!missing.length) {
+    if (statusEl) statusEl.textContent = '✅ All visible labels ready in selected language.';
+    return;
+  }
+  const meta = LANG_CATALOG.find(x => x.code === targetLang);
+  if (statusEl) statusEl.textContent = `⏳ Auto-translating interface into ${meta?.native || targetLang} (${missing.length} labels)...`;
+
+  let doneCount = 0;
+  for (let i = 0; i < missing.length; i += 60) {
+    if (seq !== __i18nRunSeq || getAppLang() !== targetLang) return;
+    const chunk = missing.slice(i, i + 60);
+    try {
+      const r = await fetch('/api/translate-batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetLang, items: chunk })
+      });
+      if (!r.ok) break;
+      const d = await r.json();
+      if (seq !== __i18nRunSeq || getAppLang() !== targetLang) return;
+      if (d && d.translations && typeof d.translations === 'object') {
+        Object.assign(cache, d.translations);
+        writeLangCache(targetLang, cache);
+        applyExtraLangMapToDom(cache);
+        doneCount += Object.keys(d.translations).length;
+        if (statusEl) statusEl.textContent = `✨ Translated ${doneCount}/${missing.length} labels into ${meta?.native || targetLang}...`;
+      }
+    } catch (_) {
+      break;
+    }
+  }
+  if (seq === __i18nRunSeq && statusEl) {
+    statusEl.textContent = doneCount > 0
+      ? `✅ Translated ${doneCount} labels into ${meta?.native || targetLang} (saved locally for instant load).`
+      : `ℹ️ Using built-in ${meta?.native || targetLang} menu labels (auto-translator unavailable right now).`;
+  }
+}
+
 function translateStaticDom(lang) {
   if (!document.body) return;
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
@@ -5917,11 +6167,23 @@ function translateStaticDom(lang) {
     if (!node.nodeValue || !node.nodeValue.trim()) continue;
     if (isInsideDynamicContainer(node)) continue;
     if (node._origBn === undefined) node._origBn = node.nodeValue;
-    node.nodeValue = lang === 'en' ? translateBnStringToEn(node._origBn) : translateEnStringToBn(node._origBn);
+    if (lang === 'en') {
+      const enVal = translateBnStringToEn(node._origBn);
+      node._origEnBase = enVal;
+      node.nodeValue = enVal;
+    } else {
+      node.nodeValue = translateEnStringToBn(node._origBn);
+    }
   }
   document.querySelectorAll('input[placeholder],textarea[placeholder]').forEach(el => {
     if (el.dataset.origPh === undefined) el.dataset.origPh = el.getAttribute('placeholder') || '';
-    el.setAttribute('placeholder', lang === 'en' ? translateBnStringToEn(el.dataset.origPh) : translateEnStringToBn(el.dataset.origPh));
+    if (lang === 'en') {
+      const enPh = translateBnStringToEn(el.dataset.origPh);
+      el.dataset.origEnPh = enPh;
+      el.setAttribute('placeholder', enPh);
+    } else {
+      el.setAttribute('placeholder', translateEnStringToBn(el.dataset.origPh));
+    }
   });
   document.querySelectorAll('[title]').forEach(el => {
     if (el.dataset.origTitle === undefined) el.dataset.origTitle = el.getAttribute('title') || '';
@@ -5943,24 +6205,39 @@ function translateStaticDom(lang) {
 }
 
 function applyLanguage(lang) {
-  const safeLang = lang === 'en' ? 'en' : 'bn';
+  const raw = String(lang || 'bn').toLowerCase();
+  const safeLang = SUPPORTED_LANG_CODES.has(raw) ? raw : 'bn';
+  const isBaseBn = safeLang === 'bn';
+  const isRtl = RTL_LANG_CODES.has(safeLang);
   localStorage.setItem(LANG_KEY, safeLang);
   document.documentElement.lang = safeLang;
-  document.title = safeLang === 'en'
-    ? 'Ads Hisab Manager Pro — Multi-Platform Agency OS'
-    : 'Ads হিসাব ম্যানেজার Pro — এজেন্সি ও এডস হিসাবরক্ষণ';
-  const t = translations[safeLang] || translations.bn;
+  document.documentElement.dir = isRtl ? 'rtl' : 'ltr';
+  const meta = LANG_CATALOG.find(x => x.code === safeLang) || LANG_CATALOG[0];
+  document.title = isBaseBn
+    ? 'Ads হিসাব ম্যানেজার Pro — এজেন্সি ও এডস হিসাবরক্ষণ'
+    : 'Ads Hisab Manager Pro — Multi-Platform Agency OS';
+  const t = isBaseBn ? translations.bn : { ...translations.en, ...(MULTILANG_CORE_DICT[safeLang] || {}) };
   if ($('languageSelect')) $('languageSelect').value = safeLang;
   if ($('headerLangBtn')) {
-    $('headerLangBtn').textContent = '🌐';
-    $('headerLangBtn').setAttribute('data-tip', 'ভাষা: বাংলা (English করুন)');
-    $('headerLangBtn').setAttribute('data-tip-en', 'Language: English (Switch to বাংলা)');
-    $('headerLangBtn').setAttribute('aria-label', safeLang === 'en' ? 'Language: English' : 'ভাষা: বাংলা');
+    $('headerLangBtn').textContent = isBaseBn ? '🌐' : meta.flag;
+    $('headerLangBtn').setAttribute('data-tip', `ভাষা: ${meta.native} (১২টি ভাষা)`);
+    $('headerLangBtn').setAttribute('data-tip-en', `Language: ${meta.native} (12 Languages)`);
+    $('headerLangBtn').setAttribute('aria-label', `Language: ${meta.name}`);
   }
-  translateStaticDom(safeLang);
+  translateStaticDom(isBaseBn ? 'bn' : 'en');
+  if (!isBaseBn && safeLang !== 'en') {
+    applyExtraLangMapToDom(readLangCache(safeLang));
+  }
   const map = { navDashLabel: t.navDash, navCust: t.navCust, navQuotes: t.navQuotes, navWorksSales: t.navWorksSales, navCards: t.navCards, navTrading: t.navTrading, navRates: t.navRates, navWorksLabel: t.navWorks, navGfx: t.navGfx, navPixel: t.navPixel, navExp: t.navExp, navPay: t.navPay, navDue: t.navDue, navMonthly: t.navMonthly, navRep: t.navRep, navSet: t.navSet, navChatLabel: t.navChat, navTraining: t.navTraining, nfClientLbl: t.nfClientLbl, nfFinanceLbl: t.nfFinanceLbl, nfStudioLbl: t.nfStudioLbl, nfTeamLbl: t.nfTeamLbl, nfSystemLbl: t.nfSystemLbl, headerSubText: t.headerSub, uiLoginTitle: t.loginTitle, uiLoginSub: t.loginSub, uiUserLabel: t.userLabel, uiPassLabel: t.passLabel, uiRememberText: t.rememberText, loginBtn: t.loginBtnText, uiNotifHeader: t.notifHead, cardTitleTodayProfit: t.c1, cardTitleTotalBill: t.c2, cardTitleTotalCost: t.c3, cardTitleNetProfit: t.c4, secTitleCust: t.secCust, secTitleCards: t.secCards, secTitleRates: t.secRates, secTitleWorks: t.secWorks, secTitleGfx: t.secGfx };
   Object.entries(map).forEach(([id, txt]) => { if ($(id) && txt) $(id).textContent = txt; });
   document.querySelectorAll('[data-i18n]').forEach(el => { const k = el.getAttribute('data-i18n'); if (t[k]) el.textContent = t[k]; });
+  renderLangPickerGrid();
+  const statusEl = $('langAutoTranslateStatus');
+  if (statusEl) {
+    if (safeLang === 'bn') statusEl.textContent = 'বাংলা সক্রিয়।';
+    else if (safeLang === 'en') statusEl.textContent = 'English active.';
+    else setTimeout(() => { if (getAppLang() === safeLang) void autoTranslateVisibleDomToLang(safeLang); }, 180);
+  }
   const gfxPairs = [
     ['gfxBadgeText', '🔥 ৫০% পর্যন্ত ছাড়!', '🔥 Up to 50% OFF!'],
     ['gfxHeadline', 'আপনার ব্যবসার সেল বাড়ান\nপ্রফেশনাল ডিজিটাল মার্কেটিংয়ে', 'Grow Your Business Sales\nWith Performance Marketing'],
@@ -5973,7 +6250,7 @@ function applyLanguage(lang) {
     const el = $(id); if (!el) return;
     const cur = (el.value || '').trim();
     if (!cur || cur === bnDef.trim() || cur === enDef.trim()) {
-      el.value = safeLang === 'en' ? enDef : bnDef;
+      el.value = isBaseBn ? bnDef : enDef;
       if (id.startsWith('gfx')) gfxSynced = true;
     }
   });
@@ -5984,9 +6261,9 @@ function applyLanguage(lang) {
     else setLiveVoiceUiState('idle');
     const trBox = $('liveVoiceTranscript');
     if (trBox && trBox.children.length === 1 && trBox.firstElementChild?.classList.contains('sys')) {
-      trBox.firstElementChild.textContent = safeLang === 'en'
-        ? 'Start the call and speak into your microphone, or type below.'
-        : 'কল শুরু করে মাইক্রোফোনে সরাসরি কথা বলুন অথবা নিচে লিখে পাঠান।';
+      trBox.firstElementChild.textContent = isBaseBn
+        ? 'কল শুরু করে মাইক্রোফোনে সরাসরি কথা বলুন অথবা নিচে লিখে পাঠান।'
+        : 'Start the call and speak into your microphone, or type below.';
     }
   }
   if (typeof populateRegCountrySelect === 'function') populateRegCountrySelect(true);
@@ -6036,6 +6313,7 @@ function applyLanguage(lang) {
   if (typeof renderBusinessDocsPanel === 'function') renderBusinessDocsPanel(true);
   if (typeof syncNotifSettingsUi === 'function') syncNotifSettingsUi();
   if (typeof renderSupportPanel === 'function') renderSupportPanel();
+  if (typeof refreshSheetsPushUi === 'function') refreshSheetsPushUi();
 }
 function updateLiveClock() {
   const tEl = $('headerClockTime'), sEl = $('headerClockSec'), apEl = $('headerClockAmPm'), dEl = $('headerClockDate');
@@ -6067,11 +6345,16 @@ if (!window.__adsLiveClockTimer) {
   window.__adsLiveClockTimer = setInterval(updateLiveClock, 1000);
 }
 window.toggleLanguage = () => {
-  const next = isEn() ? 'bn' : 'en';
+  const next = getAppLang() === 'bn' ? 'en' : 'bn';
   applyLanguage(next);
   toast(next === 'en' ? 'Language switched to English!' : 'ভাষা বাংলা করা হয়েছে!');
 };
-if ($('applyLanguageBtn')) $('applyLanguageBtn').onclick = () => { applyLanguage($('languageSelect').value); toast(L('ভাষা পরিবর্তন হয়েছে!', 'Language updated!')); };
+if ($('applyLanguageBtn')) $('applyLanguageBtn').onclick = () => {
+  const code = $('languageSelect')?.value || 'bn';
+  applyLanguage(code);
+  const meta = LANG_CATALOG.find(x => x.code === code);
+  toast(meta ? `${meta.flag} ${meta.native}` : L('ভাষা পরিবর্তন হয়েছে!', 'Language updated!'));
+};
 applyLanguage(localStorage.getItem(LANG_KEY) || 'bn');
 
 function initHeaderHoverTooltips() {
@@ -6715,6 +6998,9 @@ window.activateMainSection = (tabName, opts = {}) => {
   if (targetTab === 'liveChat') { refreshOnlineChat(); if (typeof renderTeamVoicePeers === 'function') renderTeamVoicePeers(); }
   if (targetTab === 'agencyLeaderboard') { if (typeof renderAgencyLeaderboard === 'function') renderAgencyLeaderboard(); }
   if (targetTab === 'notebook') { if (typeof renderNotebook === 'function') renderNotebook(); }
+  if (targetTab === 'proApprovals') { if (typeof loadProRequests === 'function') loadProRequests(false); }
+  if (targetTab === 'reconcile') { if (typeof loadLiveFxRates === 'function') loadLiveFxRates(false); }
+  if (targetTab === 'sheetsSync') { if (typeof refreshSheetsPushUi === 'function') refreshSheetsPushUi(); }
   if (typeof syncSaModeUi === 'function') syncSaModeUi(true);
   if (typeof emitActiveTabSync === 'function') emitActiveTabSync();
 };
@@ -32585,6 +32871,845 @@ window.refreshAppCacheFromSettings = async () => {
 applyDisplaySettings();
 syncDisplaySettingsUi();
 syncNotifSettingsUi();
+
+// ===== PRO FEATURES MODULE (v82-169) =====
+// Extend UI_BN_TO_EN for all newly added HTML labels (12-lang base + instant BN<->EN)
+if (typeof UI_BN_TO_EN === 'object' && UI_BN_TO_EN) {
+  Object.assign(UI_BN_TO_EN, {
+    '🌐 ভাষা ও হোয়াইট-লেবেল সেটিংস (12 Languages)': '🌐 Language & White-Label Settings (12 Languages)',
+    'সফটওয়্যারের ভাষা নির্বাচন করুন (বাংলা, English, Arabic, Chinese সহ ১২টি)': 'Select software language (12 languages incl. Bengali, English, Arabic, Chinese)',
+    '✓ ভাষা প্রয়োগ করুন': '✓ Apply Language',
+    '🌐 দ্রুত ভাষা পিকার': '🌐 Quick Language Picker',
+    '🌐 ভাষা নির্বাচন (12 Languages)': '🌐 Select Language (12 Languages)',
+    'আরবি ও উর্দু স্বয়ংক্রিয়ভাবে RTL লেআউটে চালু হয়।': 'Arabic and Urdu automatically switch to RTL layout.',
+    '🏷️ হোয়াইট-লেবেল কাস্টম ডোমেইন ও ব্র্যান্ডিং (White-Label SaaS)': '🏷️ White-Label Custom Domain & Branding (SaaS)',
+    'কাস্টম ডোমেইন (Custom Domain)': 'Custom Domain',
+    'ব্র্যান্ড সাবটাইটেল / ট্যাগলাইন': 'Brand Subtitle / Tagline',
+    'সাপোর্ট ইমেইল': 'Support Email',
+    'সাপোর্ট WhatsApp': 'Support WhatsApp',
+    'ফুটার/পোর্টালে মূল প্ল্যাটফর্মের ক্রেডিট লুকান (White-Label Mode)': 'Hide base platform credit in footer/portal (White-Label Mode)',
+    '💾 হোয়াইট-লেবেল সেভ করুন': '💾 Save White-Label',
+    'কাস্টম ডোমেইন চালু করতে DNS-এ CNAME রেকর্ড আপনার Render/ক্লাউড হোস্টে পয়েন্ট করুন।': 'Point a CNAME DNS record to your Render/cloud host to activate your custom domain.',
+    '🔔 পুশ নোটিফিকেশন': '🔔 Push Alerts',
+    '✅ ক্লায়েন্ট রিকোয়েস্ট ও ডিজিটাল ই-সাইন (E-Sign Approval)': '✅ Client Requests & Digital E-Sign Approval',
+    'ক্লায়েন্ট বুস্ট/পজ/ক্রিয়েটিভ রিকোয়েস্ট ট্র্যাক করুন এবং ১-ক্লিকে শেয়ারেবল E-Sign অ্যাপ্রুভাল লিংক পাঠান': 'Track client boost/pause/creative requests and send 1-click shareable E-Sign approval links',
+    '🔄 রিফ্রেশ': '🔄 Refresh',
+    '➕ নতুন রিকোয়েস্ট বা ই-সাইন এগ্রিমেন্ট তৈরি করুন': '➕ Create New Request or E-Sign Agreement',
+    'ধরন': 'Type',
+    '✍️ E-Sign চুক্তি / অ্যাপ্রুভাল লিংক': '✍️ E-Sign Agreement / Approval Link',
+    '🚀 নতুন অ্যাড বুস্ট রিকোয়েস্ট': '🚀 New Ad Boost Request',
+    '⏸️ অ্যাড পজ রিকোয়েস্ট': '⏸️ Ad Pause Request',
+    '▶️ অ্যাড পুনরায় চালু': '▶️ Resume Ad Request',
+    '🎨 ক্রিয়েটিভ / ব্যানার আপলোড': '🎨 Creative / Banner Upload',
+    'ক্লায়েন্টের নাম *': 'Client Name *',
+    'WhatsApp / মোবাইল': 'WhatsApp / Mobile',
+    'বাজেট ($ USD, ঐচ্ছিক)': 'Budget ($ USD, Optional)',
+    'শিরোনাম / ক্যাম্পেইন নাম *': 'Title / Campaign Name *',
+    'বিস্তারিত শর্ত / নির্দেশনা': 'Details / Terms / Instructions',
+    '💾 তৈরি করুন ও লিংক পান': '💾 Create & Get Link',
+    'ক্লায়েন্ট': 'Client',
+    'শিরোনাম ও বিবরণ': 'Title & Details',
+    'বাজেট': 'Budget',
+    'অবস্থা': 'Status',
+    'E-Sign / অ্যাকশন': 'E-Sign / Action',
+    'কোনো রিকোয়েস্ট নেই।': 'No requests found.',
+    '🧾 স্টেটমেন্ট রিকনসিলিয়েশন ও মাল্টি-কারেন্সি (FX)': '🧾 Statement Reconciliation & Multi-Currency (FX)',
+    'bKash/Nagad/ব্যাংক CSV স্টেটমেন্ট মিলিয়ে ডুপ্লিকেট ও মিসিং পেমেন্ট ধরুন এবং লাইভ কারেন্সি কনভার্ট করুন': 'Match bKash/Nagad/bank CSV statements to catch duplicates & missing payments and convert currencies live',
+    '🔄 FX রেট আপডেট': '🔄 Update FX Rates',
+    '💱 মাল্টি-কারেন্সি কনভার্টার (USD · BDT · EUR · GBP · AED · SAR · INR · MYR · CNY)': '💱 Multi-Currency Converter (USD · BDT · EUR · GBP · AED · SAR · INR · MYR · CNY)',
+    'পরিমাণ (Amount)': 'Amount',
+    'থেকে (From)': 'From',
+    'হিসাবে (To)': 'To',
+    'ফলাফল': 'Result',
+    '🧾 bKash / Nagad / ব্যাংক স্টেটমেন্ট অটো-ম্যাচিং': '🧾 bKash / Nagad / Bank Statement Auto-Match',
+    '🔍 মিলিয়ে দেখুন': '🔍 Reconcile Now',
+    '🧹 পরিষ্কার': '🧹 Clear',
+    'টাকা': 'Amount',
+    'মোবাইল / মাধ্যম': 'Phone / Method',
+    'তারিখ': 'Date',
+    'স্ট্যাটাস': 'Status',
+    'অ্যাকশন': 'Action',
+    '🤖 AI স্ক্রিনশট ও রিসিপ্ট OCR অটো-এন্ট্রি': '🤖 AI Screenshot & Receipt OCR Auto-Entry',
+    'bKash/Nagad রিসিপ্ট অথবা Meta/Google Ads Manager স্ক্রিনশট আপলোড করলেই AI অটো তথ্য পড়ে ফর্মে বসিয়ে দেবে': 'Upload a bKash/Nagad receipt or Meta/Google Ads Manager screenshot and AI extracts fields into your form',
+    'স্ক্রিনশটের ধরন': 'Screenshot Type',
+    '💳 পেমেন্ট রিসিপ্ট (bKash / Nagad / Rocket / Bank)': '💳 Payment Receipt (bKash / Nagad / Rocket / Bank)',
+    '📊 Ads Manager খরচ (Meta / Google / YouTube / TikTok)': '📊 Ads Manager Spend (Meta / Google / YouTube / TikTok)',
+    'স্ক্রিনশট / ছবি নির্বাচন করুন (PNG/JPG/WebP)': 'Select Screenshot / Image (PNG/JPG/WebP)',
+    '🤖 AI দিয়ে স্ক্যান করুন': '🤖 Scan with AI',
+    '🧹 রিসেট': '🧹 Reset',
+    '✅ পাওয়া তথ্য (প্রয়োজনে সম্পাদনা করে ফর্মে বসান)': '✅ Extracted Data (Review & Apply to Form)',
+    '⚡ ফর্মে অটো বসান': '⚡ Auto-Fill Form',
+    '☁️ Google Sheets / Drive সিঙ্ক ও পুশ অ্যালার্ট': '☁️ Google Sheets / Drive Sync & Push Alerts',
+    'সব হিসাব ১-ক্লিকে Google Sheets-এ নিন, Apps Script অটো-সিঙ্ক চালু করুন এবং লাইভ পুশ নোটিফিকেশন সেট করুন': 'Export data to Google Sheets in 1 click, enable Apps Script auto-sync & live push notifications',
+    '📊 ১-ক্লিক Google Sheets / CSV এক্সপোর্ট': '📊 1-Click Google Sheets / CSV Export',
+    '👥 কাস্টমার CSV': '👥 Customers CSV',
+    '⚡ ক্যাম্পেইন / খরচ CSV': '⚡ Campaigns / Spend CSV',
+    '💰 পেমেন্ট CSV': '💰 Payments CSV',
+    '📑 বকেয়া রিপোর্ট CSV': '📑 Dues Report CSV',
+    '📋 Sheets-এ পেস্ট কপি': '📋 Copy TSV for Sheets',
+    '🔗 Google Apps Script / Drive অটো-সিঙ্ক Webhook': '🔗 Google Apps Script / Drive Auto-Sync Webhook',
+    'সিঙ্ক ফ্রিকোয়েন্সি': 'Sync Frequency',
+    'ম্যানুয়াল': 'Manual',
+    'দৈনিক (অ্যাপ ওপেন হলে)': 'Daily (On App Open)',
+    'সাপ্তাহিক': 'Weekly',
+    'শেষ সিঙ্ক': 'Last Sync',
+    'এখনো সিঙ্ক হয়নি': 'Not synced yet',
+    '💾 সেটিংস সেভ করুন': '💾 Save Settings',
+    '☁️ এখনই Sheets-এ সিঙ্ক করুন': '☁️ Sync to Sheets Now',
+    '🔔 রিয়েল-টাইম ব্রাউজার / PWA পুশ নোটিফিকেশন': '🔔 Real-Time Browser / PWA Push Notifications',
+    'অবস্থা: যাচাই করা হচ্ছে...': 'Status: Checking...',
+    '💳 নতুন পেমেন্ট ক্লেইম ও বকেয়া রিমাইন্ডার': '💳 Payment Claims & Due Reminders',
+    'ক্লায়েন্ট পেমেন্ট ক্লেইম করলে বা বড় বকেয়া থাকলে অ্যালার্ট': 'Alert on new payment claims or overdue balances',
+    '⚠️ কার্ড লো-ব্যালেন্স অ্যালার্ট': '⚠️ Low Card Balance Alert',
+    'কার্ড ব্যালেন্স $২০-এর নিচে নামলে সতর্কতা': 'Warn when card balance drops below $20',
+    '🔐 নতুন ডিভাইস / লগইন অ্যালার্ট': '🔐 New Device / Login Alert',
+    'সুপার অ্যাডমিন সেশনে নতুন লগইন হলে নোটিফিকেশন': 'Notify on new Super Admin session login',
+    '🔔 নোটিফিকেশন চালু করুন': '🔔 Enable Notifications',
+    '🧪 টেস্ট নোটিফিকেশন': '🧪 Test Notification',
+    '✍️ ডিজিটাল অনুমোদন ও ই-সাইন': '✍️ Digital Approval & E-Sign',
+    'আপনার পূর্ণ নাম (ডিজিটাল স্বাক্ষর হিসেবে সংরক্ষিত হবে) *': 'Your Full Name (saved as digital signature) *',
+    'বন্ধ করুন': 'Close',
+    '✅ স্বাক্ষর করে অ্যাপ্রুভ করুন': '✅ Sign & Approve'
+  });
+  if (getAppLang() !== 'bn') {
+    translateStaticDom('en');
+    if (getAppLang() !== 'en') applyExtraLangMapToDom(readLangCache(getAppLang()));
+  }
+}
+
+// ---------- 1. WHITE-LABEL SAAS SETTINGS ----------
+const WL_STORAGE_KEY = 'ads_hisab_whitelabel_v1';
+function readWlPrefs() {
+  const fromDb = (typeof db === 'object' && db?.agency?.whiteLabel) ? db.agency.whiteLabel : null;
+  if (fromDb && typeof fromDb === 'object') return fromDb;
+  try {
+    const raw = JSON.parse(localStorage.getItem(WL_STORAGE_KEY) || '{}');
+    return (raw && typeof raw === 'object') ? raw : {};
+  } catch (_) { return {}; }
+}
+function applyWhiteLabelBrandingToDom(wl) {
+  const data = wl || readWlPrefs();
+  if (data.tagline && $('sideBrandSub')) $('sideBrandSub').textContent = data.tagline;
+  if (data.tagline && $('agHeroTagline')) $('agHeroTagline').textContent = data.tagline;
+  if (data.hideCredit) document.body.classList.add('wl-hide-credit');
+  else document.body.classList.remove('wl-hide-credit');
+}
+window.loadWhiteLabelSettings = () => {
+  const wl = readWlPrefs();
+  if ($('wlCustomDomain')) $('wlCustomDomain').value = wl.customDomain || '';
+  if ($('wlBrandTagline')) $('wlBrandTagline').value = wl.tagline || '';
+  if ($('wlSupportEmail')) $('wlSupportEmail').value = wl.supportEmail || '';
+  if ($('wlSupportWa')) $('wlSupportWa').value = wl.supportWa || '';
+  if ($('wlHideCredit')) $('wlHideCredit').checked = Boolean(wl.hideCredit);
+  applyWhiteLabelBrandingToDom(wl);
+};
+window.saveWhiteLabelSettings = () => {
+  const wl = {
+    customDomain: ($('wlCustomDomain')?.value || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, ''),
+    tagline: ($('wlBrandTagline')?.value || '').trim().slice(0, 80),
+    supportEmail: ($('wlSupportEmail')?.value || '').trim().slice(0, 120),
+    supportWa: ($('wlSupportWa')?.value || '').trim().replace(/[^\d+]/g, '').slice(0, 22),
+    hideCredit: Boolean($('wlHideCredit')?.checked),
+    updatedAt: Date.now()
+  };
+  try { localStorage.setItem(WL_STORAGE_KEY, JSON.stringify(wl)); } catch (_) {}
+  if (typeof db === 'object' && db && typeof save === 'function' && activeAccount && !isDemoMode()) {
+    db.agency = db.agency || {};
+    db.agency.whiteLabel = wl;
+    if (wl.tagline) db.agency.tagline = wl.tagline;
+    save();
+  }
+  applyWhiteLabelBrandingToDom(wl);
+  toast(L('✅ হোয়াইট-লেবেল সেটিংস সেভ হয়েছে!', '✅ White-label settings saved!'));
+};
+
+// ---------- 2. CLIENT REQUESTS & DIGITAL E-SIGN APPROVAL ----------
+let proRequestsCache = [];
+let activeEsignPublicToken = '';
+function proReqKindLabel(kind) {
+  const map = {
+    esign: L('✍️ E-Sign চুক্তি', '✍️ E-Sign'),
+    boost: L('🚀 বুস্ট', '🚀 Boost'),
+    pause: L('⏸️ পজ', '⏸️ Pause'),
+    resume: L('▶️ রিজিউম', '▶️ Resume'),
+    creative: L('🎨 ক্রিয়েটিভ', '🎨 Creative')
+  };
+  return map[kind] || kind;
+}
+function proReqStatusBadge(status) {
+  const styles = {
+    pending: 'background:rgba(245,158,11,.15);color:#b45309',
+    approved: 'background:rgba(59,130,246,.15);color:#1d4ed8',
+    signed: 'background:rgba(16,185,129,.16);color:#047857',
+    completed: 'background:rgba(16,185,129,.16);color:#047857',
+    rejected: 'background:rgba(239,68,68,.15);color:#b91c1c'
+  };
+  const labels = {
+    pending: L('অপেক্ষমান', 'Pending'),
+    approved: L('অনুমোদিত', 'Approved'),
+    signed: L('স্বাক্ষরিত', 'Signed'),
+    completed: L('সম্পন্ন', 'Completed'),
+    rejected: L('বাতিল', 'Rejected')
+  };
+  return `<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;${styles[status] || styles.pending}">${labels[status] || esc(status)}</span>`;
+}
+function buildEsignShareUrl(token) {
+  const base = `${location.origin}${location.pathname}`;
+  return `${base}?esign=${encodeURIComponent(token)}`;
+}
+function renderProRequests() {
+  const tbody = $('proReqRows');
+  if (!tbody) return;
+  if (!proRequestsCache.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="muted">${L('কোনো রিকোয়েস্ট নেই।', 'No requests found.')}</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = proRequestsCache.map(r => {
+    const signUrl = r.esignToken ? buildEsignShareUrl(r.esignToken) : '';
+    const signedInfo = r.signedByName
+      ? `<div style="font-size:11px;color:#059669;margin-top:3px">✍️ ${esc(r.signedByName)}${r.signedAt ? ' · ' + new Date(r.signedAt).toLocaleString() : ''}</div>`
+      : '';
+    return `<tr>
+      <td><strong>${proReqKindLabel(r.kind)}</strong></td>
+      <td>${esc(r.clientName)}${r.clientPhone ? `<br><small class="muted">${esc(r.clientPhone)}</small>` : ''}</td>
+      <td><strong>${esc(r.title)}</strong>${r.details ? `<br><small class="muted">${esc(r.details).slice(0, 140)}</small>` : ''}${signedInfo}</td>
+      <td>${r.budgetUsd ? `$${Number(r.budgetUsd).toFixed(2)}` : '—'}</td>
+      <td>${proReqStatusBadge(r.status)}</td>
+      <td>
+        <div style="display:flex;gap:5px;flex-wrap:wrap">
+          ${signUrl ? `<button type="button" class="secondary sm" style="margin:0;padding:4px 8px" onclick="copyEsignLink('${esc(r.esignToken)}')">📋 লিংক</button><button type="button" class="secondary sm" style="margin:0;padding:4px 8px" onclick="shareEsignWa('${esc(r.id)}')">💬 WA</button>` : ''}
+          ${r.status !== 'completed' ? `<button type="button" class="secondary sm" style="margin:0;padding:4px 8px" onclick="updateProReqStatus('${esc(r.id)}','approved')">✅</button><button type="button" class="secondary sm" style="margin:0;padding:4px 8px" onclick="updateProReqStatus('${esc(r.id)}','completed')">🏁</button>` : ''}
+          <button type="button" class="secondary sm" style="margin:0;padding:4px 8px;color:#dc2626" onclick="deleteProReq('${esc(r.id)}')">🗑️</button>
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+}
+window.loadProRequests = async (notify = false) => {
+  if (!activeAccount || isDemoMode()) {
+    renderProRequests();
+    return;
+  }
+  try {
+    const r = await serverFetch('/api/pro-requests');
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Error');
+    proRequestsCache = Array.isArray(d.requests) ? d.requests : [];
+    renderProRequests();
+    if (notify) toast(L('✅ রিকোয়েস্ট তালিকা আপডেট হয়েছে।', '✅ Requests refreshed.'));
+  } catch (err) {
+    if (notify) toast(err.message || L('লোড ব্যর্থ', 'Failed to load'), 'error');
+  }
+};
+window.submitProRequestForm = async ev => {
+  if (ev) ev.preventDefault();
+  if (!activeAccount) { toast(L('প্রথমে লগইন করুন।', 'Please sign in first.'), 'warn'); return false; }
+  if (isDemoMode()) { toast(L('ডেমো মোডে সংরক্ষণ করা যায় না।', 'Not saved in demo mode.'), 'warn'); return false; }
+  const payload = {
+    kind: $('proReqKind')?.value || 'esign',
+    clientName: ($('proReqClient')?.value || '').trim(),
+    clientPhone: ($('proReqPhone')?.value || '').trim(),
+    budgetUsd: Number($('proReqBudget')?.value || 0),
+    title: ($('proReqTitle')?.value || '').trim(),
+    details: ($('proReqDetails')?.value || '').trim()
+  };
+  if (!payload.clientName || !payload.title) {
+    toast(L('ক্লায়েন্টের নাম ও শিরোনাম লিখুন।', 'Client name and title are required.'), 'warn');
+    return false;
+  }
+  try {
+    const r = await serverFetch('/api/pro-requests', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Error');
+    if (d.request) proRequestsCache.unshift(d.request);
+    renderProRequests();
+    if ($('proReqForm')) $('proReqForm').reset();
+    if (d.request?.esignToken) {
+      const link = buildEsignShareUrl(d.request.esignToken);
+      try { await navigator.clipboard.writeText(link); } catch (_) {}
+      toast(L('✅ তৈরি হয়েছে ও E-Sign লিংক কপি হয়েছে!', '✅ Created & E-Sign link copied!'));
+    } else {
+      toast(L('✅ রিকোয়েস্ট সংরক্ষণ হয়েছে!', '✅ Request saved!'));
+    }
+  } catch (err) {
+    toast(err.message || L('তৈরি করা যায়নি।', 'Could not create request.'), 'error');
+  }
+  return false;
+};
+window.updateProReqStatus = async (id, status) => {
+  try {
+    const r = await serverFetch(`/api/pro-requests/${encodeURIComponent(id)}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Error');
+    const idx = proRequestsCache.findIndex(x => x.id === id);
+    if (idx !== -1 && d.request) proRequestsCache[idx] = d.request;
+    renderProRequests();
+    toast(L('✅ স্ট্যাটাস আপডেট হয়েছে।', '✅ Status updated.'));
+  } catch (err) {
+    toast(err.message || L('আপডেট ব্যর্থ।', 'Update failed.'), 'error');
+  }
+};
+window.deleteProReq = async id => {
+  if (!(await askConfirm(L('এই রিকোয়েস্টটি মুছে ফেলবেন?', 'Delete this request?')))) return;
+  try {
+    const r = await serverFetch(`/api/pro-requests/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (!r.ok) throw new Error('Delete failed');
+    proRequestsCache = proRequestsCache.filter(x => x.id !== id);
+    renderProRequests();
+    toast(L('মুছে ফেলা হয়েছে।', 'Deleted.'));
+  } catch (_) {
+    toast(L('মুছে ফেলা যায়নি।', 'Could not delete.'), 'error');
+  }
+};
+window.copyEsignLink = async token => {
+  const link = buildEsignShareUrl(token);
+  try {
+    await navigator.clipboard.writeText(link);
+    toast(L('📋 E-Sign লিংক কপি হয়েছে!', '📋 E-Sign link copied!'));
+  } catch (_) {
+    toast(link, 'info');
+  }
+};
+window.shareEsignWa = id => {
+  const rec = proRequestsCache.find(x => x.id === id);
+  if (!rec || !rec.esignToken) return;
+  const link = buildEsignShareUrl(rec.esignToken);
+  const waNum = rec.clientPhone ? normalizeBdPhone(rec.clientPhone) : '';
+  const msg = L(
+    `আসসালামু আলাইকুম ${rec.clientName},\n"${rec.title}" অনুমোদনের জন্য নিচের E-Sign লিংকে ক্লিক করে আপনার নাম দিয়ে স্বাক্ষর করুন:\n${link}`,
+    `Hello ${rec.clientName},\nPlease review and digitally approve "${rec.title}" using this E-Sign link:\n${link}`
+  );
+  const url = waNum ? `https://wa.me/${waNum}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  openExternalUrl(url);
+};
+window.closeEsignClientModal = () => {
+  const m = $('esignClientModal');
+  if (m) m.style.display = 'none';
+};
+window.checkUrlEsignToken = async () => {
+  const params = new URLSearchParams(location.search);
+  const tok = (params.get('esign') || '').trim();
+  if (!tok || !/^[a-f0-9]{24,64}$/.test(tok)) return;
+  activeEsignPublicToken = tok;
+  const modal = $('esignClientModal');
+  if (!modal) return;
+  try {
+    const r = await fetch(`/api/esign/${encodeURIComponent(tok)}`);
+    const d = await r.json();
+    if (!r.ok || !d.doc) throw new Error(d.error || 'Document not found');
+    const doc = d.doc;
+    if ($('esignModalTitle')) $('esignModalTitle').textContent = `✍️ ${doc.title}`;
+    if ($('esignModalMeta')) $('esignModalMeta').textContent = `${doc.clientName}${doc.budgetUsd ? ` · Budget: $${Number(doc.budgetUsd).toFixed(2)}` : ''}`;
+    if ($('esignModalBody')) $('esignModalBody').textContent = doc.details || L('ক্যাম্পেইন অনুমোদন ও কাজ শুরুর সম্মতি।', 'Approval to launch and manage this campaign.');
+    if (doc.status === 'signed' && doc.signedByName) {
+      if ($('esignSignFormWrap')) $('esignSignFormWrap').style.display = 'none';
+      if ($('esignAlreadySignedBox')) {
+        $('esignAlreadySignedBox').style.display = 'block';
+        $('esignAlreadySignedBox').textContent = `✅ Signed by ${doc.signedByName}${doc.signedAt ? ' · ' + new Date(doc.signedAt).toLocaleString() : ''}`;
+      }
+    } else {
+      if ($('esignSignFormWrap')) $('esignSignFormWrap').style.display = 'block';
+      if ($('esignAlreadySignedBox')) $('esignAlreadySignedBox').style.display = 'none';
+    }
+    modal.style.display = 'flex';
+  } catch (err) {
+    toast(err.message || L('ই-সাইন লিংক পাওয়া যায়নি।', 'E-Sign link not found.'), 'error');
+  }
+};
+window.submitPublicEsign = async () => {
+  if (!activeEsignPublicToken) return;
+  const signerName = ($('esignSignerName')?.value || '').trim();
+  if (signerName.length < 2) {
+    toast(L('আপনার পূর্ণ নাম লিখুন।', 'Please enter your full name.'), 'warn');
+    return;
+  }
+  try {
+    const r = await fetch(`/api/esign/${encodeURIComponent(activeEsignPublicToken)}/sign`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ signerName })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Error');
+    if ($('esignSignFormWrap')) $('esignSignFormWrap').style.display = 'none';
+    if ($('esignAlreadySignedBox')) {
+      $('esignAlreadySignedBox').style.display = 'block';
+      $('esignAlreadySignedBox').textContent = `✅ Signed by ${d.signedByName} · ${new Date(d.signedAt).toLocaleString()}`;
+    }
+    toast(L('✅ সফলভাবে ডিজিটাল স্বাক্ষর সম্পন্ন হয়েছে!', '✅ Digital signature saved!'));
+    if (activeAccount) void loadProRequests(false);
+  } catch (err) {
+    toast(err.message || L('স্বাক্ষর ব্যর্থ হয়েছে।', 'Signing failed.'), 'error');
+  }
+};
+
+// ---------- 3. MULTI-CURRENCY FX & STATEMENT RECONCILIATION ----------
+const FX_SYMBOLS = { USD: '$', BDT: '৳', EUR: '€', GBP: '£', AED: 'د.إ', SAR: '﷼', INR: '₹', MYR: 'RM', CNY: '¥' };
+let liveFxRates = { USD: 1, BDT: 122.0, EUR: 0.92, GBP: 0.79, AED: 3.67, SAR: 3.75, INR: 84.5, MYR: 4.45, CNY: 7.24 };
+let liveFxMeta = { source: 'fallback', updatedAt: 0 };
+let lastReconcileRows = [];
+
+function renderFxRatesGrid() {
+  const grid = $('fxRatesGrid');
+  if (!grid) return;
+  const codes = Object.keys(FX_SYMBOLS).filter(c => c !== 'USD');
+  grid.innerHTML = codes.map(c => {
+    const val = Number(liveFxRates[c] || 0);
+    return `<div class="pro-fx-chip"><span>1 USD =</span> <strong>${val.toFixed(2)} ${c}</strong></div>`;
+  }).join('') + `<div class="pro-fx-chip" style="opacity:.75">${liveFxMeta.source === 'live' ? '🟢 Live' : '🟡 Cached'}</div>`;
+}
+window.recalcFxConverter = () => {
+  const box = $('fxResultBox');
+  if (!box) return;
+  const amt = Number($('fxAmount')?.value || 0);
+  const from = $('fxFrom')?.value || 'USD';
+  const to = $('fxTo')?.value || 'BDT';
+  const rFrom = Number(liveFxRates[from] || 1);
+  const rTo = Number(liveFxRates[to] || 1);
+  const out = rFrom > 0 ? (amt / rFrom) * rTo : 0;
+  box.textContent = `${FX_SYMBOLS[to] || ''}${out.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${to}`;
+};
+window.loadLiveFxRates = async (notify = false) => {
+  try {
+    const r = await fetch('/api/fx-rates');
+    const d = await r.json();
+    if (d && d.rates && typeof d.rates === 'object') {
+      liveFxRates = { ...liveFxRates, ...d.rates };
+      liveFxMeta = { source: d.source || 'fallback', updatedAt: d.updatedAt || Date.now() };
+    }
+    renderFxRatesGrid();
+    recalcFxConverter();
+    if (notify) toast(L('✅ লাইভ FX রেট আপডেট হয়েছে!', '✅ Live FX rates updated!'));
+  } catch (_) {
+    renderFxRatesGrid();
+    recalcFxConverter();
+    if (notify) toast(L('অফলাইন রেট ব্যবহৃত হচ্ছে।', 'Using cached FX rates.'), 'warn');
+  }
+};
+window.loadReconcileCsvFile = ev => {
+  const file = ev?.target?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    if ($('recCsvInput')) $('recCsvInput').value = String(reader.result || '');
+    runStatementReconcile();
+  };
+  reader.readAsText(file);
+};
+window.clearStatementReconcile = () => {
+  if ($('recCsvInput')) $('recCsvInput').value = '';
+  if ($('recCsvFile')) $('recCsvFile').value = '';
+  if ($('recSummaryBar')) $('recSummaryBar').innerHTML = '';
+  lastReconcileRows = [];
+  if ($('recResultRows')) $('recResultRows').innerHTML = `<tr><td colspan="6" class="muted">${L('স্টেটমেন্ট দিয়ে "মিলিয়ে দেখুন" চাপুন।', 'Paste or upload statement and click Reconcile.')}</td></tr>`;
+};
+window.runStatementReconcile = () => {
+  const raw = ($('recCsvInput')?.value || '').trim();
+  const tbody = $('recResultRows');
+  const sumBar = $('recSummaryBar');
+  if (!raw || !tbody) {
+    toast(L('প্রথমে CSV স্টেটমেন্ট পেস্ট বা আপলোড করুন।', 'Paste or upload a CSV statement first.'), 'warn');
+    return;
+  }
+  const existing = (typeof db === 'object' && Array.isArray(db?.payments)) ? db.payments : [];
+  const byRef = new Map();
+  existing.forEach(p => {
+    const key = String(p.ref || p.trxId || '').trim().toUpperCase();
+    if (!key) return;
+    if (!byRef.has(key)) byRef.set(key, []);
+    byRef.get(key).push(p);
+  });
+  const seenCsv = new Set();
+  const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  let matched = 0, missing = 0, dup = 0, mismatch = 0;
+  lastReconcileRows = [];
+  for (const line of lines) {
+    if (/^trxid\b/i.test(line)) continue;
+    const cols = line.split(',').map(c => c.trim().replace(/^"|"$/g, ''));
+    const trx = (cols[0] || '').toUpperCase();
+    const amount = Number(String(cols[1] || '0').replace(/[^\d.-]/g, '')) || 0;
+    const phone = cols[2] || '';
+    const date = cols[3] || '';
+    const method = cols[4] || 'bKash';
+    if (!trx && !amount) continue;
+    let status = 'missing';
+    let badge = `<span style="color:#d97706;font-weight:700">${L('❓ মিসিং', '❓ Missing')}</span>`;
+    if (trx && seenCsv.has(trx)) {
+      status = 'duplicate';
+      dup++;
+      badge = `<span style="color:#dc2626;font-weight:700">${L('⚠️ ডুপ্লিকেট', '⚠️ Duplicate')}</span>`;
+    } else if (trx && byRef.has(trx)) {
+      const hits = byRef.get(trx);
+      if (hits.length > 1) {
+        status = 'duplicate';
+        dup++;
+        badge = `<span style="color:#dc2626;font-weight:700">${L('⚠️ অ্যাপে ডুপ্লিকেট', '⚠️ Dup in App')}</span>`;
+      } else if (Math.abs(Number(hits[0].amount || 0) - amount) > 0.5) {
+        status = 'mismatch';
+        mismatch++;
+        badge = `<span style="color:#7c3aed;font-weight:700">${L('≠ অ্যামাউন্ট অমিল', '≠ Amount Mismatch')} (৳${Number(hits[0].amount || 0)})</span>`;
+      } else {
+        status = 'matched';
+        matched++;
+        badge = `<span style="color:#059669;font-weight:700">${L('✅ মিলেছে', '✅ Matched')}</span>`;
+      }
+    } else {
+      missing++;
+    }
+    if (trx) seenCsv.add(trx);
+    lastReconcileRows.push({ trx, amount, phone, date, method, status, badge });
+  }
+  if (sumBar) {
+    sumBar.innerHTML = `<span class="pro-fx-chip">✅ ${L('মিলেছে', 'Matched')}: <strong>${matched}</strong></span>
+      <span class="pro-fx-chip">❓ ${L('মিসিং', 'Missing')}: <strong>${missing}</strong></span>
+      <span class="pro-fx-chip">⚠️ ${L('ডুপ্লিকেট', 'Duplicate')}: <strong>${dup}</strong></span>
+      <span class="pro-fx-chip">≠ ${L('অমিল', 'Mismatch')}: <strong>${mismatch}</strong></span>`;
+  }
+  tbody.innerHTML = lastReconcileRows.map((row, idx) => `<tr>
+    <td><code>${esc(row.trx || '—')}</code></td>
+    <td><strong>৳${row.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></td>
+    <td>${esc(row.phone || '—')} <small class="muted">${esc(row.method)}</small></td>
+    <td>${esc(row.date || '—')}</td>
+    <td>${row.badge}</td>
+    <td>${row.status === 'missing' ? `<button type="button" class="secondary sm" style="margin:0;padding:4px 8px" onclick="addReconcileRowToPayments(${idx})">➕ পেমেন্টে যোগ</button>` : '—'}</td>
+  </tr>`).join('') || `<tr><td colspan="6" class="muted">${L('সঠিক সারি পাওয়া যায়নি।', 'No valid rows found.')}</td></tr>`;
+};
+window.addReconcileRowToPayments = idx => {
+  const row = lastReconcileRows[idx];
+  if (!row) return;
+  goToSection('payments');
+  setTimeout(() => {
+    if ($('pAmount')) $('pAmount').value = row.amount > 0 ? row.amount : '';
+    if ($('pRef')) $('pRef').value = row.trx || '';
+    if ($('pDate') && /^\d{4}-\d{2}-\d{2}$/.test(row.date)) $('pDate').value = row.date;
+    if ($('pMethod') && row.method) {
+      const opt = [...$('pMethod').options].find(o => o.value.toLowerCase() === row.method.toLowerCase());
+      if (opt) $('pMethod').value = opt.value;
+    }
+    if ($('pNote')) $('pNote').value = `${row.method} Statement${row.phone ? ' · ' + row.phone : ''}`;
+    if (typeof checkDuplicateTrxId === 'function') checkDuplicateTrxId();
+    toast(L('✅ পেমেন্ট ফর্মে তথ্য বসেছে — কাস্টমার সিলেক্ট করে সেভ করুন!', '✅ Pre-filled Payment Form — pick customer & save!'));
+  }, 120);
+};
+
+// ---------- 4. AI SCREENSHOT / RECEIPT OCR AUTO-ENTRY ----------
+let pendingOcrDataUrl = '';
+let lastOcrResult = null;
+window.previewOcrImage = ev => {
+  const file = ev?.target?.files?.[0];
+  if (!file) return;
+  if (file.size > 5 * 1024 * 1024) {
+    toast(L('ছবির সাইজ সর্বোচ্চ ৫ MB হতে পারে।', 'Image size must be under 5 MB.'), 'warn');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    pendingOcrDataUrl = String(reader.result || '');
+    if ($('ocrPreviewImg')) $('ocrPreviewImg').src = pendingOcrDataUrl;
+    if ($('ocrPreviewWrap')) $('ocrPreviewWrap').style.display = 'block';
+    if ($('ocrResultCard')) $('ocrResultCard').style.display = 'none';
+  };
+  reader.readAsDataURL(file);
+};
+window.clearAiOcr = () => {
+  pendingOcrDataUrl = '';
+  lastOcrResult = null;
+  if ($('ocrImageInput')) $('ocrImageInput').value = '';
+  if ($('ocrPreviewWrap')) $('ocrPreviewWrap').style.display = 'none';
+  if ($('ocrResultCard')) $('ocrResultCard').style.display = 'none';
+  if ($('ocrFieldsGrid')) $('ocrFieldsGrid').innerHTML = '';
+};
+function renderOcrExtractedFields(mode, data) {
+  const grid = $('ocrFieldsGrid');
+  if (!grid) return;
+  const fields = mode === 'ad_spend'
+    ? [
+      ['campaignName', L('ক্যাম্পেইন নাম', 'Campaign Name'), 'text'],
+      ['platform', L('প্ল্যাটফর্ম', 'Platform'), 'text'],
+      ['amount', L('ব্যবহৃত খরচ', 'Ad Spend'), 'number'],
+      ['currency', L('কারেন্সি', 'Currency'), 'text'],
+      ['reach', L('Reach', 'Reach'), 'number'],
+      ['clicks', L('Clicks', 'Clicks'), 'number'],
+      ['date', L('তারিখ (YYYY-MM-DD)', 'Date (YYYY-MM-DD)'), 'text'],
+      ['notes', L('নোট', 'Notes'), 'text']
+    ]
+    : [
+      ['method', L('মাধ্যম (bKash/Nagad/Bank)', 'Method'), 'text'],
+      ['amount', L('পরিমাণ', 'Amount'), 'number'],
+      ['currency', L('কারেন্সি', 'Currency'), 'text'],
+      ['trxId', L('TrxID', 'TrxID'), 'text'],
+      ['senderPhone', L('প্রেরকের নম্বর', 'Sender Phone'), 'text'],
+      ['date', L('তারিখ (YYYY-MM-DD)', 'Date (YYYY-MM-DD)'), 'text'],
+      ['notes', L('নোট', 'Notes'), 'text']
+    ];
+  grid.innerHTML = fields.map(([k, lbl, type]) => `
+    <div class="field"><label>${esc(lbl)}</label><input id="ocrF_${k}" type="${type}" value="${esc(data?.[k] ?? '')}"></div>
+  `).join('');
+  if ($('ocrResultCard')) $('ocrResultCard').style.display = 'block';
+}
+window.runAiOcrExtract = async () => {
+  if (!activeAccount) { toast(L('প্রথমে লগইন করুন।', 'Please sign in first.'), 'warn'); return; }
+  if (!pendingOcrDataUrl) { toast(L('প্রথমে একটি স্ক্রিনশট আপলোড করুন।', 'Upload a screenshot first.'), 'warn'); return; }
+  const btn = $('ocrRunBtn');
+  const mode = $('ocrModeSelect')?.value === 'ad_spend' ? 'ad_spend' : 'payment';
+  const prevTxt = btn?.textContent || '';
+  if (btn) { btn.disabled = true; btn.textContent = L('⏳ স্ক্যান হচ্ছে...', '⏳ Scanning...'); }
+  try {
+    const r = await serverFetch('/api/ai-ocr-entry', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode, imageDataUrl: pendingOcrDataUrl })
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || 'OCR failed');
+    lastOcrResult = { mode, data: d.data || {} };
+    renderOcrExtractedFields(mode, lastOcrResult.data);
+    toast(L('✅ AI স্ক্যান সম্পন্ন! নিচে যাচাই করে ফর্মে বসান।', '✅ AI scan complete! Review & apply below.'));
+  } catch (err) {
+    toast(err.message || L('স্ক্রিনশট পড়া যায়নি।', 'Could not read screenshot.'), 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = prevTxt; }
+  }
+};
+window.applyOcrToForm = () => {
+  if (!lastOcrResult) return;
+  const g = k => ($('ocrF_' + k)?.value || '').trim();
+  if (lastOcrResult.mode === 'ad_spend') {
+    goToSection('works');
+    setTimeout(() => {
+      if ($('wName') && g('campaignName')) $('wName').value = g('campaignName');
+      if ($('wPlatform') && g('platform')) {
+        const p = g('platform').toLowerCase();
+        const opt = [...$('wPlatform').options].find(o => o.value.toLowerCase() === p);
+        if (opt) $('wPlatform').value = opt.value;
+      }
+      if ($('wActualDollar') && Number(g('amount')) > 0) $('wActualDollar').value = Number(g('amount'));
+      if ($('wDollar') && Number(g('amount')) > 0 && !Number($('wDollar').value)) $('wDollar').value = Number(g('amount'));
+      if ($('wReach') && Number(g('reach')) > 0) $('wReach').value = Number(g('reach'));
+      if ($('wClicks') && Number(g('clicks')) > 0) $('wClicks').value = Number(g('clicks'));
+      if ($('wDate') && /^\d{4}-\d{2}-\d{2}$/.test(g('date'))) $('wDate').value = g('date');
+      if ($('wNote') && g('notes')) $('wNote').value = g('notes');
+      if (typeof updateWorkPreview === 'function') updateWorkPreview();
+      toast(L('✅ কাজের ফর্মে তথ্য বসেছে — কাস্টমার সিলেক্ট করে সেভ করুন!', '✅ Campaign form pre-filled — pick customer & save!'));
+    }, 120);
+  } else {
+    goToSection('payments');
+    setTimeout(() => {
+      if ($('pAmount') && Number(g('amount')) > 0) $('pAmount').value = Number(g('amount'));
+      if ($('pRef') && g('trxId')) $('pRef').value = g('trxId');
+      if ($('pDate') && /^\d{4}-\d{2}-\d{2}$/.test(g('date'))) $('pDate').value = g('date');
+      if ($('pMethod') && g('method')) {
+        const m = g('method').toLowerCase();
+        const opt = [...$('pMethod').options].find(o => o.value.toLowerCase() === m);
+        if (opt) $('pMethod').value = opt.value;
+      }
+      if ($('pNote')) $('pNote').value = [g('senderPhone'), g('notes')].filter(Boolean).join(' · ') || 'AI OCR Receipt';
+      if (typeof checkDuplicateTrxId === 'function') checkDuplicateTrxId();
+      toast(L('✅ পেমেন্ট ফর্মে তথ্য বসেছে — কাস্টমার সিলেক্ট করে সেভ করুন!', '✅ Payment form pre-filled — pick customer & save!'));
+    }, 120);
+  }
+};
+
+// ---------- 5. GOOGLE SHEETS / DRIVE AUTO-SYNC & WEB PUSH ----------
+const SHEETS_SYNC_KEY = 'ads_hisab_sheets_sync_v1';
+const PUSH_PREFS_KEY = 'ads_hisab_push_prefs_v1';
+function proCsvCell(v) {
+  const s = String(v ?? '').replace(/\r?\n/g, ' ');
+  return `"${s.replace(/"/g, '""')}"`;
+}
+function buildProExportRows(kind) {
+  const curDb = (typeof db === 'object' && db) ? db : {};
+  const custs = Array.isArray(curDb.customers) ? curDb.customers : [];
+  const works = Array.isArray(curDb.works) ? curDb.works : [];
+  const pays = Array.isArray(curDb.payments) ? curDb.payments : [];
+  const custMap = new Map(custs.map(c => [c.id, c.name || '']));
+  if (kind === 'customers') {
+    return [['ID', 'Name', 'Phone', 'Email', 'Business', 'Note'], ...custs.map(c => [c.id, c.name, c.phone || '', c.email || '', c.business || '', c.note || ''])];
+  }
+  if (kind === 'payments') {
+    return [['Date', 'Customer', 'Type', 'Amount(BDT)', 'Fee', 'Method', 'TrxID', 'Note'], ...pays.map(p => [p.date || '', custMap.get(p.customerId) || p.customerName || '', p.type || 'receive', p.amount || 0, p.fee || 0, p.method || '', p.ref || p.trxId || '', p.note || ''])];
+  }
+  if (kind === 'dues') {
+    const totals = new Map();
+    works.forEach(w => {
+      const cid = w.customerId || '';
+      const bill = Number(w.bill || (Number(w.actualDollar || w.dollar || 0) * Number(w.rate || 0)) || 0);
+      totals.set(cid, (totals.get(cid) || 0) + bill);
+    });
+    pays.forEach(p => {
+      const cid = p.customerId || '';
+      const amt = Number(p.amount || 0) * (p.type === 'refund' ? -1 : 1);
+      totals.set(cid, (totals.get(cid) || 0) - amt);
+    });
+    return [['Customer', 'Phone', 'Net Due (BDT)'], ...custs.map(c => [c.name || '', c.phone || '', (totals.get(c.id) || 0).toFixed(2)])];
+  }
+  return [['Date', 'Platform', 'Customer', 'Campaign', 'Budget($)', 'Actual($)', 'Rate', 'Status', 'Reach', 'Clicks'], ...works.map(w => [w.date || '', w.platform || 'Meta', custMap.get(w.customerId) || '', w.name || '', w.dollar || 0, w.actualDollar || 0, w.rate || 0, w.status || '', w.reach || 0, w.clicks || 0])];
+}
+window.exportProCsv = kind => {
+  const rows = buildProExportRows(kind);
+  const csv = '\uFEFF' + rows.map(r => r.map(proCsvCell).join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `ads-hisab-${kind}-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast(L(`✅ ${kind.toUpperCase()} CSV ডাউনলোড হয়েছে!`, `✅ ${kind.toUpperCase()} CSV downloaded!`));
+};
+window.copyProTsvForSheets = async kind => {
+  const rows = buildProExportRows(kind || 'works');
+  const tsv = rows.map(r => r.map(c => String(c ?? '').replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n');
+  try {
+    await navigator.clipboard.writeText(tsv);
+    toast(L('📋 কপি হয়েছে! Google Sheets-এ সরাসরি Paste (Ctrl+V) করুন।', '📋 Copied! Paste (Ctrl+V) directly into Google Sheets.'));
+  } catch (_) {
+    toast(L('কপি ব্যর্থ হয়েছে।', 'Copy failed.'), 'error');
+  }
+};
+function readSheetsPrefs() {
+  try { return JSON.parse(localStorage.getItem(SHEETS_SYNC_KEY) || '{}') || {}; } catch (_) { return {}; }
+}
+window.saveSheetsWebhookPrefs = () => {
+  const url = ($('sheetsWebhookUrl')?.value || '').trim();
+  if (url && !/^https:\/\/script\.google(usercontent)?\.com\//i.test(url)) {
+    toast(L('নিরাপত্তার জন্য শুধু https://script.google.com/... URL দিন।', 'Only https://script.google.com/... URLs are allowed.'), 'warn');
+    return;
+  }
+  const prev = readSheetsPrefs();
+  const next = { ...prev, url, freq: $('sheetsSyncFreq')?.value || 'manual' };
+  localStorage.setItem(SHEETS_SYNC_KEY, JSON.stringify(next));
+  toast(L('✅ Sheets সিঙ্ক সেটিংস সেভ হয়েছে!', '✅ Sheets sync settings saved!'));
+};
+window.triggerSheetsWebhookSync = async (silent = false) => {
+  const prefs = readSheetsPrefs();
+  const url = ($('sheetsWebhookUrl')?.value || prefs.url || '').trim();
+  if (!url) {
+    if (!silent) toast(L('প্রথমে Google Apps Script Webhook URL দিন।', 'Enter a Google Apps Script Webhook URL first.'), 'warn');
+    return;
+  }
+  try {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      agency: (typeof db === 'object' && db?.agency?.name) ? db.agency.name : 'Ads Hisab Manager Pro',
+      customers: buildProExportRows('customers'),
+      works: buildProExportRows('works'),
+      payments: buildProExportRows('payments'),
+      dues: buildProExportRows('dues')
+    };
+    const r = await serverFetch('/api/sheets-webhook-sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ webhookUrl: url, payload })
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || `HTTP ${d.status || r.status}`);
+    prefs.url = url;
+    prefs.lastSyncAt = Date.now();
+    localStorage.setItem(SHEETS_SYNC_KEY, JSON.stringify(prefs));
+    refreshSheetsPushUi();
+    if (!silent) toast(L('☁️ Google Sheets-এ সফলভাবে সিঙ্ক হয়েছে!', '☁️ Synced to Google Sheets!'));
+  } catch (err) {
+    if (!silent) toast(err.message || L('Sheets সিঙ্ক ব্যর্থ।', 'Sheets sync failed.'), 'error');
+  }
+};
+function readPushPrefs() {
+  try { return { payment: true, lowCard: true, login: true, ...(JSON.parse(localStorage.getItem(PUSH_PREFS_KEY) || '{}') || {}) }; }
+  catch (_) { return { payment: true, lowCard: true, login: true }; }
+}
+window.savePushAlertPrefs = () => {
+  const next = {
+    payment: Boolean($('pushPrefPayment')?.checked),
+    lowCard: Boolean($('pushPrefLowCard')?.checked),
+    login: Boolean($('pushPrefLogin')?.checked)
+  };
+  localStorage.setItem(PUSH_PREFS_KEY, JSON.stringify(next));
+};
+window.refreshSheetsPushUi = () => {
+  const sp = readSheetsPrefs();
+  if ($('sheetsWebhookUrl') && !$('sheetsWebhookUrl').value && sp.url) $('sheetsWebhookUrl').value = sp.url;
+  if ($('sheetsSyncFreq') && sp.freq) $('sheetsSyncFreq').value = sp.freq;
+  if ($('sheetsLastSyncLbl')) $('sheetsLastSyncLbl').textContent = sp.lastSyncAt ? new Date(sp.lastSyncAt).toLocaleString() : L('এখনো সিঙ্ক হয়নি', 'Not synced yet');
+
+  const pp = readPushPrefs();
+  if ($('pushPrefPayment')) $('pushPrefPayment').checked = pp.payment;
+  if ($('pushPrefLowCard')) $('pushPrefLowCard').checked = pp.lowCard;
+  if ($('pushPrefLogin')) $('pushPrefLogin').checked = pp.login;
+
+  const perm = (typeof Notification !== 'undefined') ? Notification.permission : 'unsupported';
+  const badge = $('pushPermBadge');
+  const topBtn = $('webPushToggleBtn');
+  const txtMap = {
+    granted: L('🟢 চালু (ব্রাউজার পুশ সক্রিয়)', '🟢 Enabled (Browser push active)'),
+    denied: L('🔴 ব্লক করা (ব্রাউজার সেটিংস থেকে অনুমতি দিন)', '🔴 Blocked (Allow in browser settings)'),
+    default: L('🟡 এখনো চালু হয়নি', '🟡 Not enabled yet'),
+    unsupported: L('⚪ এই ব্রাউজার পুশ সাপোর্ট করে না', '⚪ Not supported in this browser')
+  };
+  if (badge) badge.textContent = `${L('অবস্থা', 'Status')}: ${txtMap[perm] || txtMap.default}`;
+  if (topBtn) topBtn.textContent = perm === 'granted' ? L('🔔 পুশ: চালু', '🔔 Push: On') : L('🔔 পুশ নোটিফিকেশন', '🔔 Push Alerts');
+};
+async function dispatchLocalWebPush(title, body) {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, { body, icon: './icons/icon-192.png', badge: './icons/icon-192.png', tag: 'ads-hisab-alert' });
+        return true;
+      }
+    }
+    new Notification(title, { body });
+    return true;
+  } catch (_) { return false; }
+}
+window.enableWebPushNotifications = async () => {
+  if (typeof Notification === 'undefined') {
+    toast(L('এই ব্রাউজার নোটিফিকেশন সাপোর্ট করে না।', 'Notifications are not supported in this browser.'), 'warn');
+    return;
+  }
+  try {
+    const res = await Notification.requestPermission();
+    refreshSheetsPushUi();
+    if (res === 'granted') {
+      toast(L('🔔 পুশ নোটিফিকেশন চালু হয়েছে!', '🔔 Push notifications enabled!'));
+      void dispatchLocalWebPush('Ads হিসাব ম্যানেজার Pro', L('রিয়েল-টাইম অ্যালার্ট এখন সক্রিয়!', 'Real-time alerts are now active!'));
+    } else {
+      toast(L('নোটিফিকেশন অনুমতি দেওয়া হয়নি।', 'Notification permission was not granted.'), 'warn');
+    }
+  } catch (_) {}
+};
+window.sendTestWebPush = async () => {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
+    await enableWebPushNotifications();
+    return;
+  }
+  const ok = await dispatchLocalWebPush('Ads হিসাব ম্যানেজার Pro', L('🧪 এটি একটি টেস্ট পুশ নোটিফিকেশন!', '🧪 This is a test push notification!'));
+  toast(ok ? L('✅ টেস্ট নোটিফিকেশন পাঠানো হয়েছে!', '✅ Test notification sent!') : L('পাঠানো যায়নি।', 'Could not send notification.'), ok ? 'success' : 'warn');
+};
+
+document.addEventListener('DOMContentLoaded', () => {
+  renderLangPickerGrid();
+  loadWhiteLabelSettings();
+  refreshSheetsPushUi();
+  void checkUrlEsignToken();
+  const sp = readSheetsPrefs();
+  if (activeAccount && sp.url && sp.freq && sp.freq !== 'manual') {
+    const gap = sp.freq === 'weekly' ? 7 * 86400000 : 86400000;
+    if (!sp.lastSyncAt || Date.now() - sp.lastSyncAt > gap) {
+      setTimeout(() => { void triggerSheetsWebhookSync(true); }, 6000);
+    }
+  }
+});
 
 
 
