@@ -650,12 +650,10 @@ function askPrompt(message, defaultValue = '', title, opts = {}) {
 function openExternalUrl(url) {
   if (!url) return false;
   try {
-    const w = window.open(url, '_blank', 'noopener,noreferrer');
-    if (w) return true;
-  } catch (_) {}
-  try {
+    const parsed = new URL(String(url), window.location.href);
+    if (!['https:', 'http:', 'mailto:', 'tel:', 'blob:'].includes(parsed.protocol)) return false;
     const a = document.createElement('a');
-    a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    a.href = parsed.href; a.target = '_blank'; a.rel = 'noopener noreferrer';
     document.body.appendChild(a); a.click(); a.remove();
     return true;
   } catch (_) { return false; }
@@ -2294,6 +2292,12 @@ if ($('notifIcon') && $('notifBox')) {
   $('notifIcon').onclick = e => {
     e.stopPropagation();
     const box = $('notifBox'), open = box.style.display !== 'block';
+    if ($('themeStudioPopover')) $('themeStudioPopover').style.display = 'none';
+    if (open) {
+      const rect = $('notifIcon').getBoundingClientRect();
+      box.style.top = `${Math.min(window.innerHeight - 120, Math.round(rect.bottom + 8))}px`;
+      box.style.right = `${Math.max(12, Math.round(window.innerWidth - rect.right))}px`;
+    }
     box.style.display = open ? 'block' : 'none';
     if (open) {
       if (isSuperAdmin()) loadSubscriptionRequests(false);
@@ -5643,6 +5647,7 @@ function applyLanguage(lang) {
   if (typeof syncSaModeUi === 'function') syncSaModeUi(true);
   if (typeof renderTeamVoicePeers === 'function') renderTeamVoicePeers();
   if (typeof syncTeamRoomHello === 'function') syncTeamRoomHello();
+  if (typeof renderThemeStudioUi === 'function') renderThemeStudioUi();
   if (typeof updateLiveClock === 'function') updateLiveClock();
   if (typeof render === 'function' && activeAccount) {
     applyAgencyBranding();
@@ -5788,19 +5793,214 @@ window.togglePrivacyMode = () => {
 };
 applyPrivacyMode(localStorage.getItem(PRIVACY_KEY) === '1');
 
-// Theme & Navigation
-function setTheme(isDark) {
+// Theme, Color Mode & Multi-Theme Studio
+const THEME_STYLE_KEY = 'ads_hisab_theme_style_v1';
+const APP_THEME_PRESETS = [
+  { id: 'royal', bn: 'রয়েল ইন্ডিগো', en: 'Royal Indigo', brand: '#3157e8', brand2: '#7046e8', sideAccent: '#38bdf8', softL: '#f3f5fb', lineL: '#e5e9f2', softD: '#090d16', surfD: '#0f172a', lineD: '#1e293b', sideL: 'radial-gradient(circle at 12% 4%,rgba(56,189,248,.16),transparent 42%),radial-gradient(circle at 90% 88%,rgba(168,85,247,.16),transparent 45%),linear-gradient(170deg,#090f24 0%,#11193b 52%,#1e1645 100%)', sideD: 'radial-gradient(circle at 12% 4%,rgba(56,189,248,.12),transparent 42%),linear-gradient(170deg,#030712 0%,#0b1124 60%,#161036 100%)' },
+  { id: 'emerald', bn: 'এমেরাল্ড প্রো', en: 'Emerald Pro', brand: '#059669', brand2: '#0d9488', sideAccent: '#34d399', softL: '#effaf5', lineL: '#d6efe3', softD: '#05130f', surfD: '#0a1f18', lineD: '#17382c', sideL: 'radial-gradient(circle at 12% 4%,rgba(52,211,153,.18),transparent 44%),radial-gradient(circle at 90% 88%,rgba(20,184,166,.16),transparent 45%),linear-gradient(170deg,#041c15 0%,#073024 55%,#0b3b34 100%)', sideD: 'radial-gradient(circle at 12% 4%,rgba(52,211,153,.12),transparent 42%),linear-gradient(170deg,#020f0b 0%,#051b14 60%,#082822 100%)' },
+  { id: 'ocean', bn: 'ওশান সায়ান', en: 'Ocean Cyan', brand: '#0284c7', brand2: '#2563eb', sideAccent: '#38bdf8', softL: '#eef8ff', lineL: '#d5eaf8', softD: '#06111e', surfD: '#0b1b2e', lineD: '#18324d', sideL: 'radial-gradient(circle at 12% 4%,rgba(56,189,248,.2),transparent 44%),radial-gradient(circle at 90% 88%,rgba(59,130,246,.16),transparent 45%),linear-gradient(170deg,#071a2f 0%,#0b2847 55%,#103362 100%)', sideD: 'radial-gradient(circle at 12% 4%,rgba(56,189,248,.13),transparent 42%),linear-gradient(170deg,#030b16 0%,#071629 60%,#0c2240 100%)' },
+  { id: 'violet', bn: 'কসমিক পার্পল', en: 'Cosmic Violet', brand: '#7c3aed', brand2: '#a855f7', sideAccent: '#c084fc', softL: '#f5f2ff', lineL: '#e5dcfb', softD: '#0e081c', surfD: '#17102b', lineD: '#2b1e4d', sideL: 'radial-gradient(circle at 12% 4%,rgba(192,132,252,.18),transparent 44%),radial-gradient(circle at 90% 88%,rgba(236,72,153,.14),transparent 45%),linear-gradient(170deg,#160b2e 0%,#24124a 55%,#331559 100%)', sideD: 'radial-gradient(circle at 12% 4%,rgba(192,132,252,.12),transparent 42%),linear-gradient(170deg,#090414 0%,#120a26 60%,#1c0e38 100%)' },
+  { id: 'crimson', bn: 'রুবি ক্রিমসন', en: 'Ruby Crimson', brand: '#dc2626', brand2: '#e11d48', sideAccent: '#fb7185', softL: '#fef4f5', lineL: '#f6d8dc', softD: '#17080b', surfD: '#240e13', lineD: '#401a22', sideL: 'radial-gradient(circle at 12% 4%,rgba(251,113,133,.18),transparent 44%),radial-gradient(circle at 90% 88%,rgba(244,63,94,.16),transparent 45%),linear-gradient(170deg,#24090e 0%,#3a0f18 55%,#4a1223 100%)', sideD: 'radial-gradient(circle at 12% 4%,rgba(251,113,133,.12),transparent 42%),linear-gradient(170deg,#120407 0%,#1f080e 60%,#2c0a15 100%)' },
+  { id: 'amber', bn: 'সানসেট অ্যাম্বার', en: 'Sunset Amber', brand: '#d97706', brand2: '#ea580c', sideAccent: '#fbbf24', softL: '#fef9ee', lineL: '#f4e4c1', softD: '#150e04', surfD: '#211708', lineD: '#3d2a10', sideL: 'radial-gradient(circle at 12% 4%,rgba(251,191,36,.18),transparent 44%),radial-gradient(circle at 90% 88%,rgba(249,115,22,.16),transparent 45%),linear-gradient(170deg,#241504 0%,#382008 55%,#46230a 100%)', sideD: 'radial-gradient(circle at 12% 4%,rgba(251,191,36,.12),transparent 42%),linear-gradient(170deg,#120a02 0%,#1c1104 60%,#2a1706 100%)' },
+  { id: 'rose', bn: 'রোজ ম্যাজেন্টা', en: 'Rose Magenta', brand: '#db2777', brand2: '#9333ea', sideAccent: '#f472b6', softL: '#fdf2f8', lineL: '#f5d6e7', softD: '#160713', surfD: '#240c1f', lineD: '#401838', sideL: 'radial-gradient(circle at 12% 4%,rgba(244,114,182,.18),transparent 44%),radial-gradient(circle at 90% 88%,rgba(168,85,247,.16),transparent 45%),linear-gradient(170deg,#26091e 0%,#3c0f30 55%,#38124a 100%)', sideD: 'radial-gradient(circle at 12% 4%,rgba(244,114,182,.12),transparent 42%),linear-gradient(170deg,#12040e 0%,#1e0819 60%,#270c30 100%)' },
+  { id: 'teal', bn: 'লেগুন টিল', en: 'Lagoon Teal', brand: '#0d9488', brand2: '#06b6d4', sideAccent: '#2dd4bf', softL: '#eefcfb', lineL: '#cdeeed', softD: '#041416', surfD: '#092024', lineD: '#153a40', sideL: 'radial-gradient(circle at 12% 4%,rgba(45,212,191,.18),transparent 44%),radial-gradient(circle at 90% 88%,rgba(6,182,212,.16),transparent 45%),linear-gradient(170deg,#062124 0%,#0a3238 55%,#0c3d4a 100%)', sideD: 'radial-gradient(circle at 12% 4%,rgba(45,212,191,.12),transparent 42%),linear-gradient(170deg,#031012 0%,#061b1f 60%,#08252d 100%)' },
+  { id: 'slate', bn: 'গ্রাফাইট স্টিল', en: 'Graphite Steel', brand: '#334155', brand2: '#0f172a', sideAccent: '#94a3b8', softL: '#f4f6f8', lineL: '#dfe4eb', softD: '#090b10', surfD: '#121620', lineD: '#242b3b', sideL: 'radial-gradient(circle at 12% 4%,rgba(148,163,184,.16),transparent 44%),linear-gradient(170deg,#0f172a 0%,#1e293b 55%,#334155 100%)', sideD: 'radial-gradient(circle at 12% 4%,rgba(148,163,184,.1),transparent 42%),linear-gradient(170deg,#05070c 0%,#0d111a 60%,#161c29 100%)' },
+  { id: 'midnight', bn: 'মিডনাইট নিয়ন', en: 'Midnight Neon', brand: '#0ea5e9', brand2: '#6366f1', sideAccent: '#22d3ee', softL: '#f0f7ff', lineL: '#d6e6fa', softD: '#03060f', surfD: '#0a1124', lineD: '#1b2847', sideL: 'radial-gradient(circle at 12% 4%,rgba(34,211,238,.2),transparent 44%),radial-gradient(circle at 90% 88%,rgba(99,102,241,.2),transparent 45%),linear-gradient(170deg,#030712 0%,#0b1530 55%,#131845 100%)', sideD: 'radial-gradient(circle at 12% 4%,rgba(34,211,238,.14),transparent 42%),linear-gradient(170deg,#02040a 0%,#070e20 60%,#0c1130 100%)' }
+];
+const isValidHexColor = c => /^#[0-9a-f]{6}$/i.test(String(c || '').trim());
+function shiftHexColor(hex, delta) {
+  if (!isValidHexColor(hex)) return '#7046e8';
+  const n = parseInt(hex.slice(1), 16);
+  const clamp = v => Math.max(0, Math.min(255, v));
+  const r = clamp(((n >> 16) & 255) + delta);
+  const g = clamp(((n >> 8) & 255) + delta);
+  const b = clamp((n & 255) + delta);
+  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+}
+function readThemeStyle() {
+  const legacy = localStorage.getItem(THEME_KEY);
+  const defMode = (legacy === 'dark' || legacy === 'light' || legacy === 'auto') ? legacy : 'light';
+  try {
+    const raw = JSON.parse(localStorage.getItem(THEME_STYLE_KEY) || '{}');
+    const mode = ['light', 'dark', 'auto'].includes(raw.mode) ? raw.mode : defMode;
+    const preset = APP_THEME_PRESETS.some(t => t.id === raw.preset) ? raw.preset : 'royal';
+    const customColor = isValidHexColor(raw.customColor) ? String(raw.customColor).toLowerCase() : '';
+    return { mode, preset, customColor };
+  } catch (_) {
+    return { mode: defMode, preset: 'royal', customColor: '' };
+  }
+}
+function saveThemeStyle(st) {
+  try {
+    localStorage.setItem(THEME_STYLE_KEY, JSON.stringify(st));
+    localStorage.setItem(THEME_KEY, st.mode);
+  } catch (_) {}
+}
+let _sysDarkMedia = null;
+try { _sysDarkMedia = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)'); } catch (_) {}
+function resolveThemeIsDark(mode) {
+  if (mode === 'dark') return true;
+  if (mode === 'auto') return Boolean(_sysDarkMedia && _sysDarkMedia.matches);
+  return false;
+}
+function applyThemeStyle(inputSt) {
+  const st = inputSt || readThemeStyle();
+  const isDark = resolveThemeIsDark(st.mode);
+  const preset = APP_THEME_PRESETS.find(t => t.id === st.preset) || APP_THEME_PRESETS[0];
+  const hasCustom = isValidHexColor(st.customColor);
+  const brand = hasCustom ? st.customColor : preset.brand;
+  const brand2 = hasCustom ? shiftHexColor(st.customColor, -28) : preset.brand2;
+  const sideAccent = hasCustom ? shiftHexColor(st.customColor, 64) : preset.sideAccent;
+  const root = document.documentElement;
   document.body.classList.toggle('dark', isDark);
+  root.style.setProperty('--brand', brand);
+  root.style.setProperty('--brand2', brand2);
+  root.style.setProperty('--side-accent', sideAccent);
+  if (hasCustom) {
+    root.style.setProperty('--side-bg', `radial-gradient(circle at 12% 4%,color-mix(in srgb,${brand} 24%,transparent),transparent 44%),radial-gradient(circle at 90% 88%,color-mix(in srgb,${brand2} 20%,transparent),transparent 45%),linear-gradient(170deg,#090f24 0%,#11193b 52%,#1b153b 100%)`);
+    root.style.setProperty('--side-bg-dark', `radial-gradient(circle at 12% 4%,color-mix(in srgb,${brand} 16%,transparent),transparent 42%),linear-gradient(170deg,#030712 0%,#0b1124 60%,#140f2e 100%)`);
+  } else {
+    root.style.setProperty('--side-bg', preset.sideL);
+    root.style.setProperty('--side-bg-dark', preset.sideD);
+  }
+  if (isDark) {
+    root.style.setProperty('--soft', preset.softD);
+    root.style.setProperty('--surface', preset.surfD);
+    root.style.setProperty('--line', preset.lineD);
+    document.body.style.setProperty('--soft', preset.softD);
+    document.body.style.setProperty('--surface', preset.surfD);
+    document.body.style.setProperty('--line', preset.lineD);
+  } else {
+    root.style.setProperty('--soft', preset.softL);
+    root.style.setProperty('--surface', '#ffffff');
+    root.style.setProperty('--line', preset.lineL);
+    document.body.style.removeProperty('--soft');
+    document.body.style.removeProperty('--surface');
+    document.body.style.removeProperty('--line');
+  }
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute('content', brand);
   if ($('themeToggleBtn')) {
     $('themeToggleBtn').textContent = isDark ? '☀️' : '🌙';
     $('themeToggleBtn').setAttribute('data-tip', isDark ? 'লাইট থিম চালু করুন' : 'ডার্ক থিম চালু করুন');
     $('themeToggleBtn').setAttribute('data-tip-en', isDark ? 'Switch to Light Theme' : 'Switch to Dark Theme');
   }
-  localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
-  if ($('dispThemeQuickSelect')) $('dispThemeQuickSelect').value = isDark ? 'dark' : 'light';
+  if ($('dispThemeQuickSelect')) $('dispThemeQuickSelect').value = st.mode;
+  renderThemeStudioUi(st);
 }
-if ($('themeToggleBtn')) $('themeToggleBtn').onclick = () => setTheme(!document.body.classList.contains('dark'));
-if (localStorage.getItem(THEME_KEY) === 'dark') setTheme(true);
+window.renderThemeStudioUi = (stInput) => {
+  const st = stInput || readThemeStyle();
+  const hasCustom = isValidHexColor(st.customColor);
+  const activePreset = APP_THEME_PRESETS.find(t => t.id === st.preset) || APP_THEME_PRESETS[0];
+  const curHex = (hasCustom ? st.customColor : activePreset.brand).toUpperCase();
+  const modeBtnsHtml = [
+    ['light', '☀️', L('লাইট', 'Light')],
+    ['dark', '🌙', L('ডার্ক', 'Dark')],
+    ['auto', '🖥️', L('অটো', 'Auto')]
+  ].map(([m, ico, lbl]) => `<button type="button" class="ts-mode-btn${st.mode === m ? ' active' : ''}" onclick="setColorMode('${m}')">${ico} ${lbl}</button>`).join('');
+  const swatchesHtml = APP_THEME_PRESETS.map(t => {
+    const isSel = !hasCustom && st.preset === t.id;
+    return `<button type="button" class="ts-swatch-card${isSel ? ' active' : ''}" style="--swatch-c1:${t.brand};--swatch-c2:${t.brand2}" onclick="setThemePreset('${t.id}')"><span class="ts-swatch-orb"></span><span class="ts-swatch-name">${esc(L(t.bn, t.en))}</span>${isSel ? '<span class="ts-swatch-chk">✓</span>' : ''}</button>`;
+  }).join('');
+  if ($('settingsColorModeBtns')) $('settingsColorModeBtns').innerHTML = modeBtnsHtml;
+  if ($('settingsThemeSwatchGrid')) $('settingsThemeSwatchGrid').innerHTML = swatchesHtml;
+  if ($('settingsCustomColorInput')) $('settingsCustomColorInput').value = curHex;
+  if ($('settingsCustomColorHex')) $('settingsCustomColorHex').textContent = hasCustom ? `${curHex} (${L('কাস্টম', 'Custom')})` : `${curHex} (${esc(L(activePreset.bn, activePreset.en))})`;
+  if ($('themeStudioPopover')) {
+    $('themeStudioPopover').innerHTML = `
+      <div class="ts-head">
+        <strong>🎨 ${L('কালার মোড ও থিম স্টুডিও', 'Color Mode & Themes')}</strong>
+        <button type="button" class="secondary sm" style="margin:0;padding:3px 8px" onclick="resetThemeAndColors()">↺ ${L('ডিফল্ট', 'Reset')}</button>
+      </div>
+      <div class="ts-mode-row">${modeBtnsHtml}</div>
+      <div class="ts-swatch-grid">${swatchesHtml}</div>
+      <div class="ts-custom-row">
+        <div class="ts-custom-left">
+          <input type="color" value="${curHex}" oninput="setCustomBrandColor(this.value)" title="${L('নিজস্ব কালার বাছুন', 'Pick custom color')}">
+          <div>
+            <strong style="font-size:12px;display:block">${L('কাস্টম কালার', 'Custom Color')}</strong>
+            <span class="ts-custom-hex">${curHex}</span>
+          </div>
+        </div>
+        ${hasCustom ? `<button type="button" class="secondary sm" style="margin:0" onclick="clearCustomBrandColor()">✕ ${L('বাদ দিন', 'Clear')}</button>` : ''}
+      </div>
+      <div class="ts-foot">
+        <small class="muted">${L('১০টি প্রিসেট + আনলিমিটেড কালার', '10 themes + custom color')}</small>
+        <button type="button" class="secondary sm" style="margin:0" onclick="if($('themeStudioPopover'))$('themeStudioPopover').style.display='none';goToSection('settings');switchSettingsSubTab('textDisplayPanel')">⚙ ${L('সব ডিসপ্লে সেটিংস', 'Display Settings')}</button>
+      </div>
+    `;
+  }
+};
+window.setColorMode = mode => {
+  const st = readThemeStyle();
+  st.mode = ['light', 'dark', 'auto'].includes(mode) ? mode : 'light';
+  saveThemeStyle(st);
+  applyThemeStyle(st);
+};
+window.setThemePreset = presetId => {
+  const st = readThemeStyle();
+  st.preset = APP_THEME_PRESETS.some(t => t.id === presetId) ? presetId : 'royal';
+  st.customColor = '';
+  saveThemeStyle(st);
+  applyThemeStyle(st);
+};
+window.setCustomBrandColor = hex => {
+  const clean = String(hex || '').trim().toLowerCase();
+  if (!isValidHexColor(clean)) return;
+  const st = readThemeStyle();
+  st.customColor = clean;
+  saveThemeStyle(st);
+  applyThemeStyle(st);
+};
+window.clearCustomBrandColor = () => {
+  const st = readThemeStyle();
+  st.customColor = '';
+  saveThemeStyle(st);
+  applyThemeStyle(st);
+  toast(L('থিমের মূল কালারে ফিরে এসেছে!', 'Restored preset theme colors!'));
+};
+window.resetThemeAndColors = () => {
+  const st = { mode: 'light', preset: 'royal', customColor: '' };
+  saveThemeStyle(st);
+  applyThemeStyle(st);
+  toast(L('ডিফল্ট থিম ও কালার সেট হয়েছে!', 'Reset to default theme & colors!'));
+};
+function setTheme(isDark) {
+  setColorMode(isDark ? 'dark' : 'light');
+}
+if ($('themeToggleBtn')) $('themeToggleBtn').onclick = () => setColorMode(document.body.classList.contains('dark') ? 'light' : 'dark');
+if ($('colorThemeBtn') && $('themeStudioPopover')) {
+  $('colorThemeBtn').onclick = e => {
+    e.stopPropagation();
+    const pop = $('themeStudioPopover');
+    const open = pop.style.display !== 'block';
+    if ($('notifBox')) $('notifBox').style.display = 'none';
+    if (open) {
+      renderThemeStudioUi();
+      const rect = $('colorThemeBtn').getBoundingClientRect();
+      pop.style.top = `${Math.min(window.innerHeight - 120, Math.round(rect.bottom + 8))}px`;
+      pop.style.right = `${Math.max(12, Math.round(window.innerWidth - rect.right))}px`;
+    }
+    pop.style.display = open ? 'block' : 'none';
+  };
+  document.addEventListener('click', e => {
+    const pop = $('themeStudioPopover'), btn = $('colorThemeBtn');
+    if (pop && btn && !pop.contains(e.target) && !btn.contains(e.target)) pop.style.display = 'none';
+  });
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if ($('themeStudioPopover')) $('themeStudioPopover').style.display = 'none';
+    if ($('notifBox')) $('notifBox').style.display = 'none';
+  }
+});
+if (_sysDarkMedia && typeof _sysDarkMedia.addEventListener === 'function') {
+  _sysDarkMedia.addEventListener('change', () => {
+    const st = readThemeStyle();
+    if (st.mode === 'auto') applyThemeStyle(st);
+  });
+}
+applyThemeStyle();
 window.openVideoStudio = async () => {
   if (location.protocol === 'file:') {
     const inPublic = Boolean(window.__appFb || document.querySelector('script[src*="./public/app.js"]'));
@@ -12381,8 +12581,8 @@ function computeDayClosing(dateStr) {
   const dRent = (db.cardRentals || []).filter(r => r.date === d);
   const billTot = dW.reduce((s, w) => s + bill(w), 0), adCost = dW.reduce((s, w) => s + actual(w) + num(w.other), 0);
   const expTot = dE.reduce((s, e) => s + num(e.amount), 0), payIn = dP.reduce((s, p) => s + payNetVal(p), 0), payFee = dP.reduce((s, p) => s + num(p.fee), 0), wtFeeTot = dWt.reduce((s, x) => s + num(x.fee), 0);
-  const depTkTot = dDep.reduce((s, x) => s + num(x.taka) + num(x.bankFeeTk), 0), tradeProf = dTrd.reduce((s, t) => s + tradeProfit(t), 0);
-  const totalCost = adCost + expTot + payFee + wtFeeTot, netProfit = billTot - totalCost + tradeProf;
+  const depTkTot = dDep.reduce((s, x) => s + num(x.taka) + num(x.bankFeeTk), 0), tradeProf = dTrd.reduce((s, t) => s + tradeProfit(t), 0), cardRentProf = dRent.reduce((s, r) => s + cardRentalProfit(r), 0);
+  const totalCost = adCost + expTot + payFee + wtFeeTot, netProfit = billTot - totalCost + tradeProf + cardRentProf;
   const walletFlows = {};
   getAllWalletKeys().forEach(w => { walletFlows[w] = { in: 0, out: 0 }; });
   const ensureW = k => { const key = resolveWalletKey(k, Object.keys(walletFlows)); if (!walletFlows[key]) walletFlows[key] = { in: 0, out: 0 }; return walletFlows[key]; };
@@ -12393,7 +12593,7 @@ function computeDayClosing(dateStr) {
   dWt.forEach(wt => { ensureW(wt.from).out += num(wt.amount) + num(wt.fee); ensureW(wt.to).in += num(wt.amount); });
   dTrd.forEach(t => { if (t.type === 'sell') ensureW(t.method || 'Cash').in += num(t.paidTk); else ensureW(t.method || 'Cash').out += num(t.paidTk); });
   dRent.forEach(r => { if (num(r.paidTk) > 0) ensureW(r.method || 'Cash').in += num(r.paidTk); });
-  return { date: d, billTot, adCost, expTot, payIn, payFee, depTkTot, tradeProf, totalCost, netProfit, walletFlows };
+  return { date: d, billTot, adCost, expTot, payIn, payFee, depTkTot, tradeProf, cardRentProf, totalCost, netProfit, walletFlows };
 }
 window.openDayClosingModal = (dateStr = null) => {
   if (!$('dayClosingModal')) return;
@@ -14212,12 +14412,15 @@ function renderMonthlyChart() {
   const bnM = ['জানু', 'ফেব্রু', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে'];
   const enM = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const mArr = isEn() ? enM : bnM, now = new Date(), buckets = [];
-  for (let i = 5; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1); buckets.push({ ym: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), label: mArr[d.getMonth()] + "'" + String(d.getFullYear()).slice(-2), bill: 0, spend: 0, profit: 0 }); }
+  for (let i = 5; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1); buckets.push({ ym: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), label: mArr[d.getMonth()] + "'" + String(d.getFullYear()).slice(-2), bill: 0, spend: 0, extraProfit: 0, profit: 0, netProfit: 0 }); }
   db.works.forEach(w => { const b = buckets.find(x => x.ym === String(w.date || '').slice(0, 7)); if (b) { b.bill += bill(w); b.spend += actual(w) + num(w.other); } });
   db.expenses.filter(e => e.approvalStatus !== 'pending').forEach(e => { const b = buckets.find(x => x.ym === String(e.date || '').slice(0, 7)); if (b) b.spend += num(e.amount); });
   db.payments.filter(p => p.approvalStatus !== 'pending').forEach(p => { const b = buckets.find(x => x.ym === String(p.date || '').slice(0, 7)); if (b) b.spend += num(p.fee); });
-  buckets.forEach(b => { b.profit = Math.max(0, b.bill - b.spend); }); const max = Math.max(1, ...buckets.flatMap(b => [b.bill, b.spend, b.profit]));
-  host.innerHTML = buckets.map(b => `<div style="flex:1;display:flex;align-items:flex-end;justify-content:center;gap:3px;height:100%" title="${b.label}: ${L('বিল', 'Bill')} ${money(b.bill)} | ${L('লাভ', 'Profit')} ${money(b.bill - b.spend)}"><div style="width:26%;height:${Math.max(4, b.bill / max * 100)}%;background:#2563eb;border-radius:4px 4px 0 0"></div><div style="width:26%;height:${Math.max(4, b.spend / max * 100)}%;background:#7c3aed;border-radius:4px 4px 0 0"></div><div style="width:26%;height:${Math.max(4, b.profit / max * 100)}%;background:#10b981;border-radius:4px 4px 0 0"></div></div>`).join('');
+  (db.walletTransfers || []).forEach(wt => { const b = buckets.find(x => x.ym === String(wt.date || '').slice(0, 7)); if (b) b.spend += num(wt.fee); });
+  db.trades.forEach(t => { const b = buckets.find(x => x.ym === String(t.date || '').slice(0, 7)); if (b) b.extraProfit += tradeProfit(t); });
+  (db.cardRentals || []).forEach(r => { const b = buckets.find(x => x.ym === String(r.date || '').slice(0, 7)); if (b) b.extraProfit += cardRentalProfit(r); });
+  buckets.forEach(b => { b.netProfit = b.bill + b.extraProfit - b.spend; b.profit = Math.max(0, b.netProfit); }); const max = Math.max(1, ...buckets.flatMap(b => [b.bill, b.spend, b.profit]));
+  host.innerHTML = buckets.map(b => `<div style="flex:1;display:flex;align-items:flex-end;justify-content:center;gap:3px;height:100%" title="${b.label}: ${L('বিল', 'Bill')} ${money(b.bill)} | ${L('লাভ', 'Profit')} ${money(b.netProfit)}"><div style="width:26%;height:${Math.max(4, b.bill / max * 100)}%;background:#2563eb;border-radius:4px 4px 0 0"></div><div style="width:26%;height:${Math.max(4, b.spend / max * 100)}%;background:#7c3aed;border-radius:4px 4px 0 0"></div><div style="width:26%;height:${Math.max(4, b.profit / max * 100)}%;background:#10b981;border-radius:4px 4px 0 0"></div></div>`).join('');
   labelsHost.innerHTML = buckets.map(b => `<span style="flex:1;text-align:center">${b.label}</span>`).join('');
 }
 function renderTopClients() {
@@ -15006,10 +15209,10 @@ function render() {
   if (typeof updateTradingVisibility === 'function') updateTradingVisibility();
   refresh(); renderCards(); renderTrades(); renderQuotations(); renderPackages(); renderRateSlabs(); renderRecurringBills(); renderRecurringWorks(); renderWalletTransfers(); renderReferralHub(); renderWinBackRows(); updateNotifications(); renderMonthlyChart(); renderTopClients(); renderActiveCampaignsMonitor(); renderGraphicsOrders(); renderDashHealthAlerts(); renderProfitRadar(); renderCashflowRunway(); updateStorageMeter(); if (typeof renderTeamKanban === 'function') renderTeamKanban(); if (typeof renderPendingRefunds === 'function') renderPendingRefunds(); if (typeof renderExpiringWorksAlert === 'function') renderExpiringWorksAlert();
 
-  const todayS = today(), tW = db.works.filter(w => w.date === todayS), tE = db.expenses.filter(e => e.approvalStatus !== 'pending' && e.date === todayS).reduce((s, e) => s + num(e.amount), 0), tPF = db.payments.filter(p => p.approvalStatus !== 'pending' && p.date === todayS).reduce((s, p) => s + num(p.fee), 0), tWtF = (db.walletTransfers || []).filter(wt => wt.date === todayS).reduce((s, wt) => s + num(wt.fee), 0);
+  const todayS = today(), tW = db.works.filter(w => w.date === todayS), tE = db.expenses.filter(e => e.approvalStatus !== 'pending' && e.date === todayS).reduce((s, e) => s + num(e.amount), 0), tPF = db.payments.filter(p => p.approvalStatus !== 'pending' && p.date === todayS).reduce((s, p) => s + num(p.fee), 0), tWtF = (db.walletTransfers || []).filter(wt => wt.date === todayS).reduce((s, wt) => s + num(wt.fee), 0), tTP = db.trades.filter(t => t.date === todayS).reduce((s, t) => s + tradeProfit(t), 0), tRP = (db.cardRentals || []).filter(r => r.date === todayS).reduce((s, r) => s + cardRentalProfit(r), 0);
   const tB = tW.reduce((s, w) => s + bill(w), 0), tS = tW.reduce((s, w) => s + actual(w) + num(w.other), 0);
   if ($('mTodayBill')) $('mTodayBill').textContent = money(tB);
-  if (!isStaff()) { if ($('mTodaySpend')) $('mTodaySpend').textContent = money(tS); if ($('mTodayProfit')) $('mTodayProfit').textContent = money(tB - tS - tE - tPF - tWtF); }
+  if (!isStaff()) { if ($('mTodaySpend')) $('mTodaySpend').textContent = money(tS); if ($('mTodayProfit')) $('mTodayProfit').textContent = money(tB - tS - tE - tPF - tWtF + tTP + tRP); }
   if ($('dashCurrentRatePill')) {
     const _sellR = rateFor(todayS) || num(db.agency?.defaultRate) || 125;
     const _buyR = !isStaff() ? buyRateFor(todayS) : 0;
@@ -15036,10 +15239,10 @@ function render() {
   renderActionTimeline();
 
   if (!isStaff()) {
-    const ad = fW.reduce((s, w) => s + actual(w), 0), oc = fW.reduce((s, w) => s + num(w.other), 0), oe = fE.reduce((s, e) => s + num(e.amount), 0), pf = fP.reduce((s, p) => s + num(p.fee), 0), wtf = fWT.reduce((s, wt) => s + num(wt.fee), 0), tp = db.trades.filter(t => inDateRange(t.date, dashFilterFrom, dashFilterTo)).reduce((s, t) => s + tradeProfit(t), 0), netP = totalBill - ad - oc - oe - pf - wtf + tp;
+    const ad = fW.reduce((s, w) => s + actual(w), 0), oc = fW.reduce((s, w) => s + num(w.other), 0), oe = fE.reduce((s, e) => s + num(e.amount), 0), pf = fP.reduce((s, p) => s + num(p.fee), 0), wtf = fWT.reduce((s, wt) => s + num(wt.fee), 0), tp = db.trades.filter(t => inDateRange(t.date, dashFilterFrom, dashFilterTo)).reduce((s, t) => s + tradeProfit(t), 0), rp = (db.cardRentals || []).filter(r => inDateRange(r.date, dashFilterFrom, dashFilterTo)).reduce((s, r) => s + cardRentalProfit(r), 0), netP = totalBill - ad - oc - oe - pf - wtf + tp + rp;
     if ($('mActual')) $('mActual').textContent = money(ad); if ($('mProfit')) $('mProfit').textContent = money(netP);
     const ym = todayS.slice(0, 7), mW = db.works.filter(w => String(w.date || '').startsWith(ym)), mB = mW.reduce((s, w) => s + bill(w), 0);
-    const mP = mB - mW.reduce((s, w) => s + actual(w) + num(w.other), 0) - db.expenses.filter(e => e.approvalStatus !== 'pending' && String(e.date || '').startsWith(ym)).reduce((s, e) => s + num(e.amount), 0) - db.payments.filter(p => p.approvalStatus !== 'pending' && String(p.date || '').startsWith(ym)).reduce((s, p) => s + num(p.fee), 0) - (db.walletTransfers || []).filter(wt => String(wt.date || '').startsWith(ym)).reduce((s, wt) => s + num(wt.fee), 0) + db.trades.filter(t => String(t.date || '').startsWith(ym)).reduce((s, t) => s + tradeProfit(t), 0);
+    const mP = mB - mW.reduce((s, w) => s + actual(w) + num(w.other), 0) - db.expenses.filter(e => e.approvalStatus !== 'pending' && String(e.date || '').startsWith(ym)).reduce((s, e) => s + num(e.amount), 0) - db.payments.filter(p => p.approvalStatus !== 'pending' && String(p.date || '').startsWith(ym)).reduce((s, p) => s + num(p.fee), 0) - (db.walletTransfers || []).filter(wt => String(wt.date || '').startsWith(ym)).reduce((s, wt) => s + num(wt.fee), 0) + db.trades.filter(t => String(t.date || '').startsWith(ym)).reduce((s, t) => s + tradeProfit(t), 0) + (db.cardRentals || []).filter(r => String(r.date || '').startsWith(ym)).reduce((s, r) => s + cardRentalProfit(r), 0);
     const goal = num(db.agency?.monthlyGoal) || 100000, billGoal = num(db.agency?.monthlyBillGoal) || 500000, usdGoal = num(db.agency?.monthlyUsdGoal) || 4000;
     const pct = goal > 0 ? Math.max(0, Math.min(100, Math.round((mP / goal) * 100))) : 0, margin = totalBill > 0 ? ((netP / totalBill) * 100).toFixed(1) : '0.0';
     if ($('dashGoalText')) $('dashGoalText').innerHTML = `🎯 ${L(`চলতি মাসের (${ym}) প্রফিট টার্গেট`, `Monthly (${ym}) Profit Target`)}: <strong>${money(mP)} / ${money(goal)}</strong> (${pct}%)`;
@@ -23400,14 +23603,21 @@ function computeExecReportData(period = 'month') {
   const works = db.works.filter(w => inRange(w.date));
   const pays = db.payments.filter(p => p.approvalStatus !== 'pending' && inRange(p.date));
   const exps = db.expenses.filter(e => e.approvalStatus !== 'pending' && inRange(e.date));
+  const wts = (db.walletTransfers || []).filter(wt => inRange(wt.date));
+  const trades = db.trades.filter(t => inRange(t.date));
+  const rentals = (db.cardRentals || []).filter(r => inRange(r.date));
   const totalBill = works.reduce((s, w) => s + bill(w), 0);
   const totalSpendTk = works.reduce((s, w) => s + actual(w), 0);
   const totalUsd = works.reduce((s, w) => s + num(w.actualDollar), 0);
   const totalCollected = pays.reduce((s, p) => s + payNetVal(p), 0);
   const totalOfficeExp = exps.reduce((s, e) => s + num(e.amount), 0);
+  const gatewayFees = pays.reduce((s, p) => s + num(p.fee), 0);
+  const transferFees = wts.reduce((s, wt) => s + num(wt.fee), 0);
+  const tradeProf = trades.reduce((s, t) => s + tradeProfit(t), 0);
+  const cardRentProf = rentals.reduce((s, r) => s + cardRentalProfit(r), 0);
   const campProfit = works.reduce((s, w) => s + profit(w), 0);
   const totalComm = works.reduce((s, w) => s + workCommission(w), 0);
-  const netProfit = campProfit - totalOfficeExp - totalComm;
+  const netProfit = campProfit + tradeProf + cardRentProf - totalOfficeExp - gatewayFees - transferFees - totalComm;
   const marginPct = totalBill > 0 ? ((netProfit / totalBill) * 100).toFixed(1) : '0.0';
   const totalDue = db.customers.reduce((s, c) => s + Math.max(0, billed(c.id) - paid(c.id)), 0);
   const totalCardBalUsd = db.cards.reduce((s, c) => s + getCardStats(c.id).balance, 0);
@@ -23430,7 +23640,7 @@ function computeExecReportData(period = 'month') {
     const c = custMap.get(k); c.bill += bill(w); c.profit += profit(w); c.count += 1;
   });
   const topClients = Array.from(custMap.values()).sort((a, b) => b.bill - a.bill).slice(0, 5);
-  return { period, from, works, totalBill, totalSpendTk, totalUsd, totalCollected, totalOfficeExp, campProfit, totalComm, netProfit, marginPct, totalDue, totalCardBalUsd, totalWalletTk, staffRows, topClients };
+  return { period, from, works, totalBill, totalSpendTk, totalUsd, totalCollected, totalOfficeExp, gatewayFees, transferFees, tradeProf, cardRentProf, campProfit, totalComm, netProfit, marginPct, totalDue, totalCardBalUsd, totalWalletTk, staffRows, topClients };
 }
 
 window.renderExecReport = () => {
@@ -23454,7 +23664,7 @@ window.renderExecReport = () => {
     <div class="exec-kpi-grid">
       <div class="exec-kpi-card"><small>${L('মোট বিলিং', 'Total Billing')}</small><strong>${money(d.totalBill)}</strong></div>
       <div class="exec-kpi-card"><small>${L('ডলার ও এড খরচ', 'USD & Ad Cost')}</small><strong>${usd(d.totalUsd)} <small class="muted">(${money(d.totalSpendTk)})</small></strong></div>
-      <div class="exec-kpi-card"><small>${L('অফিস ও কমিশন খরচ', 'Office & Comm Expense')}</small><strong class="bad">${money(d.totalOfficeExp + d.totalComm)}</strong></div>
+      <div class="exec-kpi-card"><small>${L('অফিস, ফি ও কমিশন খরচ', 'Office, Fees & Comm')}</small><strong class="bad">${money(d.totalOfficeExp + d.gatewayFees + d.transferFees + d.totalComm)}</strong></div>
       <div class="exec-kpi-card"><small>${L('নিট প্রফিট', 'Net Profit')}</small><strong class="${d.netProfit >= 0 ? 'good' : 'bad'}">${money(d.netProfit)}</strong></div>
       <div class="exec-kpi-card"><small>${L('মোট আদায়', 'Total Collected')}</small><strong class="good">${money(d.totalCollected)}</strong></div>
       <div class="exec-kpi-card"><small>${L('মোট বাজার বকেয়া', 'Total Client Due')}</small><strong class="bad">${money(d.totalDue)}</strong></div>
@@ -23500,7 +23710,7 @@ window.downloadExecReportPng = () => {
     [L('মোট আদায়', 'Total Collected'), money(d.totalCollected)],
     [L('বাজার বকেয়া', 'Total Due'), money(d.totalDue)],
     [L('ডলার খরচ ($)', 'USD Spend ($)'), usd(d.totalUsd)],
-    [L('অফিস ও কমিশন', 'Office & Comm'), money(d.totalOfficeExp + d.totalComm)],
+    [L('অফিস, ফি ও কমিশন', 'Office, Fees & Comm'), money(d.totalOfficeExp + d.gatewayFees + d.transferFees + d.totalComm)],
     [L('কার্ড ব্যালেন্স', 'Card Balance'), usd(d.totalCardBalUsd)],
     [L('ওয়ালেট ব্যালেন্স', 'Wallet Balance'), money(d.totalWalletTk)]
   ];
@@ -23898,7 +24108,7 @@ function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
           <select class="ad-sync-cust-sel" data-idx="${idx}" style="min-height:30px;padding:3px 6px;font-size:12px;margin:0;width:100%" title="${lockTitle}" onchange="if(lastAdSyncRows[${idx}]){lastAdSyncRows[${idx}]._custId=this.value;var _c=document.querySelector('#metaSyncRows .ad-sync-chk[data-idx=\\\'${idx}\\\']');if(_c){_c.checked=Boolean(this.value);updateAdSyncSelectionCount();}}">${custOpts}</select>
           ${isConflict ? `<span class="badge-danger ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">⚠️ ${matchLbl}</span>` : (matchLbl ? `<span class="badge-success ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${r._matchedBy === 'video' ? '🎥' : '✨'} ${matchLbl}</span>` : `<span class="badge-warn ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${L('ম্যাচ হয়নি — খালি রাখা হয়েছে', 'Unmatched — left empty')}</span>`)}
         </td>
-        <td>$${num(r.spend).toFixed(2)}</td>
+        <td>${r._currency && r._currency !== 'USD' ? `<span class="bad">${esc(r._currency)} ${num(r.spend).toFixed(2)}</span>` : `$${num(r.spend).toFixed(2)}`}</td>
         <td>${num(r.impressions).toLocaleString()}</td>
         <td>${num(r.clicks).toLocaleString()}</td>
         <td><strong>${num(r.results).toLocaleString()}</strong>${r.resultType ? `<br><small class="muted">${esc(r.resultType)}</small>` : ''}</td>
@@ -23989,7 +24199,7 @@ window.fetchMetaCampaignInsights = async () => {
     if (!res.ok) throw new Error(data.error || L('Meta Sync ব্যর্থ', 'Meta Sync failed'));
     if ($('metaSyncSearch')) $('metaSyncSearch').value = '';
     const cur = String(data.currency || data.accountSummary?.currency || 'USD').toUpperCase();
-    const rows = (data.rows || []).map(r => ({ ...r, platform: 'Meta', _accountSummary: data.accountSummary || null, _currency: cur }));
+    const rows = (data.rows || []).map(r => ({ ...r, platform: 'Meta', _accountSummary: data.accountSummary || null, _currency: cur, _datePreset: datePreset }));
     renderAdSyncPreviewRows(rows, 'Meta');
     const tot = Number(data.totalSpend ?? rows.reduce((s, x) => s + num(x.spend), 0)).toFixed(2);
     const curWarn = cur !== 'USD' ? L(` · ⚠️ অ্যাকাউন্ট কারেন্সি ${cur}!`, ` · ⚠️ Account currency: ${cur}!`) : '';
@@ -24033,8 +24243,11 @@ window.fetchGoogleAdsInsights = async () => {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || L('Google Ads Sync ব্যর্থ', 'Google Ads Sync failed'));
-    renderAdSyncPreviewRows(data.rows || [], 'Google');
-    if (st) st.textContent = L(`✅ ${lastAdSyncRows.length}টি Google Ads ক্যাম্পেইন লোড হয়েছে`, `✅ Loaded ${lastAdSyncRows.length} Google Ads campaigns`);
+    const gCur = String(data.currency || 'USD').toUpperCase();
+    const gRows = (data.rows || []).map(r => ({ ...r, platform: 'Google', _currency: gCur, _datePreset: datePreset }));
+    renderAdSyncPreviewRows(gRows, 'Google');
+    const gCurWarn = gCur !== 'USD' ? L(` · ⚠️ অ্যাকাউন্ট কারেন্সি ${gCur}!`, ` · ⚠️ Account currency: ${gCur}!`) : '';
+    if (st) st.textContent = L(`✅ ${lastAdSyncRows.length}টি Google Ads ক্যাম্পেইন লোড হয়েছে${gCurWarn}`, `✅ Loaded ${lastAdSyncRows.length} Google Ads campaigns${gCurWarn}`);
   } catch (err) {
     if (st) st.textContent = `⚠️ ${err.message}`;
     toast(err.message, 'error');
@@ -24095,11 +24308,19 @@ window.parseGoogleAdsCsvToRows = () => {
   if (st) st.textContent = L(`✅ CSV থেকে ${rows.length}টি Google Ads ক্যাম্পেইন লোড হয়েছে`, `✅ Parsed ${rows.length} Google Ads rows from CSV`);
 };
 
-window.importMetaRowsToWorks = () => {
+window.importMetaRowsToWorks = async () => {
   const defaultRate = num($('metaSyncRate')?.value) || 125;
   const importStatus = $('metaImportStatus')?.value || 'running';
   const selectedIndices = [...document.querySelectorAll('#metaSyncRows .ad-sync-chk:checked')].map(c => Number(c.dataset.idx));
   if (!selectedIndices.length) return toast(L('অন্তত ১টি কাস্টমার বাছাই করা ক্যাম্পেইনে টিক দিন!', 'Check at least 1 campaign with a customer selected!'), 'warn');
+  const nonUsdCurrencies = [...new Set(selectedIndices.map(i => lastAdSyncRows[i]?._currency).filter(c => c && c !== 'USD'))];
+  if (nonUsdCurrencies.length) {
+    const okCur = await askConfirm(L(
+      `⚠️ সতর্কতা: নির্বাচিত অ্যাড অ্যাকাউন্টের কারেন্সি ${nonUsdCurrencies.join('/')} (USD নয়)! এখানে দেখানো খরচ ${nonUsdCurrencies.join('/')} কারেন্সিতে এসেছে — সরাসরি ডলার হিসেবে ইমপোর্ট করলে বিল বেশি হতে পারে। নিশ্চিতভাবে ইমপোর্ট করবেন?`,
+      `⚠️ Warning: Selected ad account currency is ${nonUsdCurrencies.join('/')} (not USD). Spend values are in ${nonUsdCurrencies.join('/')}, so importing directly as USD may overbill unless rate is adjusted. Continue?`
+    ));
+    if (!okCur) return;
+  }
   const indicesToImport = selectedIndices;
 
   const rawMetaInput = ($('metaAdAccInput')?.value || '').trim();
@@ -24208,7 +24429,10 @@ window.importMetaRowsToWorks = () => {
       if (num(existing.rate) <= 0 && effRate > 0) existing.rate = effRate;
       if (num(existing.actualRate) <= 0 && actRate > 0) existing.actualRate = actRate;
       if (num(existing.dollar) <= 0) existing.dollar = num(r.budgetUsd) > 0 ? Number(num(r.budgetUsd).toFixed(2)) : usdSpend;
-      existing.actualDollar = usdSpend;
+      const isPartialWindow = ['today', 'yesterday', 'TODAY', 'YESTERDAY'].includes(r._datePreset);
+      if (!(isPartialWindow && num(existing.actualDollar) > usdSpend + 0.01)) {
+        existing.actualDollar = usdSpend;
+      }
       existing.reach = num(r.impressions);
       existing.clicks = num(r.clicks);
       existing.conversions = num(r.results);
@@ -24455,7 +24679,7 @@ window.openPrepaidTopupModal = custId => {
   setTimeout(() => $('ptAmount')?.focus(), 60);
 };
 
-if ($('prepaidTopupForm')) $('prepaidTopupForm').onsubmit = e => {
+if ($('prepaidTopupForm')) $('prepaidTopupForm').onsubmit = async e => {
   e.preventDefault();
   if (!hasPerm('canPayments')) return toast(L('পেমেন্ট এন্ট্রির অনুমতি নেই!', 'No payment permission!'), 'error');
   const custId = $('ptCustId')?.value || '';
@@ -24464,18 +24688,21 @@ if ($('prepaidTopupForm')) $('prepaidTopupForm').onsubmit = e => {
   if (!(amount > 0)) return toast(L('সঠিক টাকা লিখুন!', 'Enter a valid amount!'), 'error');
   const method = canonicalWallet($('ptMethod')?.value || 'bKash');
   const ref = ($('ptRef')?.value || '').trim();
+  const dup = findDuplicateTrx(ref);
+  if (dup && !(await askConfirm(L(`🚨 সতর্কতা: এই TrxID "${ref}" ইতিমধ্যে ${dup.customerName} (${money(dup.amount)} · ${dup.date})-এ সেভ করা আছে! তবুও কি ডাবল এন্ট্রি করবেন?`, `🚨 Duplicate TrxID "${ref}" found under ${dup.customerName} (${money(dup.amount)} · ${dup.date}). Save anyway?`)))) return;
   const note = ($('ptNote')?.value || '').trim() || 'Prepaid Wallet Recharge';
   const dateVal = $('ptDate')?.value || today();
+  const pend = isStaff() && getRules().requireApproval;
   const payId = uid();
-  db.payments.push({ id: payId, createdAt: Date.now(), updatedAt: Date.now(), approvalStatus: 'approved', date: dateVal, customerId: custId, amount, method, fee: 0, ref, note });
+  db.payments.push({ id: payId, createdAt: Date.now(), updatedAt: Date.now(), approvalStatus: pend ? 'pending' : 'approved', date: dateVal, customerId: custId, amount, method, fee: 0, ref, note, createdByUsername: activeAccount?.username || '', createdByName: activeAccount?.name || '' });
   save();
-  syncCustomerPortalIfLinked(custId);
+  if (!pend) syncCustomerPortalIfLinked(custId);
   logActivity(L(`প্রিপেইড ওয়ালেট টপ-আপ: ${c.name} +${money(amount)} (${method})`, `Prepaid wallet top-up: ${c.name} +${money(amount)} (${method})`));
   const newBal = clientBalance(custId);
-  const sendWa = Boolean($('ptSendWa')?.checked);
+  const sendWa = !pend && Boolean($('ptSendWa')?.checked);
   closeModal('prepaidTopupModal');
   if ($('clientProfileModal')?.style.display === 'flex' && cpLastCustId === custId) openClientProfile(custId, cpActiveTab);
-  toast(L(`✅ ${c.name}-এর ওয়ালেটে ${money(amount)} যোগ হয়েছে! নতুন ব্যালেন্স: ${money(newBal)}`, `✅ Added ${money(amount)} to ${c.name}'s wallet! New balance: ${money(newBal)}`));
+  toast(pend ? L('প্রিপেইড টপ-আপ অ্যাপ্রুভালের জন্য পাঠানো হয়েছে!', 'Prepaid top-up sent for approval!') : L(`✅ ${c.name}-এর ওয়ালেটে ${money(amount)} যোগ হয়েছে! নতুন ব্যালেন্স: ${money(newBal)}`, `✅ Added ${money(amount)} to ${c.name}'s wallet! New balance: ${money(newBal)}`));
   if (sendWa) {
     const wa = normalizeBdPhone(c.phone);
     if (wa.length >= 11) {
@@ -29981,8 +30208,9 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           const needActRate = (num(w.actualRate) <= 0 || fixSameRate) && spend > 0;
           const nextRev = Number((num(r.revenueUsd) * (num(w.rate) || custRate)).toFixed(2));
           const nextStatus = r.status || w.status || 'running';
+          const effectiveSpend = ((datePreset === 'today' || datePreset === 'yesterday') && num(w.actualDollar) > spend + 0.01) ? num(w.actualDollar) : spend;
           const changed =
-            Math.abs(num(w.actualDollar) - spend) >= 0.01 ||
+            Math.abs(num(w.actualDollar) - effectiveSpend) >= 0.01 ||
             (w.status || 'running') !== nextStatus ||
             num(w.reach) !== num(r.impressions) ||
             num(w.clicks) !== num(r.clicks) ||
@@ -29991,7 +30219,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
             (r.resultType && w.resultType !== r.resultType) ||
             needRate || needActRate;
           if (changed) {
-            w.actualDollar = spend;
+            w.actualDollar = effectiveSpend;
             if (needRate) w.rate = custRate;
             if (needActRate) w.actualRate = autoActRate;
             if (!w.cardId && effCardId) w.cardId = effCardId;
@@ -30728,7 +30956,8 @@ window.syncDisplaySettingsUi = () => {
   if ($('dispFontSelect')) $('dispFontSelect').value = p.font || 'system';
   if ($('dispLineHeightSelect')) $('dispLineHeightSelect').value = p.lineHeight || 'normal';
   if ($('dispLetterSpacingSelect')) $('dispLetterSpacingSelect').value = p.letterSpacing || 'normal';
-  if ($('dispThemeQuickSelect')) $('dispThemeQuickSelect').value = document.body.classList.contains('dark') ? 'dark' : 'light';
+  if ($('dispThemeQuickSelect')) $('dispThemeQuickSelect').value = readThemeStyle().mode;
+  renderThemeStudioUi();
   if ($('dispFontSizeRange')) $('dispFontSizeRange').value = String(fs);
   if ($('dispFontSizeLabel')) $('dispFontSizeLabel').textContent = `${fs}px`;
   if ($('dispBoldToggle')) $('dispBoldToggle').checked = Boolean(p.bold);
@@ -30749,8 +30978,11 @@ window.resetDisplaySettings = () => {
   const def = DEFAULT_DISPLAY_PREFS();
   saveDisplaySettings(def);
   applyDisplaySettings(def);
+  const defTh = { mode: 'light', preset: 'royal', customColor: '' };
+  saveThemeStyle(defTh);
+  applyThemeStyle(defTh);
   syncDisplaySettingsUi();
-  toast(L('ডিসপ্লে সেটিংস ডিফল্টে ফেরত এসেছে!', 'Display settings reset to default!'));
+  toast(L('ডিসপ্লে ও থিম সেটিংস ডিফল্টে ফেরত এসেছে!', 'Display & theme settings reset to default!'));
 };
 
 // 2. Notifications & Sound Preferences (Offline Web Audio API)

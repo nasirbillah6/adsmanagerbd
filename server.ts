@@ -9255,7 +9255,7 @@ async function startServer() {
     };
     const rawPreset = String(req.body?.datePreset || "LAST_7_DAYS").toUpperCase();
     const gaqlPreset = presetMap[rawPreset] || "LAST_7_DAYS";
-    const gaql = `SELECT campaign.id, campaign.name, campaign.status, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions, metrics.conversions_value, segments.date FROM campaign WHERE segments.date DURING ${gaqlPreset} AND metrics.cost_micros > 0 ORDER BY metrics.cost_micros DESC LIMIT 40`;
+    const gaql = `SELECT campaign.id, campaign.name, campaign.status, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions, metrics.conversions_value, segments.date, customer.currency_code FROM campaign WHERE segments.date DURING ${gaqlPreset} AND metrics.cost_micros > 0 ORDER BY metrics.cost_micros DESC LIMIT 40`;
 
     try {
       const headers: Record<string, string> = {
@@ -9280,6 +9280,7 @@ async function startServer() {
         return;
       }
       const batches = Array.isArray(rawJson) ? rawJson : [rawJson];
+      let accountCurrency = "USD";
       const byCamp = new Map<string, { campaignId: string; campaignName: string; spend: number; impressions: number; clicks: number; results: number; revenueUsd: number; dateStart: string; dateStop: string; status: string }>();
       batches.forEach((b) => {
         const results = (b as { results?: Array<Record<string, unknown>> })?.results;
@@ -9288,6 +9289,9 @@ async function startServer() {
           const camp = (row.campaign || {}) as Record<string, unknown>;
           const met = (row.metrics || {}) as Record<string, unknown>;
           const seg = (row.segments || {}) as Record<string, unknown>;
+          const cust = (row.customer || {}) as Record<string, unknown>;
+          const curCode = String(cust.currencyCode || cust.currency_code || "").trim().toUpperCase();
+          if (curCode) accountCurrency = curCode;
           const cid = String(camp.id || "");
           const name = String(camp.name || "Google Campaign");
           const dt = String(seg.date || new Date().toISOString().slice(0, 10));
@@ -9320,7 +9324,7 @@ async function startServer() {
         results: Number(r.results.toFixed(2)),
         revenueUsd: Number(r.revenueUsd.toFixed(2)),
       }));
-      res.json({ ok: true, customerId: cleanCid, datePreset: gaqlPreset, rows });
+      res.json({ ok: true, customerId: cleanCid, datePreset: gaqlPreset, currency: accountCurrency, rows });
     } catch (err: unknown) {
       res.status(502).json({ error: err instanceof Error ? err.message : tSrv(lang, "Google Ads API সংযোগ ব্যর্থ।", "Google Ads API connection failed.") });
     }
