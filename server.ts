@@ -8787,6 +8787,11 @@ async function startServer() {
     const rawSince = String(req.body?.since || "").trim();
     const rawUntil = String(req.body?.until || "").trim();
     const useCustomRange = datePreset === "custom" && dateRe.test(rawSince) && dateRe.test(rawUntil) && rawSince <= rawUntil;
+    const rawCutoffFrom = String(req.body?.cutoffFrom || "").trim();
+    const rawCutoffTo = String(req.body?.cutoffTo || "").trim();
+    const cutoffFrom = dateRe.test(rawCutoffFrom) ? rawCutoffFrom : "";
+    const cutoffTo = dateRe.test(rawCutoffTo) ? rawCutoffTo : "";
+    const strictCutoff = req.body?.strictCutoff !== false;
     const effectivePreset = datePreset === "custom" ? "today" : datePreset;
     const activeOnly = Boolean(req.body?.activeOnly);
     const withSpendOnly = Boolean(req.body?.withSpendOnly);
@@ -8796,11 +8801,40 @@ async function startServer() {
       return;
     }
 
+    const srvToday = new Date().toISOString().slice(0, 10);
+    const shiftIsoDays = (baseIso: string, delta: number) => {
+      const d = new Date(`${baseIso}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + delta);
+      return d.toISOString().slice(0, 10);
+    };
+    let insTimeRange: { since: string; until: string } | null = null;
+    if (useCustomRange) {
+      const s = cutoffFrom && cutoffFrom > rawSince ? cutoffFrom : rawSince;
+      const u = cutoffTo && cutoffTo < rawUntil ? cutoffTo : rawUntil;
+      insTimeRange = s <= u ? { since: s, until: u } : { since: rawSince, until: rawUntil };
+    } else if (cutoffFrom || cutoffTo) {
+      const presetSince = effectivePreset === "today"
+        ? srvToday
+        : effectivePreset === "yesterday"
+          ? shiftIsoDays(srvToday, -1)
+          : effectivePreset === "last_7d"
+            ? shiftIsoDays(srvToday, -6)
+            : effectivePreset === "last_30d"
+              ? shiftIsoDays(srvToday, -29)
+              : effectivePreset === "this_month"
+                ? `${srvToday.slice(0, 8)}01`
+                : "2015-01-01";
+      const presetUntil = effectivePreset === "yesterday" ? shiftIsoDays(srvToday, -1) : srvToday;
+      const effSince = cutoffFrom && cutoffFrom > presetSince ? cutoffFrom : presetSince;
+      const effUntil = cutoffTo && cutoffTo < presetUntil ? cutoffTo : presetUntil;
+      if (effSince <= effUntil) insTimeRange = { since: effSince, until: effUntil };
+    }
+
     try {
       const insUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/insights`);
       insUrl.searchParams.set("level", "campaign");
-      if (useCustomRange) {
-        insUrl.searchParams.set("time_range", JSON.stringify({ since: rawSince, until: rawUntil }));
+      if (insTimeRange) {
+        insUrl.searchParams.set("time_range", JSON.stringify(insTimeRange));
       } else {
         insUrl.searchParams.set("date_preset", effectivePreset);
       }
@@ -8813,7 +8847,7 @@ async function startServer() {
       accUrl.searchParams.set("access_token", token);
 
       const campUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/campaigns`);
-      campUrl.searchParams.set("fields", "id,name,objective,status,effective_status,daily_budget,lifetime_budget,start_time,stop_time");
+      campUrl.searchParams.set("fields", "id,name,objective,status,effective_status,daily_budget,lifetime_budget,start_time,stop_time,created_time");
       campUrl.searchParams.set("effective_status", JSON.stringify(["ACTIVE", "PAUSED", "ARCHIVED", "IN_PROCESS", "WITH_ISSUES"]));
       campUrl.searchParams.set("limit", "200");
       campUrl.searchParams.set("access_token", token);
@@ -8849,7 +8883,7 @@ async function startServer() {
       let campPaged = (campResSettled.status === "fulfilled" && campResSettled.value.ok) ? campResSettled.value : null;
       if (!campPaged || campPaged.data.length === 0) {
         const campFallbackUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/campaigns`);
-        campFallbackUrl.searchParams.set("fields", "id,name,objective,status,effective_status,daily_budget,lifetime_budget,start_time,stop_time");
+        campFallbackUrl.searchParams.set("fields", "id,name,objective,status,effective_status,daily_budget,lifetime_budget,start_time,stop_time,created_time");
         campFallbackUrl.searchParams.set("limit", "200");
         campFallbackUrl.searchParams.set("access_token", token);
         const fbCamp = await fetchAllMetaPages(campFallbackUrl, 10).catch(() => null);
@@ -8886,8 +8920,8 @@ async function startServer() {
       if (!insPaged) {
         const insFallbackUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/insights`);
         insFallbackUrl.searchParams.set("level", "campaign");
-        if (useCustomRange) {
-          insFallbackUrl.searchParams.set("time_range", JSON.stringify({ since: rawSince, until: rawUntil }));
+        if (insTimeRange) {
+          insFallbackUrl.searchParams.set("time_range", JSON.stringify(insTimeRange));
         } else {
           insFallbackUrl.searchParams.set("date_preset", effectivePreset);
         }
@@ -9288,7 +9322,7 @@ async function startServer() {
         return { results: 0, resultType: "" };
       };
 
-      const campInfoById = new Map<string, { name: string; objective: string; appStatus: string; effectiveStatus: string; budgetUsd: number; startDate: string; stopDate: string }>();
+      const campInfoById = new Map<string, { name: string; objective: string; appStatus: string; effectiveStatus: string; budgetUsd: number; startDate: string; createdDate: string; stopDate: string }>();
       const mapMetaCampStatus = (eff: string) => {
         const u = eff.toUpperCase();
         if (u === "ACTIVE") return "running";
@@ -9303,19 +9337,21 @@ async function startServer() {
           const rawLife = Number(c.lifetime_budget || 0);
           const rawDaily = Number(c.daily_budget || 0);
           const budgetUsd = rawLife > 0 ? Number((rawLife / 100).toFixed(2)) : (rawDaily > 0 ? Number((rawDaily / 100).toFixed(2)) : 0);
+          const startDate = c.start_time ? String(c.start_time).slice(0, 10) : (c.created_time ? String(c.created_time).slice(0, 10) : "");
+          const createdDate = c.created_time ? String(c.created_time).slice(0, 10) : "";
           campInfoById.set(cid, {
             name: String(c.name || "Meta Campaign"),
             objective: String(c.objective || "").toUpperCase(),
             appStatus: mapMetaCampStatus(eff),
             effectiveStatus: eff,
             budgetUsd,
-            startDate: c.start_time ? String(c.start_time).slice(0, 10) : "",
+            startDate,
+            createdDate,
             stopDate: c.stop_time ? String(c.stop_time).slice(0, 10) : "",
           });
         });
       }
 
-      const srvToday = new Date().toISOString().slice(0, 10);
       const seenCampIds = new Set<string>();
       const rows = insPaged.data.map((r) => {
         const cid = String(r.campaign_id || "");
@@ -9348,6 +9384,8 @@ async function startServer() {
           revenueUsd: Number(revVal.toFixed(2)),
           dateStart: String(r.date_start || metaInfo?.startDate || ""),
           dateStop: safeInsStop || safeMetaStop || "",
+          campStartDate: metaInfo?.startDate || "",
+          campCreatedDate: metaInfo?.createdDate || "",
           campaignEndDate: metaInfo?.stopDate || "",
           status: metaInfo?.appStatus || "running",
           metaEffectiveStatus: metaInfo?.effectiveStatus || "",
@@ -9356,12 +9394,16 @@ async function startServer() {
         };
       });
 
-      // Append $0-spend campaigns only when relevant: for non-lifetime / custom ranges, only include active (running) ones unless user asked for lifetime
-      const includeZeroNonActive = effectivePreset === "maximum" && !useCustomRange && !activeOnly && !withSpendOnly;
+      // Append $0-spend campaigns only when relevant and within any cutoff/custom date window
+      const includeZeroNonActive = effectivePreset === "maximum" && !useCustomRange && !cutoffFrom && !cutoffTo && !activeOnly && !withSpendOnly;
       if (!withSpendOnly) {
         campInfoById.forEach((metaInfo, cid) => {
           if (seenCampIds.has(cid)) return;
-          if (!includeZeroNonActive && metaInfo.appStatus !== "running") return;
+          const isFreshReview = ["IN_PROCESS", "PENDING_REVIEW", "PREAPPROVED"].includes(metaInfo.effectiveStatus);
+          if (!includeZeroNonActive && metaInfo.appStatus !== "running" && !isFreshReview) return;
+          if (cutoffFrom && metaInfo.stopDate && metaInfo.stopDate < cutoffFrom) return;
+          if (cutoffFrom && strictCutoff && metaInfo.startDate && metaInfo.startDate < cutoffFrom) return;
+          if (cutoffTo && metaInfo.startDate && metaInfo.startDate > cutoffTo) return;
           const safeMetaStop = (metaInfo.stopDate && metaInfo.stopDate <= srvToday) ? metaInfo.stopDate : srvToday;
           rows.push({
             campaignId: cid,
@@ -9377,6 +9419,8 @@ async function startServer() {
             revenueUsd: 0,
             dateStart: metaInfo.startDate,
             dateStop: safeMetaStop,
+            campStartDate: metaInfo.startDate,
+            campCreatedDate: metaInfo.createdDate,
             campaignEndDate: metaInfo.stopDate || "",
             status: metaInfo.appStatus,
             metaEffectiveStatus: metaInfo.effectiveStatus,
@@ -9394,6 +9438,23 @@ async function startServer() {
         if (!prev || row.spend > prev.spend) uniqueRowsMap.set(key, row);
       });
       let finalRows = [...uniqueRowsMap.values()];
+      if (cutoffFrom) {
+        finalRows = finalRows.filter((x) => {
+          if (x.campaignEndDate && x.campaignEndDate < cutoffFrom) return false;
+          if (strictCutoff) {
+            const cmpStart = x.campStartDate || x.dateStart;
+            if (cmpStart && cmpStart < cutoffFrom) return false;
+          }
+          return true;
+        });
+      }
+      if (cutoffTo) {
+        finalRows = finalRows.filter((x) => {
+          const cmpStart = x.campStartDate || x.dateStart;
+          if (cmpStart && cmpStart > cutoffTo) return false;
+          return true;
+        });
+      }
       if (activeOnly) finalRows = finalRows.filter((x) => x.status === "running");
       if (withSpendOnly) finalRows = finalRows.filter((x) => x.spend > 0);
 

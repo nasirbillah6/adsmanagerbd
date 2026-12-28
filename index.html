@@ -851,6 +851,8 @@
         <div class="field"><label>Unpaid ($)</label><input id="eaaUnpaid" type="number" min="0" step=".01"></div>
         <div class="field"><label>ডেইলি স্পেন্ড লিমিট ($)</label><input id="eaaDailyLimit" type="number" min="0" step=".01" value="0"></div>
         <div class="field"><label>বিলিং তারিখ (১-৩১)</label><input id="eaaBillingDay" type="number" min="0" max="31" value="0"></div>
+        <div class="field"><label>সিঙ্ক কাট-অফ তারিখ (এর পরের অ্যাড)</label><input id="eaaSyncFromDate" type="date" title="এই তারিখের আগের পুরোনো কোনো অ্যাড এই অ্যাকাউন্ট থেকে আসবে না"></div>
+        <div class="field"><label>ডিফল্ট কাস্টমার (অমিল হলে)</label><select id="eaaDefaultCustomer"><option value="">-- পেজ/নাম অনুযায়ী অটো --</option></select></div>
       </div>
       <div class="field"><label>স্ট্যাটাস</label><select id="eaaStatus"><option value="Active">🟢 Active</option><option value="Payment Hold">🟡 Payment Hold</option><option value="Restricted">🟠 Restricted</option><option value="Disabled">🔴 Disabled</option></select></div>
       <button type="submit" style="width:100%">আপডেট করুন</button>
@@ -1743,12 +1745,12 @@
         <div class="field"><label>Meta Ad Account ID *</label><input id="metaAdAccInput" placeholder="যেমন: act_123456789012"></div>
         <div class="field"><label>সময়কাল (Date Preset)</label>
           <select id="metaDatePreset" onchange="toggleMetaCustomRange()">
-            <option value="maximum" selected>মোট আজীবন (Lifetime — সব পুরোনোসহ)</option>
-            <option value="today">আজকে (Today)</option>
+            <option value="today" selected>আজকে (Today · নিরাপদ)</option>
             <option value="yesterday">গতকাল (Yesterday)</option>
             <option value="last_7d">গত ৭ দিন</option>
             <option value="this_month">চলতি মাস</option>
             <option value="last_30d">গত ৩০ দিন</option>
+            <option value="maximum">মোট আজীবন (Lifetime — সব পুরোনোসহ)</option>
             <option value="custom">নির্দিষ্ট তারিখ (Custom)</option>
           </select>
         </div>
@@ -1756,6 +1758,24 @@
       <div id="metaCustomRangeWrap" class="grid" style="display:none;margin-bottom:8px;grid-template-columns:repeat(2,minmax(0,1fr))">
         <div class="field" style="margin:0"><label>শুরুর তারিখ (From)</label><input id="metaSinceDate" type="date"></div>
         <div class="field" style="margin:0"><label>শেষের তারিখ (To)</label><input id="metaUntilDate" type="date"></div>
+      </div>
+      <div style="padding:10px 12px;border-radius:10px;background:rgba(37,99,235,.06);border:1px solid rgba(37,99,235,.22);margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+          <strong style="font-size:12.5px">🛡️ স্থায়ী তারিখ সীমা (এই তারিখের বাইরের কোনো পুরোনো বা পরের অ্যাড আসবে না)</strong>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="secondary sm" style="margin:0;padding:3px 9px;font-size:11.5px" onclick="setMetaCutoffToday()">📌 আজ থেকে চালু</button>
+            <button type="button" class="secondary sm" style="margin:0;padding:3px 9px;font-size:11.5px" onclick="saveMetaCutoffWindow(true)">💾 তারিখ সীমা সেভ</button>
+            <button type="button" class="secondary sm" style="margin:0;padding:3px 9px;font-size:11.5px" onclick="clearMetaCutoffWindow()">🧹 সীমা মুছুন</button>
+          </div>
+        </div>
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:6px">
+          <div class="field" style="margin:0"><label>এই তারিখ থেকে (From Cutoff)</label><input id="metaCutoffFrom" type="date" onchange="saveMetaCutoffWindow(false)"></div>
+          <div class="field" style="margin:0"><label>এই তারিখ পর্যন্ত (To Cutoff · ঐচ্ছিক)</label><input id="metaCutoffTo" type="date" onchange="saveMetaCutoffWindow(false)"></div>
+        </div>
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0;font-size:11.5px;font-weight:600">
+          <input type="checkbox" id="metaStrictCutoffChk" checked style="width:15px;height:15px" onchange="saveMetaCutoffWindow(false)">
+          <span>কঠোর ফিল্টার: এর আগে শুরু হওয়া পুরোনো অ্যাড Meta-তে চালু থাকলেও একদমই আসবে না</span>
+        </label>
       </div>
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:8px;font-size:12px">
         <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin:0;font-weight:600"><input type="checkbox" id="metaActiveOnlyChk" checked style="width:15px;height:15px"> শুধু চলমান (Active) অ্যাড আনুন</label>
@@ -1771,20 +1791,22 @@
         <div style="display:flex;flex-direction:column;gap:5px">
           <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700;cursor:pointer;margin:0">
             <input type="checkbox" id="metaAutoSyncToggle" style="width:16px;height:16px" onchange="toggleMetaAutoSync(this.checked)">
-            <span>অটো-সিঙ্ক চালু (ফেসবুক খরচ ও স্ট্যাটাস নিজেই মিলবে)</span>
+            <span>অটো-সিঙ্ক চালু (প্রতি ১০ মিনিটে খরচ ও স্ট্যাটাস নিজেই মিলবে)</span>
           </label>
           <label style="display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;cursor:pointer;margin:0;color:var(--brand)">
             <input type="checkbox" id="metaAutoImportNewToggle" style="width:15px;height:15px" onchange="toggleMetaAutoImportNew(this.checked)">
-            <span>✨ পেজ/কাস্টমার মিললে নতুন চলমান অ্যাড নিজেই যোগ হবে (সেফ-গার্ড সহ)</span>
+            <span>✨ নতুন অ্যাড দিলে নিজেই এখানে যোগ হবে (হাত দেওয়া লাগবে না)</span>
           </label>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
           <select id="metaAutoSyncPreset" style="width:auto;min-height:32px;padding:4px 8px;font-size:11.5px;margin:0" onchange="updateMetaAutoSyncPref()">
-            <option value="maximum">Lifetime (পূর্ণ মিল)</option>
+            <option value="today">আজকে (নিরাপদ)</option>
             <option value="this_month">চলতি মাস</option>
-            <option value="today">আজকে</option>
+            <option value="maximum">Lifetime (পূর্ণ মিল)</option>
           </select>
           <select id="metaAutoSyncInterval" style="width:auto;min-height:32px;padding:4px 8px;font-size:11.5px;margin:0" onchange="updateMetaAutoSyncPref()">
+            <option value="5">৫ মিনিট পরপর</option>
+            <option value="10" selected>১০ মিনিট পরপর (অটো)</option>
             <option value="15">১৫ মিনিট পরপর</option>
             <option value="30">৩০ মিনিট পরপর</option>
             <option value="60">৬০ মিনিট পরপর</option>
@@ -3456,6 +3478,8 @@
           <div class="field"><label>Unpaid ($)</label><input id="aaUnpaid" type="number" min="0" step=".01" value="0"></div>
           <div class="field"><label>ডেইলি স্পেন্ড লিমিট ($)</label><input id="aaDailyLimit" type="number" min="0" step=".01" value="0" placeholder="যেমন: 50 / 250"></div>
           <div class="field"><label>বিলিং তারিখ (১-৩১)</label><input id="aaBillingDay" type="number" min="0" max="31" value="0" placeholder="মাসের তারিখ"></div>
+          <div class="field"><label>সিঙ্ক কাট-অফ তারিখ (ঐচ্ছিক)</label><input id="aaSyncFromDate" type="date" title="এই তারিখের আগের পুরোনো কোনো অ্যাড এই অ্যাকাউন্ট থেকে আসবে না"></div>
+          <div class="field"><label>ডিফল্ট কাস্টমার (অমিল হলে)</label><select id="aaDefaultCustomer"><option value="">-- পেজ/নাম অনুযায়ী অটো --</option></select></div>
           <div class="field"><label>স্ট্যাটাস</label><select id="aaStatus"><option value="Active">🟢 Active</option><option value="Payment Hold">🟡 Payment Hold</option><option value="Restricted">🟠 Restricted</option><option value="Disabled">🔴 Disabled</option></select></div>
         </div>
         <button type="submit">+ অ্যাড অ্যাকাউন্ট যোগ</button>

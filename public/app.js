@@ -2230,6 +2230,7 @@ async function pullServerWorkspace() {
       localStorage.removeItem(LOCAL_DIRTY_KEY);
     }
     setSyncUi('ok', L('সার্ভার সিঙ্কড', 'Server Synced'));
+    if (typeof ensureMetaAutoSyncBooted === 'function') ensureMetaAutoSyncBooted(true);
     return true;
   } catch (e) {
     serverSyncHealthy = false;
@@ -7118,6 +7119,7 @@ function refresh() {
   fillSelect('trdCard', db.cards, L('কার্ড নেই (বাইরের উৎস)', 'No Card (External Source)'));
   fillSelect('depositCard', db.cards, db.cards.length ? '' : L('প্রথমে কার্ড যোগ করুন', 'Add a Card First'));
   ['pageCustomer','qpCustomer','wCustomer','ewCustomer','pCustomer','epCustomer','rlCustomer','csvImpCustomer','stmtCustomer','crCustomer','agreeCustomer','goCustomer','csrCustomer','rwCustomer','paySmsCustomer'].forEach(id => fillSelect(id, db.customers, L('কাস্টমার নির্বাচন', 'Select Customer')));
+  ['aaDefaultCustomer','eaaDefaultCustomer'].forEach(id => fillSelect(id, db.customers, L('-- পেজ/নাম অনুযায়ী অটো --', '-- Auto by Page/Name --')));
   if ($('rwNextDate') && !$('rwNextDate').value) $('rwNextDate').value = today();
   fillSelect('calCustomer', db.customers, L('সর্বসাধারণ / এজেন্সি', 'General / Agency'));
   fillSelect('gfxPosterCust', db.customers, L('জেনারেল / এজেন্সি নিজের পোস্টার', 'Agency / General Poster'));
@@ -8040,6 +8042,7 @@ function enterLoggedInUI(account, skipLog = false) {
   if (typeof refreshDeleteSecretUi === 'function') refreshDeleteSecretUi();
   if (typeof refreshContactVerifyUi === 'function') refreshContactVerifyUi();
   if (typeof loadMySaasReferrals === 'function') loadMySaasReferrals();
+  if (typeof ensureMetaAutoSyncBooted === 'function') setTimeout(() => ensureMetaAutoSyncBooted(!serverAuthToken), 1500);
 }
 window.performLocalLogout = reasonMsg => {
   if (isDemoMode() && !reasonMsg) { exitDemoToAuth('register'); return; }
@@ -10277,7 +10280,7 @@ if ($('copyPixelBtn')) $('copyPixelBtn').onclick = () => copyText($('pixelCodeOu
 
 if ($('adAccountForm')) $('adAccountForm').onsubmit = e => {
   e.preventDefault();
-  db.adAccounts.push({ id: uid(), updatedAt: Date.now(), platform: $('aaPlatform')?.value || 'Meta', name: $('aaName').value.trim(), adId: $('aaId').value.trim(), bm: $('aaBm').value.trim(), cardId: $('aaCard')?.value || '', threshold: num($('aaThreshold').value), unpaid: num($('aaUnpaid').value), dailyLimit: num($('aaDailyLimit')?.value), billingDay: Math.max(0, Math.min(31, Math.round(num($('aaBillingDay')?.value)))), status: $('aaStatus').value });
+  db.adAccounts.push({ id: uid(), updatedAt: Date.now(), platform: $('aaPlatform')?.value || 'Meta', name: $('aaName').value.trim(), adId: $('aaId').value.trim(), bm: $('aaBm').value.trim(), cardId: $('aaCard')?.value || '', threshold: num($('aaThreshold').value), unpaid: num($('aaUnpaid').value), dailyLimit: num($('aaDailyLimit')?.value), billingDay: Math.max(0, Math.min(31, Math.round(num($('aaBillingDay')?.value)))), syncFromDate: ($('aaSyncFromDate')?.value || '').trim(), defaultCustomerId: ($('aaDefaultCustomer')?.value || '').trim(), status: $('aaStatus').value });
   save(); logActivity(L(`Ad Account (${$('aaPlatform')?.value || 'Meta'}): ${$('aaName').value.trim()}`, `Ad Account (${$('aaPlatform')?.value || 'Meta'}): ${$('aaName').value.trim()}`)); e.target.reset(); toast(L('Ad Account সেভ হয়েছে!', 'Ad Account saved!'));
 };
 window.openEditAdAccountModal = id => {
@@ -10287,6 +10290,8 @@ window.openEditAdAccountModal = id => {
   if ($('eaaCard')) $('eaaCard').value = a.cardId || ''; $('eaaThreshold').value = num(a.threshold); $('eaaUnpaid').value = num(a.unpaid);
   if ($('eaaDailyLimit')) $('eaaDailyLimit').value = num(a.dailyLimit);
   if ($('eaaBillingDay')) $('eaaBillingDay').value = num(a.billingDay);
+  if ($('eaaSyncFromDate')) $('eaaSyncFromDate').value = a.syncFromDate || '';
+  if ($('eaaDefaultCustomer')) $('eaaDefaultCustomer').value = a.defaultCustomerId || '';
   $('eaaStatus').value = a.status || 'Active';
   $('editAdAccountModal').style.display = 'flex';
 };
@@ -10296,6 +10301,8 @@ if ($('editAdAccountForm')) $('editAdAccountForm').onsubmit = e => {
   if (!isStaff()) a.cardId = $('eaaCard')?.value || ''; a.threshold = num($('eaaThreshold').value); a.unpaid = num($('eaaUnpaid').value);
   if ($('eaaDailyLimit')) a.dailyLimit = num($('eaaDailyLimit').value);
   if ($('eaaBillingDay')) a.billingDay = Math.max(0, Math.min(31, Math.round(num($('eaaBillingDay').value))));
+  if ($('eaaSyncFromDate')) a.syncFromDate = ($('eaaSyncFromDate').value || '').trim();
+  if ($('eaaDefaultCustomer')) a.defaultCustomerId = ($('eaaDefaultCustomer').value || '').trim();
   a.status = $('eaaStatus').value;
   a.updatedAt = Date.now(); save(); closeModal('editAdAccountModal'); toast(L('আপডেট হয়েছে!', 'Updated!'));
 };
@@ -16122,7 +16129,7 @@ function render() {
     const aaSpend = aaWorks.reduce((s, w) => s + num(w.actualDollar), 0);
     const previewList = (aaRunning.length ? aaRunning : aaWorks).slice(0, 2).map(w => `<div style="font-size:11px;margin-top:3px;color:var(--muted)">${(w.status || 'running') === 'running' ? '🟢' : '•'} <strong>${esc(w.name || '—')}</strong> (${esc(cname(w.customerId))})</div>`).join('');
     const moreCnt = aaWorks.length > (aaRunning.length ? aaRunning.slice(0, 2).length : aaWorks.slice(0, 2).length) ? `<small class="muted">+${aaWorks.length - 2} ${L('টি আরও', 'more')}</small>` : '';
-    return `<tr><td>${platformBadge(a.platform)}</td><td><strong>${esc(a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account'))}</strong><br><small class="muted">${esc(a.bm || '')}${num(a.billingDay) > 0 ? ` · 📅 ${L('বিল', 'Bill')}: ${a.billingDay}` : ''}</small></td><td>${a.adId ? `<code>${esc(a.adId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(a.adId).replace(/'/g, "\\'")}','Ad Account ID')">📋</button>` : '—'}</td><td>${esc(cc(a.cardId))}</td><td><button type="button" class="secondary sm" style="margin:0" onclick="filterWorksByAdAccount('${a.id}')" title="${L('এই অ্যাড অ্যাকাউন্টের সব কাজ দেখুন', 'View all ads on this account')}">📢 ${aaRunning.length} ${L('চলমান', 'live')} / ${aaWorks.length} ${L('টি', 'ads')} · ${usd(aaSpend)}</button>${previewList}${moreCnt}</td><td>${usd(a.threshold)} / <span class="${num(a.unpaid) > 0 ? 'bad' : ''}">${usd(a.unpaid)}</span>${num(a.dailyLimit) > 0 ? `<br><small class="muted">${L('ডেইলি লিমিট', 'Daily')}: ${usd(a.dailyLimit)}/${L('দিন', 'day')}</small>` : ''}</td><td><span class="${a.status === 'Active' ? 'badge-success' : (a.status === 'Disabled' ? 'badge-danger' : 'badge-warn')}" style="cursor:pointer" onclick="cycleAdAccountStatus('${a.id}')">${esc(translateStatus(a.status))}</span></td><td><button type="button" class="secondary sm perm-edit" onclick="openEditAdAccountModal('${a.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteAdAccount('${a.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
+    return `<tr><td>${platformBadge(a.platform)}</td><td><strong>${esc(a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account'))}</strong><br><small class="muted">${esc(a.bm || '')}${num(a.billingDay) > 0 ? ` · 📅 ${L('বিল', 'Bill')}: ${a.billingDay}` : ''}${a.syncFromDate ? ` · 🛡️ >= ${esc(a.syncFromDate)}` : ''}${a.defaultCustomerId ? ` · 👤 ${esc(cname(a.defaultCustomerId))}` : ''}</small></td><td>${a.adId ? `<code>${esc(a.adId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(a.adId).replace(/'/g, "\\'")}','Ad Account ID')">📋</button>` : '—'}</td><td>${esc(cc(a.cardId))}</td><td><button type="button" class="secondary sm" style="margin:0" onclick="filterWorksByAdAccount('${a.id}')" title="${L('এই অ্যাড অ্যাকাউন্টের সব কাজ দেখুন', 'View all ads on this account')}">📢 ${aaRunning.length} ${L('চলমান', 'live')} / ${aaWorks.length} ${L('টি', 'ads')} · ${usd(aaSpend)}</button>${previewList}${moreCnt}</td><td>${usd(a.threshold)} / <span class="${num(a.unpaid) > 0 ? 'bad' : ''}">${usd(a.unpaid)}</span>${num(a.dailyLimit) > 0 ? `<br><small class="muted">${L('ডেইলি লিমিট', 'Daily')}: ${usd(a.dailyLimit)}/${L('দিন', 'day')}</small>` : ''}</td><td><span class="${a.status === 'Active' ? 'badge-success' : (a.status === 'Disabled' ? 'badge-danger' : 'badge-warn')}" style="cursor:pointer" onclick="cycleAdAccountStatus('${a.id}')">${esc(translateStatus(a.status))}</span></td><td><button type="button" class="secondary sm perm-edit" onclick="openEditAdAccountModal('${a.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteAdAccount('${a.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
   }).join('') || `<tr><td colspan="8">${L('কোনো অ্যাড অ্যাকাউন্ট নেই — উপরে নাম ও নম্বর দিয়ে যোগ করুন', 'No Ad Accounts yet — add Name & Number above')}</td></tr>`;
   renderAdAccountHealthAndCalendar();
   if ($('rateRows')) $('rateRows').innerHTML = [...db.rates].sort(byDateDesc).map(r => `<tr><td>${esc(r.date)}</td><td><strong>${money(r.value)}</strong></td><td class="staff-hide">${num(r.buyRate) > 0 ? `<strong class="good">${money(r.buyRate)}</strong>` : '<span class="muted">—</span>'}</td><td>${esc(r.note || '—')}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditRateModal('${r.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteRate('${r.id}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="${isStaff() ? 4 : 5}">${L('নেই', 'None')}</td></tr>`;
@@ -25260,7 +25267,13 @@ function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
   });
   lastAdSyncRows = dedupedInput.map(r => {
     const plat = r.platform || defaultPlatform;
-    const m = autoMatchAdSyncCampaign(r.campaignId, r.campaignName, plat, r);
+    let m = autoMatchAdSyncCampaign(r.campaignId, r.campaignName, plat, r);
+    if (!m.customerId && m.matchedBy !== 'conflict' && r._adAccountId) {
+      const accDefCid = (db.adAccounts || []).find(a => a.id === r._adAccountId)?.defaultCustomerId || '';
+      if (accDefCid && (db.customers || []).some(c => c.id === accDefCid)) {
+        m = { customerId: accDefCid, pageId: '', matchedBy: 'account' };
+      }
+    }
     return { ...r, platform: plat, _custId: m.customerId, _pageId: m.pageId, _matchedBy: m.matchedBy, _lockedWorkId: m.lockedWorkId || '' };
   });
   const tbody = $('metaSyncRows'), impBtn = $('metaImportAllBtn'), applyBtn = $('metaApplyDefCustBtn');
@@ -25384,7 +25397,7 @@ window.applyAdSyncPreviewFilter = () => {
 
 window.fetchMetaCampaignInsights = async () => {
   const adAccountId = ($('metaAdAccInput')?.value || '').trim();
-  const datePreset = $('metaDatePreset')?.value || 'maximum';
+  const datePreset = $('metaDatePreset')?.value || 'today';
   const since = datePreset === 'custom' ? ($('metaSinceDate')?.value || today()) : '';
   const until = datePreset === 'custom' ? ($('metaUntilDate')?.value || today()) : '';
   const activeOnly = Boolean($('metaActiveOnlyChk')?.checked);
@@ -25394,20 +25407,29 @@ window.fetchMetaCampaignInsights = async () => {
   if (datePreset === 'custom' && since && until && since > until) {
     return toast(L('শুরুর তারিখ শেষের তারিখের আগে হতে হবে!', 'Start date must be before end date!'), 'error');
   }
+  const cfg = readMetaAutoSyncCfg();
+  const normInId = adAccountId.replace(/^act_/i, '').trim();
+  const accObj = (db.adAccounts || []).find(a => (a.platform || 'Meta') === 'Meta' && String(a.adId || '').replace(/^act_/i, '').trim() === normInId);
+  const effCutoffFrom = effectiveMetaCutoffFrom(accObj?.syncFromDate || '');
+  if (effCutoffFrom && cfg.cutoffTo && effCutoffFrom > cfg.cutoffTo) {
+    return toast(L('কাট-অফ শুরুর তারিখ শেষের তারিখের আগে হতে হবে!', 'Cutoff start date must be before end date!'), 'error');
+  }
   if (st) st.textContent = L('⏳ Meta Graph API থেকে ডেটা আনা হচ্ছে...', '⏳ Fetching data from Meta Graph API...');
   try {
     const res = await serverFetch('/api/meta/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ adAccountId, datePreset, since, until, activeOnly, withSpendOnly, metaToken: db.agency?.metaToken || '' })
+      body: JSON.stringify({ adAccountId, datePreset, since, until, activeOnly, withSpendOnly, cutoffFrom: effCutoffFrom, cutoffTo: cfg.cutoffTo, strictCutoff: cfg.strictCutoff, metaToken: db.agency?.metaToken || '' })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || L('Meta Sync ব্যর্থ', 'Meta Sync failed'));
     if ($('metaSyncSearch')) $('metaSyncSearch').value = '';
     const cur = String(data.currency || data.accountSummary?.currency || 'USD').toUpperCase();
-    const rows = (data.rows || []).map(r => ({ ...r, platform: 'Meta', _accountSummary: data.accountSummary || null, _currency: cur, _datePreset: datePreset }));
+    const rawRows = (data.rows || []).map(r => ({ ...r, platform: 'Meta', _adAccountId: accObj?.id || '', _adAccountName: accObj?.name || '', _accountSummary: data.accountSummary || null, _currency: cur, _datePreset: datePreset }));
+    const rows = filterMetaRowsByCutoff(rawRows, accObj?.syncFromDate || '');
     renderAdSyncPreviewRows(rows, 'Meta');
-    const tot = Number(data.totalSpend ?? rows.reduce((s, x) => s + num(x.spend), 0)).toFixed(2);
+    const filteredTot = rows.reduce((s, x) => s + num(x.spend), 0);
+    const tot = Number((effCutoffFrom || cfg.cutoffTo) ? filteredTot : (data.totalSpend ?? filteredTot)).toFixed(2);
     const curWarn = cur !== 'USD' ? L(` · ⚠️ অ্যাকাউন্ট কারেন্সি ${cur}!`, ` · ⚠️ Account currency: ${cur}!`) : '';
     const mCnt = lastAdSyncRows.filter(x => x._custId && x._matchedBy !== 'conflict').length;
     const uCnt = Math.max(0, lastAdSyncRows.length - mCnt);
@@ -25692,7 +25714,7 @@ window.importMetaRowsToWorks = async () => {
       const metaRowTs = Date.now() + importedCnt;
       const newWork = {
         id: newWorkId, createdAt: metaRowTs, updatedAt: metaRowTs,
-        date: workDate, platform: plat, customerId, pageId: safePageId, adAccountId: matchedAa?.id || '',
+        date: workDate, campaignEndDate: r.campaignEndDate || '', platform: plat, customerId, pageId: safePageId, adAccountId: matchedAa?.id || '',
         metaCampaignId: (cidStr && cidStr !== 'synced') ? cidStr : '',
         name: workName, days: 1, dollar: num(r.budgetUsd) > 0 ? Number(num(r.budgetUsd).toFixed(2)) : usdSpend, actualDollar: usdSpend, refundedUsd: 0,
         rate: effRate, actualRate: actRate, feePct: num(db.agency?.defaultFeePct) || 0,
@@ -31205,70 +31227,163 @@ window.renderNotebook = () => {
 const META_AUTOSYNC_KEY = 'ads_hisab_meta_autosync_v1';
 let _metaAutoSyncTimer = null;
 let _metaAutoSyncRunning = false;
+let _metaAutoSyncListenersBound = false;
 
 function readMetaAutoSyncCfg() {
   const agCfg = (db.agency && typeof db.agency.metaAutoSync === 'object' && db.agency.metaAutoSync) ? db.agency.metaAutoSync : {};
   let localCfg = {};
   try { localCfg = JSON.parse(localStorage.getItem(META_AUTOSYNC_KEY) || '{}') || {}; } catch (_) {}
   const merged = { ...localCfg, ...agCfg };
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+  const validIntervals = [5, 10, 15, 30, 60];
+  const rawInt = Number(merged.intervalMin);
+  // First-time upgrade to automatic 10-min sync & auto-add unless user explicitly turned it off
+  const upgraded10 = merged.autoV10Migrated === true;
+  const enabled = upgraded10
+    ? (merged.enabled !== undefined ? Boolean(merged.enabled) : true)
+    : (merged.userDisabled === true ? false : true);
+  const autoImportNew = upgraded10
+    ? (merged.autoImportNew !== undefined ? Boolean(merged.autoImportNew) : true)
+    : (merged.userImportDisabled === true ? false : true);
+  const intervalMin = validIntervals.includes(rawInt)
+    ? (upgraded10 ? rawInt : Math.min(rawInt, 10))
+    : 10;
   return {
-    enabled: Boolean(merged.enabled),
-    autoImportNew: Boolean(merged.autoImportNew),
-    intervalMin: [15, 30, 60].includes(Number(merged.intervalMin)) ? Number(merged.intervalMin) : 30,
-    datePreset: ['maximum', 'this_month', 'today'].includes(String(merged.datePreset)) ? String(merged.datePreset) : 'maximum',
+    enabled,
+    autoImportNew,
+    intervalMin,
+    datePreset: ['maximum', 'this_month', 'today'].includes(String(merged.datePreset)) ? String(merged.datePreset) : 'today',
+    cutoffFrom: dateRe.test(String(merged.cutoffFrom || '')) ? String(merged.cutoffFrom) : '',
+    cutoffTo: dateRe.test(String(merged.cutoffTo || '')) ? String(merged.cutoffTo) : '',
+    strictCutoff: merged.strictCutoff !== false,
+    autoV10Migrated: true,
+    userDisabled: Boolean(merged.userDisabled),
+    userImportDisabled: Boolean(merged.userImportDisabled),
     lastSyncAt: num(merged.lastSyncAt),
     lastMatched: num(merged.lastMatched),
     lastUpdated: num(merged.lastUpdated),
     lastAutoAdded: num(merged.lastAutoAdded),
+    lastUnmatchedNew: num(merged.lastUnmatchedNew),
     lastTotalSpend: num(merged.lastTotalSpend),
     lastError: String(merged.lastError || '')
   };
 }
 function saveMetaAutoSyncCfg(patch = {}) {
-  const next = { ...readMetaAutoSyncCfg(), ...patch };
+  const next = { ...readMetaAutoSyncCfg(), ...patch, autoV10Migrated: true };
   if (!db.agency || typeof db.agency !== 'object') db.agency = {};
   db.agency.metaAutoSync = next;
   try { localStorage.setItem(META_AUTOSYNC_KEY, JSON.stringify(next)); } catch (_) {}
   return next;
 }
+function effectiveMetaCutoffFrom(accSyncFrom = '') {
+  const cfg = readMetaAutoSyncCfg();
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+  const gFrom = dateRe.test(cfg.cutoffFrom || '') ? cfg.cutoffFrom : '';
+  const aFrom = dateRe.test(String(accSyncFrom || '').trim()) ? String(accSyncFrom).trim() : '';
+  if (gFrom && aFrom) return gFrom > aFrom ? gFrom : aFrom;
+  return gFrom || aFrom || '';
+}
+function filterMetaRowsByCutoff(rows, accSyncFrom = '') {
+  const cfg = readMetaAutoSyncCfg();
+  const effFrom = effectiveMetaCutoffFrom(accSyncFrom);
+  const effTo = cfg.cutoffTo || '';
+  if (!effFrom && !effTo) return Array.isArray(rows) ? rows : [];
+  return (Array.isArray(rows) ? rows : []).filter(r => {
+    const cmpStart = String(r.campStartDate || r.dateStart || '').slice(0, 10);
+    const campEnd = String(r.campaignEndDate || '').slice(0, 10);
+    if (effFrom) {
+      if (campEnd && campEnd < effFrom) return false;
+      if (cfg.strictCutoff && cmpStart && cmpStart < effFrom) return false;
+    }
+    if (effTo && cmpStart && cmpStart > effTo) return false;
+    return true;
+  });
+}
+window.saveMetaCutoffWindow = (notify = false) => {
+  const cutoffFrom = ($('metaCutoffFrom')?.value || '').trim();
+  const cutoffTo = ($('metaCutoffTo')?.value || '').trim();
+  const strictCutoff = $('metaStrictCutoffChk') ? Boolean($('metaStrictCutoffChk').checked) : true;
+  if (cutoffFrom && cutoffTo && cutoffFrom > cutoffTo) {
+    toast(L('শুরুর তারিখ শেষের তারিখের আগে হতে হবে!', 'From cutoff date must be before To date!'), 'error');
+    return;
+  }
+  saveMetaAutoSyncCfg({ cutoffFrom, cutoffTo, strictCutoff });
+  if (typeof save === 'function' && activeAccount && !isDemoMode()) save();
+  updateMetaAutoSyncUi();
+  if (notify) toast(L('🛡️ স্থায়ী তারিখ সীমা সেভ হয়েছে!', '🛡️ Cutoff date window saved!'));
+};
+window.setMetaCutoffToday = () => {
+  const t = today();
+  if ($('metaCutoffFrom')) $('metaCutoffFrom').value = t;
+  const cutoffTo = ($('metaCutoffTo')?.value || '').trim();
+  const nextTo = cutoffTo && cutoffTo < t ? '' : cutoffTo;
+  if (nextTo !== cutoffTo && $('metaCutoffTo')) $('metaCutoffTo').value = '';
+  const strictCutoff = $('metaStrictCutoffChk') ? Boolean($('metaStrictCutoffChk').checked) : true;
+  saveMetaAutoSyncCfg({ cutoffFrom: t, cutoffTo: nextTo, strictCutoff });
+  if (typeof save === 'function' && activeAccount && !isDemoMode()) save();
+  updateMetaAutoSyncUi();
+  toast(L(`📌 আজ (${t}) থেকে চালু — এর আগের কোনো পুরোনো অ্যাড আর আসবে না!`, `📌 Cutoff set to Today (${t}) — older ads blocked!`));
+};
+window.clearMetaCutoffWindow = () => {
+  if ($('metaCutoffFrom')) $('metaCutoffFrom').value = '';
+  if ($('metaCutoffTo')) $('metaCutoffTo').value = '';
+  saveMetaAutoSyncCfg({ cutoffFrom: '', cutoffTo: '', strictCutoff: true });
+  if ($('metaStrictCutoffChk')) $('metaStrictCutoffChk').checked = true;
+  if (typeof save === 'function' && activeAccount && !isDemoMode()) save();
+  updateMetaAutoSyncUi();
+  toast(L('🧹 স্থায়ী তারিখ সীমা মুছে ফেলা হয়েছে', '🧹 Cutoff date window cleared'), 'warn');
+};
 window.updateMetaAutoSyncUi = () => {
   const cfg = readMetaAutoSyncCfg();
   if ($('metaAutoSyncToggle')) $('metaAutoSyncToggle').checked = cfg.enabled;
   if ($('metaAutoImportNewToggle')) $('metaAutoImportNewToggle').checked = cfg.autoImportNew;
   if ($('metaAutoSyncPreset')) $('metaAutoSyncPreset').value = cfg.datePreset;
   if ($('metaAutoSyncInterval')) $('metaAutoSyncInterval').value = String(cfg.intervalMin);
+  if ($('metaCutoffFrom')) $('metaCutoffFrom').value = cfg.cutoffFrom || '';
+  if ($('metaCutoffTo')) $('metaCutoffTo').value = cfg.cutoffTo || '';
+  if ($('metaStrictCutoffChk')) $('metaStrictCutoffChk').checked = cfg.strictCutoff !== false;
+  const cutoffNote = (cfg.cutoffFrom || cfg.cutoffTo)
+    ? L(
+        ` · 🛡️ সীমা: ${cfg.cutoffFrom || 'শুরু'} → ${cfg.cutoffTo || 'চলমান'}`,
+        ` · 🛡️ Cutoff: ${cfg.cutoffFrom || 'Any'} → ${cfg.cutoffTo || 'Now'}`
+      )
+    : '';
   const stEl = $('metaAutoSyncStatus');
   if (stEl) {
     if (_metaAutoSyncRunning) {
-      stEl.textContent = L('⏳ ফেসবুক থেকে লাইভ ডলার খরচ ও স্ট্যাটাস মিলানো হচ্ছে...', '⏳ Matching live spend & status from Facebook...');
+      stEl.textContent = L('⏳ ফেসবুক থেকে লাইভ ডলার খরচ ও নতুন অ্যাড চেক হচ্ছে...', '⏳ Checking live Meta spend & new ads...');
     } else if (cfg.lastError) {
-      stEl.textContent = `⚠️ ${cfg.lastError}`;
+      stEl.textContent = `⚠️ ${cfg.lastError}${cutoffNote}`;
     } else if (cfg.lastSyncAt) {
       const timeStr = fmtTs(cfg.lastSyncAt, '');
       const addPart = cfg.lastAutoAdded > 0 ? L(` · নতুন অটো যোগ: ${cfg.lastAutoAdded}টি`, ` · Auto-added: ${cfg.lastAutoAdded}`) : '';
+      const unmPart = cfg.lastUnmatchedNew > 0 ? L(` · ⚠️ অমিল নতুন অ্যাড: ${cfg.lastUnmatchedNew}টি (পেজ/ডিফল্ট কাস্টমার দিন)`, ` · ⚠️ Unmatched new: ${cfg.lastUnmatchedNew}`) : '';
+      const intPart = cfg.enabled ? L(` · ⏱️ প্রতি ${cfg.intervalMin} মি.`, ` · ⏱️ Every ${cfg.intervalMin}m`) : '';
       stEl.textContent = L(
-        `✅ শেষ সিঙ্ক: ${timeStr} · মোট Meta খরচ: $${num(cfg.lastTotalSpend).toFixed(2)} · মিলেছে: ${cfg.lastMatched}টি · আপডেট: ${cfg.lastUpdated}টি${addPart}`,
-        `✅ Last sync: ${timeStr} · Total Meta spend: $${num(cfg.lastTotalSpend).toFixed(2)} · Matched: ${cfg.lastMatched} · Updated: ${cfg.lastUpdated}${addPart}`
+        `✅ শেষ সিঙ্ক: ${timeStr} · মোট Meta খরচ: $${num(cfg.lastTotalSpend).toFixed(2)} · মিলেছে: ${cfg.lastMatched}টি · আপডেট: ${cfg.lastUpdated}টি${addPart}${unmPart}${intPart}${cutoffNote}`,
+        `✅ Last sync: ${timeStr} · Total Meta spend: $${num(cfg.lastTotalSpend).toFixed(2)} · Matched: ${cfg.lastMatched} · Updated: ${cfg.lastUpdated}${addPart}${unmPart}${intPart}${cutoffNote}`
       );
     } else {
-      stEl.textContent = cfg.enabled
-        ? L('🟢 অটো-সিঙ্ক চালু আছে — প্রথম সিঙ্কের জন্য অপেক্ষা করছে...', '🟢 Auto-sync enabled — waiting for first sync...')
-        : L('অটো-সিঙ্ক বন্ধ আছে। চালু করলে প্রতিটি মেটা ক্যাম্পেইনের ডলার খরচ ও স্ট্যাটাস নিজেই মিলে যাবে।', 'Auto-sync is off. Turn it on to keep Meta spend & status matched automatically.');
+      stEl.textContent = (cfg.enabled
+        ? L(`🟢 অটো-সিঙ্ক চালু আছে (প্রতি ${cfg.intervalMin} মিনিট পরপর) — নতুন অ্যাড দিলে নিজেই চলে আসবে...`, `🟢 Auto-sync active (every ${cfg.intervalMin} min) — new ads auto-import...`)
+        : L('অটো-সিঙ্ক বন্ধ আছে। চালু করলে প্রতিটি মেটা ক্যাম্পেইনের ডলার খরচ ও নতুন অ্যাড নিজেই মিলে যাবে।', 'Auto-sync is off. Turn it on to auto-import new ads and match spend automatically.')) + cutoffNote;
     }
   }
   const topBtn = $('worksMetaAutoSyncBtn');
   if (topBtn) {
     topBtn.textContent = _metaAutoSyncRunning
-      ? L('⏳ মিলছে...', '⏳ Syncing...')
-      : (cfg.enabled ? L('🟢 অটো-সিঙ্ক চালু', '🟢 Auto-Sync ON') : L('🔄 Meta খরচ মেলান', '🔄 Sync Meta Spend'));
+      ? L('⏳ সিঙ্ক হচ্ছে...', '⏳ Syncing...')
+      : (cfg.enabled ? L(`🟢 অটো-সিঙ্ক (${cfg.intervalMin} মি.)`, `🟢 Auto (${cfg.intervalMin}m)`) : L('🔄 Meta খরচ মেলান', '🔄 Sync Meta Spend'));
   }
 };
 window.toggleMetaAutoSync = enabled => {
-  saveMetaAutoSyncCfg({ enabled: Boolean(enabled), lastError: '' });
+  const on = Boolean(enabled);
+  saveMetaAutoSyncCfg({ enabled: on, userDisabled: !on, lastError: '' });
+  if (typeof save === 'function' && activeAccount && !isDemoMode()) save();
   startMetaAutoSyncScheduler();
   updateMetaAutoSyncUi();
-  if (enabled) {
-    toast(L('✅ Meta অটো-সিঙ্ক চালু হয়েছে — এখনই খরচ মেলানো হচ্ছে!', '✅ Meta Auto-Sync ON — matching spend now!'));
+  if (on) {
+    toast(L('✅ Meta অটো-সিঙ্ক চালু হয়েছে — এখনই খরচ ও নতুন অ্যাড চেক হচ্ছে!', '✅ Meta Auto-Sync ON — checking spend & new ads now!'));
     runMetaAutoSpendSync(true);
   } else {
     toast(L('Meta অটো-সিঙ্ক বন্ধ করা হয়েছে', 'Meta Auto-Sync turned off'), 'warn');
@@ -31277,23 +31392,25 @@ window.toggleMetaAutoSync = enabled => {
 window.toggleMetaAutoImportNew = enabled => {
   const on = Boolean(enabled);
   const cfg = readMetaAutoSyncCfg();
-  saveMetaAutoSyncCfg({ autoImportNew: on, ...(on && !cfg.enabled ? { enabled: true } : {}), lastError: '' });
+  saveMetaAutoSyncCfg({ autoImportNew: on, userImportDisabled: !on, ...(on && !cfg.enabled ? { enabled: true, userDisabled: false } : {}), lastError: '' });
+  if (typeof save === 'function' && activeAccount && !isDemoMode()) save();
   startMetaAutoSyncScheduler();
   updateMetaAutoSyncUi();
   if (on) {
-    toast(L('✅ অটো নতুন অ্যাড যোগ চালু হয়েছে — শুধু পেজ/ক্লায়েন্ট মেলা চলমান অ্যাডগুলো নিজেই যোগ হবে!', '✅ Auto-import enabled — only active ads matching a saved Page/Client will auto-add!'));
+    toast(L('✅ অটো নতুন অ্যাড যোগ চালু — নতুন অ্যাড দিলে নিজেই কাজের হিসাবে চলে আসবে!', '✅ Auto-import ON — newly launched ads will be added automatically!'));
     runMetaAutoSpendSync(true);
   } else {
     toast(L('নতুন অ্যাড অটো যোগ বন্ধ করা হয়েছে (খরচ আপডেট আগের মতোই চলবে)', 'Auto-import of new ads turned off'), 'warn');
   }
 };
 window.updateMetaAutoSyncPref = () => {
-  const datePreset = $('metaAutoSyncPreset')?.value || 'maximum';
-  const intervalMin = Number($('metaAutoSyncInterval')?.value || 30);
+  const datePreset = $('metaAutoSyncPreset')?.value || 'today';
+  const intervalMin = Number($('metaAutoSyncInterval')?.value || 10);
   saveMetaAutoSyncCfg({ datePreset, intervalMin });
+  if (typeof save === 'function' && activeAccount && !isDemoMode()) save();
   startMetaAutoSyncScheduler();
   updateMetaAutoSyncUi();
-  toast(L('অটো-সিঙ্ক সেটিং সেভ হয়েছে', 'Auto-sync preferences saved'));
+  toast(L(`অটো-সিঙ্ক সেটিং সেভ হয়েছে (প্রতি ${intervalMin} মিনিট)`, `Auto-sync preferences saved (every ${intervalMin} min)`));
 };
 window.runMetaAutoSpendSync = async (manual = false) => {
   if (_metaAutoSyncRunning) return;
@@ -31307,22 +31424,26 @@ window.runMetaAutoSpendSync = async (manual = false) => {
     return;
   }
   const cfg = readMetaAutoSyncCfg();
-  const datePreset = cfg.datePreset || 'maximum';
+  const basePreset = cfg.datePreset || 'today';
   const token = String(db.agency?.metaToken || '').trim();
   const ignoredCampIds = getMetaIgnoredCampaignIds();
   _metaAutoSyncRunning = true;
   updateMetaAutoSyncUi();
-  let matched = 0, updated = 0, autoAdded = 0, seenTotal = 0, totalSpend = 0, okAcc = 0, nonUsdCount = 0, skippedConflicts = 0, skippedDupes = 0, skippedLocked = 0, protectedLower = 0, lastErr = '';
+  let matched = 0, updated = 0, autoAdded = 0, unmatchedNew = 0, seenTotal = 0, totalSpend = 0, okAcc = 0, nonUsdCount = 0, skippedConflicts = 0, skippedDupes = 0, skippedLocked = 0, protectedLower = 0, lastErr = '';
   const touchedCustIds = new Set();
   const usedMetaCampIds = new Set();
   const usedWorkIds = new Set();
+  const todayIso = today();
   try {
     for (const acc of metaAccs) {
+      const effCutoffFrom = effectiveMetaCutoffFrom(acc.syncFromDate || '');
+      // When a cutoffFrom date is set, ask Meta from cutoffFrom..today even if preset is 'today' so multi-day cumulative spend never freezes at day 1
+      const accDatePreset = (effCutoffFrom && basePreset === 'today') ? 'maximum' : basePreset;
       try {
         const res = await serverFetch('/api/meta/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ adAccountId: acc.adId, datePreset, metaToken: token })
+          body: JSON.stringify({ adAccountId: acc.adId, datePreset: accDatePreset, cutoffFrom: effCutoffFrom, cutoffTo: cfg.cutoffTo, strictCutoff: cfg.strictCutoff, metaToken: token })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -31336,7 +31457,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           acc.currency = cur;
           acc.updatedAt = Date.now();
         }
-        const rows = Array.isArray(data.rows) ? data.rows : [];
+        const rows = filterMetaRowsByCutoff(Array.isArray(data.rows) ? data.rows : [], acc.syncFromDate || '');
         rows.forEach(r => {
           const cidStr = String(r.campaignId || '').trim();
           if (cidStr && cidStr !== 'synced' && usedMetaCampIds.has(cidStr)) { skippedDupes++; return; }
@@ -31374,16 +31495,30 @@ window.runMetaAutoSpendSync = async (manual = false) => {
             else if (nameHits.length > 1) { skippedConflicts++; return; }
           }
           if (!w) {
-            // Safe Auto-Import for brand-new ACTIVE running campaigns uniquely matched to a saved Customer/Page
+            // Safe Auto-Import for brand-new ACTIVE or In-Review campaigns (even at $0 spend if started today or after cutoffFrom)
+            const rStart = String(r.campStartDate || r.dateStart || '').slice(0, 10);
+            const rCreated = String(r.campCreatedDate || '').slice(0, 10);
+            const rEnd = String(r.campaignEndDate || '').slice(0, 10);
+            const metaEff = String(r.metaEffectiveStatus || '').toUpperCase();
+            const isLiveOrNew = (r.status || '') === 'running' || ['IN_PROCESS', 'PENDING_REVIEW', 'PREAPPROVED'].includes(metaEff);
+            const isFreshTodayOrCutoff = Boolean(effCutoffFrom) || (rStart && rStart >= todayIso) || (rCreated && rCreated >= todayIso);
+            const blockedByCutoff =
+              (effCutoffFrom && rEnd && rEnd < effCutoffFrom) ||
+              (effCutoffFrom && cfg.strictCutoff && rStart && rStart < effCutoffFrom) ||
+              (cfg.cutoffTo && rStart && rStart > cfg.cutoffTo);
             if (
+              !blockedByCutoff &&
               cfg.autoImportNew &&
               hasPerm('canEdit') &&
               cidStr && cidStr !== 'synced' &&
               !ignoredCampIds.has(cidStr) &&
-              (r.status || '') === 'running' &&
-              spend > 0
+              isLiveOrNew &&
+              (spend > 0 || isFreshTodayOrCutoff)
             ) {
-              const m = autoMatchAdSyncCampaign(cidStr, r.campaignName, 'Meta', r);
+              let m = autoMatchAdSyncCampaign(cidStr, r.campaignName, 'Meta', r);
+              if (!m.customerId && m.matchedBy !== 'conflict' && acc.defaultCustomerId && (db.customers || []).some(c => c.id === acc.defaultCustomerId)) {
+                m = { customerId: acc.defaultCustomerId, pageId: '', matchedBy: 'account' };
+              }
               if (m.matchedBy === 'conflict') { skippedConflicts++; return; }
               if (m.customerId && m.matchedBy) {
                 const cust = (db.customers || []).find(c => c.id === m.customerId);
@@ -31419,6 +31554,8 @@ window.runMetaAutoSpendSync = async (manual = false) => {
                 matched++;
                 autoAdded++;
                 touchedCustIds.add(m.customerId);
+              } else {
+                unmatchedNew++;
               }
             }
             return;
@@ -31437,7 +31574,9 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           const fixSameRate = !w.manualActualRate && num(w.actualRate) > 0 && Math.abs(num(w.actualRate) - num(w.rate)) < 0.01 && realCardBuy > 0 && Math.abs(realCardBuy - num(w.rate)) >= 0.01;
           const needActRate = (num(w.actualRate) <= 0 || fixSameRate) && spend > 0;
           const nextRev = Number((num(r.revenueUsd) * (num(w.rate) || custRate)).toFixed(2));
-          const metaStatus = r.status || w.status || 'running';
+          const metaEffRow = String(r.metaEffectiveStatus || '').toUpperCase();
+          const isReviewRow = ['IN_PROCESS', 'PENDING_REVIEW', 'PREAPPROVED'].includes(metaEffRow);
+          const metaStatus = (isReviewRow && (w.status || 'running') === 'running') ? 'running' : (r.status || w.status || 'running');
           const prevSpend = Number(num(w.actualDollar).toFixed(2));
           const spendIncreased = spend > prevSpend + 0.01;
           const spendDecreased = prevSpend > spend + 0.01;
@@ -31511,18 +31650,25 @@ window.runMetaAutoSpendSync = async (manual = false) => {
         lastMatched: matched,
         lastUpdated: updated,
         lastAutoAdded: autoAdded,
+        lastUnmatchedNew: unmatchedNew,
         lastTotalSpend: roundedTot,
         lastError: nonUsdCount ? L(`${nonUsdCount}টি অ্যাকাউন্ট USD নয়`, `${nonUsdCount} non-USD account(s)`) : ''
       });
       if (updated > 0 || autoAdded > 0) {
         const msgParts = [];
-        if (autoAdded > 0) msgParts.push(L(`${autoAdded}টি নতুন চলমান কাজ অটো-যোগ`, `${autoAdded} new running campaign(s) auto-added`));
+        if (autoAdded > 0) msgParts.push(L(`${autoAdded}টি নতুন কাজ অটো-যোগ`, `${autoAdded} new campaign(s) auto-added`));
         if (updated > 0) msgParts.push(L(`${updated}টি আপডেট`, `${updated} updated`));
         logActivity(`Meta অটো-সিঙ্ক: ${msgParts.join(' ও ')} হয়েছে`, { tab: 'works' });
       }
       save();
       touchedCustIds.forEach(cid => { if (typeof syncCustomerPortalIfLinked === 'function') syncCustomerPortalIfLinked(cid); });
       render();
+      if (!manual && autoAdded > 0) {
+        toast(L(`✨ Meta থেকে ${autoAdded}টি নতুন অ্যাড অটো-যোগ হয়েছে!`, `✨ ${autoAdded} new Meta ad(s) auto-added!`));
+        if (typeof dispatchLocalWebPush === 'function') {
+          void dispatchLocalWebPush('Meta Auto-Sync', L(`${autoAdded}টি নতুন অ্যাড অটো-যোগ হয়েছে।`, `${autoAdded} new Meta campaign(s) auto-added.`));
+        }
+      }
       if (manual) {
         const extraAdd = autoAdded > 0 ? L(` · ✨ নতুন যোগ: ${autoAdded}টি`, ` · ✨ Auto-added: ${autoAdded}`) : '';
         const extraLock = skippedLocked > 0 ? L(` · 🔒 লক করা: ${skippedLocked}টি`, ` · 🔒 Locked: ${skippedLocked}`) : '';
@@ -31548,24 +31694,43 @@ function startMetaAutoSyncScheduler() {
   if (_metaAutoSyncTimer) { clearInterval(_metaAutoSyncTimer); _metaAutoSyncTimer = null; }
   const cfg = readMetaAutoSyncCfg();
   if (!cfg.enabled) return;
-  const ms = Math.max(5, cfg.intervalMin || 30) * 60 * 1000;
+  const ms = Math.max(5, cfg.intervalMin || 10) * 60 * 1000;
   _metaAutoSyncTimer = setInterval(() => {
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-    if (activeAccount && serverAuthToken) runMetaAutoSpendSync(false);
+    if (activeAccount && serverAuthToken && !isDemoMode()) runMetaAutoSpendSync(false);
   }, ms);
+  if (!_metaAutoSyncListenersBound && typeof window !== 'undefined' && typeof document !== 'undefined') {
+    _metaAutoSyncListenersBound = true;
+    const catchUpSync = () => {
+      if (document.visibilityState === 'hidden' || !navigator.onLine) return;
+      if (!activeAccount || !serverAuthToken || isDemoMode()) return;
+      const curCfg = readMetaAutoSyncCfg();
+      if (!curCfg.enabled) return;
+      if (!(db.adAccounts || []).some(a => (a.platform || 'Meta') === 'Meta' && String(a.adId || '').trim())) return;
+      const minGap = Math.max(5, curCfg.intervalMin || 10) * 60 * 1000;
+      if (!curCfg.lastSyncAt || (Date.now() - curCfg.lastSyncAt) >= minGap) {
+        runMetaAutoSpendSync(false);
+      }
+    };
+    document.addEventListener('visibilitychange', catchUpSync);
+    window.addEventListener('online', catchUpSync);
+  }
 }
-setTimeout(() => {
+window.ensureMetaAutoSyncBooted = (runNowIfDue = true) => {
   try {
     updateMetaAutoSyncUi();
     const cfg = readMetaAutoSyncCfg();
-    if (cfg.enabled) {
-      startMetaAutoSyncScheduler();
-      if (activeAccount && serverAuthToken && (db.adAccounts || []).some(a => (a.platform || 'Meta') === 'Meta' && String(a.adId || '').trim())) {
-        runMetaAutoSpendSync(false);
-      }
+    if (!cfg.enabled) return;
+    startMetaAutoSyncScheduler();
+    if (!runNowIfDue || !activeAccount || !serverAuthToken || isDemoMode()) return;
+    if (!(db.adAccounts || []).some(a => (a.platform || 'Meta') === 'Meta' && String(a.adId || '').trim())) return;
+    const minGap = Math.max(5, cfg.intervalMin || 10) * 60 * 1000;
+    if (!cfg.lastSyncAt || (Date.now() - cfg.lastSyncAt) >= minGap) {
+      runMetaAutoSpendSync(false);
     }
   } catch (_) {}
-}, 4500);
+};
+setTimeout(() => { ensureMetaAutoSyncBooted(true); }, 3500);
 
 window.syncAllMetaAdAccountsInsights = async () => {
   const btn = $('metaSyncAllAccBtn');
@@ -31574,7 +31739,18 @@ window.syncAllMetaAdAccountsInsights = async () => {
   if (!metaAccs.length) {
     return toast(L('আগে অন্তত ১টি Meta Ad Account সেভ বা ইমপোর্ট করুন!', 'Save or import at least 1 Meta Ad Account first!'), 'warn');
   }
-  const datePreset = $('metaDatePreset')?.value || 'maximum';
+  const datePreset = $('metaDatePreset')?.value || 'today';
+  const since = datePreset === 'custom' ? ($('metaSinceDate')?.value || today()) : '';
+  const until = datePreset === 'custom' ? ($('metaUntilDate')?.value || today()) : '';
+  const activeOnly = Boolean($('metaActiveOnlyChk')?.checked);
+  const withSpendOnly = Boolean($('metaSpendOnlyChk')?.checked);
+  if (datePreset === 'custom' && since && until && since > until) {
+    return toast(L('শুরুর তারিখ শেষের তারিখের আগে হতে হবে!', 'Start date must be before end date!'), 'error');
+  }
+  const cfg = readMetaAutoSyncCfg();
+  if (cfg.cutoffFrom && cfg.cutoffTo && cfg.cutoffFrom > cfg.cutoffTo) {
+    return toast(L('কাট-অফ শুরুর তারিখ শেষের তারিখের আগে হতে হবে!', 'Cutoff start date must be before end date!'), 'error');
+  }
   const token = db.agency?.metaToken || '';
   if (btn) btn.disabled = true;
   const combined = [];
@@ -31583,19 +31759,21 @@ window.syncAllMetaAdAccountsInsights = async () => {
   try {
     for (let i = 0; i < metaAccs.length; i++) {
       const acc = metaAccs[i];
+      const effCutoffFrom = effectiveMetaCutoffFrom(acc.syncFromDate || '');
       if (st) st.textContent = L(`⏳ সিঙ্ক হচ্ছে ${i + 1}/${metaAccs.length}: ${acc.name}...`, `⏳ Syncing ${i + 1}/${metaAccs.length}: ${acc.name}...`);
       try {
         const res = await serverFetch('/api/meta/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ adAccountId: acc.adId, datePreset, metaToken: token })
+          body: JSON.stringify({ adAccountId: acc.adId, datePreset, since, until, activeOnly, withSpendOnly, cutoffFrom: effCutoffFrom, cutoffTo: cfg.cutoffTo, strictCutoff: cfg.strictCutoff, metaToken: token })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         const cur = String(data.currency || data.accountSummary?.currency || 'USD').toUpperCase();
         totalAdsAll += num(data.metaCounts?.totalAds);
         if (Array.isArray(data.warnings)) data.warnings.forEach(w => warnSet.add(w));
-        (data.rows || []).forEach(r => {
+        const accRows = filterMetaRowsByCutoff(data.rows || [], acc.syncFromDate || '');
+        accRows.forEach(r => {
           totalSpend += num(r.spend);
           combined.push({ ...r, platform: 'Meta', _adAccountId: acc.id, _adAccountName: acc.name, _accountSummary: data.accountSummary || null, _currency: cur, _datePreset: datePreset });
         });
@@ -33002,7 +33180,25 @@ if (typeof UI_BN_TO_EN === 'object' && UI_BN_TO_EN) {
     '✍️ ডিজিটাল অনুমোদন ও ই-সাইন': '✍️ Digital Approval & E-Sign',
     'আপনার পূর্ণ নাম (ডিজিটাল স্বাক্ষর হিসেবে সংরক্ষিত হবে) *': 'Your Full Name (saved as digital signature) *',
     'বন্ধ করুন': 'Close',
-    '✅ স্বাক্ষর করে অ্যাপ্রুভ করুন': '✅ Sign & Approve'
+    '✅ স্বাক্ষর করে অ্যাপ্রুভ করুন': '✅ Sign & Approve',
+    'আজকে (Today · নিরাপদ)': 'Today (Safe Default)',
+    'মোট আজীবন (Lifetime — সব পুরোনোসহ)': 'Lifetime (Includes Older Ads)',
+    'আজকে (নিরাপদ)': 'Today (Safe)',
+    '🛡️ স্থায়ী তারিখ সীমা (এই তারিখের বাইরের কোনো পুরোনো বা পরের অ্যাড আসবে না)': '🛡️ Permanent Cutoff Date (Blocks older & later ads outside this range)',
+    '📌 আজ থেকে চালু': '📌 Start From Today',
+    '💾 তারিখ সীমা সেভ': '💾 Save Cutoff',
+    '🧹 সীমা মুছুন': '🧹 Clear Cutoff',
+    'এই তারিখ থেকে (From Cutoff)': 'From Cutoff Date',
+    'এই তারিখ পর্যন্ত (To Cutoff · ঐচ্ছিক)': 'To Cutoff Date (Optional)',
+    'কঠোর ফিল্টার: এর আগে শুরু হওয়া পুরোনো অ্যাড Meta-তে চালু থাকলেও একদমই আসবে না': 'Strict filter: Never include ads started before this date even if still active on Meta',
+    'সিঙ্ক কাট-অফ তারিখ (ঐচ্ছিক)': 'Sync Cutoff Date (Optional)',
+    'সিঙ্ক কাট-অফ তারিখ (এর পরের অ্যাড)': 'Sync Cutoff Date (Ads From)',
+    'ডিফল্ট কাস্টমার (অমিল হলে)': 'Default Customer (If Unmatched)',
+    '-- পেজ/নাম অনুযায়ী অটো --': '-- Auto by Page/Name --',
+    'অটো-সিঙ্ক চালু (প্রতি ১০ মিনিটে খরচ ও স্ট্যাটাস নিজেই মিলবে)': 'Auto-Sync ON (Auto-matches spend & status every 10 min)',
+    '✨ নতুন অ্যাড দিলে নিজেই এখানে যোগ হবে (হাত দেওয়া লাগবে না)': '✨ Newly launched ads auto-add here hands-free',
+    '৫ মিনিট পরপর': 'Every 5 min',
+    '১০ মিনিট পরপর (অটো)': 'Every 10 min (Auto)'
   });
   if (getAppLang() !== 'bn') {
     translateStaticDom('en');
