@@ -327,6 +327,20 @@ function addDaysToDateStr(baseDate, days) {
   d.setUTCDate(d.getUTCDate() + Math.max(0, Math.round(num(days))));
   return d.toISOString().slice(0, 10);
 }
+function clampPastOrTodayDate(raw, fallbackTs = 0) {
+  const t = today();
+  const s = String(raw || '').trim().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s) && s <= t) return s;
+  const ts = Number(fallbackTs || 0);
+  if (ts > 0) {
+    const d = new Date(ts);
+    if (!Number.isNaN(d.getTime())) {
+      const localS = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(localS) && localS <= t) return localS;
+    }
+  }
+  return t;
+}
 window.autoFillPlanExpiry = (planElId, expiryElId) => {
   const pEl = $(planElId), eEl = $(expiryElId);
   if (!pEl || !eEl) return;
@@ -1400,7 +1414,16 @@ function normalizeDb(raw) {
     rates: Array.isArray(parsed.rates) ? parsed.rates : [],
     rateSlabs: Array.isArray(parsed.rateSlabs) ? parsed.rateSlabs : [],
     customers: Array.isArray(parsed.customers) ? parsed.customers : [],
-    pages: Array.isArray(parsed.pages) ? parsed.pages : [], works: Array.isArray(parsed.works) ? parsed.works : [],
+    pages: Array.isArray(parsed.pages) ? parsed.pages : [],
+    works: (Array.isArray(parsed.works) ? parsed.works : []).map(w => {
+      if (!w || typeof w !== 'object') return w;
+      const tNow = today();
+      const isMetaWork = Boolean(w.metaCampaignId || w.metaAutoImported || /^\[Meta API\]/i.test(String(w.name || '')));
+      if (isMetaWork && !w.manualDateEdited && /^\d{4}-\d{2}-\d{2}$/.test(String(w.date || '')) && String(w.date) > tNow) {
+        return { ...w, campaignEndDate: w.campaignEndDate || w.date, date: clampPastOrTodayDate(w.date, w.metaImportedAt || w.createdAt) };
+      }
+      return w;
+    }),
     payments: Array.isArray(parsed.payments) ? parsed.payments : [], trades: Array.isArray(parsed.trades) ? parsed.trades : [],
     quotations: Array.isArray(parsed.quotations) ? parsed.quotations : [],
     packages: Array.isArray(parsed.packages) ? parsed.packages : [],
@@ -25247,7 +25270,7 @@ function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
   if (tbody) {
     tbody.innerHTML = lastAdSyncRows.map((r, idx) => {
       const roas = r.spend > 0 && r.revenueUsd > 0 ? `${(r.revenueUsd / r.spend).toFixed(2)}x` : '—';
-      const rDate = r.dateStop || today();
+      const rDate = clampPastOrTodayDate(r.dateStop);
       const dupName = `[${r.platform === 'Google' ? 'Google Ads' : 'Meta API'}] ${r.campaignName}`.toLowerCase();
       const cidStr = String(r.campaignId || '').trim();
       const willUpdate = Boolean(r._lockedWorkId) || existingWorks.some(w =>
@@ -25286,7 +25309,7 @@ function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
       const srch = `${r.campaignName || ''} ${Array.isArray(r.pageNames) ? r.pageNames.join(' ') : ''} ${Array.isArray(r.pageIds) ? r.pageIds.join(' ') : ''} ${r._adAccountName || ''}`.toLowerCase();
       return `<tr data-search="${esc(srch)}" data-status="${esc(r.status || 'running')}" data-spend="${num(r.spend)}">
         <td><input type="checkbox" class="ad-sync-chk row-chk" data-idx="${idx}" ${shouldCheck ? 'checked' : ''} onchange="updateAdSyncSelectionCount()"></td>
-        <td>${platformBadge(r.platform)}${r._adAccountName ? ` <span class="badge-admin" style="font-size:9.5px">${esc(r._adAccountName)}</span>` : ''} <strong>${esc(r.campaignName)}</strong> <span class="badge-status ${metaStCls}" style="font-size:9.5px">${metaSt}</span>${willUpdate ? ` <span class="badge-admin" style="font-size:10px">${L('আপডেট হবে (ডুপ্লিকেট নয়)', 'Update (No Dup)')}</span>` : ''}${metaPageTag}${metaLinkHint}<br><small class="muted">${esc(r.dateStart || today())}${r.dateStop && r.dateStop !== r.dateStart ? ` → ${esc(r.dateStop)}` : ''}</small></td>
+        <td>${platformBadge(r.platform)}${r._adAccountName ? ` <span class="badge-admin" style="font-size:9.5px">${esc(r._adAccountName)}</span>` : ''} <strong>${esc(r.campaignName)}</strong> <span class="badge-status ${metaStCls}" style="font-size:9.5px">${metaSt}</span>${willUpdate ? ` <span class="badge-admin" style="font-size:10px">${L('আপডেট হবে (ডুপ্লিকেট নয়)', 'Update (No Dup)')}</span>` : ''}${metaPageTag}${metaLinkHint}<br><small class="muted">${esc(r.dateStart || rDate)}${rDate && rDate !== (r.dateStart || rDate) ? ` → ${esc(rDate)}` : ''}${r.campaignEndDate && r.campaignEndDate > today() ? ` · ${L('শেষ:', 'Ends:')} ${esc(r.campaignEndDate)}` : ''}</small></td>
         <td style="min-width:165px">
           <select class="ad-sync-cust-sel" data-idx="${idx}" style="min-height:30px;padding:3px 6px;font-size:12px;margin:0;width:100%" title="${lockTitle}" onchange="if(lastAdSyncRows[${idx}]){lastAdSyncRows[${idx}]._custId=this.value;var _c=document.querySelector('#metaSyncRows .ad-sync-chk[data-idx=\\\'${idx}\\\']');if(_c){_c.checked=Boolean(this.value);updateAdSyncSelectionCount();}}">${custOpts}</select>
           ${isConflict ? `<span class="badge-danger ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">⚠️ ${matchLbl}</span>` : (matchLbl ? `<span class="badge-success ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${r._matchedBy === 'video' ? '🎥' : '✨'} ${matchLbl}</span>` : `<span class="badge-warn ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${L('ম্যাচ হয়নি — খালি রাখা হয়েছে', 'Unmatched — left empty')}</span>`)}
@@ -25555,7 +25578,7 @@ window.importMetaRowsToWorks = async () => {
     const usdSpend = Number(num(r.spend).toFixed(2));
     const revTk = Number((num(r.revenueUsd) * effRate).toFixed(2));
     const prefix = plat === 'Google' ? '[Google Ads]' : '[Meta API]';
-    const workDate = r.dateStop || today();
+    const workDate = clampPastOrTodayDate(r.dateStop);
     const workName = `${prefix} ${r.campaignName}`;
     const resolvedStatus = (plat === 'Meta' && r.status) ? r.status : importStatus;
     if (matchedAa && r._accountSummary) {
@@ -25648,6 +25671,11 @@ window.importMetaRowsToWorks = async () => {
       }
       if (cidStr && cidStr !== 'synced' && !String(existing.note || '').includes(`Campaign ID: ${cidStr}`)) {
         existing.note = [existing.note || '', `${plat} Campaign ID: ${cidStr}`].filter(Boolean).join(' · ');
+      }
+      if (r.campaignEndDate) existing.campaignEndDate = r.campaignEndDate;
+      if (!existing.manualDateEdited && existing.date && existing.date > today()) {
+        existing.campaignEndDate = existing.campaignEndDate || existing.date;
+        existing.date = clampPastOrTodayDate(existing.date, existing.metaImportedAt || existing.createdAt);
       }
       existing.updatedAt = Date.now();
       updatedCnt++;
@@ -31372,7 +31400,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
                 const metaRowTs = Date.now() + autoAdded;
                 const newWork = {
                   id: newWorkId, createdAt: metaRowTs, updatedAt: metaRowTs,
-                  date: r.dateStop || today(), platform: 'Meta', customerId: m.customerId, pageId: safePageId, adAccountId: acc.id,
+                  date: clampPastOrTodayDate(r.dateStop, metaRowTs), campaignEndDate: r.campaignEndDate || '', platform: 'Meta', customerId: m.customerId, pageId: safePageId, adAccountId: acc.id,
                   metaCampaignId: cidStr,
                   name: `[Meta API] ${r.campaignName || 'Meta Campaign'}`, days: 1,
                   dollar: num(r.budgetUsd) > 0 ? Number(num(r.budgetUsd).toFixed(2)) : spend,
@@ -31456,6 +31484,11 @@ window.runMetaAutoSpendSync = async (manual = false) => {
             if (r.resultType) w.resultType = r.resultType;
             if (nextRev > num(w.revenue)) w.revenue = nextRev;
             if (cidStr && !w.metaCampaignId) w.metaCampaignId = cidStr;
+            if (r.campaignEndDate) w.campaignEndDate = r.campaignEndDate;
+            if (!w.manualDateEdited && w.date && w.date > today()) {
+              w.campaignEndDate = w.campaignEndDate || w.date;
+              w.date = clampPastOrTodayDate(w.date, w.metaImportedAt || w.createdAt);
+            }
             if (!w.pageId && w.customerId) {
               // Strictly only link a page that belongs to THIS exact customer
               const pgMatch = matchMetaRowToPage(r, (db.pages || []).filter(p => p.customerId === w.customerId));

@@ -9315,6 +9315,7 @@ async function startServer() {
         });
       }
 
+      const srvToday = new Date().toISOString().slice(0, 10);
       const seenCampIds = new Set<string>();
       const rows = insPaged.data.map((r) => {
         const cid = String(r.campaign_id || "");
@@ -9330,6 +9331,9 @@ async function startServer() {
         const { results, resultType } = pickMetaResults(objective, optGoal, actions, linkClicks, reach, impressions);
         const revVal = pickActionVal(vals, ["omni_purchase", "offsite_conversion.fb_pixel_purchase", "purchase", "onsite_conversion.purchase"]);
         const spend = Number(Number(r.spend || 0).toFixed(2));
+        const safeMetaStop = (metaInfo?.stopDate && metaInfo.stopDate <= srvToday) ? metaInfo.stopDate : "";
+        const rawInsStop = String(r.date_stop || "").slice(0, 10);
+        const safeInsStop = rawInsStop && rawInsStop <= srvToday ? rawInsStop : (rawInsStop ? srvToday : "");
         return {
           campaignId: cid,
           campaignName: String(r.campaign_name || metaInfo?.name || "Meta Campaign"),
@@ -9343,7 +9347,8 @@ async function startServer() {
           results,
           revenueUsd: Number(revVal.toFixed(2)),
           dateStart: String(r.date_start || metaInfo?.startDate || ""),
-          dateStop: String(r.date_stop || metaInfo?.stopDate || ""),
+          dateStop: safeInsStop || safeMetaStop || "",
+          campaignEndDate: metaInfo?.stopDate || "",
           status: metaInfo?.appStatus || "running",
           metaEffectiveStatus: metaInfo?.effectiveStatus || "",
           budgetUsd: metaInfo?.budgetUsd || 0,
@@ -9357,6 +9362,7 @@ async function startServer() {
         campInfoById.forEach((metaInfo, cid) => {
           if (seenCampIds.has(cid)) return;
           if (!includeZeroNonActive && metaInfo.appStatus !== "running") return;
+          const safeMetaStop = (metaInfo.stopDate && metaInfo.stopDate <= srvToday) ? metaInfo.stopDate : srvToday;
           rows.push({
             campaignId: cid,
             campaignName: metaInfo.name,
@@ -9370,7 +9376,8 @@ async function startServer() {
             results: 0,
             revenueUsd: 0,
             dateStart: metaInfo.startDate,
-            dateStop: metaInfo.stopDate,
+            dateStop: safeMetaStop,
+            campaignEndDate: metaInfo.stopDate || "",
             status: metaInfo.appStatus,
             metaEffectiveStatus: metaInfo.effectiveStatus,
             budgetUsd: metaInfo.budgetUsd,
