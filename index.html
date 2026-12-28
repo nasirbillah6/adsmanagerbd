@@ -932,7 +932,7 @@
 <div id="editDepositModal" class="modal-overlay">
   <div class="modal-box" style="width:min(460px,100%)">
     <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:14px"><h3 style="margin:0">✏️ ডলার ডিপোজিট এডিট</h3><button type="button" class="secondary sm" onclick="closeModal('editDepositModal')">✕</button></div>
-    <form id="editDepositForm"><input type="hidden" id="edId"><div class="field"><label>কার্ড *</label><select id="edCard" required></select></div><div class="field"><label>তারিখ</label><input id="edDate" type="date" required></div><div class="field"><label>ডলার ($)</label><input id="edAmount" type="number" min="0.01" step=".01" required></div><div class="field"><label>টাকা (৳)</label><input id="edTaka" type="number" min="0" step=".01" required></div><div class="field"><label>ব্যাংক চার্জ / মার্কআপ ফি (৳)</label><input id="edBankFee" type="number" min="0" step=".01" value="0"></div><div class="field"><label>মাধ্যম</label><select id="edMethod"></select></div><div class="field"><label>নোট</label><input id="edNote"></div><button type="submit">আপডেট করুন</button></form>
+    <form id="editDepositForm"><input type="hidden" id="edId"><div class="field"><label>কার্ড *</label><select id="edCard" required></select></div><div class="field"><label>তারিখ</label><input id="edDate" type="date" required oninput="prefillDepositBuyRate(true)"></div><div class="field"><label>মোট টাকা (৳)</label><input id="edTaka" type="number" min="0" step=".01" required oninput="syncEditDepositCalc('taka')"></div><div class="field"><label>কেনা রেট (৳/$)</label><input id="edBuyRate" type="number" min="0" step=".01" placeholder="যেমন: 122" oninput="syncEditDepositCalc('rate')"></div><div class="field"><label>ডলার ($)</label><input id="edAmount" type="number" min="0.01" step=".01" required oninput="syncEditDepositCalc('usd')"></div><div class="field"><label>ব্যাংক চার্জ / মার্কআপ ফি (৳)</label><input id="edBankFee" type="number" min="0" step=".01" value="0" oninput="syncEditDepositCalc('fee')"></div><div class="field"><label>মাধ্যম</label><select id="edMethod"></select></div><div class="field"><label>নোট</label><input id="edNote"></div><button type="submit">আপডেট করুন</button></form>
   </div>
 </div>
 
@@ -2348,7 +2348,11 @@
       <h3 id="appConfirmTitle">⚠️ নিশ্চিত করুন</h3>
       <button type="button" class="modal-close" id="appConfirmCloseX">✕</button>
     </div>
-    <p id="appConfirmMessage" style="margin:4px 0 16px;font-size:13.5px;line-height:1.55"></p>
+    <p id="appConfirmMessage" style="margin:4px 0 14px;font-size:13.5px;line-height:1.55"></p>
+    <label id="appConfirmSnoozeWrap" style="display:none;align-items:center;gap:8px;margin:0 0 14px;padding:8px 10px;border-radius:9px;background:var(--soft);border:1px solid var(--line);font-size:12.5px;color:var(--ink);cursor:pointer;user-select:none">
+      <input type="checkbox" id="appConfirmSnoozeChk" style="width:16px;height:16px;margin:0;cursor:pointer;accent-color:var(--brand)">
+      <span id="appConfirmSnoozeText">১ দিন আর দেখাবেন না</span>
+    </label>
     <div style="display:flex;gap:8px;justify-content:flex-end">
       <button type="button" class="secondary" id="appConfirmCancelBtn">না, বাতিল</button>
       <button type="button" class="danger" id="appConfirmOkBtn">হ্যাঁ, নিশ্চিত</button>
@@ -2710,7 +2714,7 @@
       <button type="button" class="theme-toggle" id="themeToggleBtn" data-tip="ডার্ক / লাইট থিম" data-tip-en="Dark / Light Theme" aria-label="Toggle Theme">🌙</button>
       <div class="theme-studio-popover" id="themeStudioPopover"></div>
       <div class="notif" id="notifIcon" data-tip="বিজ্ঞপ্তি ও অটো অ্যালার্ট" data-tip-en="Notifications & Auto Alerts" aria-label="Notifications" tabindex="0">🔔<span id="notifCount" style="display:none">0</span></div>
-      <div class="notif-dropdown" id="notifBox"><h4 id="uiNotifHeader">বিজ্ঞপ্তি ও অটো অ্যালার্ট</h4><div id="notifList">কোনো নতুন বিজ্ঞপ্তি নেই</div></div>
+      <div class="notif-dropdown" id="notifBox"><div class="notif-head"><h4 id="uiNotifHeader">বিজ্ঞপ্তি ও অটো অ্যালার্ট</h4><button type="button" class="notif-readall-btn" id="notifReadAllBtn" onclick="markAllNotifsRead(event)">✓ সব পড়া হয়েছে</button></div><div id="notifList">কোনো নতুন বিজ্ঞপ্তি নেই</div></div>
       <div class="profile-pill" data-tip="প্রোফাইল ও সেটিংস" data-tip-en="Profile & Settings" aria-label="Profile & Settings" tabindex="0" onclick="goToSection('settings')"><img id="headerProfilePic" alt="Profile"><div><strong id="headerProfileName" style="font-size:12.5px;display:block">User</strong><small id="headerProfileRole" style="font-size:10.5px;color:var(--muted)">Admin</small></div></div>
     </div>
   </header>
@@ -3069,8 +3073,8 @@
       <h2>ডলার ডিপোজিট / কেনা</h2>
       <form id="depositForm">
         <div class="grid">
-          <div class="field"><label>কার্ড *</label><select id="depositCard" required></select></div><div class="field"><label>তারিখ</label><input id="depositDate" type="date" required></div><div class="field"><label>জমা ডলার ($)</label><input id="depositAmount" type="number" min="0.01" step=".01" required></div><div class="field"><label>মোট টাকা (৳)</label><input id="depositTaka" type="number" min="0" step=".01" required></div><div class="field"><label>ব্যাংক চার্জ / মার্কআপ ফি (৳)</label><input id="depositBankFee" type="number" min="0" step=".01" value="0"></div><div class="field"><label>মাধ্যম / কোন ব্যাংক</label><select id="depositMethod" onchange="syncBankQuickPicker('depositMethod','depositBankQuickWrap')"></select><div id="depositBankQuickWrap" style="display:none;margin-top:6px"></div></div><div class="field" style="grid-column:1 / -1"><label>নোট</label><input id="depositNote"></div>
-        </div><button type="submit">ডিপোজিট সেভ</button>
+          <div class="field"><label>কার্ড *</label><select id="depositCard" required onchange="prefillDepositBuyRate(false, true)"></select></div><div class="field"><label>তারিখ</label><input id="depositDate" type="date" required onchange="prefillDepositBuyRate(false, false)"></div><div class="field"><label>মোট টাকা (৳)</label><input id="depositTaka" type="number" min="0" step=".01" placeholder="যেমন: 12200" required oninput="syncDepositCalc('taka')"></div><div class="field"><label>কেনা রেট (৳/$)</label><input id="depositBuyRate" type="number" min="0" step=".01" placeholder="দৈনিক রেট অটো" oninput="syncDepositCalc('rate')"></div><div class="field"><label>জমা ডলার ($)</label><input id="depositAmount" type="number" min="0.01" step=".01" placeholder="অটো হিসাব হবে" required oninput="syncDepositCalc('usd')"></div><div class="field"><label>ব্যাংক চার্জ / মার্কআপ ফি (৳)</label><input id="depositBankFee" type="number" min="0" step=".01" value="0" oninput="syncDepositCalc('fee')"></div><div class="field"><label>মাধ্যম / কোন ব্যাংক</label><select id="depositMethod" onchange="syncBankQuickPicker('depositMethod','depositBankQuickWrap')"></select><div id="depositBankQuickWrap" style="display:none;margin-top:6px"></div></div><div class="field" style="grid-column:1 / -1"><label>নোট</label><input id="depositNote"></div>
+        </div><small id="depositCalcHint" class="muted" style="display:block;margin:-4px 0 10px;font-weight:600"></small><button type="submit">ডিপোজিট সেভ</button>
       </form>
       <div class="dashboard-grid" style="margin-top:22px">
         <div class="card-add-box" style="margin:0"><h3 style="margin:0 0 10px;font-size:14px">🔄 কার্ড ট্রান্সফার</h3><form id="cardTransferForm"><div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="field"><label>থেকে *</label><select id="trFromCard" required></select></div><div class="field"><label>প্রতি *</label><select id="trToCard" required></select></div><div class="field"><label>তারিখ</label><input id="trDate" type="date" required></div><div class="field"><label>ডলার ($)</label><input id="trAmount" type="number" min="0.01" step=".01" required></div></div><div class="field"><label>নোট</label><input id="trNote"></div><button type="submit" class="secondary">ট্রান্সফার</button></form></div>

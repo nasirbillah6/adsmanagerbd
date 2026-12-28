@@ -678,20 +678,49 @@ window.saveDeleteSecretSettings = async function(btnEl) {
   toast(L('✅ আপনার নিজস্ব সিক্রেট পাসওয়ার্ড সেটিংস সেভ হয়েছে!', '✅ Your personal secret password settings saved!'));
   if (btnEl && typeof btnEl.blur === 'function') btnEl.blur();
 };
-function askConfirm(message, title) {
+function askConfirm(message, title, opts = {}) {
+  const options = (title && typeof title === 'object') ? title : (opts && typeof opts === 'object' ? opts : {});
+  const rawTitle = (title && typeof title === 'object') ? '' : title;
+  const snoozeKey = String(options.snoozeKey || '').trim();
+  const snoozeMs = Number(options.snoozeMs) > 0 ? Number(options.snoozeMs) : 86400000;
+  if (snoozeKey) {
+    try {
+      if (Number(localStorage.getItem(snoozeKey) || 0) > Date.now()) {
+        return Promise.resolve(false);
+      }
+    } catch (_) {}
+  }
   return new Promise(resolve => {
     const modal = $('appConfirmModal'), msgEl = $('appConfirmMessage'), titleEl = $('appConfirmTitle');
     const okBtn = $('appConfirmOkBtn'), cancelBtn = $('appConfirmCancelBtn'), closeX = $('appConfirmCloseX');
+    const snoozeWrap = $('appConfirmSnoozeWrap'), snoozeChk = $('appConfirmSnoozeChk'), snoozeTxt = $('appConfirmSnoozeText');
     const dispMsg = autoLocalizeText(message);
-    const dispTitle = autoLocalizeText(title || L('নিশ্চিত করুন', 'Confirm'));
+    const dispTitle = autoLocalizeText(rawTitle || L('নিশ্চিত করুন', 'Confirm'));
     if (!modal || !msgEl || !okBtn || !cancelBtn) {
       try { return resolve(window.confirm(dispMsg)); } catch (e) { return resolve(true); }
     }
     if (titleEl) titleEl.textContent = `⚠️ ${dispTitle}`;
     msgEl.textContent = dispMsg;
+    if (snoozeWrap && snoozeChk) {
+      if (snoozeKey) {
+        snoozeChk.checked = false;
+        if (snoozeTxt) snoozeTxt.textContent = autoLocalizeText(options.snoozeLabel || L('১ দিন আর দেখাবেন না', "Don't show again for 1 day"));
+        snoozeWrap.style.display = 'flex';
+      } else {
+        snoozeChk.checked = false;
+        snoozeWrap.style.display = 'none';
+      }
+    }
     modal.style.zIndex = '100022';
     modal.style.display = 'flex';
     const done = res => {
+      if (snoozeKey && snoozeChk && snoozeChk.checked) {
+        try { localStorage.setItem(snoozeKey, String(Date.now() + snoozeMs)); } catch (_) {}
+      }
+      if (snoozeWrap && snoozeChk) {
+        snoozeChk.checked = false;
+        snoozeWrap.style.display = 'none';
+      }
       modal.style.display = 'none';
       document.removeEventListener('keydown', onKey);
       okBtn.onclick = null; cancelBtn.onclick = null; if (closeX) closeX.onclick = null; modal.onclick = null;
@@ -2204,8 +2233,11 @@ async function pullServerWorkspace() {
       });
       localStorage.setItem(ACCOUNTSKEY, JSON.stringify(Array.from(byId.values())));
     } else if (isSuperAdmin() && Array.isArray(data.accounts) && data.accounts.length === 0 && !sessionStorage.getItem('ads_sa_restore_prompted')) {
+      const restoreSnoozeKey = 'ads_sa_restore_snooze_until';
+      let isSnoozed = false;
+      try { isSnoozed = Number(localStorage.getItem(restoreSnoozeKey) || 0) > Date.now(); } catch (_) {}
       const localAccs = readLocalAccounts().filter(a => a && a.id && a.id !== 'legacy-super-admin' && a.username && a.username.toLowerCase() !== 'admin');
-      if (localAccs.length > 0) {
+      if (!isSnoozed && localAccs.length > 0) {
         sessionStorage.setItem('ads_sa_restore_prompted', '1');
         const localUserDbs = {};
         localAccs.forEach(a => {
@@ -2219,7 +2251,12 @@ async function pullServerWorkspace() {
         setTimeout(async () => {
           const ok = await askConfirm(
             L(`সার্ভারে কোনো ইউজার অ্যাকাউন্ট পাওয়া যায়নি (সার্ভার রিস্টার্ট হয়ে থাকতে পারে), কিন্তু আপনার এই ব্রাউজারে ${localAccs.length}টি অ্যাকাউন্ট সংরক্ষিত আছে (${previewNames})। এগুলো কি সার্ভারে রিস্টোর করবেন?`, `No user accounts were found on the server (the server may have restarted), but ${localAccs.length} account(s) are saved in this browser (${previewNames}). Restore them to the server now?`),
-            L('ইউজার অ্যাকাউন্ট রিস্টোর', 'Restore User Accounts')
+            L('ইউজার অ্যাকাউন্ট রিস্টোর', 'Restore User Accounts'),
+            {
+              snoozeKey: restoreSnoozeKey,
+              snoozeLabel: L('টিক দিন: আগামী ১ দিন এই মেসেজ আর দেখাবে না', 'Hide this message for 1 day'),
+              snoozeMs: 86400000
+            }
           );
           if (ok) {
             await syncRestoredAccountsToServer(localAccs, localUserDbs, localSaProf, false);
@@ -2553,7 +2590,45 @@ let currentNotifKeys = [];
 const getNotifStateKey = () => 'ads_hisab_notif_state_v72_' + (activeAccount?.id || 'legacy-super-admin');
 function readNotifState() { if (isDemoMode()) return { date: today(), seen: [], dismissed: [] }; try { const r = JSON.parse(localStorage.getItem(getNotifStateKey()) || '{}'); if (r.date === today()) return { date: today(), seen: Array.isArray(r.seen) ? r.seen : [], dismissed: Array.isArray(r.dismissed) ? r.dismissed : [] }; } catch (e) {} return { date: today(), seen: [], dismissed: [] }; }
 function writeNotifState(s) { if (isDemoMode()) return; try { localStorage.setItem(getNotifStateKey(), JSON.stringify(s)); } catch (e) {} }
-function markNotifsSeen(keys) { if (!keys?.length) return; const st = readNotifState(); keys.forEach(k => { if (!st.seen.includes(k)) st.seen.push(k); }); writeNotifState(st); if ($('notifCount')) $('notifCount').style.display = 'none'; }
+function markNotifsSeen(keys) { if (!keys?.length) return; const st = readNotifState(); keys.forEach(k => { if (!st.seen.includes(k)) st.seen.push(k); }); writeNotifState(st); updateNotifications(); }
+window.markNotifRead = key => {
+  if (!key) return;
+  const st = readNotifState();
+  if (!st.seen.includes(key)) { st.seen.push(key); writeNotifState(st); }
+  if (String(key).startsWith('comm_') && !isDemoMode() && Array.isArray(communityState?.notifications)) {
+    const cid = String(key).slice(5);
+    const me = typeof getCurrentActor === 'function' ? getCurrentActor().username : '';
+    const saMatch = n => n.toUsername === me || (isSuperAdmin() && n.toUsername === 'admin');
+    let changed = false;
+    communityState.notifications.forEach(n => {
+      if (String(n.id) === cid && !n.read) { n.read = true; changed = true; }
+    });
+    if (changed) {
+      if (typeof persistCommunityCache === 'function') persistCommunityCache();
+      const stillUnread = communityState.notifications.some(n => !n.read && saMatch(n));
+      if (!stillUnread && typeof postCommunityAction === 'function') {
+        postCommunityAction({ action: 'mark_feed_notifs_read' });
+      }
+    }
+  }
+  updateNotifications();
+};
+window.markAllNotifsRead = e => {
+  if (e && e.stopPropagation) e.stopPropagation();
+  const st = readNotifState();
+  (currentNotifKeys || []).forEach(k => { if (!st.seen.includes(k)) st.seen.push(k); });
+  writeNotifState(st);
+  const me = typeof getCurrentActor === 'function' ? getCurrentActor().username : '';
+  const saMatch = n => n.toUsername === me || (isSuperAdmin() && n.toUsername === 'admin');
+  const hasUnreadFeed = !isDemoMode() && (communityState.notifications || []).some(n => !n.read && saMatch(n));
+  if (hasUnreadFeed) {
+    (communityState.notifications || []).forEach(n => { if (saMatch(n)) n.read = true; });
+    if (typeof persistCommunityCache === 'function') persistCommunityCache();
+    if (typeof postCommunityAction === 'function') postCommunityAction({ action: 'mark_feed_notifs_read' });
+  }
+  updateNotifications();
+  if (typeof toast === 'function') toast(L('✓ সব বিজ্ঞপ্তি পড়া হয়েছে হিসেবে চিহ্নিত করা হয়েছে', '✓ All notifications marked as read'));
+};
 window.dismissNotif = (e, key) => { e.stopPropagation(); const st = readNotifState(); if (!st.seen.includes(key)) st.seen.push(key); if (!st.dismissed.includes(key)) st.dismissed.push(key); writeNotifState(st); updateNotifications(); };
 if ($('notifIcon') && $('notifBox')) {
   $('notifIcon').onclick = e => {
@@ -2568,15 +2643,7 @@ if ($('notifIcon') && $('notifBox')) {
     box.style.display = open ? 'block' : 'none';
     if (open) {
       if (isSuperAdmin()) loadSubscriptionRequests(false);
-      markNotifsSeen(currentNotifKeys);
-      const me = typeof getCurrentActor === 'function' ? getCurrentActor().username : '';
-      const saMatch = n => n.toUsername === me || (isSuperAdmin() && n.toUsername === 'admin');
-      const hasUnreadFeed = !isDemoMode() && (communityState.notifications || []).some(n => !n.read && saMatch(n));
-      if (hasUnreadFeed) {
-        (communityState.notifications || []).forEach(n => { if (saMatch(n)) n.read = true; });
-        if (typeof persistCommunityCache === 'function') persistCommunityCache();
-        if (typeof postCommunityAction === 'function') postCommunityAction({ action: 'mark_feed_notifs_read' });
-      }
+      updateNotifications();
     }
   };
   document.addEventListener('click', e => { if (!$('notifBox').contains(e.target) && !$('notifIcon').contains(e.target)) $('notifBox').style.display = 'none'; });
@@ -7006,6 +7073,8 @@ function resetSectionForms(secId) {
   }
   if (secId === 'cards') {
     if ($('depositBankFee')) $('depositBankFee').value = 0;
+    if (typeof prefillDepositBuyRate === 'function') prefillDepositBuyRate(false, true);
+    if ($('depositCalcHint')) $('depositCalcHint').textContent = '';
     if ($('cardRentSpentUsd')) $('cardRentSpentUsd').value = '0';
     if ($('cardRentPaidTk')) $('cardRentPaidTk').value = '0';
     if ($('cardRentRate')) $('cardRentRate').value = activeAccount ? (rateFor(tStr) || num(db.agency?.defaultRate) || 125) : '';
@@ -7186,6 +7255,7 @@ function refresh() {
   if (typeof fillPageAdAccountPickers === 'function') fillPageAdAccountPickers();
   fillSelect('trdCard', db.cards, L('কার্ড নেই (বাইরের উৎস)', 'No Card (External Source)'));
   fillSelect('depositCard', db.cards, db.cards.length ? '' : L('প্রথমে কার্ড যোগ করুন', 'Add a Card First'));
+  if (typeof prefillDepositBuyRate === 'function') prefillDepositBuyRate(false, false);
   ['pageCustomer','qpCustomer','wCustomer','ewCustomer','pCustomer','epCustomer','rlCustomer','csvImpCustomer','stmtCustomer','crCustomer','agreeCustomer','goCustomer','csrCustomer','rwCustomer','paySmsCustomer'].forEach(id => fillSelect(id, db.customers, L('কাস্টমার নির্বাচন', 'Select Customer')));
   ['aaDefaultCustomer','eaaDefaultCustomer'].forEach(id => fillSelect(id, db.customers, L('-- পেজ/নাম অনুযায়ী অটো --', '-- Auto by Page/Name --')));
   if ($('rwNextDate') && !$('rwNextDate').value) $('rwNextDate').value = today();
@@ -11878,17 +11948,106 @@ function queueMakerRequest(kind, summary, amountLabel, payload) {
   logActivity(L(`মেকার-চেকার রিকোয়েস্ট: ${summary} (${amountLabel})`, `Maker-Checker request: ${summary} (${amountLabel})`));
   toast(L('⏳ মেকার-চেকার লক চালু — সুপার অ্যাডমিন অনুমোদনের পর হিসাব আপডেট হবে!', '⏳ Maker-Checker lock active — sent to Super Admin for approval!'), 'warn');
 }
+function resolveDepositAutoBuyRate(dateStr, cardId) {
+  const dailyBuy = typeof buyRateFor === 'function' ? num(buyRateFor(dateStr || today())) : 0;
+  if (dailyBuy > 0) return { rate: dailyBuy, source: 'daily' };
+  const cAvg = (cardId && typeof cardAvgRate === 'function') ? num(cardAvgRate(cardId)) : 0;
+  if (cAvg > 0) return { rate: +cAvg.toFixed(2), source: 'card' };
+  return { rate: 0, source: 'none' };
+}
+window.prefillDepositBuyRate = (isEdit = false, forceResetManual = false) => {
+  const rEl = $(isEdit ? 'edBuyRate' : 'depositBuyRate');
+  if (!rEl) return;
+  if (!forceResetManual && rEl.dataset.manualEdit === '1' && num(rEl.value) > 0) return;
+  const dStr = $(isEdit ? 'edDate' : 'depositDate')?.value || today();
+  const cId = $(isEdit ? 'edCard' : 'depositCard')?.value || '';
+  const { rate, source } = resolveDepositAutoBuyRate(dStr, cId);
+  if (forceResetManual) delete rEl.dataset.manualEdit;
+  if (rate > 0) {
+    rEl.value = rate;
+    rEl.dataset.autoSource = source;
+  } else if (forceResetManual) {
+    rEl.value = '';
+    delete rEl.dataset.autoSource;
+  }
+  if (isEdit) syncEditDepositCalc('rate-auto');
+  else syncDepositCalc('rate-auto');
+};
+function runDepositCalc(prefix, source) {
+  const takaEl = $(prefix + 'Taka'), rateEl = $(prefix + 'BuyRate'), usdEl = $(prefix + 'Amount'), feeEl = $(prefix + 'BankFee');
+  const hintEl = prefix === 'deposit' ? $('depositCalcHint') : null;
+  if (!takaEl || !rateEl || !usdEl) return;
+  if (source === 'rate') rateEl.dataset.manualEdit = '1';
+  if (source === 'taka' || source === 'usd') takaEl.dataset.lastSrc = source;
+  const lastSrc = takaEl.dataset.lastSrc || (num(takaEl.value) > 0 ? 'taka' : (num(usdEl.value) > 0 ? 'usd' : 'taka'));
+  const takaVal = num(takaEl.value), rateVal = num(rateEl.value), usdVal = num(usdEl.value), feeVal = Math.max(0, num(feeEl?.value));
+  if (source === 'taka') {
+    if (rateVal > 0 && takaEl.value !== '') {
+      usdEl.value = takaVal > 0 ? +(takaVal / rateVal).toFixed(2) : '';
+    }
+  } else if (source === 'usd') {
+    if (rateVal > 0 && usdEl.value !== '') {
+      takaEl.value = usdVal > 0 ? +(usdVal * rateVal).toFixed(2) : '';
+    }
+  } else if (source === 'rate' || source === 'rate-auto') {
+    if (rateVal > 0) {
+      if (lastSrc === 'taka' && takaVal > 0) {
+        usdEl.value = +(takaVal / rateVal).toFixed(2);
+      } else if (lastSrc === 'usd' && usdVal > 0) {
+        takaEl.value = +(usdVal * rateVal).toFixed(2);
+      }
+    }
+  }
+  if (hintEl) {
+    const fTaka = num(takaEl.value), fUsd = num(usdEl.value), fRate = num(rateEl.value);
+    if (fTaka > 0 && fUsd > 0) {
+      const effRate = +((fTaka + feeVal) / fUsd).toFixed(2);
+      const srcTag = rateEl.dataset.manualEdit === '1'
+        ? L('হাতে দেওয়া রেট', 'Custom rate')
+        : (rateEl.dataset.autoSource === 'daily' ? L('দৈনিক কেনা রেট', 'Daily buy rate') : (rateEl.dataset.autoSource === 'card' ? L('কার্ড গড় রেট', 'Card avg rate') : L('হিসাবকৃত রেট', 'Implied rate')));
+      const showRate = fRate > 0 ? fRate : +(fTaka / fUsd).toFixed(2);
+      hintEl.style.color = 'var(--brand)';
+      hintEl.textContent = L(
+        `💡 ${srcTag}: ৳${showRate}/$ · ৳${fTaka.toLocaleString('en-US')} ÷ ৳${showRate} = $${fUsd.toFixed(2)}${feeVal > 0 ? ` · ব্যাংক ফি-সহ কার্যকর রেট: ৳${effRate}/$` : ''}`,
+        `💡 ${srcTag}: ৳${showRate}/$ · ৳${fTaka.toLocaleString('en-US')} ÷ ৳${showRate} = $${fUsd.toFixed(2)}${feeVal > 0 ? ` · Effective rate w/ fee: ৳${effRate}/$` : ''}`
+      );
+    } else if (fRate > 0) {
+      hintEl.style.color = 'var(--muted)';
+      hintEl.textContent = L(
+        `💡 টাকা লিখলেই বর্তমান কেনা রেট (৳${fRate}/$) দিয়ে জমা ডলার অটো হিসাব হবে।`,
+        `💡 Enter BDT amount to auto-calculate USD using buy rate (৳${fRate}/$).`
+      );
+    } else {
+      hintEl.style.color = 'var(--muted)';
+      hintEl.textContent = L(
+        '💡 কেনা রেট দিন (অথবা "দৈনিক ডলার রেট" ট্যাবে ব্যাংক কেনা রেট সেভ করলে অটো চলে আসবে)।',
+        '💡 Enter a buy rate (or save a bank buy rate in Daily USD Rates to auto-fill).'
+      );
+    }
+  }
+}
+window.syncDepositCalc = source => runDepositCalc('deposit', source);
+window.syncEditDepositCalc = source => runDepositCalc('ed', source);
 if ($('depositForm')) $('depositForm').onsubmit = e => {
   e.preventDefault();
   if (!$('depositCard').value) return toast(L('কার্ড যোগ করুন!', 'Add a card first!'), 'error');
-  const payload = { id: uid(), updatedAt: Date.now(), cardId: $('depositCard').value, date: $('depositDate').value, amount: num($('depositAmount').value), taka: num($('depositTaka').value), bankFeeTk: num($('depositBankFee')?.value), method: canonicalWallet($('depositMethod')?.value || 'Bank'), note: $('depositNote').value.trim() };
+  const buyRateVal = num($('depositBuyRate')?.value);
+  const payload = { id: uid(), updatedAt: Date.now(), cardId: $('depositCard').value, date: $('depositDate').value, amount: num($('depositAmount').value), taka: num($('depositTaka').value), bankFeeTk: num($('depositBankFee')?.value), ...(buyRateVal > 0 ? { buyRate: buyRateVal } : {}), method: canonicalWallet($('depositMethod')?.value || 'Bank'), note: $('depositNote').value.trim() };
   const cName = db.cards.find(x => x.id === payload.cardId)?.name || 'Card';
+  const resetDepositForm = () => {
+    e.target.reset();
+    $('depositDate').value = today();
+    if ($('depositBankFee')) $('depositBankFee').value = 0;
+    if ($('depositTaka')) delete $('depositTaka').dataset.lastSrc;
+    if ($('depositBuyRate')) delete $('depositBuyRate').dataset.manualEdit;
+    prefillDepositBuyRate(false, true);
+  };
   if (shouldUseMakerChecker()) {
     queueMakerRequest('deposit', L(`কার্ড ডিপোজিট: ${cName} (${payload.method})`, `Card deposit: ${cName} (${payload.method})`), `${usd(payload.amount)} · ${money(payload.taka)}`, payload);
-    e.target.reset(); $('depositDate').value = today(); if ($('depositBankFee')) $('depositBankFee').value = 0;
+    resetDepositForm();
     return;
   }
-  db.cardDeposits.push(payload); save(); logActivity(L(`কার্ড ডিপোজিট: ${cName} ${usd(payload.amount)} (${money(payload.taka)}${payload.bankFeeTk ? ` + চার্জ ${money(payload.bankFeeTk)}` : ''} · ${payload.method})`, `Card deposit: ${cName} ${usd(payload.amount)} (${money(payload.taka)} · ${payload.method})`)); e.target.reset(); $('depositDate').value = today(); if ($('depositBankFee')) $('depositBankFee').value = 0; if ($('depositMethod') && db.wallets.includes('Bank')) $('depositMethod').value = 'Bank'; syncBankQuickPicker('depositMethod', 'depositBankQuickWrap'); toast(L('ডিপোজিট সেভ হয়েছে!', 'Deposit saved!'));
+  db.cardDeposits.push(payload); save(); logActivity(L(`কার্ড ডিপোজিট: ${cName} ${usd(payload.amount)} (${money(payload.taka)}${payload.bankFeeTk ? ` + চার্জ ${money(payload.bankFeeTk)}` : ''} · ${payload.method})`, `Card deposit: ${cName} ${usd(payload.amount)} (${money(payload.taka)} · ${payload.method})`)); resetDepositForm(); if ($('depositMethod') && db.wallets.includes('Bank')) $('depositMethod').value = 'Bank'; syncBankQuickPicker('depositMethod', 'depositBankQuickWrap'); toast(L('ডিপোজিট সেভ হয়েছে!', 'Deposit saved!'));
 };
 if ($('cardTransferForm')) $('cardTransferForm').onsubmit = async e => {
   e.preventDefault();
@@ -12494,8 +12653,8 @@ window.applyMultiCardMixToTarget = () => {
   if (typeof updateWorkPreview === 'function') updateWorkPreview();
   toast(L(`সম্মিলিত গড় রেট ${money(m.blendedRate)} (${usd(m.totalUsd)}) কাজে বসানো হয়েছে!`, 'Blended rate & USD applied!'));
 };
-window.openEditDepositModal = id => { const d = db.cardDeposits.find(x => x.id === id); if (!d) return; fillSelect('edCard', db.cards, ''); refreshWalletSelects(); $('edId').value = d.id; $('edCard').value = d.cardId; $('edDate').value = d.date; $('edAmount').value = d.amount; $('edTaka').value = d.taka; if ($('edBankFee')) $('edBankFee').value = num(d.bankFeeTk); if ($('edMethod')) $('edMethod').value = canonicalWallet(d.method || 'Bank'); $('edNote').value = d.note || ''; $('editDepositModal').style.display = 'flex'; };
-if ($('editDepositForm')) $('editDepositForm').onsubmit = e => { e.preventDefault(); const d = db.cardDeposits.find(x => x.id === $('edId').value); if (d) { d.cardId = $('edCard').value; d.date = $('edDate').value; d.amount = num($('edAmount').value); d.taka = num($('edTaka').value); d.bankFeeTk = num($('edBankFee')?.value); d.method = canonicalWallet($('edMethod')?.value || 'Bank'); d.note = $('edNote').value.trim(); d.updatedAt = Date.now(); save(); logActivity(L(`কার্ড ডিপোজিট এডিট: ${usd(d.amount)} (${money(d.taka)} · ${d.method})`, `Edited card deposit: ${usd(d.amount)} (${money(d.taka)} · ${d.method})`)); closeModal('editDepositModal'); toast(L('আপডেট হয়েছে!', 'Updated!')); } };
+window.openEditDepositModal = id => { const d = db.cardDeposits.find(x => x.id === id); if (!d) return; fillSelect('edCard', db.cards, ''); refreshWalletSelects(); $('edId').value = d.id; $('edCard').value = d.cardId; $('edDate').value = d.date; $('edAmount').value = d.amount; $('edTaka').value = d.taka; if ($('edTaka')) $('edTaka').dataset.lastSrc = 'taka'; if ($('edBuyRate')) { const savedR = num(d.buyRate) || (num(d.amount) > 0 && num(d.taka) > 0 ? +(num(d.taka) / num(d.amount)).toFixed(2) : num(buyRateFor(d.date))); $('edBuyRate').value = savedR > 0 ? savedR : ''; delete $('edBuyRate').dataset.manualEdit; } if ($('edBankFee')) $('edBankFee').value = num(d.bankFeeTk); if ($('edMethod')) $('edMethod').value = canonicalWallet(d.method || 'Bank'); $('edNote').value = d.note || ''; $('editDepositModal').style.display = 'flex'; };
+if ($('editDepositForm')) $('editDepositForm').onsubmit = e => { e.preventDefault(); const d = db.cardDeposits.find(x => x.id === $('edId').value); if (d) { d.cardId = $('edCard').value; d.date = $('edDate').value; d.amount = num($('edAmount').value); d.taka = num($('edTaka').value); d.bankFeeTk = num($('edBankFee')?.value); const edR = num($('edBuyRate')?.value); if (edR > 0) d.buyRate = edR; d.method = canonicalWallet($('edMethod')?.value || 'Bank'); d.note = $('edNote').value.trim(); d.updatedAt = Date.now(); save(); logActivity(L(`কার্ড ডিপোজিট এডিট: ${usd(d.amount)} (${money(d.taka)} · ${d.method})`, `Edited card deposit: ${usd(d.amount)} (${money(d.taka)} · ${d.method})`)); closeModal('editDepositModal'); toast(L('আপডেট হয়েছে!', 'Updated!')); } };
 
 function updateTradePreview() { const type = $('trdType')?.value || 'sell', u = num($('trdUsd')?.value), br = num($('trdBuyRate')?.value), sr = num($('trdSellRate')?.value), p = num($('trdPaidTk')?.value), tot = type === 'sell' ? u * sr : u * br, due = Math.max(0, tot - p), pr = type === 'sell' ? (sr - br) * u : 0; if ($('trdPreview')) $('trdPreview').innerHTML = type === 'sell' ? `${L('বিক্রি বিল', 'Sale Total')}: <strong>${money(tot)}</strong> · ${L('বাকি', 'Due')}: <strong class="bad">${money(due)}</strong> · ${L('লাভ', 'Profit')}: <strong class="${pr >= 0 ? 'good' : 'bad'}">${money(pr)}</strong>` : `${L('কেনা খরচ', 'Buy Cost')}: <strong>${money(tot)}</strong> · ${L('বাকি', 'Due')}: <strong class="bad">${money(due)}</strong>`; }
 ['trdType', 'trdUsd', 'trdBuyRate', 'trdSellRate', 'trdPaidTk'].forEach(id => { if ($(id)) { $(id).oninput = updateTradePreview; $(id).onchange = updateTradePreview; } });
@@ -13881,22 +14040,52 @@ window.checkDuplicateTrxId = () => {
     warn.textContent = '';
   }
 };
-window.parsePaymentSmsToForm = () => {
-  const raw = String($('paySmsInput')?.value || '').trim(), stEl = $('paySmsStatus');
-  if (!raw) return toast(L('আগে SMS টেক্সট পেস্ট করুন!', 'Paste SMS text first!'), 'warn');
-  const amtMatch = raw.match(/(?:Amount\s*[:#-]?\s*)?(?:Tk\.?|BDT|৳)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i)
-    || raw.match(/([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(?:Tk|BDT|৳|টাকা)/i);
-  const trxMatch = raw.match(/(?:Trx\s*ID|Txn\s*ID|Transaction\s*ID|TrxID|TxnID|Ref(?:erence)?)\s*[:#-]?\s*([A-Z0-9]{5,32})/i);
-  const phMatch = raw.match(/(?:from|Sender)\s*[:#-]?\s*(\+?8801[3-9]\d{8}|01[3-9]\d{8})/i)
-    || raw.match(/(\+?8801[3-9]\d{8}|01[3-9]\d{8})/);
+function detectPaymentSmsDetails(rawInput) {
+  const bnMap = { '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4', '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9' };
+  const raw = String(rawInput || '').replace(/[০-৯]/g, d => bnMap[d] || d).trim();
   const low = raw.toLowerCase();
-  const method = low.includes('nagad') ? 'Nagad'
-    : (low.includes('rocket') || low.includes('dbbl') ? 'Rocket'
-    : (low.includes('upay') ? 'Upay'
-    : (low.includes('bank') || low.includes('npsb') || low.includes('beftn') || low.includes('eft') ? 'Bank' : 'bKash')));
+
+  let method = '';
+  if (/\bnagad\b|নগদ/.test(low)) method = 'Nagad';
+  else if (/\brocket\b|\bdbbl\b|dutch[-\s]?bangla|রকেট|ডাচ[-\s]?বাংলা/.test(low)) method = 'Rocket';
+  else if (/\bupay\b|উপায়|উপায়/.test(low)) method = 'Upay';
+  else if (/\bb[-\s]?kash\b|বিকাশ/.test(low)) method = 'bKash';
+  else if (/\b(?:bank|npsb|beftn|rtgs|eft|brac|city\s*bank|ebl|islami|ibbl|sonali|pubali|ucb|prime\s*bank|mtb|ab\s*bank|hsbc|standard\s*chartered|janata|agrani|rupali|krishi|mutual\s*trust|southeast|ncc|bank\s*asia|jamuna|one\s*bank|mercantile|trust\s*bank)\b|ব্যাংক/.test(low)) method = 'Bank';
+  else if (/\btxnid\b/.test(low) && /\b(?:money\s+received|cash\s+in|comm:|ref:|sender:|balance:)\b/.test(low)) method = 'Nagad';
+  else if (/\ba\/c\s*:?\s*\*?\d*01[3-9]\d{9}\b/.test(low) || /\bfrom\s+a\/c\b/.test(low)) method = 'Rocket';
+  else if (/\btrxid\b/.test(low) && (/\byou have received\b/.test(low) || /\bcash in tk\b/.test(low) || /\bbalance tk\b/.test(low))) method = 'bKash';
+  else if (/\b(?:credited|deposited)\b/.test(low) && /\b(?:a\/c|account|acc)\b/.test(low)) method = 'Bank';
+
+  let actionLabel = 'SMS';
+  if (/cash[-\s]?in|ক্যাশ\s*ইন/.test(low)) actionLabel = 'Cash In';
+  else if (/send\s+money|সেন্ড\s*মানি/.test(low)) actionLabel = 'Send Money';
+  else if (/payment\s+received|\bpayment\b|পেমেন্ট/.test(low)) actionLabel = 'Payment';
+  else if (/money\s+received|you\s+have\s+received|\breceived\b|\bcredited\b|\bdeposited\b|পেয়েছেন|জমা\s*হয়েছে/.test(low)) actionLabel = 'Received';
+
+  const amtMatch = raw.match(/(?:Amount\s*[:#-]?\s*)?(?:Tk\.?|BDT|৳)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i)
+    || raw.match(/([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(?:Tk|BDT|৳|টাকা)/i)
+    || raw.match(/(?:Amount|Amt|Received|Deposited|Credited)\s*[:.]?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i);
   const amount = amtMatch?.[1] ? Number(amtMatch[1].replace(/,/g, '')) : 0;
-  const trxId = trxMatch?.[1] ? trxMatch[1].trim() : '';
+
+  let trxId = '';
+  const trxMatch = raw.match(/(?:Trx\s*ID|Txn\s*ID|Transaction\s*ID|TrxID|TxnID|TxID)\s*[:#-]?\s*([A-Z0-9]{5,32})/i)
+    || raw.match(/(?:Ref(?:erence)?)\s*[:#-]?\s*([A-Z0-9]{5,32})/i);
+  if (trxMatch?.[1] && !/^(?:n\/?a|none|null|nil)$/i.test(trxMatch[1].trim())) {
+    trxId = trxMatch[1].trim().toUpperCase();
+  }
+
+  const phMatch = raw.match(/(?:from|sender|প্রেরক|a\/c)\s*[:#-]?\s*(?:\+?88)?(01[3-9]\d{8})(?:-\d|\d)?/i)
+    || raw.match(/(?:\+?88)?(01[3-9]\d{8})(?:-\d)?/);
   const phone = phMatch?.[1] ? phMatch[1].trim() : '';
+
+  return { raw, low, method, isDetected: Boolean(method), actionLabel, amount, trxId, phone };
+}
+window.detectPaymentSmsDetails = detectPaymentSmsDetails;
+window.parsePaymentSmsToForm = () => {
+  const rawInput = String($('paySmsInput')?.value || '').trim(), stEl = $('paySmsStatus');
+  if (!rawInput) return toast(L('আগে SMS টেক্সট পেস্ট করুন!', 'Paste SMS text first!'), 'warn');
+  const parsed = detectPaymentSmsDetails(rawInput);
+  const { amount, trxId, phone, actionLabel, isDetected } = parsed;
   if (!(amount > 0) && !trxId) {
     if (stEl) { stEl.style.color = '#dc2626'; stEl.textContent = L('⚠️ SMS থেকে টাকা বা TrxID পাওয়া যায়নি—আসল SMS কপি করে পেস্ট করুন।', '⚠️ Could not detect amount or TrxID from SMS.'); }
     return toast(L('SMS থেকে পেমেন্ট তথ্য পাওয়া যায়নি!', 'Could not parse payment info from SMS!'), 'warn');
@@ -13904,13 +14093,20 @@ window.parsePaymentSmsToForm = () => {
   if ($('pType')) $('pType').value = 'receive';
   if (typeof syncPaymentFormMode === 'function') syncPaymentFormMode();
   if (amount > 0 && $('pAmount')) $('pAmount').value = amount;
+  let displayMethod = parsed.method;
   if ($('pMethod')) {
-    const canon = canonicalWallet(method);
-    const opt = Array.from($('pMethod').options).find(o => o.value.toLowerCase() === canon.toLowerCase() || o.text.toLowerCase().includes(canon.toLowerCase()));
-    if (opt) $('pMethod').value = opt.value;
+    if (isDetected) {
+      const canon = canonicalWallet(parsed.method);
+      const opt = Array.from($('pMethod').options).find(o => o.value.toLowerCase() === canon.toLowerCase() || o.text.toLowerCase().includes(canon.toLowerCase()));
+      if (opt) $('pMethod').value = opt.value;
+      displayMethod = parsed.method;
+    } else if ($('pMethod').value) {
+      displayMethod = $('pMethod').value;
+    }
     syncBankQuickPicker('pMethod', 'pBankQuickWrap');
     updatePaymentWalletHint();
   }
+  if (!displayMethod) displayMethod = 'Payment';
   if (trxId && $('pRef')) $('pRef').value = trxId;
   let matchedCust = null;
   if (phone) {
@@ -13921,16 +14117,19 @@ window.parsePaymentSmsToForm = () => {
       if ($('pCustomer').onchange) $('pCustomer').onchange();
     }
   }
-  if ($('pNote')) $('pNote').value = `${method} SMS${phone ? ` (${phone})` : ''}`;
+  if ($('pNote')) {
+    const baseNote = `${displayMethod} ${actionLabel}`.trim();
+    $('pNote').value = `${baseNote}${phone ? ` (${phone})` : ''}`;
+  }
   checkDuplicateTrxId();
   if (stEl) {
     stEl.style.color = '#059669';
     stEl.textContent = L(
-      `✓ পাওয়া গেছে: ${money(amount)} (${method})${trxId ? ` · TrxID: ${trxId}` : ''}${matchedCust ? ` · কাস্টমার ম্যাচ: ${matchedCust.name}` : (phone ? ` · নম্বর: ${phone}` : '')}`,
-      `✓ Parsed: ${money(amount)} (${method})${trxId ? ` · TrxID: ${trxId}` : ''}${matchedCust ? ` · Matched: ${matchedCust.name}` : (phone ? ` · Sender: ${phone}` : '')}`
+      `✓ পাওয়া গেছে: ${money(amount)} (${displayMethod}${!isDetected ? ' · মাধ্যম যাচাই করুন' : ''})${trxId ? ` · TrxID: ${trxId}` : ''}${matchedCust ? ` · কাস্টমার ম্যাচ: ${matchedCust.name}` : (phone ? ` · নম্বর: ${phone}` : '')}`,
+      `✓ Parsed: ${money(amount)} (${displayMethod}${!isDetected ? ' · verify method' : ''})${trxId ? ` · TrxID: ${trxId}` : ''}${matchedCust ? ` · Matched: ${matchedCust.name}` : (phone ? ` · Sender: ${phone}` : '')}`
     );
   }
-  toast(L('⚡ SMS থেকে পেমেন্ট ফর্ম অটো-ফিল হয়েছে!', '⚡ Payment form auto-filled from SMS!'));
+  toast(L(`⚡ ${displayMethod} SMS থেকে পেমেন্ট ফর্ম অটো-ফিল হয়েছে!`, `⚡ Payment form auto-filled from ${displayMethod} SMS!`));
 };
 if ($('paymentForm')) $('paymentForm').onsubmit = async e => {
   e.preventDefault();
@@ -14935,7 +15134,8 @@ function updateNotifications() {
   const existingSignupIds = new Set();
   if (me && Array.isArray(communityState?.notifications)) {
     const existingSubIds = new Set(items.filter(x => x.key.startsWith('subreq_')).map(x => x.key.slice(7)));
-    communityState.notifications.filter(n => (n.toUsername === me || (isSuperAdmin() && n.toUsername === 'admin')) && !n.read).slice(0, 10).forEach(n => {
+    const stPre = readNotifState();
+    communityState.notifications.filter(n => (n.toUsername === me || (isSuperAdmin() && n.toUsername === 'admin')) && (!n.read || stPre.seen.includes(`comm_${n.id}`))).slice(0, 10).forEach(n => {
       if (n.kind === 'subscription_request' && existingSubIds.has(n.postId)) return;
       if (n.kind === 'new_user_signup') {
         if (n.postId) {
@@ -15024,12 +15224,29 @@ function updateNotifications() {
   const unread = vis.filter(i => !st.seen.includes(i.key)).length;
   nc.style.display = (unread > 0 && np.enabled !== false) ? 'flex' : 'none';
   if (unread > 0 && np.enabled !== false) nc.textContent = unread;
+  const readAllBtn = $('notifReadAllBtn');
+  if (readAllBtn) {
+    readAllBtn.disabled = unread === 0;
+    readAllBtn.textContent = unread > 0
+      ? L(`✓ সব পড়া হয়েছে (${unread})`, `✓ Read all (${unread})`)
+      : L('✓ সব পড়া হয়েছে', '✓ All read');
+  }
   if (newArrivedKeys.length > 0 && window._notifBooted && np.enabled !== false && typeof playNotifSound === 'function') {
     playNotifSound(np.tone);
     if (np.vibrate && navigator.vibrate) { try { navigator.vibrate(120); } catch (_) {} }
   }
   window._notifBooted = true;
-  nl.innerHTML = vis.length ? vis.map(i => `<div class="notif-item" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px" onclick="${i.onClick ? i.onClick : `goToSection('${i.tab}');${i.subTab ? `switchAdminSubTab('${i.subTab}');` : ''}`};$('notifBox').style.display='none'"><span>${esc(i.text)}</span><button type="button" class="secondary sm" style="padding:1px 6px;margin:0;flex-shrink:0" onclick="dismissNotif(event,'${esc(i.key)}')">✕</button></div>`).join('') : `<div class="notif-item">${L('কোনো নতুন বিজ্ঞপ্তি নেই', 'No new notifications')}</div>`;
+  nl.innerHTML = vis.length
+    ? vis.map(i => {
+      const isSeen = st.seen.includes(i.key);
+      const navAction = i.onClick ? i.onClick : `goToSection('${i.tab}');${i.subTab ? `switchAdminSubTab('${i.subTab}');` : ''}`;
+      const safeKey = esc(i.key).replace(/'/g, "\\'");
+      return `<div class="notif-item ${isSeen ? 'read' : 'unread'}" onclick="markNotifRead('${safeKey}');${navAction};$('notifBox').style.display='none'">`
+        + `<div class="notif-body">${isSeen ? '' : '<span class="notif-dot" aria-hidden="true"></span>'}<span class="notif-text">${esc(i.text)}${isSeen ? ` <span class="notif-seen-tag">✓</span>` : ''}</span></div>`
+        + `<div class="notif-actions"><button type="button" class="secondary sm notif-x-btn" onclick="dismissNotif(event,'${safeKey}')">✕</button></div>`
+        + `</div>`;
+    }).join('')
+    : `<div class="notif-item empty">${L('কোনো নতুন বিজ্ঞপ্তি নেই', 'No new notifications')}</div>`;
 }
 
 window.openMonthlyGoalsModal = () => {
@@ -29094,7 +29311,8 @@ window.jumpCardDeposit = cardId => {
   goToSection('cards');
   setTimeout(() => {
     if ($('depositCard') && cardId) $('depositCard').value = cardId;
-    if ($('depositAmount')) { $('depositAmount').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('depositAmount').focus(); }
+    if (typeof prefillDepositBuyRate === 'function') prefillDepositBuyRate(false, true);
+    if ($('depositTaka')) { $('depositTaka').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('depositTaka').focus(); }
   }, 80);
 };
 
@@ -31958,28 +32176,17 @@ window.openPaySmsModal = () => {
   setTimeout(() => $('paySmsRawInput')?.focus(), 80);
 };
 window.parseClientPaymentSms = (notify = false) => {
-  const raw = ($('paySmsRawInput')?.value || '').trim();
+  const rawInput = ($('paySmsRawInput')?.value || '').trim();
   const st = $('clientSmsParseStatus');
-  if (!raw) {
+  if (!rawInput) {
     if (st) st.textContent = '';
     if (notify) toast(L('আগে পেমেন্ট SMS পেস্ট করুন!', 'Paste a payment SMS first!'), 'warn');
     return;
   }
-  const low = raw.toLowerCase();
-  let method = 'bKash';
-  if (/nagad|নগদ/.test(low)) method = 'Nagad';
-  else if (/rocket|dbbl|রকেট/.test(low)) method = 'Rocket';
-  else if (/upay|উপায়/.test(low)) method = 'Upay';
-  else if (/bank|brac|city|ebl|islami|dutch|npsb|eft|beftn/.test(low)) method = 'Bank';
-  method = canonicalWallet(method);
-  const amtM = raw.match(/(?:tk|bdt|৳|amount|amt|received|deposited)\s*[:.]?\s*([\d,]+(?:\.\d{1,2})?)/i)
-    || raw.match(/([\d,]+(?:\.\d{1,2})?)\s*(?:tk|bdt|৳)/i);
-  const amount = amtM ? num(String(amtM[1]).replace(/,/g, '')) : 0;
-  const trxM = raw.match(/(?:trxid|txnid|trx\s*id|txn\s*id|trans(?:action)?\s*id|ref)\s*[:#]?\s*([A-Z0-9]{6,20})/i);
-  const trxId = trxM ? trxM[1].toUpperCase() : '';
-  const phoneM = raw.match(/(?:\+?88)?(01[3-9]\d{8})/);
-  const sender = phoneM ? phoneM[1] : '';
-  if ($('paySmsMethod')) {
+  const parsed = detectPaymentSmsDetails(rawInput);
+  const { low, amount, trxId, phone: sender, actionLabel, isDetected } = parsed;
+  let method = isDetected ? canonicalWallet(parsed.method) : (canonicalWallet($('paySmsMethod')?.value || '') || 'Payment');
+  if ($('paySmsMethod') && isDetected) {
     if (![...$('paySmsMethod').options].some(o => o.value === method)) $('paySmsMethod').add(new Option(method, method));
     $('paySmsMethod').value = method;
   }
@@ -31996,11 +32203,12 @@ window.parseClientPaymentSms = (notify = false) => {
     matchedCust = sorted.find(c => low.includes(String(c.name).trim().toLowerCase()));
   }
   if (matchedCust && $('paySmsCustomer')) $('paySmsCustomer').value = matchedCust.id;
-  if ($('paySmsNote')) $('paySmsNote').value = `${method} SMS${trxId ? ` · TrxID: ${trxId}` : ''}${sender ? ` · From: ${sender}` : ''}`;
+  const noteLabel = isDetected ? parsed.method : method;
+  if ($('paySmsNote')) $('paySmsNote').value = `${noteLabel} ${actionLabel}${trxId ? ` · TrxID: ${trxId}` : ''}${sender ? ` · From: ${sender}` : ''}`;
   const isDup = trxId && (db.payments || []).some(p => String(p.trxId || p.note || '').toUpperCase().includes(trxId));
   if (st) {
     if (isDup) st.textContent = L(`⚠️ সতর্কতা: TrxID ${trxId} আগে থেকেই এন্ট্রি করা আছে!`, `⚠️ Warning: TrxID ${trxId} already exists!`);
-    else if (amount > 0) st.textContent = L(`✅ ${method} · ${money(amount)}${trxId ? ` · ${trxId}` : ''}${matchedCust ? ` · 👤 ${matchedCust.name}` : ' · কাস্টমার বেছে নিন'}`, `✅ ${method} · ${money(amount)}${trxId ? ` · ${trxId}` : ''}${matchedCust ? ` · 👤 ${matchedCust.name}` : ' · pick customer'}`);
+    else if (amount > 0) st.textContent = L(`✅ ${noteLabel}${!isDetected ? ' (মাধ্যম যাচাই করুন)' : ''} · ${money(amount)}${trxId ? ` · ${trxId}` : ''}${matchedCust ? ` · 👤 ${matchedCust.name}` : ' · কাস্টমার বেছে নিন'}`, `✅ ${noteLabel}${!isDetected ? ' (verify method)' : ''} · ${money(amount)}${trxId ? ` · ${trxId}` : ''}${matchedCust ? ` · 👤 ${matchedCust.name}` : ' · pick customer'}`);
     else st.textContent = L('টাকার পরিমাণ পাওয়া যায়নি — হাতে লিখে নিন', 'Amount not found — enter manually');
   }
   if (notify && amount > 0) toast(L('SMS বিশ্লেষণ সম্পন্ন! যাচাই করে জমা করুন।', 'SMS parsed! Verify and save.'));
@@ -32011,10 +32219,10 @@ if ($('paySmsForm')) $('paySmsForm').onsubmit = async e => {
   const customerId = $('paySmsCustomer')?.value || '';
   const amount = num($('paySmsAmount')?.value);
   const date = $('paySmsDate')?.value || today();
-  const method = $('paySmsMethod')?.value || 'bKash';
+  const method = $('paySmsMethod')?.value || 'Cash';
   const trxId = ($('paySmsTrxId')?.value || '').trim().toUpperCase();
   const sender = ($('paySmsSender')?.value || '').trim();
-  const note = ($('paySmsNote')?.value || '').trim() || `${method} SMS${trxId ? ` · ${trxId}` : ''}`;
+  const note = ($('paySmsNote')?.value || '').trim() || `${method} Payment${trxId ? ` · ${trxId}` : ''}`;
   if (!customerId || amount <= 0) return toast(L('কাস্টমার ও সঠিক পরিমাণ দিন!', 'Select customer and valid amount!'), 'warn');
   if (trxId && (db.payments || []).some(p => String(p.trxId || p.note || '').toUpperCase().includes(trxId))) {
     if (!(await askConfirm(L(`TrxID "${trxId}" আগে থেকেই আছে! তবুও ডুপ্লিকেট হিসেবে জমা করবেন?`, `TrxID "${trxId}" already exists! Save anyway?`)))) return;
@@ -33335,7 +33543,15 @@ if (typeof UI_BN_TO_EN === 'object' && UI_BN_TO_EN) {
     '১০ মিনিট পরপর (অটো)': 'Every 10 min (Auto)',
     'তারিখ ও মেয়াদ': 'Date & Duration',
     'শুরুর তারিখ (Start)': 'Start Date',
-    'শেষের তারিখ (End)': 'End Date'
+    'শেষের তারিখ (End)': 'End Date',
+    '✓ সব পড়া হয়েছে': '✓ Read all',
+    '১ দিন আর দেখাবেন না': "Don't show again for 1 day",
+    'টিক দিন: আগামী ১ দিন এই মেসেজ আর দেখাবে না': 'Check to hide this message for 1 day',
+    'কেনা রেট (৳/$)': 'Buy Rate (৳/$)',
+    'দৈনিক রেট অটো': 'Auto daily rate',
+    'অটো হিসাব হবে': 'Auto-calculated',
+    'যেমন: 12200': 'e.g. 12200',
+    'যেমন: 122': 'e.g. 122'
   });
   if (getAppLang() !== 'bn') {
     translateStaticDom('en');

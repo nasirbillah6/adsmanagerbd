@@ -9760,12 +9760,16 @@ async function startServer() {
     const normSms = String(rawSmsInput || "").replace(/[০-৯]/g, (d) => bnMap[d] || d).trim().slice(0, 700);
     const hintText = `${senderHint} ${normSms}`;
     let method = "";
-    if (/nagad/i.test(hintText)) method = "Nagad";
-    else if (/rocket|dbbl/i.test(hintText)) method = "Rocket";
-    else if (/upay/i.test(hintText)) method = "Upay";
-    else if (/bkash/i.test(hintText)) method = "bKash";
+    if (/nagad|নগদ/i.test(hintText)) method = "Nagad";
+    else if (/rocket|dbbl|dutch[-\s]?bangla|রকেট|ডাচ[-\s]?বাংলা/i.test(hintText)) method = "Rocket";
+    else if (/upay|উপায়|উপায়/i.test(hintText)) method = "Upay";
+    else if (/b[-\s]?kash|বিকাশ/i.test(hintText)) method = "bKash";
+    else if (/\b(?:bank|npsb|beftn|rtgs|eft|brac|city|ebl|islami|ibbl|sonali|pubali|ucb|prime|mtb|hsbc)\b|ব্যাংক/i.test(hintText)) method = "Bank";
+    else if (/\btxnid\b/i.test(normSms) && /\b(?:money\s+received|cash\s+in|comm:|ref:|sender:)\b/i.test(normSms)) method = "Nagad";
+    else if (/\ba\/c\s*:?\s*\*?\d*01[3-9]\d{9}\b/i.test(normSms)) method = "Rocket";
+    else if (/\btrxid\b/i.test(normSms) && /\byou have received\b|\bcash in tk\b|\bbalance tk\b/i.test(normSms)) method = "bKash";
 
-    const looksIncoming = /received|money\s+received|cash[-\s]?in|payment\s+received|send\s+money\s+received|টাকা.*পেয়েছেন|ক্যাশ\s*ইন/i.test(normSms);
+    const looksIncoming = /received|money\s+received|cash[-\s]?in|payment\s+received|send\s+money\s+received|credited|deposited|টাকা.*পেয়েছেন|ক্যাশ\s*ইন/i.test(normSms);
     let trxId = "";
     let amount = 0;
     let senderPhone = "";
@@ -9780,7 +9784,7 @@ async function startServer() {
       || normSms.match(/(\+?8801[3-9]\d{8}|01[3-9]\d{8})/);
     if (phMatch?.[1]) senderPhone = phMatch[1].trim();
 
-    return { normSms, looksIncoming, trxId, amount, method: method || "bKash", senderPhone };
+    return { normSms, looksIncoming, trxId, amount, method: method || "Other", senderPhone };
   }
 
   // Automated Payment Gateway Webhook (bKash / Nagad / SSLCommerz / SMS Forwarder)
