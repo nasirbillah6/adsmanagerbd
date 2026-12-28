@@ -8853,7 +8853,7 @@ async function startServer() {
       campUrl.searchParams.set("access_token", token);
 
       const adsetUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/adsets`);
-      adsetUrl.searchParams.set("fields", "campaign_id,optimization_goal,promoted_object");
+      adsetUrl.searchParams.set("fields", "campaign_id,optimization_goal,promoted_object,start_time,end_time");
       adsetUrl.searchParams.set("limit", "200");
       adsetUrl.searchParams.set("access_token", token);
 
@@ -9004,6 +9004,7 @@ async function startServer() {
       };
 
       const optGoalByCampId = new Map<string, string>();
+      const adsetSchedByCampId = new Map<string, { startRaw: string; startDate: string; endRaw: string; endDate: string }>();
       if (adsetPaged && adsetPaged.ok) {
         adsetPaged.data.forEach((a) => {
           const cid = String(a.campaign_id || "").trim();
@@ -9011,6 +9012,22 @@ async function startServer() {
           const goal = String(a.optimization_goal || "").trim().toUpperCase();
           if (goal && !optGoalByCampId.has(cid)) {
             optGoalByCampId.set(cid, goal);
+          }
+          const stRaw = a.start_time ? String(a.start_time).trim() : "";
+          const stDate = stRaw ? stRaw.slice(0, 10) : "";
+          const enRaw = a.end_time ? String(a.end_time).trim() : "";
+          const enDate = enRaw ? enRaw.slice(0, 10) : "";
+          if (stDate || enDate) {
+            const cur = adsetSchedByCampId.get(cid) || { startRaw: "", startDate: "", endRaw: "", endDate: "" };
+            if (stDate && (!cur.startDate || stDate < cur.startDate)) {
+              cur.startDate = stDate;
+              cur.startRaw = stRaw;
+            }
+            if (enDate && (!cur.endDate || enDate > cur.endDate)) {
+              cur.endDate = enDate;
+              cur.endRaw = enRaw;
+            }
+            adsetSchedByCampId.set(cid, cur);
           }
           const prom = (a.promoted_object && typeof a.promoted_object === "object") ? (a.promoted_object as Record<string, unknown>) : null;
           if (prom?.page_id) addPageAsset(cid, prom.page_id);
@@ -9322,7 +9339,21 @@ async function startServer() {
         return { results: 0, resultType: "" };
       };
 
-      const campInfoById = new Map<string, { name: string; objective: string; appStatus: string; effectiveStatus: string; budgetUsd: number; startDate: string; createdDate: string; stopDate: string }>();
+      const computeMetaDurationDays = (startRaw: string, endRaw: string, startDate: string, endDate: string): number => {
+        if (!startDate || !endDate || endDate < startDate) return 0;
+        const sMs = startRaw ? Date.parse(startRaw) : NaN;
+        const eMs = endRaw ? Date.parse(endRaw) : NaN;
+        if (Number.isFinite(sMs) && Number.isFinite(eMs) && eMs > sMs) {
+          return Math.max(1, Math.round((eMs - sMs) / 86400000));
+        }
+        const sUtc = Date.parse(`${startDate}T00:00:00Z`);
+        const eUtc = Date.parse(`${endDate}T00:00:00Z`);
+        if (Number.isFinite(sUtc) && Number.isFinite(eUtc) && eUtc >= sUtc) {
+          return Math.max(1, Math.round((eUtc - sUtc) / 86400000));
+        }
+        return 0;
+      };
+      const campInfoById = new Map<string, { name: string; objective: string; appStatus: string; effectiveStatus: string; budgetUsd: number; startDate: string; createdDate: string; stopDate: string; durationDays: number }>();
       const mapMetaCampStatus = (eff: string) => {
         const u = eff.toUpperCase();
         if (u === "ACTIVE") return "running";
@@ -9337,8 +9368,13 @@ async function startServer() {
           const rawLife = Number(c.lifetime_budget || 0);
           const rawDaily = Number(c.daily_budget || 0);
           const budgetUsd = rawLife > 0 ? Number((rawLife / 100).toFixed(2)) : (rawDaily > 0 ? Number((rawDaily / 100).toFixed(2)) : 0);
-          const startDate = c.start_time ? String(c.start_time).slice(0, 10) : (c.created_time ? String(c.created_time).slice(0, 10) : "");
+          const asSched = adsetSchedByCampId.get(cid);
+          const startRaw = c.start_time ? String(c.start_time).trim() : (asSched?.startRaw || (c.created_time ? String(c.created_time).trim() : ""));
+          const startDate = c.start_time ? String(c.start_time).slice(0, 10) : (asSched?.startDate || (c.created_time ? String(c.created_time).slice(0, 10) : ""));
           const createdDate = c.created_time ? String(c.created_time).slice(0, 10) : "";
+          const stopRaw = c.stop_time ? String(c.stop_time).trim() : (asSched?.endRaw || "");
+          const stopDate = c.stop_time ? String(c.stop_time).slice(0, 10) : (asSched?.endDate || "");
+          const durationDays = computeMetaDurationDays(startRaw, stopRaw, startDate, stopDate);
           campInfoById.set(cid, {
             name: String(c.name || "Meta Campaign"),
             objective: String(c.objective || "").toUpperCase(),
@@ -9347,7 +9383,8 @@ async function startServer() {
             budgetUsd,
             startDate,
             createdDate,
-            stopDate: c.stop_time ? String(c.stop_time).slice(0, 10) : "",
+            stopDate,
+            durationDays,
           });
         });
       }
@@ -9357,6 +9394,7 @@ async function startServer() {
         const cid = String(r.campaign_id || "");
         if (cid) seenCampIds.add(cid);
         const metaInfo = campInfoById.get(cid);
+        const asSched = adsetSchedByCampId.get(cid);
         const objective = String(r.objective || metaInfo?.objective || "").toUpperCase();
         const optGoal = optGoalByCampId.get(cid) || "";
         const actions = Array.isArray(r.actions) ? r.actions as Array<{ action_type?: string; value?: string }> : [];
@@ -9367,7 +9405,10 @@ async function startServer() {
         const { results, resultType } = pickMetaResults(objective, optGoal, actions, linkClicks, reach, impressions);
         const revVal = pickActionVal(vals, ["omni_purchase", "offsite_conversion.fb_pixel_purchase", "purchase", "onsite_conversion.purchase"]);
         const spend = Number(Number(r.spend || 0).toFixed(2));
-        const safeMetaStop = (metaInfo?.stopDate && metaInfo.stopDate <= srvToday) ? metaInfo.stopDate : "";
+        const effStartDate = metaInfo?.startDate || asSched?.startDate || String(r.date_start || "").slice(0, 10);
+        const effStopDate = metaInfo?.stopDate || asSched?.endDate || "";
+        const effDurationDays = metaInfo?.durationDays || computeMetaDurationDays(asSched?.startRaw || "", asSched?.endRaw || "", effStartDate, effStopDate);
+        const safeMetaStop = (effStopDate && effStopDate <= srvToday) ? effStopDate : "";
         const rawInsStop = String(r.date_stop || "").slice(0, 10);
         const safeInsStop = rawInsStop && rawInsStop <= srvToday ? rawInsStop : (rawInsStop ? srvToday : "");
         return {
@@ -9382,11 +9423,12 @@ async function startServer() {
           linkClicks,
           results,
           revenueUsd: Number(revVal.toFixed(2)),
-          dateStart: String(r.date_start || metaInfo?.startDate || ""),
+          dateStart: String(r.date_start || effStartDate || ""),
           dateStop: safeInsStop || safeMetaStop || "",
-          campStartDate: metaInfo?.startDate || "",
+          campStartDate: effStartDate || "",
           campCreatedDate: metaInfo?.createdDate || "",
-          campaignEndDate: metaInfo?.stopDate || "",
+          campaignEndDate: effStopDate || "",
+          durationDays: effDurationDays,
           status: metaInfo?.appStatus || "running",
           metaEffectiveStatus: metaInfo?.effectiveStatus || "",
           budgetUsd: metaInfo?.budgetUsd || 0,
@@ -9422,6 +9464,7 @@ async function startServer() {
             campStartDate: metaInfo.startDate,
             campCreatedDate: metaInfo.createdDate,
             campaignEndDate: metaInfo.stopDate || "",
+            durationDays: metaInfo.durationDays || 0,
             status: metaInfo.appStatus,
             metaEffectiveStatus: metaInfo.effectiveStatus,
             budgetUsd: metaInfo.budgetUsd,

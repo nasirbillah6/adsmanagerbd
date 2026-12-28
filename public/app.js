@@ -341,6 +341,74 @@ function clampPastOrTodayDate(raw, fallbackTs = 0) {
   }
   return t;
 }
+function addIsoDays(baseIso, deltaDays) {
+  const s = String(baseIso || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+  const d = new Date(`${s}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return '';
+  d.setUTCDate(d.getUTCDate() + Math.round(Number(deltaDays || 0)));
+  return d.toISOString().slice(0, 10);
+}
+function calcScheduleDays(startIso, endIso) {
+  const s = String(startIso || '').trim().slice(0, 10);
+  const e = String(endIso || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(e) || e < s) return 0;
+  const sMs = Date.parse(`${s}T00:00:00Z`);
+  const eMs = Date.parse(`${e}T00:00:00Z`);
+  if (!Number.isFinite(sMs) || !Number.isFinite(eMs)) return 0;
+  return Math.max(1, Math.round((eMs - sMs) / 86400000));
+}
+function shortDm(iso) {
+  const s = String(iso || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  return `${s.slice(8, 10)}/${s.slice(5, 7)}`;
+}
+function formatWorkScheduleHtml(w) {
+  if (!w) return '';
+  const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+  const isMeta = Boolean(w.metaCampaignId || String(w.note || '').includes('Meta Campaign ID:'));
+  const startD = isoRe.test(String(w.campaignStartDate || '').slice(0, 10))
+    ? String(w.campaignStartDate).slice(0, 10)
+    : (isoRe.test(String(w.date || '').slice(0, 10)) ? String(w.date).slice(0, 10) : '');
+  let endD = isoRe.test(String(w.campaignEndDate || '').slice(0, 10))
+    ? String(w.campaignEndDate).slice(0, 10)
+    : '';
+  const manualDays = Math.round(num(w.days));
+  if (!endD && startD && manualDays > 0 && (!isMeta || w.manualScheduleEdited)) {
+    endD = addIsoDays(startD, manualDays);
+  }
+  const clickAttr = `style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;margin-top:3px;font-size:10px;padding:1px 6px;border-radius:6px;white-space:nowrap;`;
+  const editTip = esc(L('মেয়াদ দেখতে বা বদলাতে ক্লিক করুন', 'Click to edit schedule / duration'));
+  if (startD && endD && endD >= startD) {
+    const totalDays = num(w.durationDays) > 0 && !w.manualScheduleEdited
+      ? Math.round(num(w.durationDays))
+      : calcScheduleDays(startD, endD);
+    const tIso = today();
+    const remMs = Date.parse(`${endD}T00:00:00Z`) - Date.parse(`${tIso}T00:00:00Z`);
+    const remDays = Math.round(remMs / 86400000);
+    const st = w.status || 'running';
+    let remTag = '';
+    let boxStyle = 'background:rgba(37,99,235,.08);color:#1d4ed8;border:1px solid rgba(37,99,235,.18)';
+    if (st === 'completed') {
+      remTag = L('সম্পন্ন', 'Done');
+      boxStyle = 'background:rgba(100,116,139,.1);color:var(--muted);border:1px solid var(--line)';
+    } else if (remDays < 0) {
+      remTag = L('মেয়াদ শেষ', 'Ended');
+      boxStyle = 'background:rgba(220,38,38,.08);color:#b91c1c;border:1px solid rgba(220,38,38,.22)';
+    } else if (remDays === 0) {
+      remTag = L('আজ শেষ', 'Ends today');
+      boxStyle = 'background:rgba(217,119,6,.1);color:#b45309;border:1px solid rgba(217,119,6,.25)';
+    } else {
+      remTag = L(`বাকি ${remDays} দিন`, `${remDays}d left`);
+    }
+    const fullTip = `${startD} → ${endD} (${totalDays} ${L('দিন', 'days')}) · ${remTag}`;
+    return `<br><span ${clickAttr}${boxStyle}" onclick="openEditWorkModal('${w.id}')" title="${esc(fullTip)}">📅 ${esc(shortDm(startD))} → ${esc(shortDm(endD))} · <strong>${totalDays} ${L('দিন', 'd')}</strong></span><br><small style="font-size:9.5px;color:${remDays < 0 && st !== 'completed' ? '#dc2626' : (remDays === 0 && st !== 'completed' ? '#d97706' : 'var(--muted)')}">${remTag}</small>`;
+  }
+  if (isMeta && startD) {
+    return `<br><span ${clickAttr}background:rgba(16,185,129,.08);color:#047857;border:1px solid rgba(16,185,129,.22)" onclick="openEditWorkModal('${w.id}')" title="${editTip}">📅 ${esc(shortDm(startD))} → ${L('চলমান', 'Ongoing')}</span>`;
+  }
+  return '';
+}
 window.autoFillPlanExpiry = (planElId, expiryElId) => {
   const pEl = $(planElId), eEl = $(expiryElId);
   if (!pEl || !eEl) return;
@@ -12965,6 +13033,22 @@ window.toggleWorkSpendLock = workId => {
     : L(`🔓 "${w.name}"-এর লক খোলা হয়েছে — শুধু বাড়তি খরচ যোগ হবে।`, `🔓 Spend unlocked for "${w.name}" — only higher spend will be added.`)
   );
 };
+window.syncEditWorkSchedule = source => {
+  const sEl = $('ewStartDate'), eEl = $('ewEndDate'), dEl = $('ewDays');
+  if (!sEl || !eEl || !dEl) return;
+  const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+  const sVal = String(sEl.value || '').trim();
+  const eVal = String(eEl.value || '').trim();
+  if (source === 'dates' && isoRe.test(sVal) && isoRe.test(eVal) && eVal >= sVal) {
+    const days = calcScheduleDays(sVal, eVal);
+    if (days > 0) dEl.value = days;
+  } else if (source === 'days') {
+    const d = Math.max(1, Math.round(num(dEl.value)));
+    if (isoRe.test(sVal) && d > 0) {
+      eEl.value = addIsoDays(sVal, d);
+    }
+  }
+};
 window.openEditWorkModal = workId => {
   if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const w = db.works.find(x => x.id === workId); if (!w) return;
   if (isLocked24h(w)) return toast(L('২৪ ঘণ্টার পুরোনো কাজ স্টাফ এডিট করতে পারবেন না!', 'Staff cannot edit entries older than 24h!'), 'error');
@@ -12972,7 +13056,10 @@ window.openEditWorkModal = workId => {
   pendingEditWorkCardSplits = Array.isArray(w.cardSplits) && w.cardSplits.length ? w.cardSplits.map(x => ({ ...x })) : null;
   if ($('ewPlatform')) $('ewPlatform').value = AD_PLATFORMS.includes(w.platform) ? w.platform : 'Meta';
   $('ewCustomer').value = w.customerId || ''; updateEditWorkPages(); $('ewPage').value = w.pageId || '';
-  $('ewName').value = w.name; $('ewDays').value = w.days || 1; $('ewDollar').value = w.dollar || 0; $('ewRate').value = w.rate || 0; $('ewActualDollar').value = w.actualDollar || 0;
+  $('ewName').value = w.name; $('ewDays').value = w.days || 1;
+  if ($('ewStartDate')) $('ewStartDate').value = w.campaignStartDate || w.date || '';
+  if ($('ewEndDate')) $('ewEndDate').value = w.campaignEndDate || ((!w.metaCampaignId && (w.campaignStartDate || w.date) && num(w.days) > 0) ? addIsoDays(w.campaignStartDate || w.date, Math.round(num(w.days))) : '');
+  $('ewDollar').value = w.dollar || 0; $('ewRate').value = w.rate || 0; $('ewActualDollar').value = w.actualDollar || 0;
   if ($('ewServiceFee')) $('ewServiceFee').value = w.serviceFee || 0; if ($('ewServiceFeeType')) $('ewServiceFeeType').value = w.serviceFeeType || 'fixed';
   if ($('ewDiscount')) $('ewDiscount').value = num(w.discount); if ($('ewTaxPct')) $('ewTaxPct').value = num(w.taxPct);
   if ($('ewStaff')) { if (w.staffName && ![...$('ewStaff').options].some(o => o.value === w.staffName)) $('ewStaff').add(new Option(w.staffName, w.staffName)); $('ewStaff').value = w.staffName || ''; }
@@ -13000,7 +13087,26 @@ if ($('editWorkForm')) $('editWorkForm').onsubmit = e => {
   e.preventDefault(); const w = db.works.find(x => x.id === $('ewId').value); if (!w) return;
   const prevActualDollar = num(w.actualDollar);
   w.date = $('ewDate').value; w.platform = $('ewPlatform')?.value || 'Meta'; w.customerId = $('ewCustomer').value || pageCustomer($('ewPage').value); w.pageId = $('ewPage').value || ''; w.adAccountId = $('ewAdAccount')?.value || '';
-  w.name = $('ewName').value.trim(); w.days = num($('ewDays').value); w.dollar = num($('ewDollar').value); w.rate = num($('ewRate').value); w.actualDollar = num($('ewActualDollar').value);
+  w.name = $('ewName').value.trim(); w.days = Math.max(1, num($('ewDays').value)); w.dollar = num($('ewDollar').value); w.rate = num($('ewRate').value); w.actualDollar = num($('ewActualDollar').value);
+  if ($('ewStartDate')) {
+    const nextStart = ($('ewStartDate').value || '').trim();
+    const nextEnd = ($('ewEndDate')?.value || '').trim();
+    if (nextStart) w.campaignStartDate = nextStart;
+    if (nextEnd) {
+      w.campaignEndDate = nextEnd;
+      if (nextStart && nextEnd >= nextStart) {
+        w.durationDays = calcScheduleDays(nextStart, nextEnd);
+        w.days = w.durationDays;
+      }
+      w.manualScheduleEdited = true;
+    } else if (nextStart !== (w.campaignStartDate || '')) {
+      w.campaignEndDate = '';
+      w.durationDays = 0;
+    } else {
+      w.campaignEndDate = '';
+      w.durationDays = 0;
+    }
+  }
   if (Math.abs(w.actualDollar - prevActualDollar) >= 0.01) recordWorkSpendSyncDelta(w, prevActualDollar, w.actualDollar, L('ম্যানুয়াল এডিট', 'Manual Edit'));
   w.serviceFee = num($('ewServiceFee')?.value); w.serviceFeeType = $('ewServiceFeeType')?.value || 'fixed';
   w.discount = num($('ewDiscount')?.value); w.taxPct = num($('ewTaxPct')?.value);
@@ -16197,7 +16303,8 @@ function render() {
         return `<br><small class="muted" style="font-size:9.5px;cursor:help" title="${esc(allTip)}">🕒 ${lastLog.delta >= 0 ? '+' : ''}${usd(lastLog.delta)} (${usd(lastLog.prev)}→${usd(lastLog.next)})</small>`;
       })()
       : '';
-    return `<tr${wIsNew ? ` data-new-row="1" data-ts="${cTs}" style="box-shadow:inset 3px 0 0 #10b981"` : ''}><td><input type="checkbox" class="work-row-chk row-chk" data-id="${w.id}" ${selectedWorkIds.has(w.id) ? 'checked' : ''} onchange="toggleWorkSelect('${w.id}',this.checked)"></td><td>#${(workPage - 1) * PAGE_SIZE + idx + 1}</td><td style="white-space:nowrap">${esc(w.date)}${relLine}${editedTag}</td><td>${w.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${w.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(w.customerId))}</span>` : `<strong>${esc(cname(w.customerId))}</strong>`}${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}${cBalLine}</td><td>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong>${newBadge}${lockBadge}${w.objective ? ` <small class="badge-admin" style="font-size:10px">${esc(w.objective)}</small>` : ''}${aaLine}${polB}${w.staffName ? `<br><small class="muted">👤 ${esc(w.staffName)}</small>` : ''}</td><td>${usd(w.actualDollar)} <small class="muted">/ ${usd(w.dollar)}</small>${syncHistTip}${quickSpendBtns}${refBadge}${progressBarHtml(num(w.actualDollar), num(w.dollar))}</td><td><strong>${money(bill(w))}</strong>${billMeta ? `<br><small class="muted">${billMeta}</small>` : ''}</td>${isStaff() ? '' : `<td class="priv-blur">${money(actual(w))}</td><td class="priv-blur ${profit(w) >= 0 ? 'good' : 'bad'}">${money(profit(w))}${profTag}</td>`}<td><small>Res: <strong>${resCnt}</strong><br>CPR: <strong>${cpr}</strong></small></td><td>${statusBadge}</td><td><button type="button" class="secondary sm perm-edit" onclick="toggleWorkSpendLock('${w.id}')" title="${w.spendLocked ? L('খরচ লক খুলুন', 'Unlock Spend') : L('খরচ স্থায়ী লক করুন', 'Lock Spend')}">${w.spendLocked ? '🔒' : '🔓'}</button><button type="button" class="secondary sm" onclick="openWorkPerfReport('${w.id}')" title="${L('ক্লায়েন্ট রিপোর্ট', 'Client Report')}">📊</button><button type="button" class="secondary sm" onclick="copyWorkBrief('${w.id}')" title="${L('ব্রিফ কপি', 'Copy Brief')}">📋</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${w.customerId}','${w.id}')" title="${L('মেসেজ', 'Message')}">💬</button><button type="button" class="secondary sm perm-edit" onclick="quickAddSpend('${w.id}')" title="${L('খরচ যোগ', 'Add Spend')}">+$</button><button type="button" class="secondary sm perm-edit" onclick="refundWork('${w.id}')" title="${L('আংশিক রিফান্ড / ক্রেডিট', 'Partial Refund / Credit')}">↩️</button><button type="button" class="secondary sm perm-edit" onclick="openEditWorkModal('${w.id}')">✏️</button><button type="button" class="secondary sm perm-edit" onclick="renewWork('${w.id}')">🔄</button><button type="button" class="danger sm perm-del" onclick="deleteWork('${w.id}')">✕</button></td></tr>`;
+    const schedHtml = formatWorkScheduleHtml(w);
+    return `<tr${wIsNew ? ` data-new-row="1" data-ts="${cTs}" style="box-shadow:inset 3px 0 0 #10b981"` : ''}><td><input type="checkbox" class="work-row-chk row-chk" data-id="${w.id}" ${selectedWorkIds.has(w.id) ? 'checked' : ''} onchange="toggleWorkSelect('${w.id}',this.checked)"></td><td>#${(workPage - 1) * PAGE_SIZE + idx + 1}</td><td style="white-space:nowrap">${esc(w.date)}${schedHtml}${relLine}${editedTag}</td><td>${w.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${w.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(w.customerId))}</span>` : `<strong>${esc(cname(w.customerId))}</strong>`}${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}${cBalLine}</td><td>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong>${newBadge}${lockBadge}${w.objective ? ` <small class="badge-admin" style="font-size:10px">${esc(w.objective)}</small>` : ''}${aaLine}${polB}${w.staffName ? `<br><small class="muted">👤 ${esc(w.staffName)}</small>` : ''}</td><td>${usd(w.actualDollar)} <small class="muted">/ ${usd(w.dollar)}</small>${syncHistTip}${quickSpendBtns}${refBadge}${progressBarHtml(num(w.actualDollar), num(w.dollar))}</td><td><strong>${money(bill(w))}</strong>${billMeta ? `<br><small class="muted">${billMeta}</small>` : ''}</td>${isStaff() ? '' : `<td class="priv-blur">${money(actual(w))}</td><td class="priv-blur ${profit(w) >= 0 ? 'good' : 'bad'}">${money(profit(w))}${profTag}</td>`}<td><small>Res: <strong>${resCnt}</strong><br>CPR: <strong>${cpr}</strong></small></td><td>${statusBadge}</td><td><button type="button" class="secondary sm perm-edit" onclick="toggleWorkSpendLock('${w.id}')" title="${w.spendLocked ? L('খরচ লক খুলুন', 'Unlock Spend') : L('খরচ স্থায়ী লক করুন', 'Lock Spend')}">${w.spendLocked ? '🔒' : '🔓'}</button><button type="button" class="secondary sm" onclick="openWorkPerfReport('${w.id}')" title="${L('ক্লায়েন্ট রিপোর্ট', 'Client Report')}">📊</button><button type="button" class="secondary sm" onclick="copyWorkBrief('${w.id}')" title="${L('ব্রিফ কপি', 'Copy Brief')}">📋</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${w.customerId}','${w.id}')" title="${L('মেসেজ', 'Message')}">💬</button><button type="button" class="secondary sm perm-edit" onclick="quickAddSpend('${w.id}')" title="${L('খরচ যোগ', 'Add Spend')}">+$</button><button type="button" class="secondary sm perm-edit" onclick="refundWork('${w.id}')" title="${L('আংশিক রিফান্ড / ক্রেডিট', 'Partial Refund / Credit')}">↩️</button><button type="button" class="secondary sm perm-edit" onclick="openEditWorkModal('${w.id}')">✏️</button><button type="button" class="secondary sm perm-edit" onclick="renewWork('${w.id}')">🔄</button><button type="button" class="danger sm perm-del" onclick="deleteWork('${w.id}')">✕</button></td></tr>`;
   }).join('') || `<tr><td colspan="${isStaff() ? 10 : 12}">${L('কোনো কাজ নেই', 'No campaigns yet')}</td></tr>`;
   renderPager('workPager', workPage, fWL.length, 'setWorkPage'); updateWorkBulkBar();
 
@@ -25322,7 +25429,7 @@ function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
       const srch = `${r.campaignName || ''} ${Array.isArray(r.pageNames) ? r.pageNames.join(' ') : ''} ${Array.isArray(r.pageIds) ? r.pageIds.join(' ') : ''} ${r._adAccountName || ''}`.toLowerCase();
       return `<tr data-search="${esc(srch)}" data-status="${esc(r.status || 'running')}" data-spend="${num(r.spend)}">
         <td><input type="checkbox" class="ad-sync-chk row-chk" data-idx="${idx}" ${shouldCheck ? 'checked' : ''} onchange="updateAdSyncSelectionCount()"></td>
-        <td>${platformBadge(r.platform)}${r._adAccountName ? ` <span class="badge-admin" style="font-size:9.5px">${esc(r._adAccountName)}</span>` : ''} <strong>${esc(r.campaignName)}</strong> <span class="badge-status ${metaStCls}" style="font-size:9.5px">${metaSt}</span>${willUpdate ? ` <span class="badge-admin" style="font-size:10px">${L('আপডেট হবে (ডুপ্লিকেট নয়)', 'Update (No Dup)')}</span>` : ''}${metaPageTag}${metaLinkHint}<br><small class="muted">${esc(r.dateStart || rDate)}${rDate && rDate !== (r.dateStart || rDate) ? ` → ${esc(rDate)}` : ''}${r.campaignEndDate && r.campaignEndDate > today() ? ` · ${L('শেষ:', 'Ends:')} ${esc(r.campaignEndDate)}` : ''}</small></td>
+        <td>${platformBadge(r.platform)}${r._adAccountName ? ` <span class="badge-admin" style="font-size:9.5px">${esc(r._adAccountName)}</span>` : ''} <strong>${esc(r.campaignName)}</strong> <span class="badge-status ${metaStCls}" style="font-size:9.5px">${metaSt}</span>${willUpdate ? ` <span class="badge-admin" style="font-size:10px">${L('আপডেট হবে (ডুপ্লিকেট নয়)', 'Update (No Dup)')}</span>` : ''}${metaPageTag}${metaLinkHint}<br><small class="muted">${esc(r.campStartDate || r.dateStart || rDate)}${r.campaignEndDate ? ` → ${esc(r.campaignEndDate)}${num(r.durationDays) || calcScheduleDays(r.campStartDate || r.dateStart || rDate, r.campaignEndDate) ? ` · <strong>${num(r.durationDays) || calcScheduleDays(r.campStartDate || r.dateStart || rDate, r.campaignEndDate)} ${L('দিন', 'd')}</strong>` : ''}` : (rDate && rDate !== (r.dateStart || rDate) ? ` → ${esc(rDate)}` : ` · ${L('চলমান (শেষ তারিখ নেই)', 'Ongoing')}`)}</small></td>
         <td style="min-width:165px">
           <select class="ad-sync-cust-sel" data-idx="${idx}" style="min-height:30px;padding:3px 6px;font-size:12px;margin:0;width:100%" title="${lockTitle}" onchange="if(lastAdSyncRows[${idx}]){lastAdSyncRows[${idx}]._custId=this.value;var _c=document.querySelector('#metaSyncRows .ad-sync-chk[data-idx=\\\'${idx}\\\']');if(_c){_c.checked=Boolean(this.value);updateAdSyncSelectionCount();}}">${custOpts}</select>
           ${isConflict ? `<span class="badge-danger ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">⚠️ ${matchLbl}</span>` : (matchLbl ? `<span class="badge-success ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${r._matchedBy === 'video' ? '🎥' : '✨'} ${matchLbl}</span>` : `<span class="badge-warn ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${L('ম্যাচ হয়নি — খালি রাখা হয়েছে', 'Unmatched — left empty')}</span>`)}
@@ -25694,7 +25801,19 @@ window.importMetaRowsToWorks = async () => {
       if (cidStr && cidStr !== 'synced' && !String(existing.note || '').includes(`Campaign ID: ${cidStr}`)) {
         existing.note = [existing.note || '', `${plat} Campaign ID: ${cidStr}`].filter(Boolean).join(' · ');
       }
-      if (r.campaignEndDate) existing.campaignEndDate = r.campaignEndDate;
+      if (r.campStartDate || r.dateStart) {
+        if (!existing.manualScheduleEdited) {
+          existing.campaignStartDate = r.campStartDate || r.dateStart || existing.campaignStartDate || '';
+        }
+      }
+      if (r.campaignEndDate && !existing.manualScheduleEdited) {
+        existing.campaignEndDate = r.campaignEndDate;
+        const dCalc = num(r.durationDays) || calcScheduleDays(existing.campaignStartDate || r.dateStart || '', r.campaignEndDate);
+        if (dCalc > 0) {
+          existing.durationDays = dCalc;
+          existing.days = dCalc;
+        }
+      }
       if (!existing.manualDateEdited && existing.date && existing.date > today()) {
         existing.campaignEndDate = existing.campaignEndDate || existing.date;
         existing.date = clampPastOrTodayDate(existing.date, existing.metaImportedAt || existing.createdAt);
@@ -25712,11 +25831,14 @@ window.importMetaRowsToWorks = async () => {
       claimedWorkIds.add(newWorkId);
       if (campKey) seenImportCampIds.add(campKey);
       const metaRowTs = Date.now() + importedCnt;
+      const impStart = r.campStartDate || r.dateStart || workDate;
+      const impEnd = r.campaignEndDate || '';
+      const impDays = impEnd ? (num(r.durationDays) || calcScheduleDays(impStart, impEnd) || 1) : 1;
       const newWork = {
         id: newWorkId, createdAt: metaRowTs, updatedAt: metaRowTs,
-        date: workDate, campaignEndDate: r.campaignEndDate || '', platform: plat, customerId, pageId: safePageId, adAccountId: matchedAa?.id || '',
+        date: workDate, campaignStartDate: impStart, campaignEndDate: impEnd, durationDays: impEnd ? impDays : 0, platform: plat, customerId, pageId: safePageId, adAccountId: matchedAa?.id || '',
         metaCampaignId: (cidStr && cidStr !== 'synced') ? cidStr : '',
-        name: workName, days: 1, dollar: num(r.budgetUsd) > 0 ? Number(num(r.budgetUsd).toFixed(2)) : usdSpend, actualDollar: usdSpend, refundedUsd: 0,
+        name: workName, days: impDays, dollar: num(r.budgetUsd) > 0 ? Number(num(r.budgetUsd).toFixed(2)) : usdSpend, actualDollar: usdSpend, refundedUsd: 0,
         rate: effRate, actualRate: actRate, feePct: num(db.agency?.defaultFeePct) || 0,
         other: 0, serviceFee: 0, serviceFeeType: 'fixed', discount: 0, taxPct: 0,
         cardId: matchedCardId, staffName: activeAccount?.name || 'Admin', commPct: 0,
@@ -31533,11 +31655,14 @@ window.runMetaAutoSpendSync = async (manual = false) => {
                 }
                 const newWorkId = uid();
                 const metaRowTs = Date.now() + autoAdded;
+                const autoStart = r.campStartDate || r.dateStart || clampPastOrTodayDate(r.dateStop, metaRowTs);
+                const autoEnd = r.campaignEndDate || '';
+                const autoDays = autoEnd ? (num(r.durationDays) || calcScheduleDays(autoStart, autoEnd) || 1) : 1;
                 const newWork = {
                   id: newWorkId, createdAt: metaRowTs, updatedAt: metaRowTs,
-                  date: clampPastOrTodayDate(r.dateStop, metaRowTs), campaignEndDate: r.campaignEndDate || '', platform: 'Meta', customerId: m.customerId, pageId: safePageId, adAccountId: acc.id,
+                  date: clampPastOrTodayDate(r.dateStop, metaRowTs), campaignStartDate: autoStart, campaignEndDate: autoEnd, durationDays: autoEnd ? autoDays : 0, platform: 'Meta', customerId: m.customerId, pageId: safePageId, adAccountId: acc.id,
                   metaCampaignId: cidStr,
-                  name: `[Meta API] ${r.campaignName || 'Meta Campaign'}`, days: 1,
+                  name: `[Meta API] ${r.campaignName || 'Meta Campaign'}`, days: autoDays,
                   dollar: num(r.budgetUsd) > 0 ? Number(num(r.budgetUsd).toFixed(2)) : spend,
                   actualDollar: spend, refundedUsd: 0,
                   rate: effRate, actualRate: actRate, feePct: num(db.agency?.defaultFeePct) || 0,
@@ -31590,6 +31715,13 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           const nextReach = spendDecreased ? num(w.reach) : Math.max(num(w.reach), num(r.impressions));
           const nextClicks = spendDecreased ? num(w.clicks) : Math.max(num(w.clicks), num(r.clicks));
           const nextConv = spendDecreased ? num(w.conversions) : Math.max(num(w.conversions), num(r.results));
+          const nextStart = !w.manualScheduleEdited ? (r.campStartDate || r.dateStart || '') : '';
+          const nextEnd = !w.manualScheduleEdited ? (r.campaignEndDate || '') : '';
+          const nextDur = (nextStart && nextEnd) ? (num(r.durationDays) || calcScheduleDays(nextStart, nextEnd)) : 0;
+          const schedChanged =
+            (nextStart && nextStart !== (w.campaignStartDate || '')) ||
+            (nextEnd && nextEnd !== (w.campaignEndDate || '')) ||
+            (nextDur > 0 && nextDur !== num(w.durationDays));
           const changed =
             spendIncreased ||
             (w.status || 'running') !== nextStatus ||
@@ -31598,7 +31730,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
             num(w.conversions) !== nextConv ||
             (nextRev > num(w.revenue) + 0.01) ||
             (r.resultType && w.resultType !== r.resultType) ||
-            needRate || needActRate;
+            needRate || needActRate || schedChanged;
           if (changed) {
             if (spendIncreased) {
               w.actualDollar = effectiveSpend;
@@ -31623,7 +31755,9 @@ window.runMetaAutoSpendSync = async (manual = false) => {
             if (r.resultType) w.resultType = r.resultType;
             if (nextRev > num(w.revenue)) w.revenue = nextRev;
             if (cidStr && !w.metaCampaignId) w.metaCampaignId = cidStr;
-            if (r.campaignEndDate) w.campaignEndDate = r.campaignEndDate;
+            if (nextStart) w.campaignStartDate = nextStart;
+            if (nextEnd) w.campaignEndDate = nextEnd;
+            if (nextDur > 0) { w.durationDays = nextDur; w.days = nextDur; }
             if (!w.manualDateEdited && w.date && w.date > today()) {
               w.campaignEndDate = w.campaignEndDate || w.date;
               w.date = clampPastOrTodayDate(w.date, w.metaImportedAt || w.createdAt);
@@ -33198,7 +33332,10 @@ if (typeof UI_BN_TO_EN === 'object' && UI_BN_TO_EN) {
     'অটো-সিঙ্ক চালু (প্রতি ১০ মিনিটে খরচ ও স্ট্যাটাস নিজেই মিলবে)': 'Auto-Sync ON (Auto-matches spend & status every 10 min)',
     '✨ নতুন অ্যাড দিলে নিজেই এখানে যোগ হবে (হাত দেওয়া লাগবে না)': '✨ Newly launched ads auto-add here hands-free',
     '৫ মিনিট পরপর': 'Every 5 min',
-    '১০ মিনিট পরপর (অটো)': 'Every 10 min (Auto)'
+    '১০ মিনিট পরপর (অটো)': 'Every 10 min (Auto)',
+    'তারিখ ও মেয়াদ': 'Date & Duration',
+    'শুরুর তারিখ (Start)': 'Start Date',
+    'শেষের তারিখ (End)': 'End Date'
   });
   if (getAppLang() !== 'bn') {
     translateStaticDom('en');
