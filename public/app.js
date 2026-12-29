@@ -1805,7 +1805,16 @@ function sanitizeWebsiteUrl(raw) {
     return '';
   }
 }
-const agencyContactLine = (ag = db.agency || {}) => [ag.phone ? L(`মোবাইল: ${ag.phone}`, `Phone: ${ag.phone}`) : '', ag.email ? L(`ইমেইল: ${ag.email}`, `Email: ${ag.email}`) : '', ag.website ? L(`ওয়েব: ${ag.website.replace(/^https?:\/\//i, '').replace(/\/$/, '')}`, `Web: ${ag.website.replace(/^https?:\/\//i, '').replace(/\/$/, '')}`) : '', ag.address ? L(`ঠিকানা: ${ag.address}`, `Address: ${ag.address}`) : ''].filter(Boolean).join(' · ') || L('প্রফেশনাল ইনভয়েস ও ক্যাশ মেমো', 'Professional Invoice & Cash Memo');
+const getAgencyAddress = (ag = db.agency || {}) => String(ag?.address || ag?.bizProfile?.officeAddress || '').trim();
+const agencyContactLine = (ag = db.agency || {}) => {
+  const addr = getAgencyAddress(ag);
+  return [ag.phone ? L(`মোবাইল: ${ag.phone}`, `Phone: ${ag.phone}`) : '', ag.email ? L(`ইমেইল: ${ag.email}`, `Email: ${ag.email}`) : '', ag.website ? L(`ওয়েব: ${ag.website.replace(/^https?:\/\//i, '').replace(/\/$/, '')}`, `Web: ${ag.website.replace(/^https?:\/\//i, '').replace(/\/$/, '')}`) : '', addr ? L(`ঠিকানা: ${addr}`, `Address: ${addr}`) : ''].filter(Boolean).join(' · ') || L('প্রফেশনাল ইনভয়েস ও ক্যাশ মেমো', 'Professional Invoice & Cash Memo');
+};
+function measureAgencyContactLines(ag, maxWidth, font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif') {
+  const mC = document.createElement('canvas').getContext('2d');
+  mC.font = font;
+  return wrapTextLines(mC, agencyContactLine(ag), Math.max(140, maxWidth));
+}
 
 function rateFor(date) { return db.rates.filter(r => r.date <= date).sort(byDateDesc)[0]?.value || num(db.agency?.defaultRate) || 0; }
 function buyRateFor(date) {
@@ -9380,7 +9389,7 @@ function applyAgencyBranding() {
     }
   }
   if ($('agName')) $('agName').value = activeAccount ? title : ''; if ($('agTagline')) $('agTagline').value = activeAccount ? tagline : '';
-  if ($('agPhone')) $('agPhone').value = ag.phone || ''; if ($('agEmail')) $('agEmail').value = ag.email || ''; if ($('agWebsite')) $('agWebsite').value = ag.website || ''; if ($('agAddress')) $('agAddress').value = ag.address || '';
+  if ($('agPhone')) $('agPhone').value = ag.phone || ''; if ($('agEmail')) $('agEmail').value = ag.email || ''; if ($('agWebsite')) $('agWebsite').value = ag.website || ''; if ($('agAddress')) $('agAddress').value = getAgencyAddress(ag);
   if ($('agDefaultRate')) $('agDefaultRate').value = activeAccount ? (ag.defaultRate || 125) : ''; if ($('agDefaultFee')) $('agDefaultFee').value = activeAccount ? (ag.defaultFeePct || 0) : ''; if ($('agMonthlyGoal')) $('agMonthlyGoal').value = activeAccount ? (num(ag.monthlyGoal) || 100000) : ''; if ($('agMonthlyBillGoal')) $('agMonthlyBillGoal').value = activeAccount ? (num(ag.monthlyBillGoal) || 500000) : ''; if ($('agMonthlyUsdGoal')) $('agMonthlyUsdGoal').value = activeAccount ? (num(ag.monthlyUsdGoal) || 4000) : '';
   pendingAgLogoData = ag.logoUrl || ''; pendingAgCoverData = ag.coverUrl || ''; pendingAgQrData = ag.qrUrl || '';
   if ($('agLogoUrl')) { $('agLogoUrl').value = pendingAgLogoData.startsWith('data:') ? '' : pendingAgLogoData; $('agLogoUrl').placeholder = pendingAgLogoData.startsWith('data:') ? L('আপলোড করা লোগো/পিক সেভ আছে', 'Uploaded agency pic saved') : 'https://...'; }
@@ -9564,9 +9573,11 @@ if ($('agencyForm')) $('agencyForm').onsubmit = async e => {
     if ($('agPayBankAcc')) $('agPayBankAcc').value = '';
     if ($('agPayBankBranch')) $('agPayBankBranch').value = '';
   }
+  const nextAddr = $('agAddress')?.value.trim() || '';
+  const nextBizProfile = (db.agency?.bizProfile && typeof db.agency.bizProfile === 'object') ? { ...db.agency.bizProfile, officeAddress: nextAddr } : { officeAddress: nextAddr };
   const nextAgencyData = {
     ...db.agency,
-    name: $('agName').value.trim() || 'Ads Hisab Manager', tagline: $('agTagline').value.trim() || 'Agency OS · Pro v81', phone: $('agPhone').value.trim(), email: $('agEmail')?.value.trim() || '', website: sanitizeWebsiteUrl($('agWebsite')?.value.trim() || ''), address: $('agAddress')?.value.trim() || '',
+    name: $('agName').value.trim() || 'Ads Hisab Manager', tagline: $('agTagline').value.trim() || 'Agency OS · Pro v81', phone: $('agPhone').value.trim(), email: $('agEmail')?.value.trim() || '', website: sanitizeWebsiteUrl($('agWebsite')?.value.trim() || ''), address: nextAddr, bizProfile: nextBizProfile,
     defaultRate: num($('agDefaultRate').value) || 125, defaultFeePct: num($('agDefaultFee').value) || 0, monthlyGoal: num($('agMonthlyGoal')?.value) || 0, monthlyBillGoal: num($('agMonthlyBillGoal')?.value) || 0, monthlyUsdGoal: num($('agMonthlyUsdGoal')?.value) || 0,
     logoUrl: safeClientMediaUrl($('agLogoUrl')?.value.trim() || pendingAgLogoData || ''),
     coverUrl: safeClientMediaUrl($('agCoverUrl')?.value.trim() || pendingAgCoverData || ''),
@@ -10096,13 +10107,17 @@ window.printQuote = () => { document.body.classList.add('printing-quote'); windo
 window.downloadQuotePng = async () => {
   const q = db.quotations.find(x => x.id === currentQuoteId); if (!q) return;
   const ag = db.agency || {}, tot = quoteTotal(q), logoImg = await loadImgCors(ag.logoUrl);
-  const W = 720, H = 370, canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d');
+  const W = 720, txInit = logoImg ? 90 : 36;
+  const contactLines = measureAgencyContactLines(ag, W - txInit - 220, '12px Inter, "Noto Sans Bengali", Arial, sans-serif');
+  const headExtra = Math.max(0, (contactLines.length - 1) * 15);
+  const H = 370 + headExtra, canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#7046e8'; ctx.fillRect(0, 0, W, 10);
   let tx = 36; if (logoImg) { try { ctx.drawImage(logoImg, 36, 22, 44, 44); tx = 90; } catch (e) {} }
   ctx.fillStyle = '#7046e8'; ctx.font = 'bold 22px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(getAgencyDisplayName(ag), tx, 48);
-  ctx.fillStyle = '#64748b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(agencyContactLine(ag).slice(0, 68), tx, 68);
+  ctx.fillStyle = '#64748b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; contactLines.forEach((ln, i) => ctx.fillText(ln, tx, 68 + i * 15));
   ctx.textAlign = 'right'; ctx.fillStyle = '#0f172a'; ctx.font = 'bold 14px Arial, sans-serif'; ctx.fillText(`QUOTATION #QT-${q.id.slice(-5).toUpperCase()}`, W - 36, 46);
   ctx.fillStyle = '#64748b'; ctx.font = '12px Arial, sans-serif'; ctx.fillText(`${L('তারিখ', 'Date')}: ${q.date}${q.validUntil ? ` | ${L('মেয়াদ', 'Valid')}: ` + q.validUntil : ''}`, W - 36, 66);
+  ctx.save(); ctx.translate(0, headExtra);
   ctx.textAlign = 'left'; ctx.strokeStyle = '#e2e8f0'; ctx.beginPath(); ctx.moveTo(36, 88); ctx.lineTo(W - 36, 88); ctx.stroke();
   ctx.fillStyle = '#0f172a'; ctx.font = 'bold 16px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('প্রাপক', 'Recipient')}: ${q.custName} (${q.phone || '—'})`, 36, 120);
   ctx.fillStyle = '#f1f5f9'; ctx.fillRect(36, 140, W - 72, 32); ctx.fillStyle = '#334155'; ctx.font = 'bold 13px Inter, "Noto Sans Bengali", Arial, sans-serif';
@@ -10112,6 +10127,7 @@ window.downloadQuotePng = async () => {
   if (q.note) { ctx.fillStyle = '#64748b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('নোট', 'Note')}: ${String(q.note).slice(0, 75)}`, 48, 226); }
   ctx.fillStyle = '#f5f3ff'; ctx.fillRect(36, 252, W - 72, 48); ctx.fillStyle = '#5b21b6'; ctx.font = 'bold 16px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('সর্বমোট প্রাক্কলিত মূল্য', 'Total Estimated Quote')}: ${money(tot)}`, 52, 282);
   if (ag.payInfo) { ctx.fillStyle = '#1e3a8a'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('পেমেন্ট মাধ্যম', 'Payment')}: ${String(ag.payInfo).slice(0, 82)}`, 36, 326); }
+  ctx.restore();
   ctx.textAlign = 'center'; ctx.fillStyle = '#64748b'; ctx.font = '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(L('অনুমোদনের পর অর্ডার কনফার্ম করা হবে। ধন্যবাদ!', 'Order will be confirmed upon approval. Thank you!'), W / 2, H - 14);
   exportCanvasPng(canvas, `quotation_${q.custName.replace(/\s+/g, '_')}.png`, L('কোটেশন PNG ডাউনলোড হয়েছে!', 'Quotation PNG downloaded!'));
 };
@@ -10343,14 +10359,18 @@ window.sendPerfReportWhatsApp = () => {
 window.downloadPerfReportPng = async () => {
   const w = db.works.find(x => x.id === currentPerfWorkId); if (!w) return;
   const ag = db.agency || {}, [logoImg, proofImg] = await Promise.all([loadImgCors(ag.logoUrl), loadImgCors(w.proofImg)]);
-  const W = 740, proofH = proofImg ? Math.min(260, Math.round(proofImg.height * ((W - 80) / proofImg.width))) + 34 : 0, H = 410 + proofH;
+  const W = 740, txInit = logoImg ? 90 : 36;
+  const contactLines = measureAgencyContactLines(ag, W - txInit - 200, '12px Inter, "Noto Sans Bengali", Arial, sans-serif');
+  const headExtra = Math.max(0, (contactLines.length - 1) * 15);
+  const proofH = proofImg ? Math.min(260, Math.round(proofImg.height * ((W - 80) / proofImg.width))) + 34 : 0, H = 410 + headExtra + proofH;
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#2563eb'; ctx.fillRect(0, 0, W, 10);
   let tx = 36; if (logoImg) { try { ctx.drawImage(logoImg, 36, 22, 44, 44); tx = 90; } catch (e) {} }
   ctx.fillStyle = '#2563eb'; ctx.font = 'bold 22px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(getAgencyDisplayName(ag), tx, 46);
-  ctx.fillStyle = '#64748b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(agencyContactLine(ag).slice(0, 65), tx, 66);
+  ctx.fillStyle = '#64748b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; contactLines.forEach((ln, i) => ctx.fillText(ln, tx, 66 + i * 15));
   ctx.textAlign = 'right'; ctx.fillStyle = '#0f172a'; ctx.font = 'bold 13px Arial, sans-serif'; ctx.fillText(`${platformMeta(w.platform).label.toUpperCase()} REPORT`, W - 36, 44);
   ctx.fillStyle = '#64748b'; ctx.font = '12px Arial, sans-serif'; ctx.fillText(`${L('তারিখ', 'Date')}: ${w.date}`, W - 36, 64);
+  ctx.save(); ctx.translate(0, headExtra);
   ctx.textAlign = 'left'; ctx.strokeStyle = '#e2e8f0'; ctx.beginPath(); ctx.moveTo(36, 84); ctx.lineTo(W - 36, 84); ctx.stroke();
   ctx.fillStyle = '#0f172a'; ctx.font = 'bold 16px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('ক্লায়েন্ট', 'Client')}: ${cname(w.customerId)}`, 36, 114);
   ctx.fillStyle = '#2563eb'; ctx.font = 'bold 15px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`[${platformMeta(w.platform).label}] ${w.name} (${w.objective || 'Ad'})`, 36, 138);
@@ -10365,6 +10385,7 @@ window.downloadPerfReportPng = async () => {
   let y = 320;
   if (w.targetLoc || w.targetAge) { ctx.fillStyle = '#475569'; ctx.font = '12.5px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('টার্গেটিং', 'Targeting')}: ${w.targetLoc || '—'} | ${L('বয়স', 'Age')}: ${w.targetAge || '—'}`, 36, y); y += 26; }
   if (proofImg) { const ph = proofH - 34; ctx.fillStyle = '#64748b'; ctx.font = 'bold 12px Inter, Arial, sans-serif'; ctx.fillText(L('অ্যাডস ম্যানেজার প্রুফ:', 'Ads Manager Proof:'), 36, y + 10); try { ctx.drawImage(proofImg, 36, y + 20, W - 72, ph); } catch (e) {} }
+  ctx.restore();
   ctx.textAlign = 'center'; ctx.fillStyle = '#64748b'; ctx.font = '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('তৈরি করেছে', 'Generated by')} ${getAgencyDisplayName(ag)}`, W / 2, H - 14);
   exportCanvasPng(canvas, `report_${w.name.replace(/\s+/g, '_')}.png`, L('রিপোর্ট PNG ডাউনলোড হয়েছে!', 'Report PNG downloaded!'));
 };
@@ -10972,19 +10993,23 @@ window.downloadPayCardPng = async custId => {
   const c = db.customers.find(x => x.id === custId); if (!c) return;
   const ag = db.agency || {}, b = billed(custId), p = paid(custId), bal = p - b, due = Math.max(0, -bal);
   const [logoImg, qrImg] = await Promise.all([loadImgCors(ag.logoUrl), loadImgCors(ag.qrUrl)]);
-  const W = 580, H = 370, canvas = document.createElement('canvas');
+  const W = 580, txInit = logoImg ? 86 : 28;
+  const contactLines = measureAgencyContactLines(ag, W - txInit - 165, '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif');
+  const headExtra = Math.max(0, (contactLines.length - 1) * 15);
+  const H = 370 + headExtra, canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
   const grad = ctx.createLinearGradient(0, 0, W, 0); grad.addColorStop(0, '#059669'); grad.addColorStop(1, '#2563eb');
-  ctx.fillStyle = grad; ctx.fillRect(0, 0, W, 82);
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, W, 82 + headExtra);
   let tx = 28; if (logoImg) { try { ctx.fillStyle = '#fff'; ctx.fillRect(26, 17, 48, 48); ctx.drawImage(logoImg, 28, 19, 44, 44); tx = 86; } catch (e) {} }
   ctx.fillStyle = '#ffffff'; ctx.font = 'bold 20px Inter, "Noto Sans Bengali", Arial, sans-serif';
   ctx.fillText(getAgencyDisplayName(ag), tx, 42);
-  ctx.font = '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.9)';
-  ctx.fillText(agencyContactLine(ag).slice(0, 56), tx, 62);
+  ctx.font = '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  contactLines.forEach((ln, i) => ctx.fillText(ln, tx, 62 + i * 15));
   ctx.textAlign = 'right'; ctx.fillStyle = '#ffffff'; ctx.font = 'bold 12px Arial, sans-serif';
   ctx.fillText('PAYMENT REQUEST', W - 28, 39);
   ctx.font = '11.5px Arial, sans-serif'; ctx.fillText(today(), W - 28, 59);
+  ctx.save(); ctx.translate(0, headExtra);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#0f172a'; ctx.font = 'bold 17px Inter, "Noto Sans Bengali", Arial, sans-serif';
   ctx.fillText(c.name, 28, 114);
@@ -11009,6 +11034,7 @@ window.downloadPayCardPng = async custId => {
   ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif';
   wrapTextLines(ctx, getAgencyFullPayText(ag) || L('অফিস নম্বরে bKash/Nagad বা ব্যাংক পেমেন্ট করুন', 'Pay via bKash/Nagad/Bank'), payW - 24).slice(0, 3).forEach((ln, li) => ctx.fillText(ln, 40, payY + 42 + li * 17));
   if (qrImg) { try { ctx.drawImage(qrImg, W - 116, payY, 88, 88); } catch (e) {} }
+  ctx.restore();
   ctx.textAlign = 'center'; ctx.fillStyle = '#64748b'; ctx.font = '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif';
   ctx.fillText(L('অ্যাড নিরবচ্ছিন্ন রাখতে অনুগ্রহ করে দ্রুত পেমেন্ট সম্পন্ন করুন। ধন্যবাদ!', 'Please complete payment to keep campaigns running seamlessly. Thank you!'), W / 2, H - 16);
   exportCanvasPng(canvas, `pay_card_${c.name.replace(/\s+/g, '_')}.png`, L('পেমেন্ট কার্ড PNG ডাউনলোড হয়েছে!', 'Pay Card PNG downloaded!'));
@@ -11074,9 +11100,10 @@ window.renderAgreementPreview = () => {
   if ($('agreeRefNo')) $('agreeRefNo').textContent = '#AGR-' + (c ? c.id.slice(-5).toUpperCase() : '00001');
   const ret = num($('agreeRetainer')?.value), rate = num($('agreeRate')?.value) || 125, dur = $('agreeDuration')?.value || L('৬ মাস', '6 Months'), terms = $('agreeTerms')?.value || '';
   const fullPay = getAgencyFullPayText(ag);
+  const agAddr = getAgencyAddress(ag);
   const body = L(
-    `ডিজিটাল মার্কেটিং ও পেইড অ্যাডস ম্যানেজমেন্ট চুক্তিপত্র\n\nপ্রথম পক্ষ (এজেন্সি): ${getAgencyDisplayName(ag)} (${ag.phone || '—'})\nদ্বিতীয় পক্ষ (ক্লায়েন্ট): ${c ? `${c.name} (${c.phone || '—'})` : '—'}\n\nসার্ভিসের আওতা: Meta / Facebook, Google, YouTube এবং TikTok পেইড বিজ্ঞাপন সেটআপ, পিক্সেল/ট্যাগ ট্র্যাকিং ও ক্যাম্পেইন পরিচালনা।\n• সম্মত ডলার বিলিং রেট: ${money(rate)} / USD\n• মাসিক রিটেইনার / সার্ভিস চার্জ: ${ret > 0 ? money(ret) : 'প্রজেক্ট অনুযায়ী'}\n• চুক্তির মেয়াদ: ${dur}\n\nশর্তাবলি:\n${terms}\n${fullPay ? `\n💳 নির্ধারিত পেমেন্ট মাধ্যম: ${fullPay}` : ''}`,
-    `DIGITAL ADVERTISING & CAMPAIGN MANAGEMENT AGREEMENT\n\nFirst Party (Agency): ${ag.name || 'Ads Hisab Manager'} (${ag.phone || '—'})\nSecond Party (Client): ${c ? `${c.name} (${c.phone || '—'})` : '—'}\n\nScope of Services: Meta/Facebook, Google, YouTube & TikTok campaign setup, tracking & ongoing optimization.\n• Agreed USD Billing Rate: ${money(rate)} / USD\n• Monthly Retainer Fee: ${ret > 0 ? money(ret) : 'As per campaign'}\n• Agreement Duration: ${dur}\n\nTerms & Conditions:\n${terms}\n${fullPay ? `\n💳 Payment Method: ${fullPay}` : ''}`
+    `ডিজিটাল মার্কেটিং ও পেইড অ্যাডস ম্যানেজমেন্ট চুক্তিপত্র\n\nপ্রথম পক্ষ (এজেন্সি): ${getAgencyDisplayName(ag)} (${ag.phone || '—'})${agAddr ? `\nঠিকানা: ${agAddr}` : ''}\nদ্বিতীয় পক্ষ (ক্লায়েন্ট): ${c ? `${c.name} (${c.phone || '—'})` : '—'}\n\nসার্ভিসের আওতা: Meta / Facebook, Google, YouTube এবং TikTok পেইড বিজ্ঞাপন সেটআপ, পিক্সেল/ট্যাগ ট্র্যাকিং ও ক্যাম্পেইন পরিচালনা।\n• সম্মত ডলার বিলিং রেট: ${money(rate)} / USD\n• মাসিক রিটেইনার / সার্ভিস চার্জ: ${ret > 0 ? money(ret) : 'প্রজেক্ট অনুযায়ী'}\n• চুক্তির মেয়াদ: ${dur}\n\nশর্তাবলি:\n${terms}\n${fullPay ? `\n💳 নির্ধারিত পেমেন্ট মাধ্যম: ${fullPay}` : ''}`,
+    `DIGITAL ADVERTISING & CAMPAIGN MANAGEMENT AGREEMENT\n\nFirst Party (Agency): ${ag.name || 'Ads Hisab Manager'} (${ag.phone || '—'})${agAddr ? `\nAddress: ${agAddr}` : ''}\nSecond Party (Client): ${c ? `${c.name} (${c.phone || '—'})` : '—'}\n\nScope of Services: Meta/Facebook, Google, YouTube & TikTok campaign setup, tracking & ongoing optimization.\n• Agreed USD Billing Rate: ${money(rate)} / USD\n• Monthly Retainer Fee: ${ret > 0 ? money(ret) : 'As per campaign'}\n• Agreement Duration: ${dur}\n\nTerms & Conditions:\n${terms}\n${fullPay ? `\n💳 Payment Method: ${fullPay}` : ''}`
   );
   if ($('agreeBodyContent')) $('agreeBodyContent').textContent = body;
   if ($('agreeClientSign')) $('agreeClientSign').textContent = `${c ? c.name : 'Client'} — ${L('ক্লায়েন্ট স্বাক্ষর', 'Client Signature')}`;
@@ -11094,19 +11121,24 @@ window.shareAgreementWhatsApp = () => {
 window.downloadAgreementPng = async () => {
   const cid = $('agreeCustomer')?.value, c = db.customers.find(x => x.id === cid), ag = db.agency || {};
   const logoImg = await loadImgCors(ag.logoUrl), bodyTxt = $('agreeBodyContent')?.textContent || '';
-  const W = 760, canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+  const W = 760, txInit = logoImg ? 90 : 36;
+  const contactLines = measureAgencyContactLines(ag, W - txInit - 220, '12px Inter, "Noto Sans Bengali", Arial, sans-serif');
+  const headExtra = Math.max(0, (contactLines.length - 1) * 15);
+  const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
   ctx.font = '13px Inter, "Noto Sans Bengali", Arial, sans-serif';
   const lines = []; bodyTxt.split('\n').forEach(p => wrapTextLines(ctx, p || ' ', W - 80).forEach(l => lines.push(l)));
-  const H = Math.max(460, 210 + lines.length * 20); canvas.width = W; canvas.height = H;
+  const H = Math.max(460, 210 + lines.length * 20) + headExtra; canvas.width = W; canvas.height = H;
   ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#3157e8'; ctx.fillRect(0, 0, W, 10);
   let tx = 36; if (logoImg) { try { ctx.drawImage(logoImg, 36, 22, 44, 44); tx = 90; } catch (e) {} }
   ctx.fillStyle = '#3157e8'; ctx.font = 'bold 21px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(getAgencyDisplayName(ag), tx, 44);
-  ctx.fillStyle = '#64748b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(agencyContactLine(ag).slice(0, 62), tx, 64);
+  ctx.fillStyle = '#64748b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; contactLines.forEach((ln, i) => ctx.fillText(ln, tx, 64 + i * 15));
   ctx.textAlign = 'right'; ctx.fillStyle = '#0f172a'; ctx.font = 'bold 13px Arial, sans-serif'; ctx.fillText('SERVICE AGREEMENT', W - 36, 42);
   ctx.fillStyle = '#475569'; ctx.font = '12px Arial, sans-serif'; ctx.fillText(`${$('agreeRefNo')?.textContent || ''} · ${today()}`, W - 36, 62);
+  ctx.save(); ctx.translate(0, headExtra);
   ctx.textAlign = 'left'; ctx.strokeStyle = '#cbd5e1'; ctx.beginPath(); ctx.moveTo(36, 82); ctx.lineTo(W - 36, 82); ctx.stroke();
   let y = 112; ctx.fillStyle = '#1e293b'; ctx.font = '13px Inter, "Noto Sans Bengali", Arial, sans-serif';
   lines.forEach(l => { ctx.fillText(l, 40, y); y += 20; });
+  ctx.restore();
   ctx.strokeStyle = '#64748b';
   ctx.beginPath(); ctx.moveTo(48, H - 52); ctx.lineTo(250, H - 52); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(W - 250, H - 52); ctx.lineTo(W - 48, H - 52); ctx.stroke();
@@ -11707,7 +11739,10 @@ window.downloadClientPerfPng = async custId => {
   const totRev = works.reduce((s, w) => s + num(w.revenue), 0);
   const cpr = totRes > 0 ? usd(totUsd / totRes) : '—';
   const roas = (totRev > 0 && totBill > 0) ? (totRev / totBill).toFixed(2) + 'x' : '—';
-  const W = 820, H = 370 + Math.max(1, shown.length) * 30, canvas = document.createElement('canvas');
+  const W = 820;
+  const footContactLines = measureAgencyContactLines(ag, W - 64, '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif');
+  const footExtra = footContactLines.length * 16 + 8;
+  const H = 370 + footExtra + Math.max(1, shown.length) * 30, canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, W, 108);
   let tx = 34; if (logoImg) { try { ctx.drawImage(logoImg, 34, 24, 48, 48); tx = 94; } catch {} }
@@ -11742,6 +11777,7 @@ window.downloadClientPerfPng = async custId => {
     ctx.textAlign = 'right'; ctx.fillText(money(bill(w)), W - 42, y + 20); ctx.textAlign = 'left'; y += 30;
   });
   ctx.textAlign = 'center'; ctx.fillStyle = '#64748b'; ctx.font = '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif';
+  footContactLines.forEach((ln, i) => ctx.fillText(ln, W / 2, H - 16 - (footContactLines.length - i) * 16 - 4));
   ctx.fillText(L('পারফরম্যান্স রিপোর্ট — আপনার ডিজিটাল মার্কেটিং পার্টনার', 'Performance Summary — Prepared by Your Agency'), W / 2, H - 16);
   exportCanvasPng(canvas, `performance_${c.name.replace(/\s+/g, '_')}.png`, L('📊 পারফরম্যান্স PNG ডাউনলোড হয়েছে!', '📊 Performance PNG downloaded!'));
 };
@@ -11810,13 +11846,17 @@ window.downloadReceiptPng = async () => {
   const p = db.payments.find(x => x.id === currentReceiptPayId); if (!p) return;
   const isRefund = p.type === 'refund';
   const c = db.customers.find(x => x.id === p.customerId) || { name: L('কাস্টমার', 'Customer'), phone: '' }, ag = db.agency || {}, logoImg = await loadImgCors(ag.logoUrl), bal = clientBalance(p.customerId);
-  const W = 560, H = 380, canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d');
+  const W = 560, txInit = logoImg ? 82 : 30;
+  const contactLines = measureAgencyContactLines(ag, W - txInit - 165, '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif');
+  const headExtra = Math.max(0, (contactLines.length - 1) * 15);
+  const H = 380 + headExtra, canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = isRefund ? '#d97706' : '#059669'; ctx.fillRect(0, 0, W, 10);
   let tx = 30; if (logoImg) { try { ctx.drawImage(logoImg, 30, 22, 42, 42); tx = 82; } catch (e) {} }
   ctx.fillStyle = isRefund ? '#b45309' : '#059669'; ctx.font = 'bold 20px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(getAgencyDisplayName(ag), tx, 44);
-  ctx.fillStyle = '#64748b'; ctx.font = '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(agencyContactLine(ag).slice(0, 62), tx, 64);
+  ctx.fillStyle = '#64748b'; ctx.font = '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif'; contactLines.forEach((ln, i) => ctx.fillText(ln, tx, 64 + i * 15));
   ctx.textAlign = 'right'; ctx.fillStyle = '#0f172a'; ctx.font = 'bold 13px Arial, sans-serif'; ctx.fillText(`${isRefund ? '#RFD' : '#RCP'}-${p.id.slice(-5).toUpperCase()}`, W - 30, 42);
   ctx.fillStyle = '#64748b'; ctx.font = '12px Arial, sans-serif'; ctx.fillText(`${L('তারিখ', 'Date')}: ${p.date}`, W - 30, 62);
+  ctx.save(); ctx.translate(0, headExtra);
   ctx.textAlign = 'left'; ctx.strokeStyle = '#cbd5e1'; ctx.beginPath(); ctx.moveTo(30, 82); ctx.lineTo(W - 30, 82); ctx.stroke();
   ctx.fillStyle = '#0f172a'; ctx.font = 'bold 15px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('কাস্টমার', 'Customer')}: ${c.name}`, 30, 114);
   ctx.fillStyle = '#475569'; ctx.font = '13px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('মোবাইল', 'Mobile')}: ${c.phone || '—'}`, 30, 136);
@@ -11826,6 +11866,7 @@ window.downloadReceiptPng = async () => {
   ctx.fillStyle = '#f8fafc'; ctx.fillRect(30, 276, W - 60, 44); ctx.strokeStyle = '#cbd5e1'; ctx.strokeRect(30, 276, W - 60, 44);
   ctx.font = 'bold 13px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillStyle = '#0f172a'; ctx.fillText(`${L('মোট বিল', 'Total Bill')}: ${money(billed(p.customerId))}`, 42, 303);
   ctx.textAlign = 'right'; ctx.fillStyle = bal < 0 ? '#dc2626' : '#059669'; ctx.fillText(bal < 0 ? `${L('বকেয়া', 'Due')}: ${money(-bal)}` : (bal > 0 ? `${L('অ্যাডভান্স', 'Advance')}: ${money(bal)}` : `${L('ব্যালেন্স', 'Balance')}: ৳0.00`), W - 42, 303);
+  ctx.restore();
   ctx.textAlign = 'center'; ctx.fillStyle = '#64748b'; ctx.font = '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(isRefund ? L('অতিরিক্ত টাকা রিফান্ড কনফার্মেশন স্লিপ', 'Excess Payment Refund Confirmation Slip') : L('পেমেন্ট করার জন্য ধন্যবাদ!', 'Thank you for your payment!'), W / 2, H - 18);
   exportCanvasPng(canvas, `${isRefund ? 'refund' : 'receipt'}_${c.name.replace(/\s+/g, '_')}.png`, L('রিসিপ্ট PNG ডাউনলোড হয়েছে!', 'Receipt PNG downloaded!'));
 };
@@ -12214,6 +12255,7 @@ window.renderCardStatement = () => {
   const { card: c, openingBal, entries, inUsd, outUsd, closingBal, st } = data;
   let bal = openingBal;
   $('csTitle').textContent = `💳 ${c.name}${c.cardNumber ? ` (${c.cardNumber})` : ''} — ${L('কার্ড স্টেটমেন্ট', 'Card Statement')}`;
+  if ($('csAgencyContact')) $('csAgencyContact').textContent = `${getAgencyDisplayName(db.agency)} · ${agencyContactLine(db.agency)}`;
   if ($('csPeriodText')) $('csPeriodText').textContent = (from || to) ? `${L('সময়কাল', 'Period')}: ${from || L('শুরু', 'Start')} → ${to || L('আজ', 'Today')}` : L('সময়কাল: সব তারিখ', 'Period: All Dates');
   $('csSummary').innerHTML = `${c.date ? `<span class="badge-admin">🗓️ ${L('যোগের তারিখ', 'Added')}: ${esc(c.date)}</span>` : ''}${from && Math.abs(openingBal) > 0.001 ? `<span class="badge-admin">${L('পূর্বের জের', 'Opening')}: ${usd(openingBal)}</span>` : ''}<span class="badge-success">${L('জমা', 'In')}: ${usd(inUsd)}</span><span class="badge-danger">${L('খরচ', 'Out')}: ${usd(outUsd)}</span><span class="badge-admin">${L('ব্যালেন্স', 'Balance')}: ${usd(closingBal)}</span>${st.avgRate > 0 ? `<span class="badge-admin">${L('গড় রেট', 'Avg Rate')}: ${money(st.avgRate)}/$</span>` : ''}${st.depBankFee > 0 ? `<span class="badge-warn">${L('ব্যাংক চার্জ', 'Bank Fee')}: ${money(st.depBankFee)}</span>` : ''}${st.rentalReserved > 0 ? `<span class="badge-warn">${L('অন্যকে বরাদ্দ বাকি', 'Reserved')}: ${usd(st.rentalReserved)}</span><span class="badge-success">${L('ফ্রি', 'Free')}: ${usd(st.freeBalance)}</span>` : ''}${num(c.limitUsd) > 0 ? `<span class="badge-warn">${L('লিমিট', 'Limit')}: ${usd(c.limitUsd)}</span>` : ''}`;
   const openRow = from && Math.abs(openingBal) > 0.001 ? `<tr style="background:rgba(49,87,232,0.06)"><td>${esc(from)}</td><td><span class="badge-admin">${L('জের', 'Opening')}</span></td><td><strong>${L('পূর্বের সমন্বিত ব্যালেন্স', 'Opening Balance Brought Forward')}</strong></td><td>—</td><td>—</td><td class="${openingBal < 0 ? 'bad' : 'good'}"><strong>${usd(openingBal)}</strong></td></tr>` : '';
@@ -12904,17 +12946,20 @@ window.downloadTradeStatementPng = async () => {
   if (!data) return;
   const p = data.party, ag = db.agency || {}, logoImg = await loadImgCors(ag.logoUrl);
   const maxRows = 300, rows = data.entries.slice(0, maxRows), omitted = Math.max(0, data.entries.length - rows.length);
-  const W = 880, openExtra = (from && Math.abs(data.openingNet) >= 0.01) ? 28 : 0, omitExtra = omitted ? 26 : 0;
-  const H = 290 + openExtra + omitExtra + Math.max(1, rows.length) * 28, canvas = document.createElement('canvas');
+  const W = 880, txInit = logoImg ? 86 : 34;
+  const contactLines = measureAgencyContactLines(ag, W - txInit - 290, '12px Inter, "Noto Sans Bengali", Arial, sans-serif');
+  const headExtra = Math.max(0, (contactLines.length - 1) * 15);
+  const openExtra = (from && Math.abs(data.openingNet) >= 0.01) ? 28 : 0, omitExtra = omitted ? 26 : 0;
+  const H = 290 + headExtra + openExtra + omitExtra + Math.max(1, rows.length) * 28, canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#059669'; ctx.fillRect(0, 0, W, 10);
   let tx = 34; if (logoImg) { try { ctx.drawImage(logoImg, 34, 22, 42, 42); tx = 86; } catch (e) {} }
   ctx.fillStyle = '#059669'; ctx.font = 'bold 20px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(getAgencyDisplayName(ag), tx, 44);
-  ctx.fillStyle = '#64748b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(agencyContactLine(ag).slice(0, 62), tx, 64);
+  ctx.fillStyle = '#64748b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; contactLines.forEach((ln, i) => ctx.fillText(ln, tx, 64 + i * 15));
   ctx.textAlign = 'right'; ctx.fillStyle = '#0f172a'; ctx.font = 'bold 13px Arial, sans-serif'; ctx.fillText('USD TRADING STATEMENT', W - 34, 42);
   ctx.fillStyle = '#475569'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${p.name} (${p.phone || '—'})${(from || to) ? ` · ${from || 'Start'}→${to || today()}` : ''}`, W - 34, 62);
   ctx.textAlign = 'left';
-  let y = 96;
+  let y = 96 + headExtra;
   ctx.fillStyle = '#f8fafc'; ctx.fillRect(34, y, W - 68, 44); ctx.strokeStyle = '#cbd5e1'; ctx.strokeRect(34, y, W - 68, 44);
   ctx.font = 'bold 12px Inter, "Noto Sans Bengali", Arial, sans-serif';
   ctx.fillStyle = '#334155'; ctx.fillText(`${L('কেনা', 'Bought')}: ${usd(data.buyUsd)}`, 46, y + 27); ctx.fillText(`${L('বিক্রি', 'Sold')}: ${usd(data.sellUsd)}`, 200, y + 27);
@@ -13920,16 +13965,19 @@ window.downloadStatementPng = async () => {
   const from = $('stmtFrom')?.value || '', to = $('stmtTo')?.value || '', st = getStatementData(c.id, from, to), ag = db.agency || {};
   const logoImg = await loadImgCors(ag.logoUrl), maxRows = 350, shown = st.entries.slice(0, maxRows), omitted = Math.max(0, st.entries.length - shown.length);
   const openExtra = (from && st.openingBal !== 0) ? 28 : 0, omitExtra = omitted ? 26 : 0;
-  const W = 860, H = 315 + openExtra + omitExtra + Math.max(1, shown.length) * 28, canvas = document.createElement('canvas');
+  const W = 860, txInit = logoImg ? 90 : 36;
+  const contactLines = measureAgencyContactLines(ag, W - txInit - 230, '12px Inter, "Noto Sans Bengali", Arial, sans-serif');
+  const headExtra = Math.max(0, (contactLines.length - 1) * 15);
+  const H = 315 + headExtra + openExtra + omitExtra + Math.max(1, shown.length) * 28, canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#2563eb'; ctx.fillRect(0, 0, W, 10);
   let tx = 36; if (logoImg) { try { ctx.drawImage(logoImg, 36, 22, 44, 44); tx = 90; } catch (e) {} }
   ctx.fillStyle = '#2563eb'; ctx.font = 'bold 21px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(getAgencyDisplayName(ag), tx, 44);
-  ctx.fillStyle = '#64748b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(agencyContactLine(ag).slice(0, 62), tx, 64);
+  ctx.fillStyle = '#64748b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; contactLines.forEach((ln, i) => ctx.fillText(ln, tx, 64 + i * 15));
   ctx.textAlign = 'right'; ctx.fillStyle = '#0f172a'; ctx.font = 'bold 14px Arial, sans-serif'; ctx.fillText(L('মাসিক স্টেটমেন্ট', 'MONTHLY STATEMENT'), W - 36, 42);
   ctx.fillStyle = '#475569'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${from || L('শুরু', 'Start')} → ${to || today()}`, W - 36, 62);
-  ctx.textAlign = 'left'; ctx.fillStyle = '#0f172a'; ctx.font = 'bold 16px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${c.name} (${c.phone || '—'})`, 36, 98);
-  let y = 114;
+  ctx.textAlign = 'left'; ctx.fillStyle = '#0f172a'; ctx.font = 'bold 16px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${c.name} (${c.phone || '—'})`, 36, 98 + headExtra);
+  let y = 114 + headExtra;
   ctx.fillStyle = '#f8fafc'; ctx.fillRect(36, y, W - 72, 48); ctx.strokeStyle = '#cbd5e1'; ctx.strokeRect(36, y, W - 72, 48);
   ctx.font = 'bold 12.5px Inter, "Noto Sans Bengali", Arial, sans-serif';
   ctx.fillStyle = '#334155'; ctx.fillText(`${L('পূর্বের জের', 'Opening')}: ${st.openingBal < 0 ? '-' + money(-st.openingBal) : money(st.openingBal)}`, 48, y + 29);
@@ -14536,16 +14584,20 @@ window.saveCurrentBroadcastPreset = () => {
 window.downloadRateCardPng = async (customRate = null) => {
   const ag = db.agency || {}, rateVal = num(customRate) || num($('waBcRateInput')?.value) || rateFor(today()) || num(ag.defaultRate) || 125;
   const logoImg = await loadImgCors(ag.logoUrl);
-  const W = 760, H = 430, canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d');
+  const W = 760, txInit = logoImg ? 100 : 36;
+  const contactLines = measureAgencyContactLines(ag, W - txInit - 210, '12.5px Inter, "Noto Sans Bengali", Arial, sans-serif');
+  const headExtra = Math.max(0, (contactLines.length - 1) * 16);
+  const H = 430 + headExtra, canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, 0, W, H);
   const grad = ctx.createLinearGradient(0, 0, W, 0); grad.addColorStop(0, '#059669'); grad.addColorStop(1, '#3157e8');
-  ctx.fillStyle = grad; ctx.fillRect(0, 0, W, 94);
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, W, 94 + headExtra);
   let tx = 36; if (logoImg) { try { ctx.fillStyle = '#ffffff'; ctx.fillRect(34, 21, 52, 52); ctx.drawImage(logoImg, 36, 23, 48, 48); tx = 100; } catch (e) {} }
   ctx.fillStyle = '#ffffff'; ctx.font = 'bold 23px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(getAgencyDisplayName(ag), tx, 48);
-  ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.font = '12.5px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(agencyContactLine(ag).slice(0, 62), tx, 70);
+  ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.font = '12.5px Inter, "Noto Sans Bengali", Arial, sans-serif'; contactLines.forEach((ln, i) => ctx.fillText(ln, tx, 70 + i * 16));
   ctx.textAlign = 'right'; ctx.fillStyle = '#ffffff'; ctx.font = 'bold 12px Arial, sans-serif'; ctx.fillText(L('অফিশিয়াল রেট নোটিশ', 'OFFICIAL RATE NOTICE'), W - 36, 44);
   ctx.font = '12.5px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('কার্যকর তারিখ', 'Effective')}: ${today()}`, W - 36, 66);
 
+  ctx.save(); ctx.translate(0, headExtra);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffffff'; ctx.fillRect(36, 118, W - 72, 146);
   ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1.5; ctx.strokeRect(36, 118, W - 72, 146);
@@ -14571,6 +14623,7 @@ window.downloadRateCardPng = async (customRate = null) => {
     ctx.fillStyle = '#1e3a8a'; ctx.font = 'bold 12.5px Inter, "Noto Sans Bengali", Arial, sans-serif';
     ctx.fillText(`💳 ${L('পেমেন্ট মাধ্যম', 'Payment')}: ${String(fullPayCard).slice(0, 74)}`, 50, 367);
   }
+  ctx.restore();
   ctx.textAlign = 'center'; ctx.fillStyle = '#64748b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif';
   ctx.fillText(`${L('ধন্যবাদ!', 'Thank you!')} — ${getAgencyDisplayName(ag)}`, W / 2, H - 16);
   exportCanvasPng(canvas, `rate_notice_${today()}.png`, L('রেট নোটিশ PNG ডাউনলোড হয়েছে!', 'Rate Notice Card PNG downloaded!'));
@@ -23310,7 +23363,10 @@ window.prepareClientSummaryWaLink = el => {
 window.downloadClientSummaryPng = async () => {
   const d = computeClientSummaryStats(), ag = db.agency || {};
   if (!d.cust) return toast(L('কাস্টমার নির্বাচন করুন!', 'Select a customer!'), 'error');
-  const W = 800, H = 480;
+  const W = 800;
+  const footContactLines = measureAgencyContactLines(ag, W - 64, '12px "Hind Siliguri", Inter, sans-serif');
+  const footExtra = Math.max(0, (footContactLines.length - 1) * 17);
+  const H = 480 + footExtra;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
@@ -23342,8 +23398,8 @@ window.downloadClientSummaryPng = async () => {
   ctx.fillStyle = '#0f172a'; ctx.font = 'bold 14px "Hind Siliguri", Inter, sans-serif';
   ctx.fillText(`${L('বর্তমান অ্যাকাউন্ট ব্যালেন্স:', 'Current Account Balance:')} ${d.bal < 0 ? `${L('বকেয়া', 'Due')} ${money(-d.bal)}` : (d.bal > 0 ? `${L('অ্যাডভান্স', 'Advance')} ${money(d.bal)}` : L('৳0.00 (সমন্বিত)', '৳0.00 (Settled)'))}`, 32, 365);
   ctx.fillStyle = '#64748b'; ctx.font = '12px "Hind Siliguri", Inter, sans-serif';
-  ctx.fillText(agencyContactLine(ag), 32, 415);
-  ctx.fillText(`Generated on ${today()}`, 32, 442);
+  footContactLines.forEach((ln, i) => ctx.fillText(ln, 32, 415 + i * 17));
+  ctx.fillText(`Generated on ${today()}`, 32, 442 + footExtra);
   exportCanvasPng(c, `client_report_${d.cust.name.replace(/\s+/g, '_')}.png`, L('ক্লায়েন্ট রিপোর্ট কার্ড PNG ডাউনলোড হয়েছে!', 'Client Report Card PNG downloaded!'));
 };
 
@@ -33557,6 +33613,7 @@ window.renderBusinessDocsPanel = (preserveForm = false) => {
 window.saveBusinessProfile = () => {
   if (!db.agency || typeof db.agency !== 'object') db.agency = {};
   const prev = (db.agency.bizProfile && typeof db.agency.bizProfile === 'object') ? db.agency.bizProfile : {};
+  const officeAddr = $('bizOfficeAddress')?.value.trim() || '';
   db.agency.bizProfile = {
     ...prev,
     legalName: $('bizLegalName')?.value.trim() || '',
@@ -33569,11 +33626,14 @@ window.saveBusinessProfile = () => {
     binNo: $('bizBinNo')?.value.trim() || '',
     bankName: $('bizBankName')?.value.trim() || '',
     bankAccNo: $('bizBankAccNo')?.value.trim() || '',
-    officeAddress: $('bizOfficeAddress')?.value.trim() || '',
+    officeAddress: officeAddr,
     updatedAt: Date.now()
   };
+  db.agency.address = officeAddr;
+  if ($('agAddress')) $('agAddress').value = officeAddr;
   logActivity('বিজনেস ও আইনি তথ্য আপডেট করা হয়েছে');
   save();
+  applyAgencyBranding();
   renderBusinessDocsPanel();
   toast(L('✅ ব্যবসার আইনি তথ্য সেভ হয়েছে!', '✅ Business legal profile saved!'));
 };
@@ -33640,11 +33700,15 @@ window.submitBusinessVerification = () => {
     binNo: $('bizBinNo')?.value.trim() || prev.binNo || '',
     bankName: $('bizBankName')?.value.trim() || prev.bankName || '',
     bankAccNo: $('bizBankAccNo')?.value.trim() || prev.bankAccNo || '',
-    officeAddress: $('bizOfficeAddress')?.value.trim() || prev.officeAddress || '',
+    officeAddress: $('bizOfficeAddress')?.value.trim() || prev.officeAddress || db.agency.address || '',
     verifyStatus: 'submitted',
     submittedAt: Date.now(),
     updatedAt: Date.now()
   };
+  if (db.agency.bizProfile.officeAddress) {
+    db.agency.address = db.agency.bizProfile.officeAddress;
+    if ($('agAddress')) $('agAddress').value = db.agency.bizProfile.officeAddress;
+  }
   const arr = readHelpRequests();
   arr.unshift({
     id: uid(),
