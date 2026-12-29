@@ -10621,6 +10621,7 @@ if ($('customerForm')) $('customerForm').onsubmit = e => {
   }
   save(); logActivity(`নতুন কাস্টমার: ${name}`); e.target.reset(); if ($('custLowAdvLimit')) $('custLowAdvLimit').value = 1000;
   if ($('custFromQuote')) $('custFromQuote').value = '';
+  if (typeof toggleCustAddForm === 'function') toggleCustAddForm(false);
   toast(srcQuote ? L(`"${name}" কোটেশন থেকে কাস্টমারে যুক্ত ও লিংক হয়েছে!`, `"${name}" added from quotation & linked!`) : L('কাস্টমার সেভ হয়েছে!', 'Customer saved!'));
 };
 window.openEditCustomerModal = custId => {
@@ -10804,6 +10805,7 @@ if ($('pageForm')) $('pageForm').onsubmit = e => {
   db.pages.push({ id: uid(), updatedAt: Date.now(), customerId: $('pageCustomer').value, platform: plat, name: n, link: linkVal, adId: adIdVal, metaPageId, pixelId: $('pagePixelId').value.trim() });
   save(); e.target.reset(); if ($('pageAdAccountPick')) $('pageAdAccountPick').value = '';
   if ($('pageLinkIdHint')) { $('pageLinkIdHint').style.display = 'none'; $('pageLinkIdHint').textContent = ''; }
+  if (typeof togglePageAddForm === 'function') togglePageAddForm(false);
   toast(metaPageId ? L(`পেজ সেভ হয়েছে! (Page ID: ${metaPageId})`, `Page saved! (Page ID: ${metaPageId})`) : L('পেজ / চ্যানেল সেভ হয়েছে!', 'Page / Channel saved!'));
 };
 window.openEditPageModal = pageId => {
@@ -11030,6 +11032,10 @@ function renderWinBackRows() {
     const daysAgo = Math.floor((todayMs - lastMs) / 86400000);
     return daysAgo >= 30 ? { c, lastWork: cw[0], daysAgo } : null;
   }).filter(Boolean).sort((a, b) => b.daysAgo - a.daysAgo);
+  if ($('winBackTabCount')) {
+    $('winBackTabCount').textContent = String(dormant.length);
+    $('winBackTabCount').style.display = dormant.length ? 'inline-block' : 'none';
+  }
   host.innerHTML = dormant.map(d => `<tr><td><strong>${esc(d.c.name)}</strong><br>${getClientTrustBadge(d.c.id)}</td><td>${esc(d.c.phone || '—')}</td><td>${esc(d.lastWork.date)}<br><small class="muted">${esc(d.lastWork.name)}</small></td><td><span class="badge-warn">${d.daysAgo} ${L('দিন', 'days')}</span></td><td><button type="button" class="wa-btn sm" style="margin:0" onclick="sendWinBackWhatsApp('${d.c.id}')">📲 Win-Back</button><button type="button" class="secondary sm" onclick="openClientProfile('${d.c.id}')">👤</button></td></tr>`).join('') || `<tr><td colspan="5">${L('৩০+ দিন নিষ্ক্রিয় কোনো ক্লায়েন্ট নেই 🎉', 'No dormant clients (30+ days) 🎉')}</td></tr>`;
 }
 
@@ -16572,6 +16578,7 @@ function render() {
     const wCnt = db.works.filter(w => w.customerId === c.id).length;
     return `<tr><td>#${(custPage - 1) * PAGE_SIZE + idx + 1}</td><td><span class="cp-name-link" onclick="openClientProfile('${c.id}')" title="${L('৩৬০° ক্লায়েন্ট প্রোফাইল খুলুন', 'Open 360° Client Profile')}">${esc(c.name)}</span> ${getClientTrustBadge(c.id)}${rateTag}<br><span class="badge-admin" style="font-size:10px">${esc(translateStatus(c.stage || 'Active Client'))}</span> <small class="muted">· ⚡ ${wCnt} ${L('অ্যাড', 'ads')}</small>${c.assignedStaff ? ` <span class="badge-success" style="font-size:10px">👤 ${esc(c.assignedStaff)}</span>` : ''}${pkgTag}</td><td>${esc(c.phone || '—')}<br><small class="muted">${L('সেটআপ', 'Setup')}: ${doneC}/5 ✓</small></td><td>${db.pages.filter(pg => pg.customerId === c.id).length}</td><td>${money(b)}</td><td>${money(p)}</td><td>${balH}</td><td><button type="button" class="sm perm-edit" style="background:#7c3aed" onclick="startWorkForCustomer('${c.id}')" title="${L('এই কাস্টমারের জন্য নতুন কাজ দিন', 'Start new campaign/work for this customer')}">⚡ ${L('কাজ দিন', 'Work')}</button><button type="button" class="sm perm-pay" style="background:#059669" onclick="quickCollectPayment('${c.id}')" title="${L('পেমেন্ট জমা নিন', 'Collect Payment')}">💰</button><button type="button" class="secondary sm" onclick="openClientProfile('${c.id}')">👤 ${L('প্রোফাইল', 'Profile')}</button><button type="button" class="secondary sm" onclick="openStatementModal('${c.id}')" title="${L('মান্থলি স্টেটমেন্ট', 'Monthly Statement')}">📑</button><button type="button" class="secondary sm" onclick="openInvoice('${c.id}')">📄 ${L('ইনভয়েস', 'Invoice')}</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${c.id}')">💬</button><button type="button" class="secondary sm perm-edit" onclick="openEditCustomerModal('${c.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteCustomer('${c.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
   }).join('') || `<tr><td colspan="8">${L('কোনো কাস্টমার নেই', 'No customers yet')}</td></tr>`;
+  if ($('custTabCount')) $('custTabCount').textContent = String(db.customers.length);
   renderPager('custPager', custPage, fCust.length, 'setCustPage');
 
   const pQ = ($('pageSearch')?.value || '').trim().toLowerCase();
@@ -16593,6 +16600,7 @@ function render() {
     const pLk = String(p.link || '').toLowerCase();
     return cName.includes(pQ) || cPhone.includes(pQ) || (pQDigits && pQDigits.length >= 3 && cPhoneDigits.includes(pQDigits)) || pName.includes(pQ) || pMeta.includes(pQ) || pAd.includes(pQ) || pPx.includes(pQ) || pLk.includes(pQ);
   }).sort((a, b) => (num(b.p.createdAt || b.p.updatedAt) - num(a.p.createdAt || a.p.updatedAt)) || (b.origIdx - a.origIdx));
+  if ($('pageTabCount')) $('pageTabCount').textContent = String(db.pages.length);
   if ($('pageCountBadge')) {
     $('pageCountBadge').textContent = (pQ || pCF || pPF)
       ? L(`${fPages.length} / ${db.pages.length}টি`, `${fPages.length} / ${db.pages.length}`)
@@ -16887,8 +16895,53 @@ window.exportFilteredWorksCsv = () => {
 };
 window.quickJumpNewWork = () => { goToSection('works'); setTimeout(() => $('wCustomer')?.focus(), 70); };
 window.quickJumpNewPayment = () => { goToSection('payments'); setTimeout(() => $('pCustomer')?.focus(), 70); };
+window.switchCustSubTab = (tab = 'list') => {
+  const map = { list: 'custPaneList', pages: 'custPanePages', referral: 'custPaneReferral', winback: 'custPaneWinback' };
+  const activeKey = Object.prototype.hasOwnProperty.call(map, tab) ? tab : 'list';
+  Object.entries(map).forEach(([k, id]) => {
+    const el = $(id);
+    if (el) el.style.display = k === activeKey ? 'block' : 'none';
+  });
+  document.querySelectorAll('#custSubTabs [data-cust-tab]').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-cust-tab') === activeKey);
+  });
+};
+window.toggleCustAddForm = forceOpen => {
+  const wrap = $('custAddFormWrap');
+  if (!wrap) return;
+  const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : wrap.style.display === 'none';
+  if (shouldOpen) switchCustSubTab('list');
+  wrap.style.display = shouldOpen ? 'block' : 'none';
+  if (shouldOpen) setTimeout(() => $('custName')?.focus(), 60);
+  else {
+    const adv = $('custFormAdvWrap');
+    if (adv) adv.style.display = 'none';
+    if ($('custAdvToggleBtn')) $('custAdvToggleBtn').textContent = L('⚙️ আরও অপশন (রেট, প্যাকেজ, স্টাফ, নোট)', '⚙️ More Options (Rate, Package, Staff, Note)');
+  }
+};
+window.toggleCustFormAdv = () => {
+  const adv = $('custFormAdvWrap');
+  if (!adv) return;
+  const open = adv.style.display === 'none';
+  adv.style.display = open ? 'block' : 'none';
+  if ($('custAdvToggleBtn')) {
+    $('custAdvToggleBtn').textContent = open
+      ? L('▲ কম অপশন দেখান', '▲ Hide Extra Options')
+      : L('⚙️ আরও অপশন (রেট, প্যাকেজ, স্টাফ, নোট)', '⚙️ More Options (Rate, Package, Staff, Note)');
+  }
+};
+window.togglePageAddForm = forceOpen => {
+  const wrap = $('pageAddFormWrap');
+  if (!wrap) return;
+  const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : wrap.style.display === 'none';
+  if (shouldOpen) switchCustSubTab('pages');
+  wrap.style.display = shouldOpen ? 'block' : 'none';
+  if (shouldOpen) setTimeout(() => $('pageName')?.focus(), 60);
+};
 window.quickJumpCustomerList = () => {
   goToSection('customers');
+  switchCustSubTab('list');
+  toggleCustAddForm(false);
   setTimeout(() => {
     const target = $('customerListHeading') || $('customerRows');
     if (target && typeof target.scrollIntoView === 'function') {
@@ -27356,29 +27409,49 @@ if ($('referralRewardForm')) $('referralRewardForm').onsubmit = e => {
   if (referredId && referredId === referrerId) return toast(L('একই ক্লায়েন্ট নিজেকে রেফার করতে পারবে না!', 'Client cannot refer themselves!'), 'error');
   if (!Array.isArray(db.referralRewards)) db.referralRewards = [];
   const rwId = uid();
-  db.referralRewards.push({ id: rwId, createdAt: Date.now(), updatedAt: Date.now(), referrerId, referredId, date: today(), amount, note, appliedAsCredit: applyCredit });
-  if (referredId) {
-    const kid = db.customers.find(c => c.id === referredId);
-    if (kid && !kid.referredBy) { kid.referredBy = referrerId; kid.updatedAt = Date.now(); }
-  }
+  let creditPaymentId = '';
   if (applyCredit) {
+    creditPaymentId = uid();
     db.payments.push({
-      id: uid(), createdAt: Date.now(), updatedAt: Date.now(), approvalStatus: 'approved',
+      id: creditPaymentId, createdAt: Date.now(), updatedAt: Date.now(), approvalStatus: 'approved',
       date: today(), customerId: referrerId, method: 'Referral Credit', amount, fee: 0,
       ref: `REF-${rwId.slice(-5).toUpperCase()}`,
       note: `${L('রেফারেল বোনাস ক্রেডিট', 'Referral Bonus Credit')}${referredId ? ` (${cname(referredId)})` : ''}${note ? `: ${note}` : ''}`
     });
   }
+  db.referralRewards.push({ id: rwId, createdAt: Date.now(), updatedAt: Date.now(), referrerId, referredId, date: today(), amount, note, appliedAsCredit: applyCredit, creditPaymentId });
+  if (referredId) {
+    const kid = db.customers.find(c => c.id === referredId);
+    if (kid && !kid.referredBy) { kid.referredBy = referrerId; kid.updatedAt = Date.now(); }
+  }
   save(); logActivity(L(`রেফারেল বোনাস: ${cname(referrerId)} (${money(amount)})`, `Referral bonus: ${cname(referrerId)} (${money(amount)})`));
+  if (applyCredit && typeof syncCustomerPortalIfLinked === 'function') syncCustomerPortalIfLinked(referrerId);
   e.target.reset(); if ($('refAmount')) $('refAmount').value = 500; if ($('refApplyCredit')) $('refApplyCredit').checked = true;
   toast(applyCredit ? L('🎁 রেফারেল বোনাস লেজারে অ্যাডভান্স ক্রেডিট হয়েছে!', '🎁 Referral bonus credited to client ledger!') : L('🎁 রেফারেল বোনাস রেকর্ড হয়েছে!', '🎁 Referral reward recorded!'));
 };
 window.deleteReferralReward = async id => {
   if (!hasPerm('canDelete')) return;
+  const r = (db.referralRewards || []).find(x => x.id === id);
+  if (!r) return;
+  const legacyRef = `REF-${String(r.id || '').slice(-5).toUpperCase()}`;
+  const linkedPay = db.payments.find(p =>
+    (r.creditPaymentId && p.id === r.creditPaymentId) ||
+    (!r.creditPaymentId && r.appliedAsCredit && p.customerId === r.referrerId && p.method === 'Referral Credit' && p.ref === legacyRef)
+  );
   if (!(await requireMasterPin(L('রেফারেল বোনাস ডিলিট', 'Delete Referral Reward')))) return;
-  if (!(await askConfirm(L('এই রেফারেল বোনাস এন্ট্রি মুছবেন?', 'Delete this referral reward log?')))) return;
-  markDeleted(id); db.referralRewards = (db.referralRewards || []).filter(r => r.id !== id);
-  save(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn');
+  const confirmMsg = linkedPay
+    ? L(`এই রেফারেল বোনাসটি মুছলে লেজারে জমা হওয়া ${money(linkedPay.amount)} ক্রেডিট পেমেন্টটিও মুছে যাবে। নিশ্চিত?`, `Deleting this referral bonus will also remove the linked ${money(linkedPay.amount)} credit payment from the client ledger. Continue?`)
+    : L('এই রেফারেল বোনাস এন্ট্রি মুছবেন?', 'Delete this referral reward log?');
+  if (!(await askConfirm(confirmMsg))) return;
+  if (linkedPay) {
+    moveToTrash('payment', L(`রেফারেল ক্রেডিট: ${cname(linkedPay.customerId)} (${money(linkedPay.amount)})`, `Referral Credit: ${cname(linkedPay.customerId)} (${money(linkedPay.amount)})`), linkedPay);
+    markDeleted(linkedPay.id);
+    db.payments = db.payments.filter(p => p.id !== linkedPay.id);
+  }
+  markDeleted(id); db.referralRewards = (db.referralRewards || []).filter(x => x.id !== id);
+  save();
+  if (linkedPay && typeof syncCustomerPortalIfLinked === 'function') syncCustomerPortalIfLinked(linkedPay.customerId);
+  toast(linkedPay ? L('বোনাস ও লেজার ক্রেডিট দুটিই মুছে ফেলা হয়েছে', 'Bonus and linked ledger credit deleted') : L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn');
 };
 
 // Pure ISO-18004 Byte-mode QR Encoder (Versions 1-10, EC Level L)
@@ -33774,7 +33847,17 @@ if (typeof UI_BN_TO_EN === 'object' && UI_BN_TO_EN) {
     'ওয়ালেট': 'Wallet',
     'ধরণ': 'Type',
     'খুঁজুন': 'Search',
-    'ব্যালেন্স (৳)': 'Balance (৳)'
+    'ব্যালেন্স (৳)': 'Balance (৳)',
+    '+ নতুন কাস্টমার': '+ New Customer',
+    '+ নতুন পেজ / চ্যানেল': '+ New Page / Channel',
+    '⚙️ আরও অপশন (রেট, প্যাকেজ, স্টাফ, নোট)': '⚙️ More Options (Rate, Package, Staff, Note)',
+    '▲ কম অপশন দেখান': '▲ Hide Extra Options',
+    '🌐 পেজ ও ট্র্যাকিং': '🌐 Pages & Tracking',
+    '🤝 রেফারেল ও বোনাস': '🤝 Referrals & Bonus',
+    '💤 ইন-অ্যাক্টিভ': '💤 Inactive',
+    '📊 লিড CRM': '📊 Lead CRM',
+    '📈 রিপোর্ট কার্ড': '📈 Report Card',
+    'কোটেশন থেকে সিলেক্ট (ঐচ্ছিক)': 'Select from Quotation (Optional)'
   });
   if (getAppLang() !== 'bn') {
     translateStaticDom('en');

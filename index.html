@@ -2953,100 +2953,159 @@
 
     <!-- 2: CUSTOMERS & CRM -->
     <section id="customers">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
-        <h2 id="secTitleCust" style="margin:0">👥 কাস্টমার, অনবোর্ডিং, CRM ও অ্যাড অ্যাসেট</h2>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <h2 id="secTitleCust" style="margin:0">👥 কাস্টমার ও CRM</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="secondary sm" style="margin:0" onclick="openLeadPipelineModal()">📊 লিড CRM পাইপলাইন <span id="leadOpenBadge" class="badge-admin" style="display:none;margin-left:4px">0</span></button>
-          <button type="button" class="secondary sm" style="margin:0" onclick="openClientSummaryReportModal()">📈 ক্লায়েন্ট রিপোর্ট কার্ড</button>
-          <button type="button" class="wa-btn sm" style="margin:0" onclick="openBroadcastModal('rate')">📢 সব কাস্টমারকে WhatsApp মেসেজ</button>
+          <button type="button" class="sm perm-edit" style="margin:0" onclick="toggleCustAddForm()">+ নতুন কাস্টমার</button>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openLeadPipelineModal()">📊 লিড CRM <span id="leadOpenBadge" class="badge-admin" style="display:none;margin-left:4px">0</span></button>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openClientSummaryReportModal()">📈 রিপোর্ট কার্ড</button>
+          <button type="button" class="wa-btn sm" style="margin:0" onclick="openBroadcastModal('rate')">📢 WhatsApp</button>
         </div>
       </div>
-      <form id="customerForm">
-        <div class="grid">
-          <div class="field" style="grid-column:1 / -1">
-            <label>📝 কোটেশন থেকে কাস্টমার সিলেক্ট (ঐচ্ছিক — অথবা নিচে নতুন কাস্টমার লিখুন)</label>
-            <select id="custFromQuote" onchange="applyQuoteToCustomerForm(this.value)">
-              <option value="">➕ নতুন কাস্টমার (নিজে লিখুন)</option>
-            </select>
+
+      <div id="custSubTabs" class="cp-tabs" role="tablist" aria-label="Customer Sub Tabs">
+        <button type="button" class="active" data-cust-tab="list" onclick="switchCustSubTab('list')">👥 কাস্টমার তালিকা <span id="custTabCount" class="badge-admin" style="margin-left:4px;font-size:10px">0</span></button>
+        <button type="button" data-cust-tab="pages" onclick="switchCustSubTab('pages')">🌐 পেজ ও ট্র্যাকিং <span id="pageTabCount" class="badge-admin" style="margin-left:4px;font-size:10px">0</span></button>
+        <button type="button" data-cust-tab="referral" onclick="switchCustSubTab('referral')">🤝 রেফারেল ও বোনাস</button>
+        <button type="button" data-cust-tab="winback" onclick="switchCustSubTab('winback')">💤 ইন-অ্যাক্টিভ <span id="winBackTabCount" class="badge-warn" style="margin-left:4px;font-size:10px;display:none">0</span></button>
+      </div>
+
+      <!-- TAB 1: CUSTOMER LIST + COLLAPSIBLE QUICK ADD -->
+      <div id="custPaneList" class="cust-sub-pane">
+        <div id="custAddFormWrap" style="display:none;margin-bottom:16px;padding:14px;background:var(--soft);border:1px solid var(--line);border-radius:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+            <h3 style="margin:0;font-size:15px">➕ নতুন কাস্টমার যুক্ত করুন</h3>
+            <button type="button" class="secondary sm" style="margin:0" onclick="toggleCustAddForm(false)">✕ বন্ধ</button>
           </div>
-          <div class="field"><label>কাস্টমারের নাম *</label><input id="custName" required placeholder="নাম লিখুন"></div>
-          <div class="field"><label>ফোন নম্বর</label><input id="custPhone" placeholder="01XXXXXXXXX"></div>
-          <div class="field"><label>পাইপলাইন স্টেজ (CRM)</label><select id="custStage"><option value="Active Client">Active Client</option><option value="New Inquiry">New Inquiry</option><option value="Quotation Sent">Quotation Sent</option><option value="Advance Pending">Advance Pending</option><option value="Paused">Paused</option></select></div>
-          <div class="field"><label>ফলোআপ তারিখ</label><input id="custFollowUp" type="date"></div>
-          <div class="field"><label>মাসিক রিটেইনার ফি (৳)</label><input id="custRetainer" type="number" min="0" step=".01" value="0"></div>
-          <div class="field"><label>বকেয়া লিমিট (৳) [০ = ডিফল্ট]</label><input id="custDueLimit" type="number" min="0" step="100" value="0"></div>
-          <div class="field"><label>কাস্টম ডলার রেট (৳/$) [০ = ডিফল্ট]</label><input id="custCustomRate" type="number" min="0" step=".01" value="0" placeholder="VIP কাস্টমারের জন্য"></div>
-          <div class="field"><label>লো-অ্যাডভান্স অ্যালার্ট সীমা (৳)</label><input id="custLowAdvLimit" type="number" min="0" step="100" value="1000" placeholder="ডিফল্ট ১০০০৳"></div>
-          <div class="field"><label>প্যাকেজের নাম (ঐচ্ছিক)</label><input id="custPkgName" placeholder="যেমন: Monthly $200 Package"></div>
-          <div class="field"><label>প্যাকেজ রিনিউয়াল তারিখ</label><input id="custPkgEnd" type="date"></div>
-          <div class="field"><label>রেফার করেছে (ঐচ্ছিক)</label><select id="custReferredBy"><option value="">কেউ না / সরাসরি</option></select></div>
-          <div class="field"><label>দায়িত্বপ্রাপ্ত স্টাফ</label><select id="custAssignedStaff"><option value="">নির্বাচন করুন (ঐচ্ছিক)</option></select></div>
-          <div class="field"><label>🌐 ওয়েবসাইট / স্টোর লিংক (ঐচ্ছিক)</label><input id="custWebsite" type="url" placeholder="https://clientstore.com"></div>
-          <div class="field"><label>নোট / রিমার্কস</label><input id="custNote" placeholder="প্রয়োজনীয় তথ্য"></div>
+          <form id="customerForm">
+            <div class="grid">
+              <div class="field"><label>কাস্টমারের নাম *</label><input id="custName" required placeholder="নাম লিখুন"></div>
+              <div class="field"><label>ফোন নম্বর</label><input id="custPhone" placeholder="01XXXXXXXXX"></div>
+              <div class="field"><label>পাইপলাইন স্টেজ (CRM)</label><select id="custStage"><option value="Active Client">Active Client</option><option value="New Inquiry">New Inquiry</option><option value="Quotation Sent">Quotation Sent</option><option value="Advance Pending">Advance Pending</option><option value="Paused">Paused</option></select></div>
+              <div class="field">
+                <label>কোটেশন থেকে সিলেক্ট (ঐচ্ছিক)</label>
+                <select id="custFromQuote" onchange="applyQuoteToCustomerForm(this.value)">
+                  <option value="">➕ নতুন কাস্টমার (নিজে লিখুন)</option>
+                </select>
+              </div>
+            </div>
+            <div style="margin:8px 0 10px">
+              <button type="button" id="custAdvToggleBtn" class="secondary sm" style="margin:0" onclick="toggleCustFormAdv()">⚙️ আরও অপশন (রেট, প্যাকেজ, স্টাফ, নোট)</button>
+            </div>
+            <div id="custFormAdvWrap" style="display:none">
+              <div class="grid">
+                <div class="field"><label>ফলোআপ তারিখ</label><input id="custFollowUp" type="date"></div>
+                <div class="field"><label>মাসিক রিটেইনার ফি (৳)</label><input id="custRetainer" type="number" min="0" step=".01" value="0"></div>
+                <div class="field"><label>বকেয়া লিমিট (৳) [০ = ডিফল্ট]</label><input id="custDueLimit" type="number" min="0" step="100" value="0"></div>
+                <div class="field"><label>কাস্টম ডলার রেট (৳/$) [০ = ডিফল্ট]</label><input id="custCustomRate" type="number" min="0" step=".01" value="0" placeholder="VIP কাস্টমারের জন্য"></div>
+                <div class="field"><label>লো-অ্যাডভান্স অ্যালার্ট সীমা (৳)</label><input id="custLowAdvLimit" type="number" min="0" step="100" value="1000" placeholder="ডিফল্ট ১০০০৳"></div>
+                <div class="field"><label>প্যাকেজের নাম (ঐচ্ছিক)</label><input id="custPkgName" placeholder="যেমন: Monthly $200 Package"></div>
+                <div class="field"><label>প্যাকেজ রিনিউয়াল তারিখ</label><input id="custPkgEnd" type="date"></div>
+                <div class="field"><label>রেফার করেছে (ঐচ্ছিক)</label><select id="custReferredBy"><option value="">কেউ না / সরাসরি</option></select></div>
+                <div class="field"><label>দায়িত্বপ্রাপ্ত স্টাফ</label><select id="custAssignedStaff"><option value="">নির্বাচন করুন (ঐচ্ছিক)</option></select></div>
+                <div class="field"><label>🌐 ওয়েবসাইট / স্টোর লিংক (ঐচ্ছিক)</label><input id="custWebsite" type="url" placeholder="https://clientstore.com"></div>
+                <div class="field"><label>নোট / রিমার্কস</label><input id="custNote" placeholder="প্রয়োজনীয় তথ্য"></div>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+              <button type="submit" style="margin:0">+ কাস্টমার যুক্ত করুন</button>
+              <button type="button" class="secondary" style="margin:0" onclick="toggleCustAddForm(false)">বাতিল</button>
+            </div>
+          </form>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="submit">+ কাস্টমার যুক্ত করুন</button><button type="button" class="secondary perm-edit" onclick="generateRetainerBills()">📅 রিটেইনার বিল জেনারেট</button><button type="button" class="secondary" onclick="openStatementModal()">📄 ক্লায়েন্ট মান্থলি স্টেটমেন্ট</button><button type="button" class="secondary" onclick="openAgreementModal()">📜 সার্ভিস এগ্রিমেন্ট</button><button type="button" class="secondary" onclick="openUtmStudioModal()">🔗 UTM ও QR স্টুডিও</button></div>
-      </form>
-      <hr style="border:0;border-top:1px solid var(--line);margin:20px 0">
-      <form id="pageForm">
-        <div class="grid">
-          <div class="field"><label>কাস্টমার *</label><select id="pageCustomer" required></select></div>
-          <div class="field"><label>প্ল্যাটফর্ম *</label><select id="pagePlatform"><option value="Meta">📘 Meta / Facebook</option><option value="Google">🔍 Google Ads</option><option value="YouTube">▶️ YouTube Ads</option><option value="TikTok">🎵 TikTok Ads</option></select></div>
-          <div class="field"><label>পেজ / চ্যানেল / ওয়েবসাইট নাম *</label><input id="pageName" required placeholder="পেজ, চ্যানেল বা সাইটের নাম"></div>
-          <div class="field"><label>লিংক / URL</label><input id="pageLink" type="url" placeholder="https://..."><small id="pageLinkIdHint" class="muted" style="display:none;margin-top:4px;font-size:11px"></small></div>
-          <div class="field"><label>Page ID (Facebook / Channel ID)</label><input id="pageMetaId" placeholder="Page ID (সংখ্যা, লিংক দিলে অটো বসবে)"></div>
-          <div class="field">
-            <label>Ad Account ID</label>
-            <select id="pageAdAccountPick" style="margin-bottom:6px"><option value="">— নিজের সেভ করা অ্যাড অ্যাকাউন্ট থেকে বাছুন (ঐচ্ছিক) —</option></select>
-            <input id="pageAdId" placeholder="যেমন: act_123456... বা অ্যাড অ্যাকাউন্ট আইডি">
+
+        <div id="customerListHeading" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+          <h3 style="margin:0">কাস্টমার তালিকা</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <select id="custStageFilter" style="width:155px;margin:0"><option value="">সব স্টেজ</option><option value="Active Client">Active Client</option><option value="New Inquiry">New Inquiry</option><option value="Quotation Sent">Quotation Sent</option><option value="Advance Pending">Advance Pending</option><option value="Paused">Paused</option></select>
+            <input id="customerSearch" type="text" placeholder="🔍 নাম বা মোবাইল..." style="width:210px;margin:0">
           </div>
-          <div class="field"><label>Pixel / Tag ID</label><input id="pagePixelId" placeholder="Meta Pixel / G- / AW- / TikTok ID"></div>
         </div>
-        <button type="submit">+ পেজ / চ্যানেল যুক্ত করুন</button>
-      </form>
-      <div id="customerListHeading" style="margin-top:24px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-        <h2 style="margin:0">কাস্টমার তালিকা</h2>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <select id="custStageFilter" style="width:160px"><option value="">সব স্টেজ</option><option value="Active Client">Active Client</option><option value="New Inquiry">New Inquiry</option><option value="Quotation Sent">Quotation Sent</option><option value="Advance Pending">Advance Pending</option><option value="Paused">Paused</option></select>
-          <input id="customerSearch" type="text" placeholder="🔍 নাম বা মোবাইল..." style="width:220px">
+        <div class="tablewrap"><table><thead><tr><th>ID</th><th>কাস্টমার ও স্টেজ</th><th>ফোন ও চেকলিস্ট</th><th>অ্যাসেট</th><th>মোট বিল</th><th>আদায়</th><th>বকেয়া / অ্যাডভান্স</th><th>অ্যাকশন</th></tr></thead><tbody id="customerRows"></tbody></table></div>
+        <div class="pager" id="custPager"></div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+          <button type="button" class="secondary sm perm-edit" style="margin:0" onclick="generateRetainerBills()">📅 রিটেইনার বিল জেনারেট</button>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openStatementModal()">📄 ক্লায়েন্ট মান্থলি স্টেটমেন্ট</button>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openAgreementModal()">📜 সার্ভিস এগ্রিমেন্ট</button>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openUtmStudioModal()">🔗 UTM ও QR স্টুডিও</button>
         </div>
       </div>
-      <div class="tablewrap"><table><thead><tr><th>ID</th><th>কাস্টমার ও স্টেজ</th><th>ফোন ও চেকলিস্ট</th><th>অ্যাসেট</th><th>মোট বিল</th><th>আদায়</th><th>বকেয়া / অ্যাডভান্স</th><th>অ্যাকশন</th></tr></thead><tbody id="customerRows"></tbody></table></div>
-      <div class="pager" id="custPager"></div>
-      <div style="margin-top:24px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <h2 style="margin:0">ক্লায়েন্ট পেজ, চ্যানেল ও ট্র্যাকিং তালিকা</h2>
-          <span id="pageCountBadge" class="badge-admin" style="font-size:11px">০টি</span>
+
+      <!-- TAB 2: PAGES, CHANNELS & TRACKING -->
+      <div id="custPanePages" class="cust-sub-pane" style="display:none">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <h3 style="margin:0">ক্লায়েন্ট পেজ, চ্যানেল ও ট্র্যাকিং তালিকা</h3>
+            <span id="pageCountBadge" class="badge-admin" style="font-size:11px">০টি</span>
+          </div>
+          <button type="button" class="sm perm-edit" style="margin:0" onclick="togglePageAddForm()">+ নতুন পেজ / চ্যানেল</button>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <select id="pageCustomerFilter" style="width:175px" title="কাস্টমার দিয়ে ফিল্টার করুন"><option value="">সব কাস্টমার</option></select>
-          <select id="pagePlatformFilter" style="width:145px" title="প্ল্যাটফর্ম দিয়ে ফিল্টার করুন"><option value="">সব প্ল্যাটফর্ম</option><option value="Meta">📘 Meta / Facebook</option><option value="Google">🔍 Google Ads</option><option value="YouTube">▶️ YouTube Ads</option><option value="TikTok">🎵 TikTok Ads</option></select>
-          <input id="pageSearch" type="text" placeholder="🔍 নাম, মোবাইল, পেজ বা ID..." style="width:235px">
+
+        <div id="pageAddFormWrap" style="display:none;margin-bottom:14px;padding:14px;background:var(--soft);border:1px solid var(--line);border-radius:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+            <h3 style="margin:0;font-size:15px">➕ পেজ / চ্যানেল যুক্ত করুন</h3>
+            <button type="button" class="secondary sm" style="margin:0" onclick="togglePageAddForm(false)">✕ বন্ধ</button>
+          </div>
+          <form id="pageForm">
+            <div class="grid">
+              <div class="field"><label>কাস্টমার *</label><select id="pageCustomer" required></select></div>
+              <div class="field"><label>প্ল্যাটফর্ম *</label><select id="pagePlatform"><option value="Meta">📘 Meta / Facebook</option><option value="Google">🔍 Google Ads</option><option value="YouTube">▶️ YouTube Ads</option><option value="TikTok">🎵 TikTok Ads</option></select></div>
+              <div class="field"><label>পেজ / চ্যানেল / ওয়েবসাইট নাম *</label><input id="pageName" required placeholder="পেজ, চ্যানেল বা সাইটের নাম"></div>
+              <div class="field"><label>লিংক / URL</label><input id="pageLink" type="url" placeholder="https://..."><small id="pageLinkIdHint" class="muted" style="display:none;margin-top:4px;font-size:11px"></small></div>
+              <div class="field"><label>Page ID (Facebook / Channel ID)</label><input id="pageMetaId" placeholder="Page ID (সংখ্যা, লিংক দিলে অটো বসবে)"></div>
+              <div class="field">
+                <label>Ad Account ID</label>
+                <select id="pageAdAccountPick" style="margin-bottom:6px"><option value="">— নিজের সেভ করা অ্যাড অ্যাকাউন্ট থেকে বাছুন (ঐচ্ছিক) —</option></select>
+                <input id="pageAdId" placeholder="যেমন: act_123456... বা অ্যাড অ্যাকাউন্ট আইডি">
+              </div>
+              <div class="field"><label>Pixel / Tag ID</label><input id="pagePixelId" placeholder="Meta Pixel / G- / AW- / TikTok ID"></div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="submit" style="margin:0">+ পেজ / চ্যানেল যুক্ত করুন</button>
+              <button type="button" class="secondary" style="margin:0" onclick="togglePageAddForm(false)">বাতিল</button>
+            </div>
+          </form>
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          <select id="pageCustomerFilter" style="width:175px;margin:0" title="কাস্টমার দিয়ে ফিল্টার করুন"><option value="">সব কাস্টমার</option></select>
+          <select id="pagePlatformFilter" style="width:145px;margin:0" title="প্ল্যাটফর্ম দিয়ে ফিল্টার করুন"><option value="">সব প্ল্যাটফর্ম</option><option value="Meta">📘 Meta / Facebook</option><option value="Google">🔍 Google Ads</option><option value="YouTube">▶️ YouTube Ads</option><option value="TikTok">🎵 TikTok Ads</option></select>
+          <input id="pageSearch" type="text" placeholder="🔍 নাম, মোবাইল, পেজ বা ID..." style="flex:1;min-width:190px;margin:0">
           <button type="button" class="secondary sm" style="margin:0" onclick="resetPageFilters()" title="ফিল্টার রিসেট করুন">↺ রিসেট</button>
         </div>
+        <div class="tablewrap"><table><thead><tr><th>ID</th><th>কাস্টমার ও মোবাইল</th><th>প্ল্যাটফর্ম</th><th>পেজ / চ্যানেল</th><th>লিংক</th><th>Page ID</th><th>Ad Account ID</th><th>Pixel / Tag ID</th><th>অ্যাকশন</th></tr></thead><tbody id="pageRows"></tbody></table></div>
+        <div class="pager" id="pagePager"></div>
       </div>
-      <div class="tablewrap"><table><thead><tr><th>ID</th><th>কাস্টমার ও মোবাইল</th><th>প্ল্যাটফর্ম</th><th>পেজ / চ্যানেল</th><th>লিংক</th><th>Page ID</th><th>Ad Account ID</th><th>Pixel / Tag ID</th><th>অ্যাকশন</th></tr></thead><tbody id="pageRows"></tbody></table></div>
-      <div class="pager" id="pagePager"></div>
-      <div class="card-add-box" id="referralTrackerBox" style="margin-top:24px">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
-          <div><h3 style="margin:0;font-size:15px">🤝 ক্লায়েন্ট রেফারেল ও বোনাস ট্র্যাকার (Referral Program)</h3><small class="muted">পুরনো ক্লায়েন্টের রেফারেন্সে নতুন ক্লায়েন্ট এলে আয় ট্র্যাক করুন ও ১-ক্লিকে বোনাস/অ্যাডভান্স ক্রেডিট দিন</small></div>
+
+      <!-- TAB 3: REFERRAL & BONUS -->
+      <div id="custPaneReferral" class="cust-sub-pane" style="display:none">
+        <div class="card-add-box" id="referralTrackerBox" style="margin-top:0">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+            <div><h3 style="margin:0;font-size:15px">🤝 ক্লায়েন্ট রেফারেল ও বোনাস ট্র্যাকার (Referral Program)</h3><small class="muted">পুরনো ক্লায়েন্টের রেফারেন্সে নতুন ক্লায়েন্ট এলে আয় ট্র্যাক করুন ও ১-ক্লিকে বোনাস/অ্যাডভান্স ক্রেডিট দিন</small></div>
+          </div>
+          <div id="refStatsGrid" class="runway-grid" style="margin-bottom:12px"></div>
+          <form id="referralRewardForm" class="perm-edit" style="margin-bottom:12px">
+            <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
+              <div class="field"><label>রেফারার (যিনি এনেছেন) *</label><select id="refReferrerId" required></select></div>
+              <div class="field"><label>নতুন রেফার্ড ক্লায়েন্ট</label><select id="refReferredId"></select></div>
+              <div class="field"><label>বোনাস / ডিসকাউন্ট (৳) *</label><input id="refAmount" type="number" min="1" step="1" value="500" required></div>
+              <div class="field"><label>নোট</label><input id="refNote" placeholder="যেমন: প্রথম কাজের রেফারেল বোনাস"></div>
+            </div>
+            <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+              <label class="perm-item"><input type="checkbox" id="refApplyCredit" checked> রেফারারের লেজারে অটো অ্যাডভান্স/ক্রেডিট হিসেবে পেমেন্ট যোগ করুন</label>
+              <button type="submit" class="sm" style="margin:0">🎁 বোনাস প্রদান করুন</button>
+            </div>
+          </form>
+          <div class="tablewrap" style="margin:0"><table><thead><tr><th>রেফারার ক্লায়েন্ট</th><th>রেফার্ড ক্লায়েন্ট (মোট)</th><th>নতুনদের মোট বিল</th><th>প্রদত্ত বোনাস</th><th>শেষ তারিখ ও নোট</th><th>অ্যাকশন</th></tr></thead><tbody id="referralRows"></tbody></table></div>
         </div>
-        <div id="refStatsGrid" class="runway-grid" style="margin-bottom:12px"></div>
-        <form id="referralRewardForm" class="perm-edit" style="margin-bottom:12px">
-          <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
-            <div class="field"><label>রেফারার (যিনি এনেছেন) *</label><select id="refReferrerId" required></select></div>
-            <div class="field"><label>নতুন রেফার্ড ক্লায়েন্ট</label><select id="refReferredId"></select></div>
-            <div class="field"><label>বোনাস / ডিসকাউন্ট (৳) *</label><input id="refAmount" type="number" min="1" step="1" value="500" required></div>
-            <div class="field"><label>নোট</label><input id="refNote" placeholder="যেমন: প্রথম কাজের রেফারেল বোনাস"></div>
-          </div>
-          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-            <label class="perm-item"><input type="checkbox" id="refApplyCredit" checked> রেফারারের লেজারে অটো অ্যাডভান্স/ক্রেডিট হিসেবে পেমেন্ট যোগ করুন</label>
-            <button type="submit" class="sm" style="margin:0">🎁 বোনাস প্রদান করুন</button>
-          </div>
-        </form>
-        <div class="tablewrap" style="margin:0"><table><thead><tr><th>রেফারার ক্লায়েন্ট</th><th>রেফার্ড ক্লায়েন্ট (মোট)</th><th>নতুনদের মোট বিল</th><th>প্রদত্ত বোনাস</th><th>শেষ তারিখ ও নোট</th><th>অ্যাকশন</th></tr></thead><tbody id="referralRows"></tbody></table></div>
       </div>
-      <h2 style="margin-top:24px">💤 ইন-অ্যাক্টিভ / Win-Back ক্লায়েন্ট তালিকা (৩০+ দিন কোনো অ্যাড নেই)</h2>
-      <div class="tablewrap"><table><thead><tr><th>কাস্টমার</th><th>মোবাইল</th><th>শেষ ক্যাম্পেইন</th><th>নিষ্ক্রিয় সময়</th><th>অ্যাকশন</th></tr></thead><tbody id="winBackRows"></tbody></table></div>
+
+      <!-- TAB 4: INACTIVE / WIN-BACK -->
+      <div id="custPaneWinback" class="cust-sub-pane" style="display:none">
+        <h3 style="margin:0 0 10px">💤 ইন-অ্যাক্টিভ / Win-Back ক্লায়েন্ট তালিকা (৩০+ দিন কোনো অ্যাড নেই)</h3>
+        <div class="tablewrap"><table><thead><tr><th>কাস্টমার</th><th>মোবাইল</th><th>শেষ ক্যাম্পেইন</th><th>নিষ্ক্রিয় সময়</th><th>অ্যাকশন</th></tr></thead><tbody id="winBackRows"></tbody></table></div>
+      </div>
     </section>
 
     <!-- 3: QUOTATIONS / ESTIMATES -->
