@@ -1820,7 +1820,7 @@
         <div style="display:flex;flex-direction:column;gap:5px">
           <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700;cursor:pointer;margin:0">
             <input type="checkbox" id="metaAutoSyncToggle" style="width:16px;height:16px" onchange="toggleMetaAutoSync(this.checked)">
-            <span>অটো-সিঙ্ক চালু (প্রতি ১০ মিনিটে খরচ ও স্ট্যাটাস নিজেই মিলবে)</span>
+            <span>অটো-সিঙ্ক চালু (প্রতি ১ মিনিটে খরচ ও স্ট্যাটাস নিজেই মিলবে)</span>
           </label>
           <label style="display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;cursor:pointer;margin:0;color:var(--brand)">
             <input type="checkbox" id="metaAutoImportNewToggle" style="width:15px;height:15px" onchange="toggleMetaAutoImportNew(this.checked)">
@@ -1834,8 +1834,11 @@
             <option value="maximum">Lifetime (পূর্ণ মিল)</option>
           </select>
           <select id="metaAutoSyncInterval" style="width:auto;min-height:32px;padding:4px 8px;font-size:11.5px;margin:0" onchange="updateMetaAutoSyncPref()">
+            <option value="0.5">৩০ সেকেন্ড পরপর</option>
+            <option value="1" selected>১ মিনিট পরপর (অটো)</option>
+            <option value="2">২ মিনিট পরপর</option>
             <option value="5">৫ মিনিট পরপর</option>
-            <option value="10" selected>১০ মিনিট পরপর (অটো)</option>
+            <option value="10">১০ মিনিট পরপর</option>
             <option value="15">১৫ মিনিট পরপর</option>
             <option value="30">৩০ মিনিট পরপর</option>
             <option value="60">৬০ মিনিট পরপর</option>
@@ -6248,6 +6251,39 @@
   </div>
   <div id="langPickerGrid" class="lang-picker-grid"></div>
   <small class="muted" style="display:block;margin-top:8px;font-size:11px">আরবি ও উর্দু স্বয়ংক্রিয়ভাবে RTL লেআউটে চালু হয়।</small>
+</div>
+
+<!-- Account Block / Suspend / Delete / Reactivate Reason Modal -->
+<div id="accountActionReasonModal" class="modal noprint" style="display:none;z-index:9999">
+  <div class="modal-card" style="max-width:480px">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:8px">
+      <div>
+        <h3 id="aarTitle" style="margin:0 0 4px">⛔ অ্যাকাউন্ট ব্লক / সাসপেন্ড</h3>
+        <div id="aarTargetInfo" class="muted" style="font-size:12.5px"></div>
+      </div>
+      <button type="button" class="secondary sm" style="margin:0;padding:4px 9px" onclick="resolveAccountActionReasonModal(null)">✕</button>
+    </div>
+    <div id="aarDeleteWarn" style="display:none;margin-bottom:10px;padding:9px 11px;border-radius:9px;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.3);color:#dc2626;font-size:12px;font-weight:600"></div>
+    <div style="margin-bottom:8px">
+      <div id="aarPresetLabel" style="font-size:12px;font-weight:700;margin-bottom:6px;color:var(--text)">ডিফল্ট কারণ বাছাই করুন (ক্লিক করলে নিচে বসে যাবে):</div>
+      <div id="aarPresetChips" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+    </div>
+    <div class="field" style="margin:10px 0">
+      <label id="aarReasonLabel" for="aarReasonInput">কারণ / ইমেইল মেসেজ (নিজে লিখতে বা এডিট করতে পারবেন)</label>
+      <textarea id="aarReasonInput" rows="3" maxlength="600" placeholder="যে কারণে এই সিদ্ধান্ত নেওয়া হলো তা লিখুন..."></textarea>
+    </div>
+    <label style="display:flex;align-items:flex-start;gap:8px;padding:9px 11px;border-radius:9px;background:var(--soft);border:1px solid var(--line);cursor:pointer;margin-bottom:12px;font-size:12.5px">
+      <input type="checkbox" id="aarSendEmailChk" checked style="width:16px;height:16px;margin-top:2px">
+      <span>
+        <strong id="aarSendEmailTitle">ইউজারের ইমেইলে কারণসহ মেসেজ পাঠান</strong><br>
+        <small id="aarEmailHint" class="muted"></small>
+      </span>
+    </label>
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+      <button type="button" id="aarCancelBtn" class="secondary sm" onclick="resolveAccountActionReasonModal(null)">বাতিল</button>
+      <button type="button" id="aarConfirmBtn" class="danger sm" onclick="submitAccountActionReasonModal()">নিশ্চিত করুন</button>
+    </div>
+  </div>
 </div>
 
 <!-- Public E-Sign Client Signing Modal -->

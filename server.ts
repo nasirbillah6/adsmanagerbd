@@ -448,6 +448,9 @@ interface ServerAccount {
   expiryDate?: string;
   subscriptionBypass?: boolean;
   status: string;
+  statusReason?: string;
+  statusUpdatedAt?: number;
+  statusUpdatedBy?: string;
   lastLogin?: string;
   loginCount?: number;
   updatedAt: number;
@@ -1719,6 +1722,9 @@ function sanitizeAccountForClient(acc: ServerAccount): Record<string, unknown> {
     isSubAccount: Boolean(acc.ownerAccountId),
     isMasterTeam: !acc.ownerAccountId && (acc.role === "admin" || acc.role === "staff" || acc.role === "super_admin"),
     subAccountCount: subCount,
+    statusReason: String(acc.statusReason || ""),
+    statusUpdatedAt: Number(acc.statusUpdatedAt || 0),
+    statusUpdatedBy: String(acc.statusUpdatedBy || ""),
     perms: acc.permissions || null,
     plan: owner ? (owner.plan || acc.plan || "Trial") : acc.plan,
     expiryDate: owner ? (owner.expiryDate ?? acc.expiryDate ?? "") : acc.expiryDate,
@@ -2864,7 +2870,15 @@ function verifyActiveServerAccount(claims: AuthSessionClaims, lang: AppLang = "b
     return { ok: false, status: 401, error: tSrv(lang, "সেশন অনুমোদিত নয় — অনুগ্রহ করে পুনরায় লগইন করুন।", "Session unauthorized — please log in again."), forceLogout: true };
   }
   if (acc.status === "suspended") {
-    return { ok: false, status: 403, error: tSrv(lang, "অ্যাকাউন্ট ব্লক (Suspended) করা আছে।", "Account is suspended."), forceLogout: true };
+    const rTxt = String(acc.statusReason || "").trim();
+    return {
+      ok: false,
+      status: 403,
+      error: rTxt
+        ? tSrv(lang, `অ্যাকাউন্ট ব্লক (Suspended) করা আছে। কারণ: ${rTxt}`, `Account is suspended. Reason: ${rTxt}`)
+        : tSrv(lang, "অ্যাকাউন্ট ব্লক (Suspended) করা আছে।", "Account is suspended."),
+      forceLogout: true,
+    };
   }
   if (acc.status === "pending") {
     return { ok: false, status: 403, error: tSrv(lang, "আপনার অ্যাকাউন্টটি অ্যাডমিন অনুমোদনের অপেক্ষায় আছে ⏳", "Your account is pending admin approval ⏳"), forceLogout: true };
@@ -2875,7 +2889,15 @@ function verifyActiveServerAccount(claims: AuthSessionClaims, lang: AppLang = "b
       return { ok: false, status: 401, error: tSrv(lang, "মূল এজেন্সি অ্যাকাউন্ট পাওয়া যায়নি।", "Parent agency account no longer exists."), forceLogout: true };
     }
     if (owner.status === "suspended") {
-      return { ok: false, status: 403, error: tSrv(lang, "মূল এজেন্সি অ্যাকাউন্ট ব্লক থাকায় এই সাব-অ্যাকাউন্ট বন্ধ রয়েছে।", "Parent agency account is suspended."), forceLogout: true };
+      const oReason = String(owner.statusReason || "").trim();
+      return {
+        ok: false,
+        status: 403,
+        error: oReason
+          ? tSrv(lang, `মূল এজেন্সি অ্যাকাউন্ট ব্লক থাকায় এই সাব-অ্যাকাউন্ট বন্ধ রয়েছে। কারণ: ${oReason}`, `Parent agency account is suspended. Reason: ${oReason}`)
+          : tSrv(lang, "মূল এজেন্সি অ্যাকাউন্ট ব্লক থাকায় এই সাব-অ্যাকাউন্ট বন্ধ রয়েছে।", "Parent agency account is suspended."),
+        forceLogout: true,
+      };
     }
     if (owner.status === "pending") {
       return { ok: false, status: 403, error: tSrv(lang, "মূল এজেন্সি অ্যাকাউন্ট অনুমোদনের অপেক্ষায় আছে।", "Parent agency account is pending approval."), forceLogout: true };
@@ -4393,7 +4415,12 @@ async function startServer() {
       return;
     }
     if (acc.status === "suspended") {
-      res.status(403).json({ error: tSrv(lang, "অ্যাকাউন্ট ব্লক (Suspended) করা আছে।", "Account is suspended.") });
+      const rTxt = String(acc.statusReason || "").trim();
+      res.status(403).json({
+        error: rTxt
+          ? tSrv(lang, `অ্যাকাউন্ট ব্লক (Suspended) করা আছে। কারণ: ${rTxt}`, `Account is suspended. Reason: ${rTxt}`)
+          : tSrv(lang, "অ্যাকাউন্ট ব্লক (Suspended) করা আছে।", "Account is suspended."),
+      });
       return;
     }
     if (acc.status === "pending") {
@@ -4403,7 +4430,12 @@ async function startServer() {
     if (acc.ownerAccountId) {
       const owner = workspaceStore.accounts.find((a) => a.id === acc.ownerAccountId);
       if (!owner || owner.status === "suspended") {
-        res.status(403).json({ error: tSrv(lang, "মূল এজেন্সি অ্যাকাউন্ট ব্লক থাকায় সাব-অ্যাকাউন্ট দিয়ে লগইন করা যাচ্ছে না।", "Parent agency account is unavailable or suspended.") });
+        const oReason = owner ? String(owner.statusReason || "").trim() : "";
+        res.status(403).json({
+          error: oReason
+            ? tSrv(lang, `মূল এজেন্সি অ্যাকাউন্ট ব্লক থাকায় সাব-অ্যাকাউন্ট দিয়ে লগইন করা যাচ্ছে না। কারণ: ${oReason}`, `Parent agency account is suspended. Reason: ${oReason}`)
+            : tSrv(lang, "মূল এজেন্সি অ্যাকাউন্ট ব্লক থাকায় সাব-অ্যাকাউন্ট দিয়ে লগইন করা যাচ্ছে না।", "Parent agency account is unavailable or suspended."),
+        });
         return;
       }
       if (owner.status === "pending") {
@@ -5370,6 +5402,107 @@ async function startServer() {
     });
   }
 
+  async function sendAccountModerationEmail(opts: {
+    toEmail: string;
+    name: string;
+    username: string;
+    action: "suspend" | "delete" | "activate";
+    reason: string;
+    lang?: AppLang;
+  }): Promise<{ sent: boolean; skipped?: boolean; error?: string }> {
+    const email = String(opts.toEmail || "").trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      return { sent: false, skipped: true, error: "no_email" };
+    }
+    if (!isEmailVerificationConfigured()) {
+      return { sent: false, skipped: true, error: "email_not_configured" };
+    }
+    const lang: AppLang = opts.lang || "bn";
+    const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const appTitle = getAppBrandTitle(lang);
+    const safeTitle = escHtml(appTitle);
+    const safeName = escHtml(String(opts.name || opts.username || "User").trim());
+    const safeUser = escHtml(String(opts.username || "").trim());
+    const cleanReason = String(opts.reason || "").trim().slice(0, 600);
+    const safeReason = escHtml(cleanReason).replace(/\n/g, "<br>");
+    const supportWa = String(process.env.ADMIN_WHATSAPP || workspaceStore.adminProfile?.phone || "").trim();
+    const rawSupEmail = String(workspaceStore.adminProfile?.email || "").trim();
+    const supportEmail = rawSupEmail && rawSupEmail !== "admin@example.com"
+      ? rawSupEmail
+      : String(process.env.ADMIN_ALERT_EMAIL || process.env.GMAIL_USER || "").trim();
+
+    let headingBn = "";
+    let headingEn = "";
+    let accent = "#ef4444";
+    let introBn = "";
+    let introEn = "";
+    let subject = "";
+
+    if (opts.action === "delete") {
+      accent = "#dc2626";
+      headingBn = "🗑️ আপনার অ্যাকাউন্ট স্থায়ীভাবে ডিলিট করা হয়েছে";
+      headingEn = "Your Account Has Been Permanently Deleted";
+      introBn = `আপনার ${appTitle} অ্যাকাউন্টটি অ্যাডমিন কর্তৃক স্থায়ীভাবে মুছে ফেলা হয়েছে।`;
+      introEn = `Your ${appTitle} account has been permanently removed by an administrator.`;
+      subject = lang === "en"
+        ? `Account Deleted — ${appTitle}`
+        : `অ্যাকাউন্ট ডিলিট নোটিশ — ${appTitle}`;
+    } else if (opts.action === "activate") {
+      accent = "#059669";
+      headingBn = "✅ আপনার অ্যাকাউন্ট পুনরায় চালু হয়েছে";
+      headingEn = "Your Account Has Been Reactivated";
+      introBn = `সুখবর! আপনার ${appTitle} অ্যাকাউন্টটি পুনরায় সক্রিয় (Active) করা হয়েছে। এখন আপনি স্বাভাবিকভাবে লগইন করতে পারবেন।`;
+      introEn = `Good news! Your ${appTitle} account has been reactivated. You can now log in normally.`;
+      subject = lang === "en"
+        ? `Account Reactivated — ${appTitle}`
+        : `অ্যাকাউন্ট পুনরায় চালু হয়েছে — ${appTitle}`;
+    } else {
+      accent = "#d97706";
+      headingBn = "⛔ আপনার অ্যাকাউন্ট ব্লক (সাসপেন্ড) করা হয়েছে";
+      headingEn = "Your Account Has Been Suspended";
+      introBn = `আপনার ${appTitle} অ্যাকাউন্টটি অ্যাডমিন কর্তৃক সাময়িকভাবে ব্লক / সাসপেন্ড করা হয়েছে।`;
+      introEn = `Your ${appTitle} account has been temporarily suspended by an administrator.`;
+      subject = lang === "en"
+        ? `Account Suspended — ${appTitle}`
+        : `অ্যাকাউন্ট ব্লক / সাসপেন্ড নোটিশ — ${appTitle}`;
+    }
+
+    const contactPartsText = [
+      supportWa ? `WhatsApp / Phone: ${supportWa}` : "",
+      supportEmail ? `Support Email: ${supportEmail}` : "",
+    ].filter(Boolean);
+    const contactHtml = contactPartsText.length
+      ? `<div style="margin-top:12px;padding:10px 12px;background:#f1f5f9;border-radius:8px;font-size:12.5px;color:#334155"><strong>${lang === "en" ? "Need help or think this was a mistake?" : "কোনো প্রশ্ন থাকলে বা এটি ভুল মনে হলে যোগাযোগ করুন:"}</strong><br>${contactPartsText.map(escHtml).join("<br>")}</div>`
+      : "";
+
+    const reasonBlockText = cleanReason
+      ? `${lang === "en" ? "Reason" : "কারণ"}: ${cleanReason}`
+      : "";
+    const textBody = [
+      `${appTitle}`,
+      lang === "en" ? headingEn : headingBn,
+      `Name: ${opts.name || opts.username} (@${opts.username})`,
+      lang === "en" ? introEn : introBn,
+      reasonBlockText,
+      `Time: ${fmtSrvTime(lang)}`,
+      ...contactPartsText,
+    ].filter(Boolean).join("\n");
+
+    const html = `
+      <div style="font-family:Segoe UI,Arial,sans-serif;max-width:540px;margin:0 auto;padding:20px;background:#f8fafc;border-radius:14px;border:1px solid #e2e8f0;color:#0f172a">
+        <div style="font-size:12.5px;font-weight:700;color:${accent};margin-bottom:6px">${safeTitle} · Account Notice</div>
+        <h2 style="margin:0 0 10px;font-size:18px;color:#0f172a">${lang === "en" ? headingEn : headingBn}</h2>
+        <p style="margin:0 0 12px;font-size:13.5px;line-height:1.6;color:#334155">${lang === "en" ? "Hello" : "প্রিয়"} <strong>${safeName}</strong>${safeUser ? ` (@${safeUser})` : ""},<br>${escHtml(lang === "en" ? introEn : introBn)}</p>
+        ${cleanReason ? `<div style="background:#ffffff;border-left:4px solid ${accent};border-top:1px solid #e2e8f0;border-right:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;font-size:13px;line-height:1.6"><strong>${lang === "en" ? "Reason:" : "কারণ:"}</strong><br>${safeReason}</div>` : ""}
+        <div style="margin-top:10px;font-size:11.5px;color:#64748b">${lang === "en" ? "Date & Time:" : "তারিখ ও সময়:"} ${escHtml(fmtSrvTime(lang))}</div>
+        ${contactHtml}
+      </div>
+    `;
+
+    const res = await sendServerEmail({ toEmail: email, subject, textBody, html, lang });
+    return res.ok ? { sent: true } : { sent: false, error: res.error || "send_failed" };
+  }
+
   function tryAutoActivateFromVerifiedPayment(whItem: WebhookPaymentItem, explicitHints?: { username?: string; userId?: string; planKey?: string; subscriptionRequestId?: string }): { matched: boolean; request?: SubscriptionRequest; account?: ServerAccount } {
     if (workspaceStore.subscriptionConfig.autoActivateOnPaid === false) return { matched: false };
     if (whItem.status !== "verified" || !(whItem.amount > 0)) return { matched: false };
@@ -6119,7 +6252,7 @@ async function startServer() {
     });
   });
 
-  app.post("/api/accounts/upsert", (req, res) => {
+  app.post("/api/accounts/upsert", async (req, res) => {
     const lang = reqLang(req);
     const claims = extractBearer(req);
     if (!claims || (claims.role !== "super_admin" && claims.role !== "admin")) {
@@ -6147,6 +6280,7 @@ async function startServer() {
       return;
     }
     const existing = workspaceStore.accounts.find((a) => a.id === id);
+    const prevStatus = existing?.status || "";
     if (claims.role !== "super_admin" && existing && (existing.ownerAccountId || existing.role === "user" || existing.role === "super_admin")) {
       res.status(403).json({ error: tSrv(lang, "ক্রেতা বা অন্যান্য এজেন্সি অ্যাকাউন্ট পরিবর্তন করার অনুমতি নেই।", "Not allowed to edit tenant or super-admin accounts.") });
       return;
@@ -6172,6 +6306,14 @@ async function startServer() {
     const nextBypass = claims.role === "super_admin" && item.subscriptionBypass !== undefined
       ? Boolean(item.subscriptionBypass)
       : Boolean(existing?.subscriptionBypass);
+    const nextStatus = String(item.status || existing?.status || "active");
+    const reqReason = typeof req.body?.reason === "string"
+      ? req.body.reason.trim().slice(0, 600)
+      : (typeof item.statusReason === "string" ? item.statusReason.trim().slice(0, 600) : "");
+    const statusChanged = Boolean(existing && prevStatus !== nextStatus);
+    const nextStatusReason = nextStatus === "suspended"
+      ? (reqReason || (statusChanged ? "" : String(existing?.statusReason || "")))
+      : "";
     const updated: ServerAccount = {
       id,
       userNumber: Number(item.userNumber) || existing?.userNumber || workspaceStore.nextUserId++,
@@ -6187,7 +6329,10 @@ async function startServer() {
       plan: String(item.plan || existing?.plan || "Trial"),
       expiryDate: String(item.expiryDate ?? existing?.expiryDate ?? ""),
       subscriptionBypass: nextBypass,
-      status: String(item.status || existing?.status || "active"),
+      status: nextStatus,
+      statusReason: nextStatusReason,
+      statusUpdatedAt: statusChanged ? Date.now() : existing?.statusUpdatedAt,
+      statusUpdatedBy: statusChanged ? claims.username : existing?.statusUpdatedBy,
       lastLogin: String(item.lastLogin || existing?.lastLogin || ""),
       loginCount: Number(item.loginCount ?? existing?.loginCount ?? 0),
       updatedAt: Date.now(),
@@ -6219,10 +6364,24 @@ async function startServer() {
     }
     persistWorkspaceStore();
     broadcastLiveSessionsToAdmins(true);
-    res.json({ ok: true, account: sanitizeAccountForClient(updated) });
+
+    let emailNotice: { sent: boolean; skipped?: boolean; error?: string } | null = null;
+    const shouldNotify = req.body?.notifyEmail === true || (req.body?.notifyEmail !== false && reqReason.length > 0);
+    if (claims.role === "super_admin" && statusChanged && shouldNotify && (nextStatus === "suspended" || (prevStatus === "suspended" && nextStatus === "active"))) {
+      emailNotice = await sendAccountModerationEmail({
+        toEmail: updated.email,
+        name: updated.name,
+        username: updated.username,
+        action: nextStatus === "suspended" ? "suspend" : "activate",
+        reason: reqReason,
+        lang,
+      });
+    }
+
+    res.json({ ok: true, account: sanitizeAccountForClient(updated), emailNotice });
   });
 
-  app.post("/api/accounts/delete", (req, res) => {
+  app.post("/api/accounts/delete", async (req, res) => {
     const lang = reqLang(req);
     const claims = extractBearer(req);
     if (!claims || claims.role !== "super_admin") {
@@ -6230,6 +6389,9 @@ async function startServer() {
       return;
     }
     const id = String(req.body?.id || "");
+    const reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 600) : "";
+    const notifyEmail = req.body?.notifyEmail !== false;
+    const targetAcc = workspaceStore.accounts.find((a) => a.id === id) || null;
     const deletedAccs = workspaceStore.accounts.filter((a) => a.id === id || a.ownerAccountId === id);
     const childIds = deletedAccs.filter((a) => a.ownerAccountId === id).map((a) => a.id);
     workspaceStore.accounts = workspaceStore.accounts.filter((a) => a.id !== id && a.ownerAccountId !== id);
@@ -6239,7 +6401,22 @@ async function startServer() {
     deletedAccs.forEach((acc) => httpActiveSessions.delete(acc.username.toLowerCase()));
     persistWorkspaceStore();
     broadcastLiveSessionsToAdmins(true);
-    res.json({ ok: true, removedSubAccounts: childIds.length });
+
+    let emailNotice: { sent: boolean; skipped?: boolean; error?: string } | null = null;
+    if (notifyEmail && targetAcc?.email) {
+      emailNotice = await sendAccountModerationEmail({
+        toEmail: targetAcc.email,
+        name: targetAcc.name,
+        username: targetAcc.username,
+        action: "delete",
+        reason,
+        lang,
+      });
+    } else if (notifyEmail && targetAcc && !targetAcc.email) {
+      emailNotice = { sent: false, skipped: true, error: "no_email" };
+    }
+
+    res.json({ ok: true, removedSubAccounts: childIds.length, emailNotice });
   });
 
   app.post("/api/superadmin/sync-accounts", (req, res) => {

@@ -116,8 +116,12 @@ let regGoogleDirectFallbackAllowed = false;
 // Live App Update & Deploy Broadcast state (initialized at top before applyLanguage runs)
 const APP_VERSION_DISPLAY = 'v82-167';
 const ACK_RELOAD_EPOCH_KEY = 'ads_hisab_ack_reload_epoch_v82';
+const ACK_BUILD_HASH_KEY = 'ads_hisab_ack_build_hash_v82';
 const SNOOZED_UPDATE_EPOCH_KEY = 'ads_hisab_snoozed_update_v82';
+const SNOOZED_UPDATE_HASH_KEY = 'ads_hisab_snoozed_build_hash_v82';
+const JUST_UPDATED_TS_KEY = 'ads_hisab_just_updated_ts_v82';
 let clientInitialBuildHash = '';
+let latestServerBuildHash = '';
 let newServerBuildDetected = false;
 let swRegistrationRef = null;
 let swWaitingWorker = null;
@@ -2607,8 +2611,29 @@ if ($('lockScreenBtn')) $('lockScreenBtn').onclick = () => {
 
 let currentNotifKeys = [];
 const getNotifStateKey = () => 'ads_hisab_notif_state_v72_' + (activeAccount?.id || 'legacy-super-admin');
-function readNotifState() { if (isDemoMode()) return { date: today(), seen: [], dismissed: [] }; try { const r = JSON.parse(localStorage.getItem(getNotifStateKey()) || '{}'); if (r.date === today()) return { date: today(), seen: Array.isArray(r.seen) ? r.seen : [], dismissed: Array.isArray(r.dismissed) ? r.dismissed : [] }; } catch (e) {} return { date: today(), seen: [], dismissed: [] }; }
-function writeNotifState(s) { if (isDemoMode()) return; try { localStorage.setItem(getNotifStateKey(), JSON.stringify(s)); } catch (e) {} }
+function readNotifState() {
+  if (isDemoMode()) return { date: today(), seen: [], dismissed: [] };
+  try {
+    const r = JSON.parse(localStorage.getItem(getNotifStateKey()) || '{}');
+    return {
+      date: today(),
+      seen: Array.isArray(r.seen) ? r.seen : [],
+      dismissed: Array.isArray(r.dismissed) ? r.dismissed : []
+    };
+  } catch (e) {}
+  return { date: today(), seen: [], dismissed: [] };
+}
+function writeNotifState(s) {
+  if (isDemoMode()) return;
+  try {
+    const trimmed = {
+      date: today(),
+      seen: Array.isArray(s?.seen) ? s.seen.slice(-400) : [],
+      dismissed: Array.isArray(s?.dismissed) ? s.dismissed.slice(-400) : []
+    };
+    localStorage.setItem(getNotifStateKey(), JSON.stringify(trimmed));
+  } catch (e) {}
+}
 function markNotifsSeen(keys) { if (!keys?.length) return; const st = readNotifState(); keys.forEach(k => { if (!st.seen.includes(k)) st.seen.push(k); }); writeNotifState(st); updateNotifications(); }
 window.markNotifRead = key => {
   if (!key) return;
@@ -15352,16 +15377,23 @@ function updateNotifications() {
           });
         });
       }
-      const oh = readHelpRequests().filter(h => h.status === 'open' && (isSuperAdmin() || h.target !== 'Super Admin')).length;
-      if (oh > 0) items.push({ key: `help_${oh}`, text: L(`📩 ${oh} টি নতুন হেল্প মেসেজ!`, `📩 ${oh} new help requests!`), tab: 'adminPanel', subTab: 'help' });
+      const openHelps = readHelpRequests().filter(h => h.status === 'open' && (isSuperAdmin() || h.target !== 'Super Admin'));
+      if (openHelps.length > 0) {
+        const newestHelp = openHelps.reduce((best, cur) => (String(cur.id || '') > String(best?.id || '') ? cur : best), openHelps[0]);
+        items.push({ key: `help_${newestHelp?.id || openHelps.length}`, text: L(`📩 ${openHelps.length} টি নতুন হেল্প মেসেজ!`, `📩 ${openHelps.length} new help requests!`), tab: 'adminPanel', subTab: 'help' });
+      }
     }
   }
   if (hasPerm('canPayments')) {
     const canAdmPanel = isSuperAdmin() || isMasterOfficeAdmin();
-    if (portalOrders.length > 0) items.push({ key: `po_${portalOrders.length}`, text: L(`🛒 পোর্টাল থেকে ${portalOrders.length}টি নতুন অর্ডার এসেছে!`, `🛒 ${portalOrders.length} new orders from Client Portal!`), ...(canAdmPanel ? { tab: 'adminPanel', subTab: 'help' } : { onClick: 'openPortalInboxModal()' }) });
+    if (portalOrders.length > 0) {
+      const newestPo = portalOrders[0]?.key || portalOrders[0]?.id || portalOrders.length;
+      items.push({ key: `po_${newestPo}`, text: L(`🛒 পোর্টাল থেকে ${portalOrders.length}টি নতুন অর্ডার এসেছে!`, `🛒 ${portalOrders.length} new orders from Client Portal!`), ...(canAdmPanel ? { tab: 'adminPanel', subTab: 'help' } : { onClick: 'openPortalInboxModal()' }) });
+    }
     if (portalPayments.length > 0) {
       const ppTot = portalPayments.reduce((s, p) => s + num(p.amount), 0);
-      items.push({ key: `pp_${portalPayments.length}_${Math.round(ppTot)}`, text: L(`💳 পোর্টাল থেকে ${portalPayments.length}টি পেমেন্ট ক্লেইম (${money(ppTot)}) যাচাইয়ের অপেক্ষায়!`, `💳 ${portalPayments.length} Client Portal payment claims (${money(ppTot)}) awaiting verification!`), ...(canAdmPanel ? { tab: 'adminPanel', subTab: 'help' } : { onClick: 'openPortalInboxModal()' }) });
+      const newestPp = portalPayments[0]?.key || portalPayments[0]?.id || portalPayments.length;
+      items.push({ key: `pp_${newestPp}`, text: L(`💳 পোর্টাল থেকে ${portalPayments.length}টি পেমেন্ট ক্লেইম (${money(ppTot)}) যাচাইয়ের অপেক্ষায়!`, `💳 ${portalPayments.length} Client Portal payment claims (${money(ppTot)}) awaiting verification!`), ...(canAdmPanel ? { tab: 'adminPanel', subTab: 'help' } : { onClick: 'openPortalInboxModal()' }) });
     }
   }
   const todayCal = (db.contentCalendar || []).filter(c => c.date === todayS && c.status !== 'published');
@@ -15451,18 +15483,25 @@ function updateNotifications() {
       const key = `act_${l.ts}_${String(l.text || '').slice(0, 18).replace(/[^a-zA-Z0-9\u0980-\u09FF]+/g, '_')}`;
       if (seenAct.has(key)) return;
       seenAct.add(key);
+      const isSelfLog = Boolean(
+        (l.actorId && activeAccount?.id && l.actorId === activeAccount.id) ||
+        (l.actorUsername && activeAccount?.username && l.actorUsername === activeAccount.username)
+      );
+      const isAutoMetaLog = /^(\[[^\]]+\]\s*)?Meta অটো-সিঙ্ক:/i.test(String(l.text || ''));
       items.push({
         key,
         text: `📝 ${autoLocalizeText(String(l.text))}`,
-        tab: inferTab(l)
+        tab: inferTab(l),
+        passive: isSelfLog || isAutoMetaLog
       });
     });
   }
   const st = readNotifState(), vis = items.filter(i => !st.dismissed.includes(i.key));
-  const newArrivedKeys = vis.map(i => i.key).filter(k => !st.seen.includes(k) && !currentNotifKeys.includes(k));
+  const alertVis = vis.filter(i => !i.passive);
+  const newArrivedKeys = alertVis.map(i => i.key).filter(k => !st.seen.includes(k) && !currentNotifKeys.includes(k));
   currentNotifKeys = vis.map(i => i.key);
   const np = (typeof readNotifSettings === 'function') ? readNotifSettings() : { enabled: true };
-  const unread = vis.filter(i => !st.seen.includes(i.key)).length;
+  const unread = alertVis.filter(i => !st.seen.includes(i.key)).length;
   nc.style.display = (unread > 0 && np.enabled !== false) ? 'flex' : 'none';
   if (unread > 0 && np.enabled !== false) nc.textContent = unread;
   const readAllBtn = $('notifReadAllBtn');
@@ -15479,7 +15518,7 @@ function updateNotifications() {
   window._notifBooted = true;
   nl.innerHTML = vis.length
     ? vis.map(i => {
-      const isSeen = st.seen.includes(i.key);
+      const isSeen = i.passive || st.seen.includes(i.key);
       const navAction = i.onClick ? i.onClick : `goToSection('${i.tab}');${i.subTab ? `switchAdminSubTab('${i.subTab}');` : ''}`;
       const safeKey = esc(i.key).replace(/'/g, "\\'");
       return `<div class="notif-item ${isSeen ? 'read' : 'unread'}" onclick="markNotifRead('${safeKey}');${navAction};$('notifBox').style.display='none'">`
@@ -17221,18 +17260,67 @@ window.bulkExtendUsers = (days = 30) => {
   selectedUserIds.clear(); logActivity(L(`বাল্ক মেয়াদ বৃদ্ধি (+${days} দিন): ${changed} ইউজার`, `Bulk extend (+${days}d): ${changed} users`));
   triggerAccountCloudSync(); renderAdminPanel(); toast(L(`${changed} জন ইউজারের মেয়াদ +${days} দিন বাড়ানো হয়েছে!`, `Extended ${changed} user(s) by +${days} days!`));
 };
-window.bulkSetUserStatus = status => {
+window.bulkSetUserStatus = async status => {
   if (!isSuperAdmin() || !selectedUserIds.size) return;
-  const accs = readLocalAccounts(); let changed = 0;
+  const ids = Array.from(selectedUserIds);
+  const accsAll = readLocalAccounts();
+  const targets = accsAll.filter(a => ids.includes(a.id));
+  if (!targets.length) return;
+  let reason = '';
+  let notifyEmail = false;
+  if (status === 'suspended' || status === 'active') {
+    const emailCount = targets.filter(a => Boolean(String(a.email || '').trim())).length;
+    const modalRes = await openAccountActionReasonModal({
+      action: status === 'suspended' ? 'suspend' : 'activate',
+      targetLabel: L(`${targets.length} জন নির্বাচিত ইউজার`, `${targets.length} selected users`),
+      targetEmail: emailCount > 0 ? L(`${emailCount} জন ইউজারের ইমেইলে পাঠানো হবে`, `Will send to ${emailCount} user email(s)`) : '',
+      hasEmail: emailCount > 0,
+      bulkCount: targets.length,
+    });
+    if (!modalRes) return;
+    reason = modalRes.reason;
+    notifyEmail = modalRes.notifyEmail;
+  }
+  const accs = readLocalAccounts();
+  let changed = 0, sentCnt = 0, failCnt = 0, skipCnt = 0;
+  const reqs = [];
   accs.forEach(a => {
-    if (selectedUserIds.has(a.id)) {
-      a.status = status; a.updatedAt = Date.now(); changed++;
-      if (serverAuthToken) serverFetch('/api/accounts/upsert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account: a }) }).catch(() => {});
+    if (!selectedUserIds.has(a.id)) return;
+    const prevSt = a.status;
+    a.status = status;
+    a.statusReason = status === 'suspended' ? reason : '';
+    a.statusUpdatedAt = Date.now();
+    a.updatedAt = Date.now();
+    changed++;
+    if (serverAuthToken) {
+      reqs.push(
+        serverFetch('/api/accounts/upsert', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ account: a, reason, notifyEmail: notifyEmail && prevSt !== status }),
+        })
+          .then(r => r.json().catch(() => null))
+          .then(d => {
+            if (!d?.emailNotice) return;
+            if (d.emailNotice.sent) sentCnt++;
+            else if (d.emailNotice.skipped) skipCnt++;
+            else failCnt++;
+          })
+          .catch(() => { if (notifyEmail && a.email) failCnt++; })
+      );
     }
   });
   localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs));
-  selectedUserIds.clear(); logActivity(L(`বাল্ক স্ট্যাটাস (${translateStatus(status)}): ${changed} ইউজার`, `Bulk status (${status}): ${changed} users`));
-  triggerAccountCloudSync(); renderAdminPanel(); toast(L(`${changed} জন ইউজারের স্ট্যাটাস ${translateStatus(status)} করা হয়েছে!`, `Updated ${changed} user(s) to ${status}!`));
+  if (reqs.length) await Promise.all(reqs);
+  selectedUserIds.clear();
+  logActivity(L(`বাল্ক স্ট্যাটাস (${translateStatus(status)}): ${changed} ইউজার${reason ? ` · কারণ: ${reason}` : ''}`, `Bulk status (${status}): ${changed} users${reason ? ` · Reason: ${reason}` : ''}`));
+  triggerAccountCloudSync(); renderAdminPanel();
+  const mailSuffix = notifyEmail
+    ? (sentCnt > 0
+      ? L(` · 📧 ${sentCnt}টি ইমেইল পাঠানো হয়েছে${failCnt ? ` (${failCnt} ব্যর্থ)` : ''}`, ` · 📧 ${sentCnt} email(s) sent${failCnt ? ` (${failCnt} failed)` : ''}`)
+      : (failCnt > 0 ? L(` · ⚠️ ইমেইল পাঠানো যায়নি (${failCnt})`, ` · ⚠️ Email failed (${failCnt})`) : (skipCnt > 0 ? L(' · (ইমেইল সেটআপ/ঠিকানা নেই)', ' · (Email skipped)') : '')))
+    : '';
+  toast(L(`${changed} জন ইউজারের স্ট্যাটাস ${translateStatus(status)} করা হয়েছে!${mailSuffix}`, `Updated ${changed} user(s) to ${status}!${mailSuffix}`), failCnt ? 'warn' : 'ok');
 };
 window.toggleUserBypass = id => {
   if (!isSuperAdmin()) return;
@@ -17816,20 +17904,233 @@ window.toggleUserAdminRole = async id => {
   if (typeof refreshOpenSaOnlineModal === 'function') refreshOpenSaOnlineModal();
   toast(makeAdmin ? L(`🛡️ ${a.name}-কে Admin করা হয়েছে!`, `🛡️ ${a.name} is now Admin!`) : L(`👤 ${a.name} এখন সাধারণ User!`, `👤 ${a.name} is now regular User!`));
 };
-window.toggleUserStatus = id => {
-  if (!isSuperAdmin()) return;
-  const accs = readLocalAccounts(), a = accs.find(x => x.id === id); if (!a) return;
+let _aarResolver = null;
+function getAccountActionPresets(action) {
+  if (action === 'delete') {
+    return [
+      L('ইউজারের নিজের অনুরোধে অ্যাকাউন্ট মুছে ফেলা হয়েছে।', 'Deleted upon the user\'s request.'),
+      L('ডুপ্লিকেট বা ভুয়া (Fake) অ্যাকাউন্ট শনাক্ত হয়েছে।', 'Identified as a duplicate or fake account.'),
+      L('দীর্ঘদিন নিষ্ক্রিয় থাকার কারণে অ্যাকাউন্ট পরিষ্কার করা হয়েছে।', 'Removed due to long-term inactivity.'),
+      L('গুরুতর নীতিমালা ভঙ্গের কারণে অ্যাকাউন্ট স্থায়ীভাবে বাতিল করা হয়েছে।', 'Permanently removed due to a serious policy violation.'),
+      L('টেস্ট বা অপ্রয়োজনীয় অ্যাকাউন্ট হওয়ায় ডিলিট করা হয়েছে।', 'Removed as a test or unused account.'),
+    ];
+  }
+  if (action === 'activate') {
+    return [
+      L('যাচাই-বাছাই সম্পন্ন হয়েছে, আপনার অ্যাকাউন্ট এখন সম্পূর্ণ সচল।', 'Verification is complete and your account is active again.'),
+      L('পেমেন্ট নিশ্চিত হয়েছে, অ্যাকাউন্ট পুনরায় চালু করা হয়েছে।', 'Payment confirmed and your account has been reactivated.'),
+      L('পূর্বের সমস্যাটি সমাধান হওয়ায় অ্যাকাউন্ট আনব্লক করা হয়েছে।', 'The previous issue has been resolved and your account is unblocked.'),
+      L('অ্যাডমিন অনুমোদনের ভিত্তিতে অ্যাকাউন্ট পুনরায় সক্রিয় করা হয়েছে।', 'Reactivated following administrator review.'),
+    ];
+  }
+  return [
+    L('প্ল্যাটফর্মের নীতিমালা (Terms & Conditions) ভঙ্গ করা হয়েছে।', 'Violation of platform Terms & Conditions.'),
+    L('সাবস্ক্রিপশন পেমেন্ট বাকি অথবা মেয়াদ শেষ হওয়ার পর নবায়ন করা হয়নি।', 'Subscription payment overdue or expired without renewal.'),
+    L('সন্দেহজনক কার্যকলাপ বা নিরাপত্তা ঝুঁকির কারণে সাময়িক ব্লক করা হয়েছে।', 'Temporarily suspended due to suspicious activity or security risk.'),
+    L('ডুপ্লিকেট বা ভুয়া তথ্যে অ্যাকাউন্ট খোলা হয়েছে।', 'Duplicate account or invalid registration details.'),
+    L('যাচাই-বাছাইয়ের জন্য অ্যাকাউন্ট সাময়িকভাবে স্থগিত রাখা হয়েছে।', 'Temporarily suspended pending account verification.'),
+  ];
+}
+window.openAccountActionReasonModal = ({ action = 'suspend', targetLabel = '', targetEmail = '', hasEmail = false, bulkCount = 0 } = {}) => {
+  const modal = $('accountActionReasonModal');
+  if (!modal) {
+    return Promise.resolve({ reason: '', notifyEmail: Boolean(hasEmail) });
+  }
+  const titleEl = $('aarTitle');
+  const infoEl = $('aarTargetInfo');
+  const warnEl = $('aarDeleteWarn');
+  const presetLabel = $('aarPresetLabel');
+  const chipsEl = $('aarPresetChips');
+  const reasonLabel = $('aarReasonLabel');
+  const reasonInput = $('aarReasonInput');
+  const sendChk = $('aarSendEmailChk');
+  const sendTitle = $('aarSendEmailTitle');
+  const emailHint = $('aarEmailHint');
+  const confirmBtn = $('aarConfirmBtn');
+  const cancelBtn = $('aarCancelBtn');
+
+  if (titleEl) {
+    titleEl.textContent = action === 'delete'
+      ? L('🗑️ অ্যাকাউন্ট স্থায়ীভাবে ডিলিট', '🗑️ Permanently Delete Account')
+      : (action === 'activate'
+        ? L('✅ অ্যাকাউন্ট আনব্লক / পুনরায় চালু', '✅ Unblock / Reactivate Account')
+        : L('⛔ অ্যাকাউন্ট ব্লক / সাসপেন্ড', '⛔ Block / Suspend Account'));
+  }
+  if (infoEl) infoEl.textContent = targetLabel || '';
+  if (warnEl) {
+    if (action === 'delete') {
+      warnEl.style.display = 'block';
+      warnEl.textContent = L('⚠️ সতর্কতা: ডিলিট করলে ইউজারের প্রোফাইল ও তার সাব-অ্যাকাউন্টগুলো স্থায়ীভাবে মুছে যাবে। আগে ইমেইলে কারণ জানিয়ে দেওয়া ভালো।', '⚠️ Warning: Deleting permanently removes this profile and any sub-accounts.');
+    } else {
+      warnEl.style.display = 'none';
+    }
+  }
+  if (presetLabel) presetLabel.textContent = L('ডিফল্ট কারণ বাছাই করুন (ক্লিক করলে নিচে বসে যাবে):', 'Select a default reason (click to fill below):');
+  if (reasonLabel) reasonLabel.textContent = L('কারণ / ইমেইল মেসেজ (নিজে লিখতে বা এডিট করতে পারবেন)', 'Reason / Email Message (you can edit freely)');
+  if (reasonInput) {
+    reasonInput.value = '';
+    reasonInput.placeholder = action === 'delete'
+      ? L('যে কারণে অ্যাকাউন্ট ডিলিট করছেন তা লিখুন...', 'Enter reason for deleting this account...')
+      : (action === 'activate'
+        ? L('আনব্লক/চালু করার বার্তা লিখুন (ঐচ্ছিক)...', 'Optional message for reactivation...')
+        : L('যে কারণে ব্লক/সাসপেন্ড করছেন তা লিখুন...', 'Enter reason for suspending this account...'));
+  }
+  const presets = getAccountActionPresets(action);
+  if (chipsEl) {
+    chipsEl.innerHTML = presets.map((p, idx) =>
+      `<button type="button" class="secondary sm aar-chip" style="margin:0;font-size:11.5px;text-align:left;white-space:normal" data-idx="${idx}">${esc(p)}</button>`
+    ).join('');
+    chipsEl.querySelectorAll('.aar-chip').forEach(btn => {
+      btn.onclick = () => {
+        const txt = presets[Number(btn.dataset.idx)] || '';
+        if (reasonInput) {
+          reasonInput.value = txt;
+          reasonInput.focus();
+        }
+        chipsEl.querySelectorAll('.aar-chip').forEach(b => { b.style.borderColor = ''; b.style.background = ''; });
+        btn.style.borderColor = 'var(--brand)';
+        btn.style.background = 'rgba(49,87,232,.1)';
+      };
+    });
+  }
+  if (sendTitle) sendTitle.textContent = L('ইউজারের ইমেইলে কারণসহ মেসেজ পাঠান', 'Send reason email to this user');
+  if (sendChk) {
+    sendChk.disabled = !hasEmail;
+    sendChk.checked = Boolean(hasEmail);
+  }
+  if (emailHint) {
+    emailHint.textContent = hasEmail
+      ? (bulkCount > 0 ? targetEmail : L(`পাঠানো হবে: ${targetEmail}`, `Will be sent to: ${targetEmail}`))
+      : L('এই অ্যাকাউন্টে কোনো ইমেইল ঠিকানা নেই, তাই মেসেজ পাঠানো যাবে না।', 'No email address on file for this account.');
+  }
+  if (cancelBtn) cancelBtn.textContent = L('বাতিল', 'Cancel');
+  if (confirmBtn) {
+    confirmBtn.className = action === 'delete' ? 'danger sm' : (action === 'activate' ? 'sm' : 'warn sm');
+    confirmBtn.textContent = action === 'delete'
+      ? L('ডিলিট নিশ্চিত করুন', 'Confirm Delete')
+      : (action === 'activate'
+        ? L('আনব্লক করুন', 'Confirm Unblock')
+        : L('ব্লক নিশ্চিত করুন', 'Confirm Block'));
+  }
+  modal.style.display = 'flex';
+  setTimeout(() => { try { reasonInput?.focus(); } catch (_) {} }, 60);
+  return new Promise(resolve => { _aarResolver = resolve; });
+};
+window.resolveAccountActionReasonModal = result => {
+  const modal = $('accountActionReasonModal');
+  if (modal) modal.style.display = 'none';
+  if (_aarResolver) {
+    const fn = _aarResolver;
+    _aarResolver = null;
+    fn(result);
+  }
+};
+window.submitAccountActionReasonModal = () => {
+  const reason = ($('aarReasonInput')?.value || '').trim().slice(0, 600);
+  const chk = $('aarSendEmailChk');
+  const notifyEmail = Boolean(chk && !chk.disabled && chk.checked);
+  resolveAccountActionReasonModal({ reason, notifyEmail });
+};
+function formatEmailNoticeToast(emailNotice, notifyRequested) {
+  if (!notifyRequested) return '';
+  if (emailNotice?.sent) return L(' · 📧 ইমেইলে কারণ পাঠানো হয়েছে', ' · 📧 Reason email sent');
+  if (emailNotice?.error === 'email_not_configured') return L(' · ⚠️ সার্ভারে ইমেইল সেটআপ করা নেই', ' · ⚠️ Email server not configured');
+  if (emailNotice?.error === 'no_email') return L(' · (ইমেইল ঠিকানা নেই)', ' · (No email address)');
+  if (emailNotice && !emailNotice.sent) return L(' · ⚠️ ইমেইল পাঠানো যায়নি', ' · ⚠️ Email failed to send');
+  return '';
+}
+
+window.toggleUserStatus = async id => {
+  if (!isSuperAdmin()) return false;
+  const accs = readLocalAccounts(), a = accs.find(x => x.id === id); if (!a) return false;
   const wasPending = a.status === 'pending';
-  a.status = a.status === 'active' ? 'suspended' : 'active';
+  const wasSuspended = a.status === 'suspended';
+  const nextStatus = a.status === 'active' ? 'suspended' : 'active';
+  let reason = '';
+  let notifyEmail = false;
+  if (nextStatus === 'suspended' || wasSuspended) {
+    const hasEmail = Boolean(String(a.email || '').trim());
+    const modalRes = await openAccountActionReasonModal({
+      action: nextStatus === 'suspended' ? 'suspend' : 'activate',
+      targetLabel: `${a.name || a.username} (@${a.username})${a.email ? ` · ${a.email}` : ''}`,
+      targetEmail: String(a.email || '').trim(),
+      hasEmail,
+    });
+    if (!modalRes) return false;
+    reason = modalRes.reason;
+    notifyEmail = modalRes.notifyEmail;
+  }
+  a.status = nextStatus;
+  a.statusReason = nextStatus === 'suspended' ? reason : '';
+  a.statusUpdatedAt = Date.now();
   if (wasPending && a.role !== 'super_admin' && a.role !== 'staff' && !a.explicitAdminRole) a.role = 'user';
   a.updatedAt = Date.now();
   localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs));
-  if (serverAuthToken) serverFetch('/api/accounts/upsert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ account: a }) }).catch(() => {});
-  logActivity(L(`${a.name} স্ট্যাটাস: ${translateStatus(a.status)}`, `${a.name} status: ${a.status}`)); triggerAccountCloudSync(); renderAdminPanel();
+  let emailNotice = null;
+  if (serverAuthToken) {
+    try {
+      const r = await serverFetch('/api/accounts/upsert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ account: a, reason, notifyEmail }),
+      });
+      const d = await r.json().catch(() => null);
+      if (d?.emailNotice) emailNotice = d.emailNotice;
+    } catch (_) {
+      if (notifyEmail) emailNotice = { sent: false, error: 'network_error' };
+    }
+  }
+  logActivity(L(
+    `${a.name} স্ট্যাটাস: ${translateStatus(a.status)}${reason ? ` · কারণ: ${reason}` : ''}`,
+    `${a.name} status: ${a.status}${reason ? ` · Reason: ${reason}` : ''}`
+  ));
+  triggerAccountCloudSync(); renderAdminPanel();
   if (typeof refreshOpenSaOnlineModal === 'function') refreshOpenSaOnlineModal();
-  toast(L('স্ট্যাটাস আপডেট!', 'Status updated!'));
+  const mailTxt = formatEmailNoticeToast(emailNotice, notifyEmail);
+  toast(L(`স্ট্যাটাস আপডেট হয়েছে!${mailTxt}`, `Status updated!${mailTxt}`), (notifyEmail && emailNotice && !emailNotice.sent) ? 'warn' : 'ok');
+  return true;
 };
-window.deleteAccount = async id => { if (!isSuperAdmin()) return; const target = readLocalAccounts().find(a => a.id === id); if (!(await requireMasterPin(L(`ইউজার অ্যাকাউন্ট "${target?.name || id}" ডিলিট`, `Delete account "${target?.name || id}"`)))) return; if (!(await askConfirm(L('অ্যাকাউন্ট ডিলিট করবেন?', 'Delete this account?')))) return; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(readLocalAccounts().filter(a => a.id !== id))); localStorage.removeItem('ads_hisab_user_data_v72_' + id); localStorage.removeItem('ads_hisab_user_profile_v72_' + id); localStorage.removeItem(USER_DEL_SECRET_PREFIX + id); if (serverAuthToken) serverFetch('/api/accounts/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }).catch(() => {}); if (target) logActivity(L(`অ্যাকাউন্ট ডিলিট: ${target.name}`, `Deleted account: ${target.name}`)); closeModal('saOnlineUserModal'); triggerAccountCloudSync(); renderAdminPanel(); toast(L('ডিলিট হয়েছে!', 'Deleted!'), 'warn'); };
+window.deleteAccount = async id => {
+  if (!isSuperAdmin()) return;
+  const target = readLocalAccounts().find(a => a.id === id);
+  if (!target) return;
+  if (!(await requireMasterPin(L(`ইউজার অ্যাকাউন্ট "${target?.name || id}" ডিলিট`, `Delete account "${target?.name || id}"`)))) return;
+  const hasEmail = Boolean(String(target.email || '').trim());
+  const modalRes = await openAccountActionReasonModal({
+    action: 'delete',
+    targetLabel: `${target.name || target.username} (@${target.username})${target.email ? ` · ${target.email}` : ''}`,
+    targetEmail: String(target.email || '').trim(),
+    hasEmail,
+  });
+  if (!modalRes) return;
+  const { reason, notifyEmail } = modalRes;
+  localStorage.setItem(ACCOUNTSKEY, JSON.stringify(readLocalAccounts().filter(a => a.id !== id && a.ownerAccountId !== id)));
+  localStorage.removeItem('ads_hisab_user_data_v72_' + id);
+  localStorage.removeItem('ads_hisab_user_profile_v72_' + id);
+  localStorage.removeItem(USER_DEL_SECRET_PREFIX + id);
+  let emailNotice = null;
+  if (serverAuthToken) {
+    try {
+      const r = await serverFetch('/api/accounts/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, reason, notifyEmail }),
+      });
+      const d = await r.json().catch(() => null);
+      if (d?.emailNotice) emailNotice = d.emailNotice;
+    } catch (_) {
+      if (notifyEmail) emailNotice = { sent: false, error: 'network_error' };
+    }
+  }
+  logActivity(L(
+    `অ্যাকাউন্ট ডিলিট: ${target.name}${reason ? ` · কারণ: ${reason}` : ''}`,
+    `Deleted account: ${target.name}${reason ? ` · Reason: ${reason}` : ''}`
+  ));
+  closeModal('saOnlineUserModal');
+  triggerAccountCloudSync(); renderAdminPanel();
+  const mailTxt = formatEmailNoticeToast(emailNotice, notifyEmail);
+  toast(L(`ডিলিট হয়েছে!${mailTxt}`, `Deleted!${mailTxt}`), 'warn');
+};
 
 function renderRoleMatrixAndTeam() {
   const mat = $('adminRoleMatrixGrid'), teamBox = $('adminTeamSummaryBox');
@@ -18004,7 +18305,7 @@ function renderAdminPanel() {
           const roleBtn = a.role !== 'super_admin'
             ? `<button type="button" class="secondary sm" title="${a.role === 'admin' ? L('সাধারণ User করুন', 'Make regular User') : L('Admin করুন', 'Make Admin')}" onclick="toggleUserAdminRole('${aid}')">${a.role === 'admin' ? `👤 ${L('User করুন', 'Set User')}` : `🛡️ ${L('Admin করুন', 'Set Admin')}`}</button>`
             : '';
-          const stB = a.status === 'suspended' ? `<span class="badge-danger">${L('ব্লকড', 'Suspended')}</span>` : (a.status === 'pending' ? `<span class="badge-warn">${L('পেন্ডিং', 'Pending')}</span>` : (exp ? `<span class="badge-danger">🔒 ${L('মেয়াদ শেষ', 'Expired')}</span>` : (a.subscriptionBypass ? `<span class="badge-success">🆓 ${L('ফ্রি অ্যাক্টিভ', 'Free Active')}</span>` : `<span class="badge-success">${L('সক্রিয়', 'Active')}</span>`)));
+          const stB = a.status === 'suspended' ? `<span class="badge-danger" title="${esc(a.statusReason || L('ব্লকড', 'Suspended'))}">${L('ব্লকড', 'Suspended')}</span>${a.statusReason ? `<br><small class="bad" style="display:inline-block;max-width:160px;white-space:normal;line-height:1.25">${esc(String(a.statusReason).slice(0, 80))}</small>` : ''}` : (a.status === 'pending' ? `<span class="badge-warn">${L('পেন্ডিং', 'Pending')}</span>` : (exp ? `<span class="badge-danger">🔒 ${L('মেয়াদ শেষ', 'Expired')}</span>` : (a.subscriptionBypass ? `<span class="badge-success">🆓 ${L('ফ্রি অ্যাক্টিভ', 'Free Active')}</span>` : `<span class="badge-success">${L('সক্রিয়', 'Active')}</span>`)));
           const isVer = typeof isUserVerified === 'function' && isUserVerified(a.username);
           const verifyBtn = (isSuperAdmin() && a.username && String(a.username).trim().toLowerCase() !== 'admin')
             ? `<button type="button" class="secondary sm" title="${isVer ? L('ভেরিফাইড ব্যাজ সরান', 'Remove Verified Badge') : L('ভেরিফাইড ব্যাজ দিন', 'Grant Verified Badge')}" onclick="verifyCommunityUser(${esc(JSON.stringify(String(a.username || '')))})">${isVer ? '☑️✓' : '☑️'}</button>`
@@ -21785,7 +22086,7 @@ function renderPublicProfileBody(uname, fallbackName = '', fallbackRole = 'user'
         ${canAccManage ? `<button type="button" class="secondary sm" onclick="closeModal('userPublicProfileModal');openEditUserModal('${esc(acc.id)}')">✏️ ${L('অ্যাকাউন্ট এডিট', 'Edit Account')}</button>` : ''}
         ${canAccManage ? `<button type="button" class="secondary sm" onclick="quickResetUserPass('${esc(acc.id)}')">🔑 ${L('পাসওয়ার্ড রিসেট', 'Reset Password')}</button>` : ''}
         <button type="button" class="secondary sm" onclick="verifyCommunityUser('${esc(uname)}')">${isUserVerified(uname) ? L('☑️ ভেরিফাইড সরান', '☑️ Remove Verified') : L('☑️ ভেরিফাইড ব্যাজ দিন', '☑️ Verify Badge')}</button>
-        ${canAccManage ? `<button type="button" class="warn sm" onclick="toggleUserStatus('${esc(acc.id)}');setTimeout(()=>openPublicProfile('${esc(uname)}'),80)">${acc.status === 'active' ? L('⛔ সাসপেন্ড / ব্লক', '⛔ Suspend / Block') : L('✓ আনব্লক করুন', '✓ Unblock')}</button>` : ''}
+        ${canAccManage ? `<button type="button" class="warn sm" onclick="toggleUserStatus('${esc(acc.id)}').then(ok=>{if(ok)openPublicProfile('${esc(uname)}')})">${acc.status === 'active' ? L('⛔ সাসপেন্ড / ব্লক', '⛔ Suspend / Block') : L('✓ আনব্লক করুন', '✓ Unblock')}</button>` : ''}
         ${muteInfo
           ? `<button type="button" class="secondary sm" onclick="muteCommunityUser('${esc(uname)}',0,true)">🔊 ${L('আনমিউট', 'Unmute')}</button>`
           : `<button type="button" class="warn sm" onclick="muteCommunityUser('${esc(uname)}',24,false)">🔇 ${L('২৪ঘ মিউট', '24h Mute')}</button>`}
@@ -23437,11 +23738,29 @@ function getAckedReloadEpoch() {
 function setAckedReloadEpoch(epoch) {
   try { localStorage.setItem(ACK_RELOAD_EPOCH_KEY, String(Math.max(0, Number(epoch) || 0))); } catch (_) {}
 }
+function getAckedBuildHash() {
+  try { return String(localStorage.getItem(ACK_BUILD_HASH_KEY) || '').trim(); } catch (_) { return ''; }
+}
+function setAckedBuildHash(hash) {
+  try { localStorage.setItem(ACK_BUILD_HASH_KEY, String(hash || '').trim()); } catch (_) {}
+}
 function getSnoozedUpdateEpoch() {
   try { return Number(localStorage.getItem(SNOOZED_UPDATE_EPOCH_KEY) || '0') || 0; } catch (_) { return 0; }
 }
 function setSnoozedUpdateEpoch(epoch) {
   try { localStorage.setItem(SNOOZED_UPDATE_EPOCH_KEY, String(Math.max(0, Number(epoch) || 0))); } catch (_) {}
+}
+function getSnoozedUpdateHash() {
+  try { return String(localStorage.getItem(SNOOZED_UPDATE_HASH_KEY) || '').trim(); } catch (_) { return ''; }
+}
+function setSnoozedUpdateHash(hash) {
+  try { localStorage.setItem(SNOOZED_UPDATE_HASH_KEY, String(hash || '').trim()); } catch (_) {}
+}
+function isJustUpdatedRecently() {
+  try {
+    const ts = Number(sessionStorage.getItem(JUST_UPDATED_TS_KEY) || '0') || 0;
+    return ts > 0 && (Date.now() - ts) < 15000;
+  } catch (_) { return false; }
 }
 function getDefaultChangelogItems() {
   return [
@@ -23639,13 +23958,19 @@ function isLiveUpdatePendingState() {
   const st = liveUpdateState || { stage: 'idle', updateMode: 'optional', reloadEpoch: 1, targetBuildHash: '' };
   const epoch = Math.max(1, Number(st.reloadEpoch || 1));
   const acked = getAckedReloadEpoch();
+  const ackedHash = getAckedBuildHash();
+  const activeHash = latestServerBuildHash || clientInitialBuildHash || '';
   const hashMatchesTarget = Boolean(
     clientInitialBuildHash &&
     st.targetBuildHash &&
     clientInitialBuildHash === st.targetBuildHash
   );
-  const epochReady = st.stage === 'ready' && epoch > acked && !hashMatchesTarget;
-  const hasReadyUpdate = Boolean(newServerBuildDetected || swUpdateDetected || epochReady);
+  const hashAlreadyAcked = Boolean(activeHash && ackedHash && activeHash === ackedHash);
+  const suppressJustUpdated = isJustUpdatedRecently() && st.updateMode !== 'force';
+  const epochReady = st.stage === 'ready' && epoch > acked && !hashMatchesTarget && !(hashAlreadyAcked && epoch <= acked);
+  const buildReady = Boolean(newServerBuildDetected && !hashAlreadyAcked);
+  const swReady = Boolean(swUpdateDetected && !suppressJustUpdated);
+  const hasReadyUpdate = Boolean(!suppressJustUpdated && (buildReady || swReady || epochReady));
   const isForceMode = st.stage === 'ready' && st.updateMode === 'force' && epoch > acked && !hashMatchesTarget;
   return { epoch, acked, hashMatchesTarget, epochReady, hasReadyUpdate, isForceMode };
 }
@@ -23808,12 +24133,17 @@ function renderAppLiveUpdateBanner() {
   // Auto-ack when user already loaded the latest target build (solves stale banner on fresh open/login!)
   if (st.stage === 'ready' && hashMatchesTarget && !newServerBuildDetected && !swUpdateDetected && epoch > getAckedReloadEpoch()) {
     setAckedReloadEpoch(epoch);
+    setAckedBuildHash(clientInitialBuildHash);
   }
 
   const snoozedEpoch = getSnoozedUpdateEpoch();
+  const snoozedHash = getSnoozedUpdateHash();
+  const curBuildHash = latestServerBuildHash || st.targetBuildHash || clientInitialBuildHash || '';
+  const buildIsSnoozed = Boolean(curBuildHash && snoozedHash && curBuildHash === snoozedHash);
   const isSnoozed = !isForceMode && !isUpdating && (
-    (snoozedEpoch > 0 && snoozedEpoch >= epoch && !newServerBuildDetected && !swUpdateDetected) ||
-    dismissedLiveBuildTag === `${clientInitialBuildHash}|${st.stage}|${st.updateMode}|${epoch}|${swUpdateDetected ? 1 : 0}|${newServerBuildDetected ? 1 : 0}`
+    (snoozedEpoch > 0 && snoozedEpoch >= epoch && (!newServerBuildDetected || buildIsSnoozed)) ||
+    (buildIsSnoozed && !epochReady) ||
+    dismissedLiveBuildTag === `${clientInitialBuildHash}|${curBuildHash}|${st.stage}|${st.updateMode}|${epoch}|${swUpdateDetected ? 1 : 0}|${newServerBuildDetected ? 1 : 0}`
   );
 
   // Dark loading lock during maintenance
@@ -23931,9 +24261,24 @@ function handleServerVersionSnapshot(data, fromBroadcast) {
   const prevMode = liveUpdateState?.updateMode || 'optional';
 
   if (incomingHash) {
+    latestServerBuildHash = incomingHash;
     if (!clientInitialBuildHash) {
       clientInitialBuildHash = incomingHash;
-    } else if (incomingHash !== clientInitialBuildHash) {
+      if (isJustUpdatedRecently()) {
+        setAckedBuildHash(incomingHash);
+        newServerBuildDetected = false;
+        swUpdateDetected = false;
+      }
+    } else if (incomingHash === clientInitialBuildHash) {
+      newServerBuildDetected = false;
+    } else if (incomingHash === getAckedBuildHash()) {
+      clientInitialBuildHash = incomingHash;
+      newServerBuildDetected = false;
+    } else if (isJustUpdatedRecently()) {
+      clientInitialBuildHash = incomingHash;
+      setAckedBuildHash(incomingHash);
+      newServerBuildDetected = false;
+    } else {
       newServerBuildDetected = true;
     }
   }
@@ -23957,6 +24302,7 @@ function handleServerVersionSnapshot(data, fromBroadcast) {
       dismissedLiveBuildTag = '';
       if (liveUpdateState.reloadEpoch > prevEpoch || (nextMode === 'force' && prevMode !== 'force')) {
         setSnoozedUpdateEpoch(0);
+        setSnoozedUpdateHash('');
       }
     }
     if (fromBroadcast && (prevStage !== liveUpdateState.stage || prevLock !== nextLock || prevMode !== nextMode || liveUpdateState.reloadEpoch > prevEpoch)) {
@@ -23978,8 +24324,10 @@ window.snoozeLiveAppUpdate = () => {
   const st = liveUpdateState || { stage: 'idle', updateMode: 'optional', reloadEpoch: 1 };
   if (st.stage === 'ready' && st.updateMode === 'force' && !(isSuperAdmin() || isRealSuperAdmin())) return;
   const epoch = Math.max(1, Number(st.reloadEpoch || 1));
+  const curBuildHash = latestServerBuildHash || st.targetBuildHash || clientInitialBuildHash || '';
   setSnoozedUpdateEpoch(epoch);
-  dismissedLiveBuildTag = `${clientInitialBuildHash}|${st.stage}|${st.updateMode}|${epoch}|${swUpdateDetected ? 1 : 0}|${newServerBuildDetected ? 1 : 0}`;
+  if (curBuildHash) setSnoozedUpdateHash(curBuildHash);
+  dismissedLiveBuildTag = `${clientInitialBuildHash}|${curBuildHash}|${st.stage}|${st.updateMode}|${epoch}|${swUpdateDetected ? 1 : 0}|${newServerBuildDetected ? 1 : 0}`;
   renderAppLiveUpdateBanner();
   toast(L('পরে আপডেট দিতে পারবেন: সেটিংস → সফটওয়্যার ও আপডেট', 'Update later anytime from Settings → Software & Updates'), 'info');
 };
@@ -23989,8 +24337,13 @@ window.dismissLiveAppUpdate = () => window.snoozeLiveAppUpdate();
 window.applyLiveAppUpdate = async () => {
   if (liveUpdateState?.reloadEpoch) {
     setAckedReloadEpoch(liveUpdateState.reloadEpoch);
-    setSnoozedUpdateEpoch(0);
   }
+  const ackHash = latestServerBuildHash || liveUpdateState?.targetBuildHash || clientInitialBuildHash || '';
+  if (ackHash) setAckedBuildHash(ackHash);
+  setSnoozedUpdateEpoch(0);
+  setSnoozedUpdateHash('');
+  dismissedLiveBuildTag = '';
+  try { sessionStorage.setItem(JUST_UPDATED_TS_KEY, String(Date.now())); } catch (_) {}
   try {
     if (swWaitingWorker) swWaitingWorker.postMessage({ type: 'SKIP_WAITING' });
     if (swRegistrationRef?.waiting) swRegistrationRef.waiting.postMessage({ type: 'SKIP_WAITING' });
@@ -23998,8 +24351,9 @@ window.applyLiveAppUpdate = async () => {
       const keys = await caches.keys();
       await Promise.all(keys.map(k => caches.delete(k)));
     }
-    if (swRegistrationRef) await swRegistrationRef.update().catch(() => {});
   } catch (_) {}
+  swUpdateDetected = false;
+  newServerBuildDetected = false;
   location.reload();
 };
 
@@ -24064,15 +24418,27 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
       swRegistrationRef = reg;
       if (reg.waiting) {
-        swWaitingWorker = reg.waiting;
-        swUpdateDetected = true;
-        renderAppLiveUpdateBanner();
+        if (isJustUpdatedRecently()) {
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          swWaitingWorker = null;
+          swUpdateDetected = false;
+        } else {
+          swWaitingWorker = reg.waiting;
+          swUpdateDetected = true;
+          renderAppLiveUpdateBanner();
+        }
       }
       reg.addEventListener('updatefound', () => {
         const nw = reg.installing;
         if (!nw) return;
         nw.addEventListener('statechange', () => {
           if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+            if (isJustUpdatedRecently()) {
+              nw.postMessage({ type: 'SKIP_WAITING' });
+              swWaitingWorker = null;
+              swUpdateDetected = false;
+              return;
+            }
             swWaitingWorker = nw;
             swUpdateDetected = true;
             renderAppLiveUpdateBanner();
@@ -28400,7 +28766,7 @@ window.inspectUserWorkspace = async userId => {
     $('saInspWorks').innerHTML = (s.recentWorks || []).map(w => `<tr><td><small>${esc(w.date)}</small></td><td><strong>${esc(w.name)}</strong> <small class="muted">(${esc(w.platform)})</small></td><td>${usd(w.dollar)}</td></tr>`).join('') || `<tr><td colspan="3" class="muted">${L('কোনো কাজ নেই', 'No works')}</td></tr>`;
   }
   if ($('saInspSubAccRows')) {
-    $('saInspSubAccRows').innerHTML = subs.map(sa => `<tr><td><strong>${esc(sa.name)}</strong><br><small class="muted">@${esc(sa.username)}</small></td><td><span class="badge-admin" style="font-size:10px">${esc(sa.role === 'admin' ? L('Sub-Admin', 'Sub-Admin') : L('Staff', 'Staff'))}</span><br><small class="${sa.status === 'active' ? 'good' : 'bad'}">${esc(translateStatus(sa.status || 'active'))}</small></td><td><small>${esc(sa.lastLogin || 'Never')}<br>${L('লগইন', 'Logins')}: ${num(sa.loginCount)}</small></td><td><button type="button" class="secondary sm" style="margin:0" onclick="impersonateUser('${esc(sa.id)}');closeModal('saInspectorModal')" title="${L('প্রিভিউ', 'Preview')}">👁️</button><button type="button" class="warn sm" style="margin:0" onclick="toggleUserStatus('${esc(sa.id)}');setTimeout(()=>inspectUserWorkspace('${esc(acc.id)}'),350)">${sa.status === 'active' ? L('ব্লক', 'Block') : L('চালু', 'Unblock')}</button></td></tr>`).join('') || `<tr><td colspan="4" class="muted">${L('কোনো সাব-অ্যাকাউন্ট নেই', 'No sub-accounts yet')}</td></tr>`;
+    $('saInspSubAccRows').innerHTML = subs.map(sa => `<tr><td><strong>${esc(sa.name)}</strong><br><small class="muted">@${esc(sa.username)}</small></td><td><span class="badge-admin" style="font-size:10px">${esc(sa.role === 'admin' ? L('Sub-Admin', 'Sub-Admin') : L('Staff', 'Staff'))}</span><br><small class="${sa.status === 'active' ? 'good' : 'bad'}">${esc(translateStatus(sa.status || 'active'))}</small></td><td><small>${esc(sa.lastLogin || 'Never')}<br>${L('লগইন', 'Logins')}: ${num(sa.loginCount)}</small></td><td><button type="button" class="secondary sm" style="margin:0" onclick="impersonateUser('${esc(sa.id)}');closeModal('saInspectorModal')" title="${L('প্রিভিউ', 'Preview')}">👁️</button><button type="button" class="warn sm" style="margin:0" onclick="toggleUserStatus('${esc(sa.id)}').then(ok=>{if(ok)inspectUserWorkspace('${esc(acc.id)}')})">${sa.status === 'active' ? L('ব্লক', 'Block') : L('চালু', 'Unblock')}</button></td></tr>`).join('') || `<tr><td colspan="4" class="muted">${L('কোনো সাব-অ্যাকাউন্ট নেই', 'No sub-accounts yet')}</td></tr>`;
   }
   if ($('saInspLogRows')) {
     $('saInspLogRows').innerHTML = logs.map(l => {
@@ -31995,25 +32361,35 @@ let _metaAutoSyncTimer = null;
 let _metaAutoSyncRunning = false;
 let _metaAutoSyncListenersBound = false;
 
+function fmtMetaSyncInterval(minVal, compact = false) {
+  const v = Number(minVal) || 1;
+  if (v < 1) {
+    const sec = Math.max(15, Math.round(v * 60));
+    return compact ? L(`${sec} সে.`, `${sec}s`) : L(`${sec} সেকেন্ড`, `${sec}s`);
+  }
+  return compact ? L(`${v} মি.`, `${v}m`) : L(`${v} মিনিট`, `${v} min`);
+}
 function readMetaAutoSyncCfg() {
   const agCfg = (db.agency && typeof db.agency.metaAutoSync === 'object' && db.agency.metaAutoSync) ? db.agency.metaAutoSync : {};
   let localCfg = {};
   try { localCfg = JSON.parse(localStorage.getItem(META_AUTOSYNC_KEY) || '{}') || {}; } catch (_) {}
   const merged = { ...localCfg, ...agCfg };
   const dateRe = /^\d{4}-\d{2}-\d{2}$/;
-  const validIntervals = [5, 10, 15, 30, 60];
+  const validIntervals = [0.5, 1, 2, 5, 10, 15, 30, 60];
   const rawInt = Number(merged.intervalMin);
-  // First-time upgrade to automatic 10-min sync & auto-add unless user explicitly turned it off
+  // First-time upgrade to automatic 1-min sync & auto-add unless user explicitly turned it off
   const upgraded10 = merged.autoV10Migrated === true;
+  const upgraded1Min = merged.autoV1MinMigrated === true;
   const enabled = upgraded10
     ? (merged.enabled !== undefined ? Boolean(merged.enabled) : true)
     : (merged.userDisabled === true ? false : true);
   const autoImportNew = upgraded10
     ? (merged.autoImportNew !== undefined ? Boolean(merged.autoImportNew) : true)
     : (merged.userImportDisabled === true ? false : true);
-  const intervalMin = validIntervals.includes(rawInt)
-    ? (upgraded10 ? rawInt : Math.min(rawInt, 10))
-    : 10;
+  let intervalMin = validIntervals.includes(rawInt) ? rawInt : 1;
+  if (!upgraded1Min && intervalMin > 1) {
+    intervalMin = 1;
+  }
   return {
     enabled,
     autoImportNew,
@@ -32023,6 +32399,7 @@ function readMetaAutoSyncCfg() {
     cutoffTo: dateRe.test(String(merged.cutoffTo || '')) ? String(merged.cutoffTo) : '',
     strictCutoff: merged.strictCutoff !== false,
     autoV10Migrated: true,
+    autoV1MinMigrated: true,
     userDisabled: Boolean(merged.userDisabled),
     userImportDisabled: Boolean(merged.userImportDisabled),
     lastSyncAt: num(merged.lastSyncAt),
@@ -32035,7 +32412,7 @@ function readMetaAutoSyncCfg() {
   };
 }
 function saveMetaAutoSyncCfg(patch = {}) {
-  const next = { ...readMetaAutoSyncCfg(), ...patch, autoV10Migrated: true };
+  const next = { ...readMetaAutoSyncCfg(), ...patch, autoV10Migrated: true, autoV1MinMigrated: true };
   if (!db.agency || typeof db.agency !== 'object') db.agency = {};
   db.agency.metaAutoSync = next;
   try { localStorage.setItem(META_AUTOSYNC_KEY, JSON.stringify(next)); } catch (_) {}
@@ -32124,14 +32501,14 @@ window.updateMetaAutoSyncUi = () => {
       const timeStr = fmtTs(cfg.lastSyncAt, '');
       const addPart = cfg.lastAutoAdded > 0 ? L(` · নতুন অটো যোগ: ${cfg.lastAutoAdded}টি`, ` · Auto-added: ${cfg.lastAutoAdded}`) : '';
       const unmPart = cfg.lastUnmatchedNew > 0 ? L(` · ⚠️ অমিল নতুন অ্যাড: ${cfg.lastUnmatchedNew}টি (পেজ/ডিফল্ট কাস্টমার দিন)`, ` · ⚠️ Unmatched new: ${cfg.lastUnmatchedNew}`) : '';
-      const intPart = cfg.enabled ? L(` · ⏱️ প্রতি ${cfg.intervalMin} মি.`, ` · ⏱️ Every ${cfg.intervalMin}m`) : '';
+      const intPart = cfg.enabled ? L(` · ⏱️ প্রতি ${fmtMetaSyncInterval(cfg.intervalMin, true)}`, ` · ⏱️ Every ${fmtMetaSyncInterval(cfg.intervalMin, true)}`) : '';
       stEl.textContent = L(
         `✅ শেষ সিঙ্ক: ${timeStr} · মোট Meta খরচ: $${num(cfg.lastTotalSpend).toFixed(2)} · মিলেছে: ${cfg.lastMatched}টি · আপডেট: ${cfg.lastUpdated}টি${addPart}${unmPart}${intPart}${cutoffNote}`,
         `✅ Last sync: ${timeStr} · Total Meta spend: $${num(cfg.lastTotalSpend).toFixed(2)} · Matched: ${cfg.lastMatched} · Updated: ${cfg.lastUpdated}${addPart}${unmPart}${intPart}${cutoffNote}`
       );
     } else {
       stEl.textContent = (cfg.enabled
-        ? L(`🟢 অটো-সিঙ্ক চালু আছে (প্রতি ${cfg.intervalMin} মিনিট পরপর) — নতুন অ্যাড দিলে নিজেই চলে আসবে...`, `🟢 Auto-sync active (every ${cfg.intervalMin} min) — new ads auto-import...`)
+        ? L(`🟢 অটো-সিঙ্ক চালু আছে (প্রতি ${fmtMetaSyncInterval(cfg.intervalMin)} পরপর) — নতুন অ্যাড দিলে নিজেই চলে আসবে...`, `🟢 Auto-sync active (every ${fmtMetaSyncInterval(cfg.intervalMin)}) — new ads auto-import...`)
         : L('অটো-সিঙ্ক বন্ধ আছে। চালু করলে প্রতিটি মেটা ক্যাম্পেইনের ডলার খরচ ও নতুন অ্যাড নিজেই মিলে যাবে।', 'Auto-sync is off. Turn it on to auto-import new ads and match spend automatically.')) + cutoffNote;
     }
   }
@@ -32139,7 +32516,7 @@ window.updateMetaAutoSyncUi = () => {
   if (topBtn) {
     topBtn.textContent = _metaAutoSyncRunning
       ? L('⏳ সিঙ্ক হচ্ছে...', '⏳ Syncing...')
-      : (cfg.enabled ? L(`🟢 অটো-সিঙ্ক (${cfg.intervalMin} মি.)`, `🟢 Auto (${cfg.intervalMin}m)`) : L('🔄 Meta খরচ মেলান', '🔄 Sync Meta Spend'));
+      : (cfg.enabled ? L(`🟢 অটো-সিঙ্ক (${fmtMetaSyncInterval(cfg.intervalMin, true)})`, `🟢 Auto (${fmtMetaSyncInterval(cfg.intervalMin, true)})`) : L('🔄 Meta খরচ মেলান', '🔄 Sync Meta Spend'));
   }
 };
 window.toggleMetaAutoSync = enabled => {
@@ -32171,12 +32548,12 @@ window.toggleMetaAutoImportNew = enabled => {
 };
 window.updateMetaAutoSyncPref = () => {
   const datePreset = $('metaAutoSyncPreset')?.value || 'today';
-  const intervalMin = Number($('metaAutoSyncInterval')?.value || 10);
+  const intervalMin = Number($('metaAutoSyncInterval')?.value || 1);
   saveMetaAutoSyncCfg({ datePreset, intervalMin });
   if (typeof save === 'function' && activeAccount && !isDemoMode()) save();
   startMetaAutoSyncScheduler();
   updateMetaAutoSyncUi();
-  toast(L(`অটো-সিঙ্ক সেটিং সেভ হয়েছে (প্রতি ${intervalMin} মিনিট)`, `Auto-sync preferences saved (every ${intervalMin} min)`));
+  toast(L(`অটো-সিঙ্ক সেটিং সেভ হয়েছে (প্রতি ${fmtMetaSyncInterval(intervalMin)})`, `Auto-sync preferences saved (every ${fmtMetaSyncInterval(intervalMin)})`));
 };
 window.runMetaAutoSpendSync = async (manual = false) => {
   if (_metaAutoSyncRunning) return;
@@ -32438,9 +32815,11 @@ window.runMetaAutoSpendSync = async (manual = false) => {
         if (updated > 0) msgParts.push(L(`${updated}টি আপডেট`, `${updated} updated`));
         logActivity(`Meta অটো-সিঙ্ক: ${msgParts.join(' ও ')} হয়েছে`, { tab: 'works' });
       }
-      save();
-      touchedCustIds.forEach(cid => { if (typeof syncCustomerPortalIfLinked === 'function') syncCustomerPortalIfLinked(cid); });
-      render();
+      if (manual || updated > 0 || autoAdded > 0) {
+        save();
+        touchedCustIds.forEach(cid => { if (typeof syncCustomerPortalIfLinked === 'function') syncCustomerPortalIfLinked(cid); });
+        render();
+      }
       if (!manual && autoAdded > 0) {
         toast(L(`✨ Meta থেকে ${autoAdded}টি নতুন অ্যাড অটো-যোগ হয়েছে!`, `✨ ${autoAdded} new Meta ad(s) auto-added!`));
         if (typeof dispatchLocalWebPush === 'function') {
@@ -32472,7 +32851,7 @@ function startMetaAutoSyncScheduler() {
   if (_metaAutoSyncTimer) { clearInterval(_metaAutoSyncTimer); _metaAutoSyncTimer = null; }
   const cfg = readMetaAutoSyncCfg();
   if (!cfg.enabled) return;
-  const ms = Math.max(5, cfg.intervalMin || 10) * 60 * 1000;
+  const ms = Math.max(0.5, Number(cfg.intervalMin) || 1) * 60 * 1000;
   _metaAutoSyncTimer = setInterval(() => {
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     if (activeAccount && serverAuthToken && !isDemoMode()) runMetaAutoSpendSync(false);
@@ -32485,7 +32864,7 @@ function startMetaAutoSyncScheduler() {
       const curCfg = readMetaAutoSyncCfg();
       if (!curCfg.enabled) return;
       if (!(db.adAccounts || []).some(a => (a.platform || 'Meta') === 'Meta' && String(a.adId || '').trim())) return;
-      const minGap = Math.max(5, curCfg.intervalMin || 10) * 60 * 1000;
+      const minGap = Math.max(0.5, Number(curCfg.intervalMin) || 1) * 60 * 1000;
       if (!curCfg.lastSyncAt || (Date.now() - curCfg.lastSyncAt) >= minGap) {
         runMetaAutoSpendSync(false);
       }
@@ -32502,7 +32881,7 @@ window.ensureMetaAutoSyncBooted = (runNowIfDue = true) => {
     startMetaAutoSyncScheduler();
     if (!runNowIfDue || !activeAccount || !serverAuthToken || isDemoMode()) return;
     if (!(db.adAccounts || []).some(a => (a.platform || 'Meta') === 'Meta' && String(a.adId || '').trim())) return;
-    const minGap = Math.max(5, cfg.intervalMin || 10) * 60 * 1000;
+    const minGap = Math.max(0.5, Number(cfg.intervalMin) || 1) * 60 * 1000;
     if (!cfg.lastSyncAt || (Date.now() - cfg.lastSyncAt) >= minGap) {
       runMetaAutoSpendSync(false);
     }
@@ -34071,10 +34450,13 @@ if (typeof UI_BN_TO_EN === 'object' && UI_BN_TO_EN) {
     'সিঙ্ক কাট-অফ তারিখ (এর পরের অ্যাড)': 'Sync Cutoff Date (Ads From)',
     'ডিফল্ট কাস্টমার (অমিল হলে)': 'Default Customer (If Unmatched)',
     '-- পেজ/নাম অনুযায়ী অটো --': '-- Auto by Page/Name --',
-    'অটো-সিঙ্ক চালু (প্রতি ১০ মিনিটে খরচ ও স্ট্যাটাস নিজেই মিলবে)': 'Auto-Sync ON (Auto-matches spend & status every 10 min)',
+    'অটো-সিঙ্ক চালু (প্রতি ১ মিনিটে খরচ ও স্ট্যাটাস নিজেই মিলবে)': 'Auto-Sync ON (Auto-matches spend & status every 1 min)',
     '✨ নতুন অ্যাড দিলে নিজেই এখানে যোগ হবে (হাত দেওয়া লাগবে না)': '✨ Newly launched ads auto-add here hands-free',
+    '৩০ সেকেন্ড পরপর': 'Every 30 sec',
+    '১ মিনিট পরপর (অটো)': 'Every 1 min (Auto)',
+    '২ মিনিট পরপর': 'Every 2 min',
     '৫ মিনিট পরপর': 'Every 5 min',
-    '১০ মিনিট পরপর (অটো)': 'Every 10 min (Auto)',
+    '১০ মিনিট পরপর': 'Every 10 min',
     'তারিখ ও মেয়াদ': 'Date & Duration',
     'শুরুর তারিখ (Start)': 'Start Date',
     'শেষের তারিখ (End)': 'End Date',
