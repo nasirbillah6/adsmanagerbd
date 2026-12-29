@@ -2556,7 +2556,11 @@ function renderQuickSearch(q) {
       }
       (db.expenses || []).filter(ex => String(ex.title || '').toLowerCase().includes(s) || String(ex.category || '').toLowerCase().includes(s) || String(ex.note || '').toLowerCase().includes(s)).slice(0, 4).forEach(ex => res.push(`<div class="search-item" onclick="closeModal('quickSearchModal');goToSection('expenses')"><div><strong>💸 ${esc(ex.title)}</strong><br><small class="muted">${esc(ex.date)} · ${esc(ex.category || '')} · ${money(ex.amount)}</small></div><span class="badge-warn">${L('খরচ', 'Expense')}</span></div>`));
     }
-    db.pages.filter(p => !s || String(p.name || '').toLowerCase().includes(s) || (p.platform || 'Meta').toLowerCase().includes(s) || (p.adId || '').toLowerCase().includes(s) || (p.pixelId || '').toLowerCase().includes(s)).slice(0, 5).forEach(p => res.push(`<div class="search-item" onclick="closeModal('quickSearchModal');goToSection('customers')"><div><strong>📄 ${esc(p.name)}</strong> ${platformBadge(p.platform)}<br><small class="muted">${esc(cname(p.customerId))} · Ad: ${esc(p.adId || '—')}</small></div><span class="badge-success">${L('অ্যাসেট', 'Asset')}</span></div>`));
+    db.pages.filter(p => !s || String(p.name || '').toLowerCase().includes(s) || (p.platform || 'Meta').toLowerCase().includes(s) || (p.metaPageId || '').toLowerCase().includes(s) || (p.adId || '').toLowerCase().includes(s) || (p.pixelId || '').toLowerCase().includes(s)).slice(0, 5).forEach(p => {
+      const ids = typeof resolvePageAssetIds === 'function' ? resolvePageAssetIds(p) : { pageId: p.metaPageId || '', adAccountId: p.adId || '' };
+      const idBits = [ids.pageId ? `Page: ${esc(ids.pageId)}` : '', ids.adAccountId ? `Ad Acc: ${esc(ids.adAccountId)}` : ''].filter(Boolean).join(' · ') || '—';
+      res.push(`<div class="search-item" onclick="closeModal('quickSearchModal');goToSection('customers')"><div><strong>📄 ${esc(p.name)}</strong> ${platformBadge(p.platform)}<br><small class="muted">${esc(cname(p.customerId))} · ${idBits}</small></div><span class="badge-success">${L('অ্যাসেট', 'Asset')}</span></div>`);
+    });
     (db.graphicsOrders || []).filter(g => !s || String(g.title || '').toLowerCase().includes(s) || cname(g.customerId).toLowerCase().includes(s) || (g.designer || '').toLowerCase().includes(s)).slice(0, 4).forEach(g => res.push(`<div class="search-item" onclick="closeModal('quickSearchModal');goToSection('graphicsHub')"><div><strong>🎨 ${esc(g.title)}</strong> <span class="badge-admin">${esc(g.type || 'Design')}</span><br><small class="muted">${esc(cname(g.customerId))} · ${esc(translateStatus(g.status || 'Pending'))}</small></div><span class="badge-warn">${money(g.charge)}</span></div>`));
   }
   host.innerHTML = res.join('') || `<div class="muted" style="padding:14px;text-align:center">${L('কোনো মিল পাওয়া যায়নি', 'No matching results found')}</div>`;
@@ -7351,11 +7355,11 @@ window.openQuickPageModal = () => {
 if ($('quickPageForm')) $('quickPageForm').onsubmit = e => {
   e.preventDefault(); const id = uid(), custId = $('qpCustomer').value, name = $('qpName').value.trim(), platform = $('qpPlatform')?.value || 'Meta';
   const linkVal = $('qpLink').value.trim();
-  const adIdVal = $('qpAdId').value.trim();
+  const explicitPageId = ($('qpMetaPageId')?.value || '').trim();
+  const adIdVal = ($('qpAdId')?.value || '').trim();
   const extPageId = extractFbPageIdFromLink(linkVal);
-  const resolvedAdId = adIdVal || extPageId || '';
-  const metaPageId = extPageId || (/^\d{8,}$/.test(resolvedAdId) ? resolvedAdId : '');
-  db.pages.push({ id, updatedAt: Date.now(), customerId: custId, platform, name, link: linkVal, adId: resolvedAdId, metaPageId, pixelId: $('qpPixelId').value.trim() });
+  const metaPageId = explicitPageId || extPageId || '';
+  db.pages.push({ id, updatedAt: Date.now(), customerId: custId, platform, name, link: linkVal, adId: adIdVal, metaPageId, pixelId: $('qpPixelId').value.trim() });
   save(); logActivity(`Quick Asset (${platform}): ${name}`); if ($('wCustomer')) $('wCustomer').value = custId; updatePages(); if ($('wPage')) $('wPage').value = id;
   closeModal('quickPageModal'); toast(metaPageId ? L(`${name} সেভ হয়েছে! (Page ID: ${metaPageId})`, `${name} saved! (Page ID: ${metaPageId})`) : `${name} ` + L('যুক্ত ও নির্বাচিত হয়েছে!', 'added & selected!'));
 };
@@ -10777,35 +10781,52 @@ if ($('editPageAdId')) $('editPageAdId').addEventListener('input', () => {
   el.value = [...el.options].some(o => o.value === v) ? v : '';
 });
 
+function resolvePageAssetIds(p) {
+  if (!p) return { pageId: '', adAccountId: '' };
+  const rawAd = String(p.adId || '').trim();
+  const rawMeta = String(p.metaPageId || '').trim();
+  const extLink = typeof extractFbPageIdFromLink === 'function' ? extractFbPageIdFromLink(p.link || '') : '';
+  const knownAdAcc = rawAd && (db.adAccounts || []).some(a => String(a.adId || '').trim().toLowerCase() === rawAd.toLowerCase());
+  const adLooksLikeAdAcc = Boolean(rawAd && (/^act_/i.test(rawAd) || knownAdAcc || (rawMeta && rawAd !== rawMeta) || (extLink && rawAd !== extLink)));
+  const pageId = rawMeta || extLink || (!adLooksLikeAdAcc && /^\d{8,}$/.test(rawAd) ? rawAd : '');
+  const adAccountId = adLooksLikeAdAcc ? rawAd : (!pageId && rawAd ? rawAd : '');
+  return { pageId, adAccountId };
+}
+window.resolvePageAssetIds = resolvePageAssetIds;
+
 if ($('pageForm')) $('pageForm').onsubmit = e => {
   e.preventDefault(); const n = $('pageName').value.trim(), plat = $('pagePlatform')?.value || 'Meta';
   const linkVal = $('pageLink').value.trim();
-  const adIdVal = $('pageAdId').value.trim();
+  const explicitPageId = ($('pageMetaId')?.value || '').trim();
+  const adIdVal = ($('pageAdId')?.value || '').trim();
   const extPageId = extractFbPageIdFromLink(linkVal);
-  const resolvedAdId = adIdVal || extPageId || '';
-  const metaPageId = extPageId || (/^\d{8,}$/.test(resolvedAdId) ? resolvedAdId : '');
-  db.pages.push({ id: uid(), updatedAt: Date.now(), customerId: $('pageCustomer').value, platform: plat, name: n, link: linkVal, adId: resolvedAdId, metaPageId, pixelId: $('pagePixelId').value.trim() });
+  const metaPageId = explicitPageId || extPageId || '';
+  db.pages.push({ id: uid(), updatedAt: Date.now(), customerId: $('pageCustomer').value, platform: plat, name: n, link: linkVal, adId: adIdVal, metaPageId, pixelId: $('pagePixelId').value.trim() });
   save(); e.target.reset(); if ($('pageAdAccountPick')) $('pageAdAccountPick').value = '';
   if ($('pageLinkIdHint')) { $('pageLinkIdHint').style.display = 'none'; $('pageLinkIdHint').textContent = ''; }
   toast(metaPageId ? L(`পেজ সেভ হয়েছে! (Page ID: ${metaPageId})`, `Page saved! (Page ID: ${metaPageId})`) : L('পেজ / চ্যানেল সেভ হয়েছে!', 'Page / Channel saved!'));
 };
 window.openEditPageModal = pageId => {
   if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const p = db.pages.find(x => x.id === pageId); if (!p) return;
+  const ids = resolvePageAssetIds(p);
   $('editPageId').value = p.id; if ($('editPagePlatform')) $('editPagePlatform').value = AD_PLATFORMS.includes(p.platform) ? p.platform : 'Meta';
-  $('editPageName').value = p.name; $('editPageLink').value = p.link || ''; $('editPageAdId').value = p.adId || p.metaPageId || ''; $('editPagePixelId').value = p.pixelId || '';
-  fillPageAdAccountPicker('editPageAdAccountPick', 'editPagePlatform', p.adId || '');
-  if (typeof updatePageLinkIdHint === 'function') updatePageLinkIdHint('editPageLink', 'editPageAdId', 'editPageLinkIdHint', false);
+  $('editPageName').value = p.name; $('editPageLink').value = p.link || '';
+  if ($('editPageMetaId')) $('editPageMetaId').value = ids.pageId;
+  $('editPageAdId').value = ids.adAccountId;
+  $('editPagePixelId').value = p.pixelId || '';
+  fillPageAdAccountPicker('editPageAdAccountPick', 'editPagePlatform', ids.adAccountId);
+  if (typeof updatePageLinkIdHint === 'function') updatePageLinkIdHint('editPageLink', 'editPageMetaId', 'editPageLinkIdHint', false);
   $('editPageModal').style.display = 'flex';
 };
 if ($('editPageForm')) $('editPageForm').onsubmit = e => {
   e.preventDefault(); const p = db.pages.find(x => x.id === $('editPageId').value);
   if (p) {
     const linkVal = $('editPageLink').value.trim();
-    const adIdVal = $('editPageAdId').value.trim();
+    const explicitPageId = ($('editPageMetaId')?.value || '').trim();
+    const adIdVal = ($('editPageAdId')?.value || '').trim();
     const extPageId = extractFbPageIdFromLink(linkVal);
-    const resolvedAdId = adIdVal || extPageId || '';
-    const metaPageId = extPageId || (/^\d{8,}$/.test(resolvedAdId) ? resolvedAdId : '');
-    p.platform = $('editPagePlatform')?.value || 'Meta'; p.name = $('editPageName').value.trim(); p.link = linkVal; p.adId = resolvedAdId; p.metaPageId = metaPageId; p.pixelId = $('editPagePixelId').value.trim(); p.updatedAt = Date.now();
+    const metaPageId = explicitPageId || extPageId || '';
+    p.platform = $('editPagePlatform')?.value || 'Meta'; p.name = $('editPageName').value.trim(); p.link = linkVal; p.adId = adIdVal; p.metaPageId = metaPageId; p.pixelId = $('editPagePixelId').value.trim(); p.updatedAt = Date.now();
     save(); closeModal('editPageModal');
     toast(metaPageId ? L(`অ্যাসেট আপডেট হয়েছে! (Page ID: ${metaPageId})`, `Asset updated! (Page ID: ${metaPageId})`) : L('অ্যাসেট আপডেট হয়েছে!', 'Asset updated!'));
   }
@@ -11142,10 +11163,13 @@ window.addClientProfileAsset = custId => {
   const plat = $('cpNewAssetPlat')?.value || 'Meta';
   const name = ($('cpNewAssetName')?.value || '').trim();
   const link = ($('cpNewAssetLink')?.value || '').trim();
+  const explicitMetaPageId = ($('cpNewAssetPageId')?.value || '').trim();
+  const extPageId = typeof extractFbPageIdFromLink === 'function' ? extractFbPageIdFromLink(link) : '';
+  const metaPageId = explicitMetaPageId || extPageId || '';
   const adId = ($('cpNewAssetAdId')?.value || '').trim();
   const pixelId = ($('cpNewAssetPixelId')?.value || '').trim();
   if (!name) return toast(L('পেজ বা চ্যানেলের নাম দিন!', 'Enter page or channel name!'), 'error');
-  db.pages.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), customerId: custId, platform: plat, name, link, adId, pixelId });
+  db.pages.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), customerId: custId, platform: plat, name, link, metaPageId, adId, pixelId });
   save();
   logActivity(L(`প্রোফাইল থেকে অ্যাসেট যোগ: ${name}`, `Added asset from profile: ${name}`));
   toast(L('✅ পেজ/অ্যাসেট ক্লায়েন্ট প্রোফাইলে যুক্ত হয়েছে!', '✅ Page/asset added to client profile!'));
@@ -11529,7 +11553,10 @@ window.openClientProfile = (custId, tab = null, keepFocus = false) => {
       <h4>📄 ${L('পেজ / চ্যানেল / ওয়েবসাইট ও পিক্সেল', 'Pages / Channels / Websites & Pixels')} (${cP.length})</h4>
     </div>
     <ul style="font-size:13px;padding-left:20px;margin-bottom:10px;line-height:1.85">
-      ${cP.map(p => `<li>${platformBadge(p.platform)} <strong>${esc(p.name)}</strong> ${p.link ? `(<a href="${esc(p.link)}" target="_blank" rel="noopener">${L('লিংক', 'Link')} ↗</a>)` : ''} — Ad ID: <code>${esc(p.adId || 'N/A')}</code>${p.adId ? ` <button type="button" class="secondary sm noprint" style="margin:0;padding:1px 6px" onclick="copyText('${esc(p.adId).replace(/'/g, "\\'")}','Ad ID')">📋</button>` : ''} · Pixel/Tag: <code>${esc(p.pixelId || 'N/A')}</code>${p.pixelId ? ` <button type="button" class="secondary sm noprint" style="margin:0;padding:1px 6px" onclick="copyText('${esc(p.pixelId).replace(/'/g, "\\'")}','Pixel ID')">📋</button>` : ''}</li>`).join('') || `<li class="muted">${L('কোনো পেজ বা অ্যাসেট যুক্ত নেই', 'No pages or assets linked')}</li>`}
+      ${cP.map(p => {
+        const ids = typeof resolvePageAssetIds === 'function' ? resolvePageAssetIds(p) : { pageId: p.metaPageId || '', adAccountId: p.adId || '' };
+        return `<li>${platformBadge(p.platform)} <strong>${esc(p.name)}</strong> ${p.link ? `(<a href="${esc(p.link)}" target="_blank" rel="noopener">${L('লিংক', 'Link')} ↗</a>)` : ''} — Page ID: <code>${esc(ids.pageId || 'N/A')}</code>${ids.pageId ? ` <button type="button" class="secondary sm noprint" style="margin:0;padding:1px 6px" onclick="copyText('${esc(ids.pageId).replace(/'/g, "\\'")}','Page ID')">📋</button>` : ''} · Ad Account ID: <code>${esc(ids.adAccountId || 'N/A')}</code>${ids.adAccountId ? ` <button type="button" class="secondary sm noprint" style="margin:0;padding:1px 6px" onclick="copyText('${esc(ids.adAccountId).replace(/'/g, "\\'")}','Ad Account ID')">📋</button>` : ''} · Pixel/Tag: <code>${esc(p.pixelId || 'N/A')}</code>${p.pixelId ? ` <button type="button" class="secondary sm noprint" style="margin:0;padding:1px 6px" onclick="copyText('${esc(p.pixelId).replace(/'/g, "\\'")}','Pixel ID')">📋</button>` : ''}</li>`;
+      }).join('') || `<li class="muted">${L('কোনো পেজ বা অ্যাসেট যুক্ত নেই', 'No pages or assets linked')}</li>`}
     </ul>
     <div class="cp-inline-box perm-edit noprint">
       <small style="font-weight:700;display:block;margin-bottom:7px;color:var(--brand)">+ ${L('প্রোফাইল থেকেই দ্রুত পেজ / চ্যানেল / পিক্সেল যোগ করুন', 'Quick Add Page / Channel / Pixel from Profile')}</small>
@@ -11537,6 +11564,7 @@ window.openClientProfile = (custId, tab = null, keepFocus = false) => {
         <div><label>${L('প্ল্যাটফর্ম', 'Platform')}</label><select id="cpNewAssetPlat"><option value="Meta">Meta / FB</option><option value="Google">Google Ads</option><option value="YouTube">YouTube</option><option value="TikTok">TikTok</option></select></div>
         <div><label>${L('পেজ/চ্যানেল নাম *', 'Page/Channel Name *')}</label><input id="cpNewAssetName" placeholder="${L('যেমন: Brand Official Page', 'e.g. Brand Official Page')}"></div>
         <div><label>${L('লিংক (ঐচ্ছিক)', 'URL (Optional)')}</label><input id="cpNewAssetLink" type="url" placeholder="https://..."></div>
+        <div><label>Page ID</label><input id="cpNewAssetPageId" placeholder="6155..."></div>
         <div><label>Ad Account ID</label><input id="cpNewAssetAdId" placeholder="act_123..."></div>
         <div><label>Pixel / Tag ID</label><input id="cpNewAssetPixelId" placeholder="1234567890"></div>
         <div><button type="button" class="sm" style="margin:0;width:100%;min-height:36px" onclick="addClientProfileAsset('${c.id}')">+ ${L('অ্যাসেট সেভ', 'Save Asset')}</button></div>
@@ -16428,10 +16456,11 @@ function render() {
     const cPhone = String(cust?.phone || '').toLowerCase();
     const cPhoneDigits = cPhone.replace(/[^\d]/g, '');
     const pName = String(p.name || '').toLowerCase();
+    const pMeta = String(p.metaPageId || '').toLowerCase();
     const pAd = String(p.adId || '').toLowerCase();
     const pPx = String(p.pixelId || '').toLowerCase();
     const pLk = String(p.link || '').toLowerCase();
-    return cName.includes(pQ) || cPhone.includes(pQ) || (pQDigits && pQDigits.length >= 3 && cPhoneDigits.includes(pQDigits)) || pName.includes(pQ) || pAd.includes(pQ) || pPx.includes(pQ) || pLk.includes(pQ);
+    return cName.includes(pQ) || cPhone.includes(pQ) || (pQDigits && pQDigits.length >= 3 && cPhoneDigits.includes(pQDigits)) || pName.includes(pQ) || pMeta.includes(pQ) || pAd.includes(pQ) || pPx.includes(pQ) || pLk.includes(pQ);
   }).sort((a, b) => (num(b.p.createdAt || b.p.updatedAt) - num(a.p.createdAt || a.p.updatedAt)) || (b.origIdx - a.origIdx));
   if ($('pageCountBadge')) {
     $('pageCountBadge').textContent = (pQ || pCF || pPF)
@@ -16442,8 +16471,9 @@ function render() {
   if ($('pageRows')) $('pageRows').innerHTML = fPages.slice((pageListPage - 1) * PAGE_SIZE, pageListPage * PAGE_SIZE).map(({ p, origIdx }) => {
     const cust = db.customers.find(c => c.id === p.customerId);
     const phoneLine = cust?.phone ? `<br><small class="muted">📞 ${esc(cust.phone)}</small>` : '';
-    return `<tr><td>#${origIdx + 1}</td><td>${esc(cname(p.customerId))}${phoneLine}</td><td>${platformBadge(p.platform)}</td><td><strong>${esc(p.name || L('পেজ', 'Asset'))}</strong></td><td>${p.link ? `<a href="${esc(p.link)}" target="_blank">${L('লিংক', 'Link')} ↗</a>` : '—'}</td><td>${p.adId ? `<code>${esc(p.adId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(p.adId).replace(/'/g, "\\'")}','Ad ID')">📋</button>` : '—'}</td><td>${p.pixelId ? `<code>${esc(p.pixelId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(p.pixelId).replace(/'/g, "\\'")}','Pixel/Tag ID')">📋</button>` : '—'}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditPageModal('${p.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deletePage('${p.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
-  }).join('') || `<tr><td colspan="8" class="muted">${(pQ || pCF || pPF) ? L('ফিল্টার অনুযায়ী কোনো পেজ পাওয়া যায়নি', 'No matching pages found') : L('নেই', 'None')}</td></tr>`;
+    const ids = resolvePageAssetIds(p);
+    return `<tr><td>#${origIdx + 1}</td><td>${esc(cname(p.customerId))}${phoneLine}</td><td>${platformBadge(p.platform)}</td><td><strong>${esc(p.name || L('পেজ', 'Asset'))}</strong></td><td>${p.link ? `<a href="${esc(p.link)}" target="_blank">${L('লিংক', 'Link')} ↗</a>` : '—'}</td><td>${ids.pageId ? `<code>${esc(ids.pageId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(ids.pageId).replace(/'/g, "\\'")}','Page ID')">📋</button>` : '—'}</td><td>${ids.adAccountId ? `<code>${esc(ids.adAccountId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(ids.adAccountId).replace(/'/g, "\\'")}','Ad Account ID')">📋</button>` : '—'}</td><td>${p.pixelId ? `<code>${esc(p.pixelId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(p.pixelId).replace(/'/g, "\\'")}','Pixel/Tag ID')">📋</button>` : '—'}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditPageModal('${p.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deletePage('${p.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
+  }).join('') || `<tr><td colspan="9" class="muted">${(pQ || pCF || pPF) ? L('ফিল্টার অনুযায়ী কোনো পেজ পাওয়া যায়নি', 'No matching pages found') : L('নেই', 'None')}</td></tr>`;
   renderPager('pagePager', pageListPage, fPages.length, 'setPageListPage');
   const cc = id => db.cards.find(x => x.id === id)?.name || '—';
   if ($('adAccountRows')) $('adAccountRows').innerHTML = db.adAccounts.map(a => {
@@ -25393,9 +25423,9 @@ function updatePageLinkIdHint(linkInputId, adIdInputId, hintId, autoFill = true)
   return '';
 }
 [
-  ['pageLink', 'pageAdId', 'pageLinkIdHint'],
-  ['editPageLink', 'editPageAdId', 'editPageLinkIdHint'],
-  ['qpLink', 'qpAdId', 'qpLinkIdHint'],
+  ['pageLink', 'pageMetaId', 'pageLinkIdHint'],
+  ['editPageLink', 'editPageMetaId', 'editPageLinkIdHint'],
+  ['qpLink', 'qpMetaPageId', 'qpLinkIdHint'],
 ].forEach(([lId, aId, hId]) => {
   const el = $(lId);
   if (!el) return;
@@ -33562,7 +33592,11 @@ if (typeof UI_BN_TO_EN === 'object' && UI_BN_TO_EN) {
     'অটো হিসাব হবে': 'Auto-calculated',
     'যেমন: 12200': 'e.g. 12200',
     'যেমন: 122': 'e.g. 122',
-    '📋 কাস্টমার লিস্ট': '📋 Customer List'
+    '📋 কাস্টমার লিস্ট': '📋 Customer List',
+    'Page ID (Facebook / Channel ID)': 'Page ID (Facebook / Channel ID)',
+    'Page ID (সংখ্যা, লিংক দিলে অটো বসবে)': 'Page ID (numeric, auto-filled from URL)',
+    'Page ID (সংখ্যা, যেমন: 6155...)': 'Page ID (numeric, e.g. 6155...)',
+    'যেমন: act_123456... বা অ্যাড অ্যাকাউন্ট আইডি': 'e.g. act_123456... or Ad Account ID'
   });
   if (getAppLang() !== 'bn') {
     translateStaticDom('en');

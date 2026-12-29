@@ -545,7 +545,8 @@
       <div class="field"><label>প্ল্যাটফর্ম *</label><select id="qpPlatform"><option value="Meta">Meta / Facebook</option><option value="Google">Google Ads</option><option value="YouTube">YouTube Ads</option><option value="TikTok">TikTok Ads</option></select></div>
       <div class="field"><label>পেজ / চ্যানেল / ওয়েবসাইটের নাম *</label><input id="qpName" required placeholder="নাম লিখুন"></div>
       <div class="field"><label>লিংক / URL</label><input id="qpLink" type="url" placeholder="https://..."><small id="qpLinkIdHint" class="muted" style="display:none;margin-top:4px;font-size:11px"></small></div>
-      <div class="field"><label>Ad Account / Page ID</label><input id="qpAdId" placeholder="Page ID (সংখ্যা) বা act_..."></div>
+      <div class="field"><label>Page ID (Facebook / Channel ID)</label><input id="qpMetaPageId" placeholder="Page ID (সংখ্যা, লিংক দিলে অটো বসবে)"></div>
+      <div class="field"><label>Ad Account ID</label><input id="qpAdId" placeholder="যেমন: act_123456... বা অ্যাড অ্যাকাউন্ট আইডি"></div>
       <div class="field"><label>Pixel / Tag ID</label><input id="qpPixelId" placeholder="Pixel বা G-/AW- ID"></div>
       <button type="submit" style="width:100%">+ সেভ ও নির্বাচন করুন</button>
     </form>
@@ -825,10 +826,11 @@
       <div class="field"><label>প্ল্যাটফর্ম</label><select id="editPagePlatform"><option value="Meta">Meta / Facebook</option><option value="Google">Google Ads</option><option value="YouTube">YouTube Ads</option><option value="TikTok">TikTok Ads</option></select></div>
       <div class="field"><label>পেজ / চ্যানেল / ওয়েবসাইট নাম *</label><input id="editPageName" required></div>
       <div class="field"><label>লিংক / URL</label><input id="editPageLink" type="url"><small id="editPageLinkIdHint" class="muted" style="display:none;margin-top:4px;font-size:11px"></small></div>
+      <div class="field"><label>Page ID (Facebook / Channel ID)</label><input id="editPageMetaId" placeholder="Page ID (সংখ্যা, যেমন: 6155...)"></div>
       <div class="field">
-        <label>Ad Account / Page ID</label>
+        <label>Ad Account ID</label>
         <select id="editPageAdAccountPick" style="margin-bottom:6px"><option value="">— নিজের সেভ করা অ্যাড অ্যাকাউন্ট থেকে বাছুন (ঐচ্ছিক) —</option></select>
-        <input id="editPageAdId" placeholder="Page ID (সংখ্যা) বা কাস্টমারের দেওয়া ID লিখুন">
+        <input id="editPageAdId" placeholder="যেমন: act_123456... বা অ্যাড অ্যাকাউন্ট আইডি">
       </div>
       <div class="field"><label>Pixel / Tag ID</label><input id="editPagePixelId"></div>
       <button type="submit">আপডেট করুন</button>
@@ -2957,10 +2959,11 @@
           <div class="field"><label>প্ল্যাটফর্ম *</label><select id="pagePlatform"><option value="Meta">📘 Meta / Facebook</option><option value="Google">🔍 Google Ads</option><option value="YouTube">▶️ YouTube Ads</option><option value="TikTok">🎵 TikTok Ads</option></select></div>
           <div class="field"><label>পেজ / চ্যানেল / ওয়েবসাইট নাম *</label><input id="pageName" required placeholder="পেজ, চ্যানেল বা সাইটের নাম"></div>
           <div class="field"><label>লিংক / URL</label><input id="pageLink" type="url" placeholder="https://..."><small id="pageLinkIdHint" class="muted" style="display:none;margin-top:4px;font-size:11px"></small></div>
+          <div class="field"><label>Page ID (Facebook / Channel ID)</label><input id="pageMetaId" placeholder="Page ID (সংখ্যা, লিংক দিলে অটো বসবে)"></div>
           <div class="field">
-            <label>Ad Account / Page ID</label>
+            <label>Ad Account ID</label>
             <select id="pageAdAccountPick" style="margin-bottom:6px"><option value="">— নিজের সেভ করা অ্যাড অ্যাকাউন্ট থেকে বাছুন (ঐচ্ছিক) —</option></select>
-            <input id="pageAdId" placeholder="Page ID (সংখ্যা) / act_... / কাস্টমারের ID">
+            <input id="pageAdId" placeholder="যেমন: act_123456... বা অ্যাড অ্যাকাউন্ট আইডি">
           </div>
           <div class="field"><label>Pixel / Tag ID</label><input id="pagePixelId" placeholder="Meta Pixel / G- / AW- / TikTok ID"></div>
         </div>
@@ -2987,7 +2990,7 @@
           <button type="button" class="secondary sm" style="margin:0" onclick="resetPageFilters()" title="ফিল্টার রিসেট করুন">↺ রিসেট</button>
         </div>
       </div>
-      <div class="tablewrap"><table><thead><tr><th>ID</th><th>কাস্টমার ও মোবাইল</th><th>প্ল্যাটফর্ম</th><th>পেজ / চ্যানেল</th><th>লিংক</th><th>Ad Account ID</th><th>Pixel / Tag ID</th><th>অ্যাকশন</th></tr></thead><tbody id="pageRows"></tbody></table></div>
+      <div class="tablewrap"><table><thead><tr><th>ID</th><th>কাস্টমার ও মোবাইল</th><th>প্ল্যাটফর্ম</th><th>পেজ / চ্যানেল</th><th>লিংক</th><th>Page ID</th><th>Ad Account ID</th><th>Pixel / Tag ID</th><th>অ্যাকশন</th></tr></thead><tbody id="pageRows"></tbody></table></div>
       <div class="pager" id="pagePager"></div>
       <div class="card-add-box" id="referralTrackerBox" style="margin-top:24px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
