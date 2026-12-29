@@ -1641,6 +1641,7 @@ function buildDemoDb() {
 }
 function loadDb() {
   if (isDemoMode()) { db = buildDemoDb(); return; }
+  if (KEY === '__logged_out__') { db = blank(); return; }
   try { db = normalizeDb(JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { db = blank(); }
 }
 loadDb();
@@ -1722,6 +1723,7 @@ function logActivity(text, meta = null) {
   }
   db.activityLogs.unshift(entry);
   if (db.activityLogs.length > 500) db.activityLogs.length = 500;
+  if (KEY === '__logged_out__') return;
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {}
 }
 
@@ -1741,8 +1743,6 @@ const actual = w => baseActual(w) + feeCost(w);
 const profit = w => bill(w) - actual(w) - num(w.other);
 const isProfitRealizedWork = w => { const s = w?.status || 'running'; return s === 'paused' || s === 'completed'; };
 function getRealCardBuyRate(cardId, workObj = null) {
-  const bankBuy = typeof buyRateFor === 'function' ? num(buyRateFor(workObj?.date || today())) : 0;
-  if (bankBuy > 0) return bankBuy;
   const directCard = cardId || (workObj?.adAccountId ? ((db.adAccounts || []).find(a => a.id === workObj.adAccountId)?.cardId || '') : '');
   const own = directCard ? num(cardAvgRate(directCard)) : 0;
   if (own > 0) return own;
@@ -1755,6 +1755,8 @@ function getRealCardBuyRate(cardId, workObj = null) {
     });
     if (spUsd > 0) return +(spTk / spUsd).toFixed(2);
   }
+  const bankBuy = typeof buyRateFor === 'function' ? num(buyRateFor(workObj?.date || today())) : 0;
+  if (bankBuy > 0) return bankBuy;
   try {
     const comb = typeof getAllCardsCombinedStats === 'function' ? num(getAllCardsCombinedStats()?.effectiveAvgRate) : 0;
     if (comb > 0) return comb;
@@ -1766,11 +1768,9 @@ function ensureWorkRatesForProfit(w) {
   let changed = false;
   const custRate = (w.customerId ? num((db.customers || []).find(c => c.id === w.customerId)?.customRate) : 0) || num(db.agency?.defaultRate) || rateFor(w.date || today()) || 125;
   if (num(w.rate) <= 0 && custRate > 0) { w.rate = custRate; changed = true; }
-  const bankBuy = typeof buyRateFor === 'function' ? num(buyRateFor(w.date || today())) : 0;
   const cardBuy = getRealCardBuyRate(w.cardId, w);
-  const autoBankDiff = !w.manualActualRate && bankBuy > 0 && Math.abs(num(w.actualRate) - bankBuy) >= 0.01;
   const autoSameAsSell = !w.manualActualRate && num(w.actualRate) > 0 && Math.abs(num(w.actualRate) - num(w.rate)) < 0.01 && cardBuy > 0 && Math.abs(cardBuy - num(w.rate)) >= 0.01;
-  if (num(w.actualRate) <= 0 || autoBankDiff || autoSameAsSell) {
+  if (num(w.actualRate) <= 0 || autoSameAsSell) {
     const actRate = cardBuy || rateFor(w.date || today()) || num(w.rate) || custRate;
     if (actRate > 0 && Math.abs(num(w.actualRate) - actRate) >= 0.01) { w.actualRate = actRate; changed = true; }
   }
@@ -1781,7 +1781,12 @@ const payNetVal = p => (p?.type === 'refund' ? -num(p?.amount) : num(p?.amount))
 const paid = id => db.payments.filter(p => p.customerId === id && p.approvalStatus !== 'pending').reduce((s, p) => s + payNetVal(p), 0);
 const billed = id => db.works.filter(w => w.customerId === id).reduce((s, w) => s + bill(w), 0);
 const clientBalance = id => paid(id) - billed(id);
-const tradeProfit = t => t.type === 'sell' ? (num(t.sellRate) - num(t.buyRate)) * num(t.usd) : 0;
+const tradeProfit = t => {
+  if (t.type !== 'sell') return 0;
+  const effBuy = num(t.buyRate) > 0 ? num(t.buyRate) : ((t.cardId ? num(cardAvgRate(t.cardId)) : 0) || (typeof buyRateFor === 'function' ? num(buyRateFor(t.date || today())) : 0));
+  if (effBuy <= 0) return 0;
+  return (num(t.sellRate) - effBuy) * num(t.usd);
+};
 const cardRentalRemainingUsd = r => +(num(r?.allocatedUsd) - num(r?.spentUsd)).toFixed(2);
 const cardRentalBillUsd = r => (r?.billingBasis === 'allocated' ? num(r?.allocatedUsd) : num(r?.spentUsd));
 const cardRentalTotalBill = r => +(cardRentalBillUsd(r) * num(r?.rate)).toFixed(2);
@@ -2390,6 +2395,7 @@ function triggerAccountCloudSync() {
   updateStorageMeter();
 }
 function save() {
+  if (KEY === '__logged_out__') return false;
   if (isDemoMode()) {
     lastDemoBlockTs = Date.now();
     db = buildDemoDb();
@@ -2591,7 +2597,7 @@ if ($('lockScreenBtn')) $('lockScreenBtn').onclick = () => {
   if ($('adminTab')) $('adminTab').style.display = 'none';
   document.body.removeAttribute('data-sa-mode');
   document.body.classList.remove('role-staff', 'role-superadmin', 'no-perm-del', 'no-perm-edit', 'no-perm-pay', 'no-perm-exp');
-  KEY = MASTER_DB_KEY; loadDb(); applyGlobalNotice();
+  KEY = '__logged_out__'; loadDb(); applyGlobalNotice();
   resetAllTransientForms(); clearAuthForms();
   if ($('authOverlay')) $('authOverlay').style.display = 'flex';
   if ($('loginFormContainer')) $('loginFormContainer').style.display = 'block';
@@ -8104,8 +8110,8 @@ window.exitDemoToAuth = (mode = 'register') => {
   if (typeof syncSideLogoutBtn === 'function') syncSideLogoutBtn();
   document.body.removeAttribute('data-sa-mode');
   document.body.classList.remove('role-staff', 'role-superadmin', 'no-perm-del', 'no-perm-edit', 'no-perm-pay', 'no-perm-exp');
-  KEY = MASTER_DB_KEY;
-  PROFILEKEY = 'ads_hisab_user_profile_v72_legacy-super-admin';
+  KEY = '__logged_out__';
+  PROFILEKEY = 'ads_hisab_user_profile_v72_logged-out';
   loadDb();
   resetAllTransientForms();
   clearAuthForms();
@@ -8230,7 +8236,7 @@ window.performLocalLogout = reasonMsg => {
   if ($('impersonateBanner')) $('impersonateBanner').style.display = 'none';
   document.body.removeAttribute('data-sa-mode');
   document.body.classList.remove('role-staff', 'role-superadmin', 'no-perm-del', 'no-perm-edit', 'no-perm-pay', 'no-perm-exp');
-  KEY = MASTER_DB_KEY; loadDb();
+  KEY = '__logged_out__'; loadDb();
   document.querySelectorAll('.side-menu button[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === 'dash'));
   document.querySelectorAll('main section').forEach(s => s.classList.toggle('active', s.id === 'dash'));
   resetAllTransientForms(); clearAuthForms();
@@ -13789,8 +13795,8 @@ function computeDayClosing(dateStr) {
   const dRent = (db.cardRentals || []).filter(r => r.date === d);
   const billTot = dW.reduce((s, w) => s + bill(w), 0), adCost = dW.reduce((s, w) => s + actual(w) + num(w.other), 0);
   const expTot = dE.reduce((s, e) => s + num(e.amount), 0), payIn = dP.reduce((s, p) => s + payNetVal(p), 0), payFee = dP.reduce((s, p) => s + num(p.fee), 0), wtFeeTot = dWt.reduce((s, x) => s + num(x.fee), 0);
-  const depTkTot = dDep.reduce((s, x) => s + num(x.taka) + num(x.bankFeeTk), 0), tradeProf = dTrd.reduce((s, t) => s + tradeProfit(t), 0), cardRentProf = dRent.reduce((s, r) => s + cardRentalProfit(r), 0);
-  const totalCost = adCost + expTot + payFee + wtFeeTot, netProfit = billTot - totalCost + tradeProf + cardRentProf;
+  const depTkTot = dDep.reduce((s, x) => s + num(x.taka) + num(x.bankFeeTk), 0), tradeProf = dTrd.reduce((s, t) => s + tradeProfit(t), 0), cardRentProf = dRent.reduce((s, r) => s + cardRentalProfit(r), 0), staffComm = dW.reduce((s, w) => s + workCommission(w), 0);
+  const totalCost = adCost + expTot + payFee + wtFeeTot + staffComm, netProfit = billTot - totalCost + tradeProf + cardRentProf;
   const walletFlows = {};
   getAllWalletKeys().forEach(w => { walletFlows[w] = { in: 0, out: 0 }; });
   const ensureW = k => { const key = resolveWalletKey(k, Object.keys(walletFlows)); if (!walletFlows[key]) walletFlows[key] = { in: 0, out: 0 }; return walletFlows[key]; };
@@ -15705,7 +15711,7 @@ function renderMonthlyChart() {
   const enM = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const mArr = isEn() ? enM : bnM, now = new Date(), buckets = [];
   for (let i = 5; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1); buckets.push({ ym: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), label: mArr[d.getMonth()] + "'" + String(d.getFullYear()).slice(-2), bill: 0, spend: 0, extraProfit: 0, profit: 0, netProfit: 0 }); }
-  db.works.forEach(w => { const b = buckets.find(x => x.ym === String(w.date || '').slice(0, 7)); if (b) { b.bill += bill(w); b.spend += actual(w) + num(w.other); } });
+  db.works.forEach(w => { const b = buckets.find(x => x.ym === String(w.date || '').slice(0, 7)); if (b) { b.bill += bill(w); b.spend += actual(w) + num(w.other) + workCommission(w); } });
   db.expenses.filter(e => e.approvalStatus !== 'pending').forEach(e => { const b = buckets.find(x => x.ym === String(e.date || '').slice(0, 7)); if (b) b.spend += num(e.amount); });
   db.payments.filter(p => p.approvalStatus !== 'pending').forEach(p => { const b = buckets.find(x => x.ym === String(p.date || '').slice(0, 7)); if (b) b.spend += num(p.fee); });
   (db.walletTransfers || []).forEach(wt => { const b = buckets.find(x => x.ym === String(wt.date || '').slice(0, 7)); if (b) b.spend += num(wt.fee); });
@@ -15917,9 +15923,11 @@ const inDateRange = (d, from, to) => { const s = String(d || ''); return (!from 
 function renderMonthlyReport() {
   const from = $('repFrom')?.value || '', to = $('repTo')?.value || '';
   const fW = db.works.filter(w => inDateRange(w.date, from, to)), fP = db.payments.filter(p => p.approvalStatus !== 'pending' && inDateRange(p.date, from, to)), fE = db.expenses.filter(e => e.approvalStatus !== 'pending' && inDateRange(e.date, from, to));
-  const b = fW.reduce((s, w) => s + bill(w), 0), ts = fW.reduce((s, w) => s + actual(w) + num(w.other), 0) + fE.reduce((s, e) => s + num(e.amount), 0) + fP.reduce((s, p) => s + num(p.fee), 0), pa = fP.reduce((s, p) => s + payNetVal(p), 0);
+  const fWT = (db.walletTransfers || []).filter(wt => inDateRange(wt.date, from, to)), fT = (db.trades || []).filter(t => inDateRange(t.date, from, to)), fR = (db.cardRentals || []).filter(r => inDateRange(r.date, from, to));
+  const b = fW.reduce((s, w) => s + bill(w), 0), extraProf = fT.reduce((s, t) => s + tradeProfit(t), 0) + fR.reduce((s, r) => s + cardRentalProfit(r), 0);
+  const ts = fW.reduce((s, w) => s + actual(w) + num(w.other) + workCommission(w), 0) + fE.reduce((s, e) => s + num(e.amount), 0) + fP.reduce((s, p) => s + num(p.fee), 0) + fWT.reduce((s, wt) => s + num(wt.fee), 0), pa = fP.reduce((s, p) => s + payNetVal(p), 0);
   if ($('repBill')) $('repBill').textContent = money(b); if ($('repPaid')) $('repPaid').textContent = money(pa);
-  if (!isStaff()) { if ($('repSpend')) $('repSpend').textContent = money(ts); if ($('repProfit')) $('repProfit').textContent = money(b - ts); }
+  if (!isStaff()) { if ($('repSpend')) $('repSpend').textContent = money(ts); if ($('repProfit')) $('repProfit').textContent = money(b + extraProf - ts); }
   if ($('repWorkRows')) $('repWorkRows').innerHTML = fW.map(w => `<tr><td>${esc(w.date)}</td><td><span class="cp-name-link" onclick="openClientProfile('${w.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(w.customerId))}</span><br><small class="muted">${esc(pname(w.pageId))}</small></td><td>${platformBadge(w.platform)} ${esc(w.name)}</td><td>${money(bill(w))}</td>${isStaff() ? '' : `<td>${money(actual(w))}</td><td class="${profit(w) >= 0 ? 'good' : 'bad'}">${money(profit(w))}</td>`}</tr>`).join('') || `<tr><td colspan="${isStaff() ? 4 : 6}">${L('এই সময়ে কোনো কাজ নেই', 'No campaigns in this period')}</td></tr>`;
 
   const pnlHost = $('repClientPnlRows');
@@ -16175,7 +16183,7 @@ function computePnlStats(from = '', to = '') {
   const tradeProf = fT.reduce((s, t) => s + tradeProfit(t), 0);
   const cardRentProf = (db.cardRentals || []).filter(r => inDateRange(r.date, from, to)).reduce((s, r) => s + cardRentalProfit(r), 0);
   const staffComm = fW.reduce((s, w) => s + workCommission(w), 0);
-  const totalExpense = adBaseCost + cardFeeCost + otherWorkCost + officeExp + gatewayFees + transferFees;
+  const totalExpense = adBaseCost + cardFeeCost + otherWorkCost + officeExp + gatewayFees + transferFees + staffComm;
   const netProfit = totalBill + tradeProf + cardRentProf - totalExpense;
   const margin = totalBill > 0 ? (netProfit / totalBill) * 100 : 0;
   const spentUsd = fW.reduce((s, w) => s + num(w.actualDollar), 0);
@@ -16203,7 +16211,8 @@ window.renderPnlSummary = () => {
     <div class="closing-box"><small>${L('প্রকৃত এড + কার্ড ভ্যাট খরচ', 'Ad + Card VAT Cost')}</small><strong class="bad">${money(s.adBaseCost + s.cardFeeCost)}</strong></div>
     <div class="closing-box"><small>${L('অফিস, গেটওয়ে ও ওয়ালেট ফি', 'Office + Gateway + Tx Fee')}</small><strong class="bad">${money(s.officeExp + s.gatewayFees + s.transferFees + s.otherWorkCost)}</strong></div>
     <div class="closing-box"><small>${L('ব্যাংক FX চার্জ (ডিপোজিট)', 'Bank FX Fees (Deposit)')}</small><strong>${money(s.bankFxFees)}</strong></div>
-    <div class="closing-box"><small>${L('ট্রেডিং ও কার্ড লেন্ডিং লাভ / কমিশন', 'Trade & Lending Profit / Comm')}</small><strong>+${money(s.tradeProf + s.cardRentProf)} <small class="muted">/ ${money(s.staffComm)}</small></strong></div>
+    <div class="closing-box"><small>${L('ট্রেডিং ও কার্ড লেন্ডিং লাভ', 'Trade & Lending Profit')}</small><strong class="good">+${money(s.tradeProf + s.cardRentProf)}</strong></div>
+    <div class="closing-box"><small>${L('স্টাফ কমিশন (নিট লাভে বাদ)', 'Staff Commission (Deducted)')}</small><strong class="bad">-${money(s.staffComm)}</strong></div>
     <div class="closing-box"><small>${L(`পজ/সম্পন্ন লাভ (ফাইনাল · ${s.pausedCompletedCount}টি)`, `Paused/Done Profit (Booked · ${s.pausedCompletedCount})`)}</small><strong class="${s.pausedCompletedProfit >= 0 ? 'good' : 'bad'}">${money(s.pausedCompletedProfit)}</strong></div>
     <div class="closing-box"><small>${L(`চলমান লাইভ লাভ (${s.runningCount}টি)`, `Running Live Profit (${s.runningCount})`)}</small><strong class="${s.runningLiveProfit >= 0 ? 'good' : 'bad'}">${money(s.runningLiveProfit)}</strong></div>
     <div class="closing-box"><small>${L('নিট লাভ', 'Net Profit')} (${s.margin.toFixed(1)}%)</small><strong class="${s.netProfit >= 0 ? 'good' : 'bad'}">${money(s.netProfit)}</strong></div>
@@ -18230,7 +18239,14 @@ if ($('printBtn')) $('printBtn').onclick = () => window.print();
 
 // Upgraded Online + Local Team Chat (Live Voice Room, Voice Notes, Moderation, Profile Links, Replies, Pins, Reactions & Media)
 (function initOnlineChat() {
-  const key = 'ads_manager_local_chat_v72', seenKey = 'ads_hisab_chat_seen_ts_v81';
+  const getChatScope = () => {
+    if (!activeAccount || activeAccount.isDemo) return 'demo';
+    const isMaster = activeAccount.id === 'legacy-super-admin' || activeAccount.role === 'super_admin' || (!activeAccount.ownerAccountId && (activeAccount.role === 'admin' || activeAccount.role === 'staff'));
+    return isMaster ? 'master' : String(activeAccount.ownerAccountId || activeAccount.id || 'default').replace(/[^a-zA-Z0-9_-]/g, '_');
+  };
+  const getChatKey = () => `ads_manager_local_chat_v72_${getChatScope()}`;
+  const getSeenKey = () => `ads_hisab_chat_seen_ts_v81_${getChatScope()}`;
+  let activeChatScope = getChatScope();
   const list = $('chatMessages'), form = $('chatForm'), input = $('chatInput'), clearBtn = $('clearChatBtn');
   const fileIn = $('chatFile'), attBtn = $('chatAttachBtn'), attPrev = $('chatAttachPreview');
   const replyBar = $('chatReplyBar'), pinBar = $('chatPinnedBar'), pinTxt = $('chatPinnedText'), unpinBtn = $('chatUnpinBtn');
@@ -18247,11 +18263,18 @@ if ($('printBtn')) $('printBtn').onclick = () => window.print();
   };
   const getChatEp = (id = '') => { const b = getBaseEp(); return b ? `${b.cl}/ads_hisab_chat_v72${id ? `/${encodeURIComponent(id)}` : ''}.json${b.auth}` : ''; };
 
-  let messages = []; try { messages = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) { messages = []; }
+  let messages = []; try { messages = JSON.parse(localStorage.getItem(getChatKey()) || '[]'); } catch (e) { messages = []; }
+  const syncChatScope = () => {
+    const next = getChatScope();
+    if (next !== activeChatScope) {
+      activeChatScope = next;
+      try { messages = JSON.parse(localStorage.getItem(getChatKey()) || '[]'); } catch (e) { messages = []; }
+    }
+  };
   let activeFilter = 'all', replyTarget = null;
   let lastTypingSent = 0;
 
-  const persistLocal = () => { try { localStorage.setItem(key, JSON.stringify(messages.slice(-150))); } catch (e) { if (messages.length > 10) { messages = messages.slice(-60); try { localStorage.setItem(key, JSON.stringify(messages)); } catch (e2) {} } } };
+  const persistLocal = () => { if (!activeAccount || activeAccount.isDemo) return; syncChatScope(); const k = getChatKey(); try { localStorage.setItem(k, JSON.stringify(messages.slice(-150))); } catch (e) { if (messages.length > 10) { messages = messages.slice(-60); try { localStorage.setItem(k, JSON.stringify(messages)); } catch (e2) {} } } };
   const syncMsgRecord = async msg => { const ep = getChatEp(msg.id); if (ep) { try { await fetch(ep, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(msg) }); } catch (e) {} } };
   const clearAttach = () => { pendingChatAttach = null; if (fileIn) fileIn.value = ''; if (attPrev) { attPrev.style.display = 'none'; attPrev.innerHTML = ''; } };
   const clearReply = () => { replyTarget = null; if (replyBar) { replyBar.style.display = 'none'; replyBar.innerHTML = ''; } };
@@ -18486,17 +18509,19 @@ if ($('printBtn')) $('printBtn').onclick = () => window.print();
     fb.textContent = tot;
   };
   const updateUnreadBadge = () => {
+    syncChatScope();
     const badge = $('chatUnreadBadge'); if (!badge) return;
     const isChatOpen = $('liveChat')?.classList.contains('active');
     const me = (activeAccount?.username || '').toLowerCase();
     const latestTs = messages.reduce((mx, m) => Math.max(mx, num(m.ts)), 0);
+    const sk = getSeenKey();
     if (isChatOpen) {
-      if (latestTs) localStorage.setItem(seenKey, String(latestTs));
+      if (latestTs && activeAccount && !activeAccount.isDemo) localStorage.setItem(sk, String(latestTs));
       badge.style.display = 'none';
       syncCommFolderBadge();
       return;
     }
-    const seenTs = num(localStorage.getItem(seenKey));
+    const seenTs = num(localStorage.getItem(sk));
     const unread = messages.filter(m => num(m.ts) > seenTs && (!m.username || m.username.toLowerCase() !== me)).length;
     badge.style.display = unread > 0 ? 'inline-block' : 'none';
     badge.textContent = unread;
@@ -18504,6 +18529,7 @@ if ($('printBtn')) $('printBtn').onclick = () => window.print();
   };
 
   const draw = () => {
+    syncChatScope();
     renderTeamRoster();
 
     const pinned = messages.find(m => m.pinned);
@@ -18616,7 +18642,7 @@ if ($('printBtn')) $('printBtn').onclick = () => window.print();
     if (!isSuperAdmin()) return;
     if (!(await requireMasterPin(L('সব টিম চ্যাট ক্লিয়ার', 'Clear All Team Chat')))) return;
     if (!(await askConfirm(L('সব চ্যাট মুছবেন?', 'Clear all team chat messages?')))) return;
-    messages = []; localStorage.setItem(key, '[]');
+    messages = []; localStorage.setItem(getChatKey(), '[]');
     if (typeof postCommunityAction === 'function') await postCommunityAction({ action: 'clear_chat' });
     const ep = getChatEp(); if (ep) { try { await fetch(ep, { method: 'DELETE' }); } catch (err) {} }
     draw(); toast(L('পরিষ্কার হয়েছে', 'Cleared'), 'warn');
@@ -33386,13 +33412,27 @@ window.renderCustomerInvoicesTab = () => {
     return true;
   });
   const totalBilled = filtWorks.reduce((s, w) => s + (typeof bill === 'function' ? bill(w) : num(w.bill)), 0);
-  const totalDue = totalBilled - netPaid;
+  const hasDateFilter = Boolean(fFrom || fTo);
+  let totalDue = 0;
+  let dueLabel = L('মোট বকেয়া', 'Total Due');
+  if (fCust) {
+    const openB = fFrom ? works.filter(w => w.customerId === fCust && String(w.date || '') < fFrom).reduce((s, w) => s + bill(w), 0) : 0;
+    const openP = fFrom ? payments.filter(p => p.customerId === fCust && p.approvalStatus !== 'pending' && String(p.date || '') < fFrom).reduce((s, p) => s + payNetVal(p), 0) : 0;
+    totalDue = (openB - openP) + (totalBilled - netPaid);
+    dueLabel = totalDue < 0 ? L('কাস্টমার অ্যাডভান্স', 'Customer Advance') : L('মোট বকেয়া (জেরসহ)', 'Total Due (incl. Opening)');
+  } else if (!hasDateFilter) {
+    totalDue = customers.reduce((s, c) => s + Math.max(0, billed(c.id) - paid(c.id)), 0);
+    dueLabel = L('মোট বকেয়া (সব কাস্টমার)', 'Total Due (All Customers)');
+  } else {
+    totalDue = totalBilled - netPaid;
+    dueLabel = totalDue < 0 ? L('এই সময়ের নিট উদ্বৃত্ত', 'Period Net Surplus') : L('এই সময়ের নিট বাকি', 'Period Net Due');
+  }
 
   if (kpiBox) {
     kpiBox.innerHTML = `
       <div class="set-kpi-card"><small>${L('মোট কাস্টমার জমা', 'Total Received')}</small><strong class="good">${money(netPaid)}</strong></div>
       <div class="set-kpi-card"><small>${L('মোট অ্যাড বিল', 'Total Billed')}</small><strong>${money(totalBilled)}</strong></div>
-      <div class="set-kpi-card"><small>${totalDue < 0 ? L('মোট অ্যাডভান্স', 'Total Advance') : L('মোট বকেয়া', 'Total Due')}</small><strong class="${totalDue > 0 ? 'bad' : 'good'}">${money(Math.abs(totalDue))}</strong></div>
+      <div class="set-kpi-card"><small>${dueLabel}</small><strong class="${totalDue > 0 ? 'bad' : 'good'}">${money(Math.abs(totalDue))}</strong></div>
       <div class="set-kpi-card"><small>${L('মোট রিসিপ্ট', 'Payment Receipts')}</small><strong>${filtPays.length}</strong></div>`;
   }
 
