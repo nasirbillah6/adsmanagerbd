@@ -11844,7 +11844,7 @@ window.openInvoice = (custId, keepDates = false) => {
   stamp.className = bal >= 0 && (b > 0 || openingBal < 0) ? 'badge-success' : (p > 0 && bal < 0 ? 'badge-status status-running' : 'badge-danger');
   $('invRows').innerHTML = custWorks.map(w => { const svc = workServiceCharge(w), disc = num(w.discount), tax = workTaxAmount(w); const extras = [svc ? `+ ${L('চার্জ', 'Fee')} ${money(svc)}` : '', disc ? `- ${L('ছাড়', 'Disc')} ${money(disc)}` : '', tax ? `+ VAT ${money(tax)}` : ''].filter(Boolean).join(' '); return `<tr><td>${esc(w.date)}</td><td>${platformBadge(w.platform)} ${esc(w.name)} (${esc(pname(w.pageId) || 'Asset')})</td><td>${usd(w.actualDollar)} × ${money(w.rate)}${extras ? ` (${extras})` : ''}</td><td>${money(bill(w))}</td></tr>`; }).join('') || `<tr><td colspan="4">${L('কোনো কাজের রেকর্ড নেই', 'No campaign records')}</td></tr>`;
   $('invTotalBill').textContent = money(b); $('invTotalPaid').textContent = money(p);
-  if ($('invPayWrap') && $('invPayRows')) { $('invPayWrap').style.display = custPays.length ? 'block' : 'none'; $('invPayRows').innerHTML = custPays.slice(0, 12).map(pay => pay.type === 'refund' ? `<tr><td>${esc(pay.date)}</td><td>↩️ ${L('রিফান্ড', 'Refund')} (${esc(pay.method)})</td><td>${esc(pay.ref || pay.note || '—')}</td><td class="bad">-${money(pay.amount)}</td></tr>` : `<tr><td>${esc(pay.date)}</td><td>${esc(pay.method)}</td><td>${esc(pay.ref || pay.note || '—')}</td><td class="good">${money(pay.amount)}</td></tr>`).join(''); }
+  if ($('invPayWrap') && $('invPayRows')) { $('invPayWrap').style.display = custPays.length ? 'block' : 'none'; $('invPayRows').innerHTML = custPays.map(pay => pay.type === 'refund' ? `<tr><td>${esc(pay.date)}</td><td>↩️ ${L('রিফান্ড', 'Refund')} (${esc(pay.method)})</td><td>${esc(pay.ref || pay.note || '—')}</td><td class="bad">-${money(pay.amount)}</td></tr>` : `<tr><td>${esc(pay.date)}</td><td>${esc(pay.method)}</td><td>${esc(pay.ref || pay.note || '—')}</td><td class="good">${money(pay.amount)}</td></tr>`).join(''); }
   $('invBalanceBox').innerHTML = bal > 0 ? `${L('সর্বমোট অ্যাডভান্স', 'Total Advance')}: <strong style="color:#059669">${money(bal)}</strong>` : `${L('সর্বমোট বকেয়া', 'Total Due')}: <strong id="invTotalDue" style="color:#dc2626">${money(Math.max(0, -bal))}</strong>`;
   if ($('invPayInfoBox')) {
     const ch = collectPayChannels(ag), fullPay = getAgencyFullPayText(ag);
@@ -11866,7 +11866,7 @@ window.printInvoice = (isPos = false) => { document.body.classList.add('printing
 window.downloadInvoicePng = async () => {
   const customer = db.customers.find(c => c.id === currentInvoiceCustId); if (!customer) return;
   const { from, to, openingBal, custWorks, custPays, b, p, bal } = getInvoiceFilteredData(customer.id);
-  const ag = db.agency || {}, shownPays = custPays.slice(0, 6), [logoImg, qrImg] = await Promise.all([loadImgCors(ag.logoUrl), loadImgCors(ag.qrUrl)]);
+  const ag = db.agency || {}, shownPays = custPays, [logoImg, qrImg] = await Promise.all([loadImgCors(ag.logoUrl), loadImgCors(ag.qrUrl)]);
   const W = 820, mC = document.createElement('canvas').getContext('2d'); mC.font = '13px Inter, "Noto Sans Bengali", Arial, sans-serif';
   const contactLines = wrapTextLines(mC, agencyContactLine(ag), 420), workWrapped = custWorks.map(w => ({ w, lines: wrapTextLines(mC, `[${platformMeta(w.platform).label}] ${w.name || ''}`, 280) }));
   const worksTotalH = custWorks.length ? workWrapped.reduce((s, x) => s + Math.max(32, 14 + x.lines.length * 18), 0) : 32;
@@ -12161,27 +12161,75 @@ window.deleteCard = async cid => { if (isStaff() || !hasPerm('canDelete')) retur
 window.deleteDeposit = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const d = db.cardDeposits.find(x => x.id === id); if (!d) return; if (!(await requireMasterPin(L('কার্ড ডিপোজিট ডিলিট', 'Delete Card Deposit')))) return; if (!(await askConfirm(L('মুছবেন?', 'Delete this entry?')))) return; moveToTrash('deposit', L(`ডিপোজিট: $${d.amount}`, `Deposit: $${d.amount}`), d); markDeleted(id); db.cardDeposits = db.cardDeposits.filter(x => x.id !== id); save(); logActivity(L(`কার্ড ডিপোজিট ডিলিট: $${d.amount} (${money(d.taka)})`, `Deleted card deposit: $${d.amount} (${money(d.taka)})`)); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
 window.deleteTransfer = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); if (!(await requireMasterPin(L('কার্ড ট্রান্সফার ডিলিট', 'Delete Card Transfer')))) return; if (!(await askConfirm(L('মুছবেন?', 'Delete?')))) return; markDeleted(id); db.cardTransfers = db.cardTransfers.filter(x => x.id !== id); save(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn'); };
 window.deleteRefund = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); if (!(await requireMasterPin(L('কার্ড রিফান্ড ডিলিট', 'Delete Card Refund')))) return; if (!(await askConfirm(L('মুছবেন?', 'Delete?')))) return; markDeleted(id); db.cardRefunds = db.cardRefunds.filter(x => x.id !== id); save(); toast(L('মুছে ফেলা হয়েছে', 'Deleted'), 'warn'); };
-window.openCardStatement = cardId => {
-  if (isStaff()) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
-  const c = db.cards.find(x => x.id === cardId); if (!c) return; const cnameCard = id => db.cards.find(x => x.id === id)?.name || 'Card';
+let currentCardStmtId = '';
+function getCardStatementData(cardId, from = '', to = '') {
+  const c = db.cards.find(x => x.id === cardId);
+  if (!c) return null;
+  const cnameCard = id => db.cards.find(x => x.id === id)?.name || 'Card';
   const all = [
-    ...db.cardDeposits.filter(d => d.cardId === cardId).map(d => ({ date: d.date, type: L('ডিপোজিট', 'Deposit'), desc: `${money(d.taka)} (${d.method || 'Bank'})`, plus: num(d.amount), minus: 0 })),
-    ...db.cardTransfers.filter(t => t.toCardId === cardId).map(t => ({ date: t.date, type: L('ট্রান্সফার (+)', 'Transfer (+)'), desc: cnameCard(t.fromCardId), plus: num(t.amount), minus: 0 })),
-    ...db.cardRefunds.filter(r => r.cardId === cardId).map(r => ({ date: r.date, type: L('রিফান্ড', 'Refund'), desc: r.note || 'Refund', plus: num(r.amount), minus: 0 })),
-    ...db.trades.filter(t => t.cardId === cardId && t.type === 'buy').map(t => ({ date: t.date, type: L('ট্রেড (+)', 'Trade (+)'), desc: t.party, plus: num(t.usd), minus: 0 })),
-    ...db.cardTransfers.filter(t => t.fromCardId === cardId).map(t => ({ date: t.date, type: L('ট্রান্সফার (-)', 'Transfer (-)'), desc: cnameCard(t.toCardId), plus: 0, minus: num(t.amount) })),
-    ...db.trades.filter(t => t.cardId === cardId && t.type === 'sell').map(t => ({ date: t.date, type: L('ট্রেড (-)', 'Trade (-)'), desc: t.party, plus: 0, minus: num(t.usd) })),
+    ...db.cardDeposits.filter(d => d.cardId === cardId).map(d => {
+      const bf = num(d.bankFeeTk), amt = num(d.amount), totTk = num(d.taka) + bf;
+      const effR = num(d.buyRate) > 0 ? num(d.buyRate) : (amt > 0 ? totTk / amt : 0);
+      const feeTxt = bf > 0 ? ` + ${L('ব্যাংক চার্জ', 'Bank Fee')} ${money(bf)}` : '';
+      const rateTxt = effR > 0 ? ` @ ${money(effR)}/$` : '';
+      return { date: d.date || '', ts: num(d.createdAt || d.updatedAt), type: L('ডিপোজিট', 'Deposit'), desc: `${money(d.taka)}${feeTxt}${rateTxt} (${d.method || 'Bank'})`, plus: amt, minus: 0 };
+    }),
+    ...db.cardTransfers.filter(t => t.toCardId === cardId).map(t => ({ date: t.date || '', ts: num(t.createdAt || t.updatedAt), type: L('ট্রান্সফার (+)', 'Transfer (+)'), desc: cnameCard(t.fromCardId), plus: num(t.amount), minus: 0 })),
+    ...db.cardRefunds.filter(r => r.cardId === cardId).map(r => ({ date: r.date || '', ts: num(r.createdAt || r.updatedAt), type: L('রিফান্ড', 'Refund'), desc: r.note || 'Refund', plus: num(r.amount), minus: 0 })),
+    ...db.trades.filter(t => t.cardId === cardId && t.type === 'buy').map(t => ({ date: t.date || '', ts: num(t.createdAt || t.updatedAt), type: L('ট্রেড (+)', 'Trade (+)'), desc: t.party, plus: num(t.usd), minus: 0 })),
+    ...db.cardTransfers.filter(t => t.fromCardId === cardId).map(t => ({ date: t.date || '', ts: num(t.createdAt || t.updatedAt), type: L('ট্রান্সফার (-)', 'Transfer (-)'), desc: cnameCard(t.toCardId), plus: 0, minus: num(t.amount) })),
+    ...db.trades.filter(t => t.cardId === cardId && t.type === 'sell').map(t => ({ date: t.date || '', ts: num(t.createdAt || t.updatedAt), type: L('ট্রেড (-)', 'Trade (-)'), desc: t.party, plus: 0, minus: num(t.usd) })),
     ...db.works.filter(w => w.cardId === cardId || (Array.isArray(w.cardSplits) && w.cardSplits.some(s => s.cardId === cardId))).map(w => {
       const sp = Array.isArray(w.cardSplits) ? w.cardSplits.find(s => s.cardId === cardId) : null;
       const spentHere = sp ? num(sp.usd) : num(w.actualDollar);
-      return { date: w.date, type: `${platformMeta(w.platform).label} ${L('খরচ', 'Spend')}${sp ? ' (Mix)' : ''}`, desc: `${cname(w.customerId)} — ${w.name}`, plus: 0, minus: spentHere };
+      return { date: w.date || '', ts: num(w.createdAt || w.updatedAt), type: `${platformMeta(w.platform).label} ${L('খরচ', 'Spend')}${sp ? ' (Mix)' : ''}`, desc: `${cname(w.customerId)} — ${w.name}`, plus: 0, minus: spentHere };
     }),
-    ...(db.cardRentals || []).filter(r => r.cardId === cardId && num(r.spentUsd) > 0).map(r => ({ date: r.date, type: L('কার্ড লেন্ডিং (-)', 'Card Lending (-)'), desc: `${r.userName}${r.adAccount ? ' — ' + r.adAccount : ''} (${L('বরাদ্দ', 'Alloc')}: ${usd(r.allocatedUsd)})`, plus: 0, minus: num(r.spentUsd) }))
-  ].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
-  let bal = 0; const st = getCardStats(cardId);
+    ...(db.cardRentals || []).filter(r => r.cardId === cardId && num(r.spentUsd) > 0).map(r => ({ date: r.date || '', ts: num(r.createdAt || r.updatedAt), type: L('কার্ড লেন্ডিং (-)', 'Card Lending (-)'), desc: `${r.userName}${r.adAccount ? ' — ' + r.adAccount : ''} (${L('বরাদ্দ', 'Alloc')}: ${usd(r.allocatedUsd)})`, plus: 0, minus: num(r.spentUsd) }))
+  ].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || a.ts - b.ts || (b.plus - a.plus));
+  const openingBal = from ? all.filter(r => String(r.date || '') < from).reduce((s, r) => s + r.plus - r.minus, 0) : 0;
+  const entries = all.filter(r => inDateRange(r.date, from, to));
+  const inUsd = entries.reduce((s, r) => s + r.plus, 0);
+  const outUsd = entries.reduce((s, r) => s + r.minus, 0);
+  const closingBal = openingBal + inUsd - outUsd;
+  return { card: c, from, to, openingBal, entries, inUsd, outUsd, closingBal, st: getCardStats(cardId) };
+}
+window.renderCardStatement = () => {
+  if (!currentCardStmtId) return;
+  const from = $('csFrom')?.value || '', to = $('csTo')?.value || '';
+  const data = getCardStatementData(currentCardStmtId, from, to);
+  if (!data) return;
+  const { card: c, openingBal, entries, inUsd, outUsd, closingBal, st } = data;
+  let bal = openingBal;
   $('csTitle').textContent = `💳 ${c.name}${c.cardNumber ? ` (${c.cardNumber})` : ''} — ${L('কার্ড স্টেটমেন্ট', 'Card Statement')}`;
-  $('csSummary').innerHTML = `${c.date ? `<span class="badge-admin">🗓️ ${L('যোগের তারিখ', 'Added')}: ${esc(c.date)}</span>` : ''}<span class="badge-success">${L('জমা', 'In')}: ${usd(st.inUsd)}</span><span class="badge-danger">${L('খরচ', 'Out')}: ${usd(st.outUsd)}</span><span class="badge-admin">${L('ব্যালেন্স', 'Balance')}: ${usd(st.balance)}</span>${st.rentalReserved > 0 ? `<span class="badge-warn">${L('অন্যকে বরাদ্দ বাকি', 'Reserved')}: ${usd(st.rentalReserved)}</span><span class="badge-success">${L('ফ্রি', 'Free')}: ${usd(st.freeBalance)}</span>` : ''}${num(c.limitUsd) > 0 ? `<span class="badge-warn">${L('লিমিট', 'Limit')}: ${usd(c.limitUsd)}</span>` : ''}`;
-  $('csRows').innerHTML = all.map(r => { bal += r.plus - r.minus; return `<tr><td>${esc(r.date)}</td><td>${esc(r.type)}</td><td>${esc(r.desc)}</td><td class="good">${r.plus ? '+' + usd(r.plus) : '—'}</td><td class="bad">${r.minus ? '-' + usd(r.minus) : '—'}</td><td class="${bal < 0 ? 'bad' : 'good'}">${usd(bal)}</td></tr>`; }).join('') || `<tr><td colspan="6">${L('কোনো লেনদেন নেই', 'No transactions')}</td></tr>`;
+  if ($('csPeriodText')) $('csPeriodText').textContent = (from || to) ? `${L('সময়কাল', 'Period')}: ${from || L('শুরু', 'Start')} → ${to || L('আজ', 'Today')}` : L('সময়কাল: সব তারিখ', 'Period: All Dates');
+  $('csSummary').innerHTML = `${c.date ? `<span class="badge-admin">🗓️ ${L('যোগের তারিখ', 'Added')}: ${esc(c.date)}</span>` : ''}${from && Math.abs(openingBal) > 0.001 ? `<span class="badge-admin">${L('পূর্বের জের', 'Opening')}: ${usd(openingBal)}</span>` : ''}<span class="badge-success">${L('জমা', 'In')}: ${usd(inUsd)}</span><span class="badge-danger">${L('খরচ', 'Out')}: ${usd(outUsd)}</span><span class="badge-admin">${L('ব্যালেন্স', 'Balance')}: ${usd(closingBal)}</span>${st.avgRate > 0 ? `<span class="badge-admin">${L('গড় রেট', 'Avg Rate')}: ${money(st.avgRate)}/$</span>` : ''}${st.depBankFee > 0 ? `<span class="badge-warn">${L('ব্যাংক চার্জ', 'Bank Fee')}: ${money(st.depBankFee)}</span>` : ''}${st.rentalReserved > 0 ? `<span class="badge-warn">${L('অন্যকে বরাদ্দ বাকি', 'Reserved')}: ${usd(st.rentalReserved)}</span><span class="badge-success">${L('ফ্রি', 'Free')}: ${usd(st.freeBalance)}</span>` : ''}${num(c.limitUsd) > 0 ? `<span class="badge-warn">${L('লিমিট', 'Limit')}: ${usd(c.limitUsd)}</span>` : ''}`;
+  const openRow = from && Math.abs(openingBal) > 0.001 ? `<tr style="background:rgba(49,87,232,0.06)"><td>${esc(from)}</td><td><span class="badge-admin">${L('জের', 'Opening')}</span></td><td><strong>${L('পূর্বের সমন্বিত ব্যালেন্স', 'Opening Balance Brought Forward')}</strong></td><td>—</td><td>—</td><td class="${openingBal < 0 ? 'bad' : 'good'}"><strong>${usd(openingBal)}</strong></td></tr>` : '';
+  const bodyRows = entries.map(r => { bal += r.plus - r.minus; return `<tr><td>${esc(r.date)}</td><td>${esc(r.type)}</td><td>${esc(r.desc)}</td><td class="good">${r.plus ? '+' + usd(r.plus) : '—'}</td><td class="bad">${r.minus ? '-' + usd(r.minus) : '—'}</td><td class="${bal < 0 ? 'bad' : 'good'}">${usd(bal)}</td></tr>`; }).join('');
+  $('csRows').innerHTML = (openRow + bodyRows) || `<tr><td colspan="6">${L('এই সময়ে কোনো লেনদেন নেই', 'No transactions in this period')}</td></tr>`;
+};
+window.resetCardStatementDates = () => { if ($('csFrom')) $('csFrom').value = ''; if ($('csTo')) $('csTo').value = ''; renderCardStatement(); };
+window.printCardStatement = () => { document.body.classList.add('printing-cardstmt'); window.print(); setTimeout(() => document.body.classList.remove('printing-cardstmt'), 400); };
+window.downloadCardStatementCsv = () => {
+  if (!currentCardStmtId) return;
+  const from = $('csFrom')?.value || '', to = $('csTo')?.value || '';
+  const data = getCardStatementData(currentCardStmtId, from, to);
+  if (!data) return;
+  const rows = [[L('তারিখ', 'Date'), L('ধরণ', 'Type'), L('বিবরণ', 'Description'), L('জমা ($)', 'In ($)'), L('খরচ ($)', 'Out ($)'), L('ব্যালেন্স ($)', 'Balance ($)')]];
+  let rb = data.openingBal;
+  if (from && Math.abs(rb) > 0.001) rows.push([from, L('জের', 'Opening'), L('পূর্বের সমন্বিত ব্যালেন্স', 'Opening Balance Brought Forward'), '', '', rb.toFixed(2)]);
+  data.entries.forEach(r => { rb += r.plus - r.minus; rows.push([r.date, r.type, r.desc, r.plus ? r.plus.toFixed(2) : '', r.minus ? r.minus.toFixed(2) : '', rb.toFixed(2)]); });
+  rows.push(['', L('সর্বশেষ', 'Closing'), `${data.card.name} (${from || 'Start'} -> ${to || today()})`, data.inUsd.toFixed(2), data.outUsd.toFixed(2), data.closingBal.toFixed(2)]);
+  const safeName = data.card.name.replace(/[^\w\u0980-\u09FF-]+/g, '_');
+  downloadBlob('\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\n'), `card_statement_${safeName}_${from || 'all'}_${to || today()}.csv`, 'text/csv;charset=utf-8;');
+  toast(L('📊 কার্ড স্টেটমেন্ট CSV ডাউনলোড হয়েছে!', '📊 Card statement CSV downloaded!'));
+};
+window.openCardStatement = cardId => {
+  if (isStaff()) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  const c = db.cards.find(x => x.id === cardId); if (!c) return;
+  currentCardStmtId = cardId;
+  if ($('csFrom')) $('csFrom').value = '';
+  if ($('csTo')) $('csTo').value = '';
+  renderCardStatement();
   $('cardStatementModal').style.display = 'flex';
 };
 function cardLimitBarHtml(spent, limit) {
@@ -12757,62 +12805,130 @@ function renderTrades() {
   }
 }
 let currentTradePartyKey = '';
-window.openTradeStatementModal = partyKey => {
+function getTradeStatementData(partyKey, from = '', to = '') {
   const p = buildSupplierLedger().find(x => x.name.toLowerCase() === String(partyKey || '').toLowerCase());
-  if (!p) return toast(L('পার্টি পাওয়া যায়নি!', 'Party not found!'), 'error');
-  currentTradePartyKey = p.name;
+  if (!p) return null;
+  const all = [...p.trades].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || num(a.createdAt || a.updatedAt) - num(b.createdAt || b.updatedAt)).map(t => {
+    const rate = t.type === 'sell' ? num(t.sellRate) : num(t.buyRate);
+    const tot = num(t.usd) * rate, paidAmt = num(t.paidTk), rem = Math.max(0, tot - paidAmt);
+    const netDelta = t.type === 'sell' ? (tot - paidAmt) : -(tot - paidAmt);
+    return { t, date: t.date || '', type: t.type, usd: num(t.usd), rate, tot, paidAmt, rem, netDelta };
+  });
+  const openingNet = from ? all.filter(r => r.date < from).reduce((s, r) => s + r.netDelta, 0) : 0;
+  const entries = all.filter(r => inDateRange(r.date, from, to));
+  let buyUsd = 0, sellUsd = 0, theyOwe = 0, weOwe = 0;
+  entries.forEach(r => {
+    if (r.type === 'sell') { sellUsd += r.usd; theyOwe += r.rem; }
+    else { buyUsd += r.usd; weOwe += r.rem; }
+  });
+  const closingNet = openingNet + entries.reduce((s, r) => s + r.netDelta, 0);
+  return { party: p, from, to, openingNet, entries, buyUsd, sellUsd, theyOwe, weOwe, closingNet };
+}
+function fmtTradeNet(v) {
+  if (Math.abs(v) < 0.01) return `<span class="muted">৳0.00</span>`;
+  return v > 0 ? `<span class="good">${L('পাওনা', 'Recv')} ${money(v)}</span>` : `<span class="bad">${L('দেনা', 'Pay')} ${money(-v)}</span>`;
+}
+window.renderTradeStatement = () => {
+  const from = $('trdStmtFrom')?.value || '', to = $('trdStmtTo')?.value || '';
+  const data = getTradeStatementData(currentTradePartyKey, from, to);
+  if (!data) return;
+  const { party: p, openingNet, entries, buyUsd, sellUsd, theyOwe, weOwe, closingNet } = data;
   const ag = db.agency || {};
   if ($('trdStmtAgName')) $('trdStmtAgName').textContent = getAgencyDisplayName(ag);
   if ($('trdStmtAgContact')) $('trdStmtAgContact').textContent = agencyContactLine(ag);
   if ($('trdStmtParty')) $('trdStmtParty').textContent = p.name;
   if ($('trdStmtPhone')) $('trdStmtPhone').textContent = p.phone || '—';
+  if ($('trdStmtPeriod')) $('trdStmtPeriod').textContent = (from || to) ? `${L('সময়কাল', 'Period')}: ${from || L('শুরু', 'Start')} → ${to || L('আজ', 'Today')}` : L('সময়কাল: সব তারিখ', 'Period: All Dates');
   if ($('trdStmtSummary')) $('trdStmtSummary').innerHTML = `
-    <div class="closing-box"><small>${L('মোট কেনা ($)', 'Bought ($)')}</small><strong>${usd(p.buyUsd)}</strong></div>
-    <div class="closing-box"><small>${L('মোট বিক্রি ($)', 'Sold ($)')}</small><strong>${usd(p.sellUsd)}</strong></div>
-    <div class="closing-box"><small>${L('পাওনা বকেয়া (Receivable)', 'They Owe')}</small><strong class="good">${money(p.theyOwe)}</strong></div>
-    <div class="closing-box"><small>${L('আমাদের দেনা (Payable)', 'We Owe')}</small><strong class="bad">${money(p.weOwe)}</strong></div>`;
-  const rows = [...p.trades].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
-  if ($('trdStmtRows')) $('trdStmtRows').innerHTML = rows.map(t => {
-    const rate = t.type === 'sell' ? num(t.sellRate) : num(t.buyRate);
-    const tot = num(t.usd) * rate, paidAmt = num(t.paidTk), rem = Math.max(0, tot - paidAmt);
-    return `<tr><td>${esc(t.date)}</td><td>${t.type === 'sell' ? `<span class="badge-success">${L('বিক্রি', 'Sell')}</span>` : `<span class="badge-admin">${L('কেনা', 'Buy')}</span>`}</td><td><strong>${usd(t.usd)}</strong></td><td>${money(rate)}</td><td>${money(tot)}</td><td class="good">${money(paidAmt)}</td><td class="${rem > 0 ? 'bad' : 'muted'}">${money(rem)}</td></tr>`;
-  }).join('') || `<tr><td colspan="7">${L('কোনো লেনদেন নেই', 'No transactions')}</td></tr>`;
+    <div class="closing-box"><small>${L('মোট কেনা ($)', 'Bought ($)')}</small><strong>${usd(buyUsd)}</strong></div>
+    <div class="closing-box"><small>${L('মোট বিক্রি ($)', 'Sold ($)')}</small><strong>${usd(sellUsd)}</strong></div>
+    <div class="closing-box"><small>${L('পাওনা বকেয়া (Receivable)', 'They Owe')}</small><strong class="good">${money(theyOwe)}</strong></div>
+    <div class="closing-box"><small>${L('আমাদের দেনা (Payable)', 'We Owe')}</small><strong class="bad">${money(weOwe)}</strong></div>
+    <div class="closing-box"><small>${L('নিট ব্যালেন্স (Closing)', 'Closing Net')}</small><strong>${fmtTradeNet(closingNet)}</strong></div>`;
+  let rb = openingNet;
+  const openRow = from && Math.abs(openingNet) >= 0.01 ? `<tr style="background:rgba(5,150,105,0.06)"><td>${esc(from)}</td><td><span class="badge-admin">${L('জের', 'Opening')}</span></td><td colspan="5"><strong>${L('পূর্বের নিট ব্যালেন্স', 'Opening Net Balance')}</strong></td><td><strong>${fmtTradeNet(openingNet)}</strong></td></tr>` : '';
+  const bodyRows = entries.map(r => {
+    rb += r.netDelta;
+    return `<tr><td>${esc(r.date)}</td><td>${r.type === 'sell' ? `<span class="badge-success">${L('বিক্রি', 'Sell')}</span>` : `<span class="badge-admin">${L('কেনা', 'Buy')}</span>`}</td><td><strong>${usd(r.usd)}</strong></td><td>${money(r.rate)}</td><td>${money(r.tot)}</td><td class="good">${money(r.paidAmt)}</td><td class="${r.rem > 0 ? 'bad' : 'muted'}">${money(r.rem)}</td><td>${fmtTradeNet(rb)}</td></tr>`;
+  }).join('');
+  if ($('trdStmtRows')) $('trdStmtRows').innerHTML = (openRow + bodyRows) || `<tr><td colspan="8">${L('এই সময়ে কোনো লেনদেন নেই', 'No transactions in this period')}</td></tr>`;
+};
+window.resetTradeStatementDates = () => { if ($('trdStmtFrom')) $('trdStmtFrom').value = ''; if ($('trdStmtTo')) $('trdStmtTo').value = ''; renderTradeStatement(); };
+window.openTradeStatementModal = partyKey => {
+  const p = buildSupplierLedger().find(x => x.name.toLowerCase() === String(partyKey || '').toLowerCase());
+  if (!p) return toast(L('পার্টি পাওয়া যায়নি!', 'Party not found!'), 'error');
+  currentTradePartyKey = p.name;
+  if ($('trdStmtFrom')) $('trdStmtFrom').value = '';
+  if ($('trdStmtTo')) $('trdStmtTo').value = '';
+  renderTradeStatement();
   if ($('tradeStatementModal')) $('tradeStatementModal').style.display = 'flex';
 };
 window.printTradeStatement = () => { document.body.classList.add('printing-trdstmt'); window.print(); setTimeout(() => document.body.classList.remove('printing-trdstmt'), 400); };
 window.shareTradeStatementWhatsApp = () => { if (currentTradePartyKey) sendSupplierWhatsApp(currentTradePartyKey); };
+window.downloadTradeStatementCsv = () => {
+  const from = $('trdStmtFrom')?.value || '', to = $('trdStmtTo')?.value || '';
+  const data = getTradeStatementData(currentTradePartyKey, from, to);
+  if (!data) return;
+  const rows = [[L('তারিখ', 'Date'), L('ধরণ', 'Type'), L('ডলার ($)', 'USD ($)'), L('রেট (৳)', 'Rate (৳)'), L('মোট (৳)', 'Total (৳)'), L('জমা/পরিশোধ (৳)', 'Paid (৳)'), L('বাকি (৳)', 'Due (৳)'), L('নিট ব্যালেন্স (৳)', 'Net Balance (৳)')]];
+  let rb = data.openingNet;
+  if (from && Math.abs(rb) >= 0.01) rows.push([from, L('জের', 'Opening'), '', '', '', '', '', rb.toFixed(2)]);
+  data.entries.forEach(r => {
+    rb += r.netDelta;
+    rows.push([r.date, r.type === 'sell' ? L('বিক্রি', 'Sell') : L('কেনা', 'Buy'), r.usd.toFixed(2), r.rate.toFixed(2), r.tot.toFixed(2), r.paidAmt.toFixed(2), r.rem.toFixed(2), rb.toFixed(2)]);
+  });
+  rows.push(['', L('সর্বশেষ', 'Closing'), `Buy ${data.buyUsd.toFixed(2)} / Sell ${data.sellUsd.toFixed(2)}`, '', '', '', '', data.closingNet.toFixed(2)]);
+  const safeName = data.party.name.replace(/[^\w\u0980-\u09FF-]+/g, '_');
+  downloadBlob('\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\n'), `trade_statement_${safeName}_${from || 'all'}_${to || today()}.csv`, 'text/csv;charset=utf-8;');
+  toast(L('📊 ট্রেডিং স্টেটমেন্ট CSV ডাউনলোড হয়েছে!', '📊 Trading statement CSV downloaded!'));
+};
 window.downloadTradeStatementPng = async () => {
-  const p = buildSupplierLedger().find(x => x.name.toLowerCase() === String(currentTradePartyKey || '').toLowerCase());
-  if (!p) return;
-  const ag = db.agency || {}, logoImg = await loadImgCors(ag.logoUrl);
-  const rows = [...p.trades].sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).slice(0, 20);
-  const W = 780, H = 290 + Math.max(1, rows.length) * 28, canvas = document.createElement('canvas');
+  const from = $('trdStmtFrom')?.value || '', to = $('trdStmtTo')?.value || '';
+  const data = getTradeStatementData(currentTradePartyKey, from, to);
+  if (!data) return;
+  const p = data.party, ag = db.agency || {}, logoImg = await loadImgCors(ag.logoUrl);
+  const maxRows = 300, rows = data.entries.slice(0, maxRows), omitted = Math.max(0, data.entries.length - rows.length);
+  const W = 880, openExtra = (from && Math.abs(data.openingNet) >= 0.01) ? 28 : 0, omitExtra = omitted ? 26 : 0;
+  const H = 290 + openExtra + omitExtra + Math.max(1, rows.length) * 28, canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#059669'; ctx.fillRect(0, 0, W, 10);
   let tx = 34; if (logoImg) { try { ctx.drawImage(logoImg, 34, 22, 42, 42); tx = 86; } catch (e) {} }
   ctx.fillStyle = '#059669'; ctx.font = 'bold 20px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(getAgencyDisplayName(ag), tx, 44);
-  ctx.fillStyle = '#64748b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(agencyContactLine(ag).slice(0, 58), tx, 64);
+  ctx.fillStyle = '#64748b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(agencyContactLine(ag).slice(0, 62), tx, 64);
   ctx.textAlign = 'right'; ctx.fillStyle = '#0f172a'; ctx.font = 'bold 13px Arial, sans-serif'; ctx.fillText('USD TRADING STATEMENT', W - 34, 42);
-  ctx.fillStyle = '#475569'; ctx.font = '12.5px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${p.name} (${p.phone || '—'})`, W - 34, 62);
+  ctx.fillStyle = '#475569'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${p.name} (${p.phone || '—'})${(from || to) ? ` · ${from || 'Start'}→${to || today()}` : ''}`, W - 34, 62);
   ctx.textAlign = 'left';
   let y = 96;
   ctx.fillStyle = '#f8fafc'; ctx.fillRect(34, y, W - 68, 44); ctx.strokeStyle = '#cbd5e1'; ctx.strokeRect(34, y, W - 68, 44);
   ctx.font = 'bold 12px Inter, "Noto Sans Bengali", Arial, sans-serif';
-  ctx.fillStyle = '#334155'; ctx.fillText(`${L('কেনা', 'Bought')}: ${usd(p.buyUsd)}`, 46, y + 27); ctx.fillText(`${L('বিক্রি', 'Sold')}: ${usd(p.sellUsd)}`, 210, y + 27);
-  ctx.fillStyle = '#059669'; ctx.fillText(`${L('পাওনা', 'Recv')}: ${money(p.theyOwe)}`, 390, y + 27);
-  ctx.textAlign = 'right'; ctx.fillStyle = '#dc2626'; ctx.fillText(`${L('আমাদের দেনা', 'Payable')}: ${money(p.weOwe)}`, W - 46, y + 27);
+  ctx.fillStyle = '#334155'; ctx.fillText(`${L('কেনা', 'Bought')}: ${usd(data.buyUsd)}`, 46, y + 27); ctx.fillText(`${L('বিক্রি', 'Sold')}: ${usd(data.sellUsd)}`, 200, y + 27);
+  ctx.fillStyle = '#059669'; ctx.fillText(`${L('পাওনা', 'Recv')}: ${money(data.theyOwe)}`, 360, y + 27);
+  ctx.fillStyle = '#dc2626'; ctx.fillText(`${L('আমাদের দেনা', 'Payable')}: ${money(data.weOwe)}`, 540, y + 27);
+  ctx.textAlign = 'right'; ctx.fillStyle = data.closingNet >= 0 ? '#059669' : '#dc2626';
+  ctx.fillText(`${L('নিট', 'Net')}: ${data.closingNet >= 0 ? '+' : '-'}${money(Math.abs(data.closingNet))}`, W - 46, y + 27);
   ctx.textAlign = 'left'; y += 60;
   ctx.fillStyle = '#ecfdf5'; ctx.fillRect(34, y, W - 68, 28); ctx.fillStyle = '#065f46'; ctx.font = 'bold 12px Inter, "Noto Sans Bengali", Arial, sans-serif';
-  ctx.fillText(L('তারিখ', 'Date'), 44, y + 19); ctx.fillText(L('ধরণ', 'Type'), 140, y + 19); ctx.fillText(L('ডলার', 'USD'), 230, y + 19); ctx.fillText(L('রেট', 'Rate'), 330, y + 19); ctx.fillText(L('মোট (৳)', 'Total (৳)'), 430, y + 19); ctx.fillText(L('জমা (৳)', 'Paid (৳)'), 555, y + 19); ctx.textAlign = 'right'; ctx.fillText(L('বাকি (৳)', 'Due (৳)'), W - 44, y + 19); ctx.textAlign = 'left'; y += 28;
-  rows.forEach((t, i) => {
+  ctx.fillText(L('তারিখ', 'Date'), 44, y + 19); ctx.fillText(L('ধরণ', 'Type'), 135, y + 19); ctx.fillText(L('ডলার', 'USD'), 210, y + 19); ctx.fillText(L('রেট', 'Rate'), 300, y + 19); ctx.fillText(L('মোট (৳)', 'Total (৳)'), 395, y + 19); ctx.fillText(L('জমা (৳)', 'Paid (৳)'), 515, y + 19); ctx.fillText(L('বাকি (৳)', 'Due (৳)'), 625, y + 19); ctx.textAlign = 'right'; ctx.fillText(L('নিট ব্যালেন্স', 'Net Bal'), W - 44, y + 19); ctx.textAlign = 'left'; y += 28;
+  let rb = data.openingNet;
+  if (openExtra) {
+    ctx.fillStyle = '#f0fdf4'; ctx.fillRect(34, y, W - 68, 28);
+    ctx.fillStyle = '#0f172a'; ctx.font = 'bold 12px Inter, "Noto Sans Bengali", Arial, sans-serif';
+    ctx.fillText(from, 44, y + 19); ctx.fillText(L('পূর্বের নিট ব্যালেন্স', 'Opening Net Balance'), 135, y + 19);
+    ctx.textAlign = 'right'; ctx.fillStyle = rb >= 0 ? '#059669' : '#dc2626'; ctx.fillText(`${rb >= 0 ? '+' : '-'}${money(Math.abs(rb))}`, W - 44, y + 19); ctx.textAlign = 'left'; y += 28;
+  }
+  rows.forEach((r, i) => {
+    rb += r.netDelta;
     if (i % 2 === 1) { ctx.fillStyle = '#f8fafc'; ctx.fillRect(34, y, W - 68, 28); }
-    const rate = t.type === 'sell' ? num(t.sellRate) : num(t.buyRate), tot = num(t.usd) * rate, rem = Math.max(0, tot - num(t.paidTk));
     ctx.fillStyle = '#1e293b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif';
-    ctx.fillText(t.date || '', 44, y + 19); ctx.fillText(t.type === 'sell' ? L('বিক্রি', 'Sell') : L('কেনা', 'Buy'), 140, y + 19);
-    ctx.fillText(usd(t.usd), 230, y + 19); ctx.fillText(money(rate), 330, y + 19); ctx.fillText(money(tot), 430, y + 19);
-    ctx.fillStyle = '#059669'; ctx.fillText(money(t.paidTk), 555, y + 19);
-    ctx.textAlign = 'right'; ctx.fillStyle = rem > 0 ? '#dc2626' : '#64748b'; ctx.fillText(money(rem), W - 44, y + 19); ctx.textAlign = 'left'; y += 28;
+    ctx.fillText(r.date, 44, y + 19); ctx.fillText(r.type === 'sell' ? L('বিক্রি', 'Sell') : L('কেনা', 'Buy'), 135, y + 19);
+    ctx.fillText(usd(r.usd), 210, y + 19); ctx.fillText(money(r.rate), 300, y + 19); ctx.fillText(money(r.tot), 395, y + 19);
+    ctx.fillStyle = '#059669'; ctx.fillText(money(r.paidAmt), 515, y + 19);
+    ctx.fillStyle = r.rem > 0 ? '#dc2626' : '#64748b'; ctx.fillText(money(r.rem), 625, y + 19);
+    ctx.textAlign = 'right'; ctx.fillStyle = rb >= 0 ? '#059669' : '#dc2626'; ctx.fillText(`${rb >= 0 ? '+' : '-'}${money(Math.abs(rb))}`, W - 44, y + 19); ctx.textAlign = 'left'; y += 28;
   });
+  if (omitted) {
+    ctx.fillStyle = '#64748b'; ctx.font = 'italic 12px Inter, "Noto Sans Bengali", Arial, sans-serif';
+    ctx.fillText(L(`...আরও ${omitted}টি লেনদেন PDF বা CSV-তে দেখুন`, `...${omitted} more entries — use PDF or CSV for full list`), 44, y + 18);
+  }
   exportCanvasPng(canvas, `trade_statement_${p.name.replace(/\s+/g, '_')}.png`, L('ট্রেডিং স্টেটমেন্ট PNG ডাউনলোড হয়েছে!', 'Trading Statement PNG downloaded!'));
 };
 if ($('tradeSearch')) $('tradeSearch').oninput = renderTrades;
@@ -13705,9 +13821,13 @@ function getStatementData(custId, from, to) {
   const periodW = allW.filter(w => inDateRange(w.date, from, to));
   const periodP = allP.filter(p => inDateRange(p.date, from, to));
   const entries = [
-    ...periodW.map(w => ({ date: w.date || '', type: L('ক্যাম্পেইন', 'Campaign'), desc: `[${platformMeta(w.platform).label}] ${w.name} (${usd(w.actualDollar)})`, debit: bill(w), credit: 0 })),
-    ...periodP.map(p => p.type === 'refund' ? ({ date: p.date || '', type: L('রিফান্ড', 'Refund'), desc: `↩️ ${p.method || 'Cash'}${p.ref ? ` (${p.ref})` : ''}`, debit: num(p.amount), credit: 0 }) : ({ date: p.date || '', type: L('পেমেন্ট', 'Payment'), desc: `${p.method || 'Cash'}${p.ref ? ` (${p.ref})` : ''}`, debit: 0, credit: num(p.amount) }))
-  ].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    ...periodW.map(w => {
+      const svc = workServiceCharge(w), disc = num(w.discount), tax = workTaxAmount(w);
+      const extras = [svc ? `+ ${L('চার্জ', 'Fee')} ${money(svc)}` : '', disc ? `- ${L('ছাড়', 'Disc')} ${money(disc)}` : '', tax ? `+ VAT ${money(tax)}` : ''].filter(Boolean).join(' ');
+      return { date: w.date || '', ts: num(w.createdAt || w.updatedAt), type: L('ক্যাম্পেইন', 'Campaign'), desc: `[${platformMeta(w.platform).label}] ${w.name} (${usd(w.actualDollar)} × ${money(w.rate)}${extras ? ` · ${extras}` : ''})`, debit: bill(w), credit: 0 };
+    }),
+    ...periodP.map(p => p.type === 'refund' ? ({ date: p.date || '', ts: num(p.createdAt || p.updatedAt), type: L('রিফান্ড', 'Refund'), desc: `↩️ ${p.method || 'Cash'}${p.ref ? ` (${p.ref})` : ''}`, debit: num(p.amount), credit: 0 }) : ({ date: p.date || '', ts: num(p.createdAt || p.updatedAt), type: L('পেমেন্ট', 'Payment'), desc: `${p.method || 'Cash'}${p.ref ? ` (${p.ref})` : ''}`, debit: 0, credit: num(p.amount) }))
+  ].sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.ts - b.ts || (b.credit - a.credit));
   const periodBill = periodW.reduce((s, w) => s + bill(w), 0);
   const periodPaid = periodP.reduce((s, p) => s + payNetVal(p), 0);
   return { from, to, openingBal, entries, periodBill, periodPaid, closingBal: openingBal + periodPaid - periodBill };
@@ -13777,8 +13897,9 @@ window.downloadStatementPng = async () => {
   const custId = $('stmtCustomer')?.value, c = db.customers.find(x => x.id === custId);
   if (!c) return toast(L('কাস্টমার নির্বাচন করুন!', 'Select a customer!'), 'warn');
   const from = $('stmtFrom')?.value || '', to = $('stmtTo')?.value || '', st = getStatementData(c.id, from, to), ag = db.agency || {};
-  const logoImg = await loadImgCors(ag.logoUrl), shown = st.entries.slice(0, 22);
-  const W = 820, H = 310 + Math.max(1, shown.length) * 28, canvas = document.createElement('canvas');
+  const logoImg = await loadImgCors(ag.logoUrl), maxRows = 350, shown = st.entries.slice(0, maxRows), omitted = Math.max(0, st.entries.length - shown.length);
+  const openExtra = (from && st.openingBal !== 0) ? 28 : 0, omitExtra = omitted ? 26 : 0;
+  const W = 860, H = 315 + openExtra + omitExtra + Math.max(1, shown.length) * 28, canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H; const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#2563eb'; ctx.fillRect(0, 0, W, 10);
   let tx = 36; if (logoImg) { try { ctx.drawImage(logoImg, 36, 22, 44, 44); tx = 90; } catch (e) {} }
@@ -13791,26 +13912,36 @@ window.downloadStatementPng = async () => {
   ctx.fillStyle = '#f8fafc'; ctx.fillRect(36, y, W - 72, 48); ctx.strokeStyle = '#cbd5e1'; ctx.strokeRect(36, y, W - 72, 48);
   ctx.font = 'bold 12.5px Inter, "Noto Sans Bengali", Arial, sans-serif';
   ctx.fillStyle = '#334155'; ctx.fillText(`${L('পূর্বের জের', 'Opening')}: ${st.openingBal < 0 ? '-' + money(-st.openingBal) : money(st.openingBal)}`, 48, y + 29);
-  ctx.fillText(`${L('মোট বিল', 'Billed')}: ${money(st.periodBill)}`, 245, y + 29);
-  ctx.fillStyle = '#059669'; ctx.fillText(`${L('মোট জমা', 'Paid')}: ${money(st.periodPaid)}`, 430, y + 29);
+  ctx.fillText(`${L('মোট বিল', 'Billed')}: ${money(st.periodBill)}`, 255, y + 29);
+  ctx.fillStyle = '#059669'; ctx.fillText(`${L('মোট জমা', 'Paid')}: ${money(st.periodPaid)}`, 445, y + 29);
   ctx.textAlign = 'right'; ctx.fillStyle = st.closingBal < 0 ? '#dc2626' : '#059669';
   ctx.fillText(`${L('ক্লোজিং', 'Closing')}: ${st.closingBal < 0 ? L('বকেয়া', 'Due') + ' ' + money(-st.closingBal) : money(st.closingBal)}`, W - 48, y + 29);
   ctx.textAlign = 'left'; y += 64;
   ctx.fillStyle = '#eff6ff'; ctx.fillRect(36, y, W - 72, 28); ctx.fillStyle = '#1e3a8a'; ctx.font = 'bold 12px Inter, "Noto Sans Bengali", Arial, sans-serif';
-  ctx.fillText(L('তারিখ', 'Date'), 46, y + 19); ctx.fillText(L('ধরণ / বিবরণ', 'Type / Description'), 135, y + 19); ctx.fillText(L('বিল (+)', 'Debit (+)'), 490, y + 19); ctx.fillText(L('জমা (-)', 'Credit (-)'), 590, y + 19); ctx.textAlign = 'right'; ctx.fillText(L('ব্যালেন্স', 'Balance'), W - 46, y + 19); ctx.textAlign = 'left'; y += 28;
+  ctx.fillText(L('তারিখ', 'Date'), 46, y + 19); ctx.fillText(L('ধরণ / বিবরণ', 'Type / Description'), 135, y + 19); ctx.fillText(L('বিল (+)', 'Debit (+)'), 525, y + 19); ctx.fillText(L('জমা (-)', 'Credit (-)'), 625, y + 19); ctx.textAlign = 'right'; ctx.fillText(L('ব্যালেন্স', 'Balance'), W - 46, y + 19); ctx.textAlign = 'left'; y += 28;
   let rb = st.openingBal;
+  if (openExtra) {
+    ctx.fillStyle = '#eff6ff'; ctx.fillRect(36, y, W - 72, 28);
+    ctx.fillStyle = '#0f172a'; ctx.font = 'bold 12px Inter, "Noto Sans Bengali", Arial, sans-serif';
+    ctx.fillText(from, 46, y + 19); ctx.fillText(L('পূর্বের সমন্বিত ব্যালেন্স', 'Opening Balance Brought Forward'), 135, y + 19);
+    ctx.textAlign = 'right'; ctx.fillStyle = rb < 0 ? '#dc2626' : '#059669'; ctx.fillText(rb < 0 ? '-' + money(-rb) : money(rb), W - 46, y + 19); ctx.textAlign = 'left'; y += 28;
+  }
   if (!shown.length) { ctx.fillStyle = '#64748b'; ctx.font = '12.5px Arial, sans-serif'; ctx.fillText(L('কোনো লেনদেন নেই', 'No transactions'), 46, y + 19); }
   shown.forEach((r, i) => {
     rb += r.credit - r.debit;
     if (i % 2 === 1) { ctx.fillStyle = '#f8fafc'; ctx.fillRect(36, y, W - 72, 28); }
-    ctx.fillStyle = '#1e293b'; ctx.font = '12px Inter, "Noto Sans Bengali", Arial, sans-serif';
+    ctx.fillStyle = '#1e293b'; ctx.font = '11.5px Inter, "Noto Sans Bengali", Arial, sans-serif';
     ctx.fillText(r.date || '', 46, y + 19);
-    ctx.fillText(`[${r.type}] ${String(r.desc || '').slice(0, 44)}`, 135, y + 19);
-    ctx.fillStyle = '#dc2626'; ctx.fillText(r.debit ? money(r.debit) : '—', 490, y + 19);
-    ctx.fillStyle = '#059669'; ctx.fillText(r.credit ? money(r.credit) : '—', 590, y + 19);
+    ctx.fillText(`[${r.type}] ${String(r.desc || '').slice(0, 50)}`, 135, y + 19);
+    ctx.fillStyle = '#dc2626'; ctx.fillText(r.debit ? money(r.debit) : '—', 525, y + 19);
+    ctx.fillStyle = '#059669'; ctx.fillText(r.credit ? money(r.credit) : '—', 625, y + 19);
     ctx.textAlign = 'right'; ctx.fillStyle = rb < 0 ? '#dc2626' : '#059669'; ctx.fillText(rb < 0 ? '-' + money(-rb) : money(rb), W - 46, y + 19); ctx.textAlign = 'left';
     y += 28;
   });
+  if (omitted) {
+    ctx.fillStyle = '#64748b'; ctx.font = 'italic 12px Inter, "Noto Sans Bengali", Arial, sans-serif';
+    ctx.fillText(L(`...আরও ${omitted}টি লেনদেন PDF বা CSV-তে দেখুন`, `...${omitted} more entries — use PDF or CSV for full list`), 46, y + 18);
+  }
   exportCanvasPng(canvas, `statement_${c.name.replace(/\s+/g, '_')}.png`, L('স্টেটমেন্ট PNG ডাউনলোড হয়েছে!', 'Statement PNG downloaded!'));
 };
 window.copyStatementPortalLink = () => {
@@ -18500,7 +18631,10 @@ async function checkAndRenderPortal() {
       if ($('portalReceiptTitle')) $('portalReceiptTitle').textContent = `📄 ${L('সম্পূর্ণ হিসাব স্টেটমেন্ট', 'Full Account Statement')}`;
       if ($('portalReceiptPngBtn')) $('portalReceiptPngBtn').style.display = 'none';
       const wRows = (d.works || []).map(w => `<tr><td>${esc(w.date)}</td><td>${esc(w.platform || 'Meta')} · ${esc(w.name)}</td><td>${usd(w.spentUsd)}</td><td>${money(w.bill)}</td><td>${esc(translateStatus(w.status))}</td></tr>`).join('') || `<tr><td colspan="5">${L('কোনো কাজ নেই', 'No campaigns')}</td></tr>`;
-      const pRows = (d.payments || []).map(p => `<tr><td>${esc(p.date)}</td><td>${esc(translateStatus(p.method))}</td><td>${esc(p.ref || '—')}</td><td class="good">${money(p.amount)}</td></tr>`).join('') || `<tr><td colspan="4">${L('কোনো পেমেন্ট নেই', 'No payments')}</td></tr>`;
+      const pRows = (d.payments || []).map(p => {
+        const isRef = p.type === 'refund';
+        return `<tr><td>${esc(p.date)}</td><td>${isRef ? `↩️ ${L('রিফান্ড', 'Refund')} (${esc(translateStatus(p.method))})` : esc(translateStatus(p.method))}</td><td>${esc(p.ref || '—')}</td><td class="${isRef ? 'bad' : 'good'}">${isRef ? '-' : ''}${money(p.amount)}</td></tr>`;
+      }).join('') || `<tr><td colspan="4">${L('কোনো পেমেন্ট নেই', 'No payments')}</td></tr>`;
       if ($('portalReceiptBody')) {
         $('portalReceiptBody').innerHTML = `<div>
           <div style="display:flex;justify-content:space-between;border-bottom:2px solid var(--brand);padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap;gap:8px">
@@ -32512,35 +32646,26 @@ window.openWalletLedgerModal = (walletKey = '__ALL__', flowMode = 'all', tab = '
     $('wlWalletSelect').value = target;
   }
   if ($('wlFlowFilter')) $('wlFlowFilter').value = flowMode || 'all';
+  if ($('wlFrom')) $('wlFrom').value = '';
+  if ($('wlTo')) $('wlTo').value = '';
   if ($('wlSearchInput')) $('wlSearchInput').value = '';
   if ($('wlActSearchInput')) $('wlActSearchInput').value = '';
   if ($('wlActCatFilter')) $('wlActCatFilter').value = 'all';
   switchWalletLedgerTab(tab === 'activity' ? 'activity' : 'wallet');
   modal.style.display = 'flex';
 };
-window.renderWalletLedgerModal = () => {
+window.resetWalletLedgerDates = () => { if ($('wlFrom')) $('wlFrom').value = ''; if ($('wlTo')) $('wlTo').value = ''; renderWalletLedgerModal(); };
+window.printWalletLedger = () => { document.body.classList.add('printing-wl'); window.print(); setTimeout(() => document.body.classList.remove('printing-wl'), 400); };
+function buildWalletLedgerComputed() {
   const knownKeys = getAllWalletKeys();
   const selVal = $('wlWalletSelect')?.value || '__ALL__';
   const isAll = selVal === '__ALL__';
   const target = isAll ? '__ALL__' : resolveWalletKey(selVal, knownKeys);
   const flowMode = $('wlFlowFilter')?.value || 'all';
+  const from = $('wlFrom')?.value || '', to = $('wlTo')?.value || '';
   const q = ($('wlSearchInput')?.value || '').trim().toLowerCase();
   const matchW = raw => !isNonCashWallet(raw) && (isAll || resolveWalletKey(raw, knownKeys) === target);
   const wLabel = raw => resolveWalletKey(raw, knownKeys);
-
-  const pendPays = (db.payments || []).filter(p => p.approvalStatus === 'pending' && matchW(p.method));
-  const pendExps = (db.expenses || []).filter(ex => ex.approvalStatus === 'pending' && matchW(ex.method));
-  if ($('wlPendingBanner')) {
-    if (pendPays.length || pendExps.length) {
-      const pAmt = pendPays.reduce((s, p) => s + num(p.amount), 0);
-      const eAmt = pendExps.reduce((s, ex) => s + num(ex.amount), 0);
-      $('wlPendingBanner').style.display = 'flex';
-      $('wlPendingBanner').innerHTML = `<span>⏳ <strong>${L('অ্যাপ্রুভাল পেন্ডিং:', 'Pending Approval:')}</strong> ${pendPays.length ? `${pendPays.length} ${L('টি পেমেন্ট', 'payment(s)')} (${money(pAmt)})` : ''}${pendPays.length && pendExps.length ? ' · ' : ''}${pendExps.length ? `${pendExps.length} ${L('টি খরচ', 'expense(s)')} (${money(eAmt)})` : ''} — ${L('অ্যাপ্রুভ না হলে এটি ওয়ালেট ব্যালেন্সে যোগ হয় না।', 'Not counted in wallet balance until approved.')}</span>${(isSuperAdmin() || isMasterOfficeAdmin()) ? `<button type="button" class="secondary sm" style="margin:0" onclick="closeModal('walletLedgerModal');goToSection('adminPanel');switchAdminSubTab('approvals')">✅ ${L('অ্যাপ্রুভ করুন', 'Approve Now')}</button>` : ''}`;
-    } else {
-      $('wlPendingBanner').style.display = 'none';
-      $('wlPendingBanner').innerHTML = '';
-    }
-  }
 
   const entries = [];
   (db.payments || []).filter(p => p.approvalStatus !== 'pending' && matchW(p.method)).forEach(p => {
@@ -32549,7 +32674,7 @@ window.renderWalletLedgerModal = () => {
     const feeTag = feeVal > 0 ? ` · ⚠️ ${L('চার্জ/ফি', 'Fee')}: ${money(feeVal)} (${L('মোট', 'Gross')}: ${money(p.amount)})` : '';
     entries.push({
       kind: 'payment', recId: p.id,
-      date: p.date || '', ts: num(p.updatedAt || p.createdAt),
+      date: p.date || '', ts: num(p.createdAt || p.updatedAt),
       wallet: wLabel(p.method),
       type: isRef ? L('রিফান্ড', 'Refund') : L('কাস্টমার পেমেন্ট', 'Payment'),
       src: L('💰 পেমেন্ট সেকশন', '💰 Payments'),
@@ -32563,7 +32688,7 @@ window.renderWalletLedgerModal = () => {
   (db.expenses || []).filter(ex => ex.approvalStatus !== 'pending' && matchW(ex.method)).forEach(ex => {
     entries.push({
       kind: 'expense', recId: ex.id,
-      date: ex.date || '', ts: num(ex.updatedAt || ex.createdAt),
+      date: ex.date || '', ts: num(ex.createdAt || ex.updatedAt),
       wallet: wLabel(ex.method),
       type: L('অফিস / ক্যাশ-আউট খরচ', 'Expense'),
       src: L('💸 খরচ সেকশন', '💸 Expenses'),
@@ -32577,7 +32702,7 @@ window.renderWalletLedgerModal = () => {
     const bFee = num(d.bankFeeTk);
     entries.push({
       kind: 'cardDeposit', recId: d.id,
-      date: d.date || '', ts: num(d.updatedAt || d.createdAt),
+      date: d.date || '', ts: num(d.createdAt || d.updatedAt),
       wallet: wLabel(d.method || 'Bank'),
       type: L('কার্ড ডিপোজিট', 'Card Deposit'),
       src: L('💳 কার্ড ডিপোজিট', '💳 Cards'),
@@ -32589,7 +32714,7 @@ window.renderWalletLedgerModal = () => {
   (db.cashAdjustments || []).filter(a => matchW(a.method)).forEach(a => {
     entries.push({
       kind: 'cashAdjust', recId: a.id,
-      date: a.date || '', ts: num(a.updatedAt || a.createdAt),
+      date: a.date || '', ts: num(a.createdAt || a.updatedAt),
       wallet: wLabel(a.method),
       type: a.type === 'out' ? L('ক্যাশ-আউট / উত্তোলন', 'Withdraw') : L('ম্যানুয়াল জমা', 'Deposit'),
       src: L('🏦 ক্যাশবুক সমন্বয়', '🏦 Cashbook'),
@@ -32602,7 +32727,7 @@ window.renderWalletLedgerModal = () => {
   (db.trades || []).filter(t => matchW(t.method || 'Cash')).forEach(t => {
     entries.push({
       kind: 'trade', recId: t.id,
-      date: t.date || '', ts: num(t.updatedAt || t.createdAt),
+      date: t.date || '', ts: num(t.createdAt || t.updatedAt),
       wallet: wLabel(t.method || 'Cash'),
       type: t.type === 'sell' ? L('ডলার বিক্রি', 'Dollar Sell') : L('ডলার কেনা', 'Dollar Buy'),
       src: L('💱 ডলার ট্রেড', '💱 Trading'),
@@ -32615,7 +32740,7 @@ window.renderWalletLedgerModal = () => {
   (db.cardRentals || []).filter(r => matchW(r.method || 'Cash')).forEach(r => {
     if (num(r.paidTk) > 0) entries.push({
       kind: 'cardRental', recId: r.id,
-      date: r.date || '', ts: num(r.updatedAt || r.createdAt),
+      date: r.date || '', ts: num(r.createdAt || r.updatedAt),
       wallet: wLabel(r.method || 'Cash'),
       type: L('কার্ড লেন্ডিং', 'Card Lending'),
       src: L('💳 কার্ড লেন্ডিং', '💳 Card Lending'),
@@ -32628,7 +32753,7 @@ window.renderWalletLedgerModal = () => {
     const wtFee = num(wt.fee);
     if (matchW(wt.from)) entries.push({
       kind: 'walletTransfer', recId: wt.id,
-      date: wt.date || '', ts: num(wt.updatedAt || wt.createdAt),
+      date: wt.date || '', ts: num(wt.createdAt || wt.updatedAt),
       wallet: wLabel(wt.from),
       type: L('ওয়ালেট ট্রান্সফার (-)', 'Transfer Out'),
       src: L('🔄 ওয়ালেট ট্রান্সফার', '🔄 Transfer'),
@@ -32638,7 +32763,7 @@ window.renderWalletLedgerModal = () => {
     });
     if (matchW(wt.to)) entries.push({
       kind: 'walletTransfer', recId: wt.id,
-      date: wt.date || '', ts: num(wt.updatedAt || wt.createdAt),
+      date: wt.date || '', ts: num(wt.createdAt || wt.updatedAt),
       wallet: wLabel(wt.to),
       type: L('ট্রান্সফার ইন (+)', 'Transfer In'),
       src: L('🔄 ওয়ালেট ট্রান্সফার', '🔄 Transfer'),
@@ -32647,12 +32772,16 @@ window.renderWalletLedgerModal = () => {
       inAmt: num(wt.amount), outAmt: 0, rawFee: 0
     });
   });
-  entries.sort((a, b) => String(b.date).localeCompare(String(a.date)) || b.ts - a.ts);
-  const totalIn = entries.reduce((s, x) => s + x.inAmt, 0);
-  const totalOut = entries.reduce((s, x) => s + x.outAmt, 0);
-  const net = totalIn - totalOut;
-  const totalLiquidAll = Object.values(getWalletBalances()).reduce((s, v) => s + num(v), 0);
-  const filtered = entries.filter(x => {
+  // Compute true chronological running balance across all matching wallet entries
+  entries.sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.ts - b.ts || (b.inAmt - a.inAmt));
+  let rb = 0;
+  entries.forEach(x => { rb += x.inAmt - x.outAmt; x.runBal = rb; });
+  const openingBal = from ? entries.filter(x => String(x.date) < from).reduce((s, x) => s + x.inAmt - x.outAmt, 0) : 0;
+  const periodEntries = entries.filter(x => inDateRange(x.date, from, to));
+  const totalIn = periodEntries.reduce((s, x) => s + x.inAmt, 0);
+  const totalOut = periodEntries.reduce((s, x) => s + x.outAmt, 0);
+  const closingBal = openingBal + totalIn - totalOut;
+  const filteredAsc = periodEntries.filter(x => {
     if (flowMode === 'in' && x.inAmt <= 0) return false;
     if (flowMode === 'out' && x.outAmt <= 0 && x.rawFee <= 0) return false;
     if (q) {
@@ -32661,23 +32790,67 @@ window.renderWalletLedgerModal = () => {
     }
     return true;
   });
+  return { isAll, target, from, to, matchW, openingBal, periodEntries, filteredAsc, totalIn, totalOut, closingBal };
+}
+window.exportWalletLedgerCsv = () => {
+  const c = buildWalletLedgerComputed();
+  const rows = [[L('তারিখ', 'Date'), L('ওয়ালেট', 'Wallet'), L('ধরণ', 'Type'), L('উৎস ও বিবরণ', 'Source & Description'), L('জমা (৳)', 'In (৳)'), L('খরচ/আউট (৳)', 'Out (৳)'), L('চলমান ব্যালেন্স (৳)', 'Running Balance (৳)')]];
+  if (c.from && Math.abs(c.openingBal) > 0.001) {
+    rows.push([c.from, c.isAll ? 'ALL' : c.target, L('জের', 'Opening'), L('পূর্বের সমন্বিত ব্যালেন্স', 'Opening Balance Brought Forward'), '', '', c.openingBal.toFixed(2)]);
+  }
+  c.filteredAsc.forEach(x => {
+    rows.push([x.date || '', x.wallet || '', x.type || '', `${x.src} — ${x.desc}`, x.inAmt ? x.inAmt.toFixed(2) : '', x.outAmt ? x.outAmt.toFixed(2) : '', x.runBal.toFixed(2)]);
+  });
+  rows.push(['', c.isAll ? 'ALL' : c.target, L('সর্বশেষ', 'Closing'), `${c.from || 'Start'} -> ${c.to || today()}`, c.totalIn.toFixed(2), c.totalOut.toFixed(2), c.closingBal.toFixed(2)]);
+  const safeName = (c.isAll ? 'all_wallets' : c.target).replace(/[^\w\u0980-\u09FF-]+/g, '_');
+  downloadBlob('\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\n'), `wallet_ledger_${safeName}_${c.from || 'all'}_${c.to || today()}.csv`, 'text/csv;charset=utf-8;');
+  toast(L('📊 ওয়ালেট লেজার CSV ডাউনলোড হয়েছে!', '📊 Wallet ledger CSV downloaded!'));
+};
+window.renderWalletLedgerModal = () => {
+  const { isAll, target, from, to, matchW, openingBal, periodEntries, filteredAsc, totalIn, totalOut, closingBal } = buildWalletLedgerComputed();
+  const pendPays = (db.payments || []).filter(p => p.approvalStatus === 'pending' && matchW(p.method));
+  const pendExps = (db.expenses || []).filter(ex => ex.approvalStatus === 'pending' && matchW(ex.method));
+  if ($('wlPendingBanner')) {
+    if (pendPays.length || pendExps.length) {
+      const pAmt = pendPays.reduce((s, p) => s + num(p.amount), 0);
+      const eAmt = pendExps.reduce((s, ex) => s + num(ex.amount), 0);
+      $('wlPendingBanner').style.display = 'flex';
+      $('wlPendingBanner').innerHTML = `<span>⏳ <strong>${L('অ্যাপ্রুভাল পেন্ডিং:', 'Pending Approval:')}</strong> ${pendPays.length ? `${pendPays.length} ${L('টি পেমেন্ট', 'payment(s)')} (${money(pAmt)})` : ''}${pendPays.length && pendExps.length ? ' · ' : ''}${pendExps.length ? `${pendExps.length} ${L('টি খরচ', 'expense(s)')} (${money(eAmt)})` : ''} — ${L('অ্যাপ্রুভ না হলে এটি ওয়ালেট ব্যালেন্সে যোগ হয় না।', 'Not counted in wallet balance until approved.')}</span>${(isSuperAdmin() || isMasterOfficeAdmin()) ? `<button type="button" class="secondary sm" style="margin:0" onclick="closeModal('walletLedgerModal');goToSection('adminPanel');switchAdminSubTab('approvals')">✅ ${L('অ্যাপ্রুভ করুন', 'Approve Now')}</button>` : ''}`;
+    } else {
+      $('wlPendingBanner').style.display = 'none';
+      $('wlPendingBanner').innerHTML = '';
+    }
+  }
+  const filteredDesc = [...filteredAsc].reverse();
+  const totalLiquidAll = Object.values(getWalletBalances()).reduce((s, v) => s + num(v), 0);
   const canUndo = hasPerm('canDelete');
   if ($('wlModalTitle')) $('wlModalTitle').textContent = isAll ? `📜 ${L('সব ওয়ালেট ও ক্যাশ-আউট হিস্ট্রি', 'All Wallets & Cash-Out History')}` : `💼 ${target} — ${L('ওয়ালেট ও ক্যাশ-আউট হিস্ট্রি', 'Wallet & Cash-Out History')}`;
+  if ($('wlPeriodPrintLbl')) $('wlPeriodPrintLbl').textContent = (from || to) ? `${L('সময়কাল', 'Period')}: ${from || L('শুরু', 'Start')} → ${to || L('আজ', 'Today')}` : L('সময়কাল: সব তারিখ', 'Period: All Dates');
+  if ($('wlOpeningNote')) {
+    if (from && Math.abs(openingBal) > 0.001) {
+      $('wlOpeningNote').style.display = 'block';
+      $('wlOpeningNote').innerHTML = `📌 <strong>${L(`পূর্বের জের (${esc(from)}-এর আগে)`, `Opening Balance (before ${esc(from)})`)}:</strong> <span class="${openingBal < 0 ? 'bad' : 'good'}"><strong>${money(openingBal)}</strong></span>`;
+    } else {
+      $('wlOpeningNote').style.display = 'none';
+      $('wlOpeningNote').innerHTML = '';
+    }
+  }
   if ($('wlSummaryStrip')) $('wlSummaryStrip').innerHTML = `
     <span class="badge-admin" style="padding:5px 10px">💼 ${L('মোট ওয়ালেট', 'Total Wallet')}: ${money(totalLiquidAll)}</span>
     <span class="badge-success" style="padding:5px 10px">＋ ${L('মোট জমা', 'Total In')}: ${money(totalIn)}</span>
     <span class="badge-danger" style="padding:5px 10px">－ ${L('মোট খরচ/ক্যাশ-আউট', 'Total Out / Cash-Out')}: ${money(totalOut)}</span>
-    <span class="${net < 0 ? 'badge-danger' : 'badge-admin'}" style="padding:5px 10px">💰 ${isAll ? L('সব ওয়ালেট নিট', 'Combined Net') : `${target} ${L('ব্যালেন্স', 'Balance')}`}: ${money(net)}</span>
-    <span class="badge-warn" style="padding:5px 10px">🧾 ${filtered.length}/${entries.length}</span>
+    <span class="${closingBal < 0 ? 'badge-danger' : 'badge-admin'}" style="padding:5px 10px">💰 ${isAll ? L('ক্লোজিং ব্যালেন্স', 'Closing Balance') : `${target} ${L('ব্যালেন্স', 'Balance')}`}: ${money(closingBal)}</span>
+    <span class="badge-warn" style="padding:5px 10px">🧾 ${filteredDesc.length}/${periodEntries.length}</span>
   `;
-  if ($('wlLedgerRows')) $('wlLedgerRows').innerHTML = filtered.map(x => `<tr>
+  if ($('wlLedgerRows')) $('wlLedgerRows').innerHTML = filteredDesc.map(x => `<tr>
     <td>${esc(x.date || '—')}</td>
     <td><span class="badge-admin" style="font-size:10px">${esc(x.type)}</span>${isAll ? `<br><small class="muted">${esc(x.wallet)}</small>` : ''}</td>
     <td><small class="muted" style="display:block;font-weight:600">${esc(x.src)}</small>${esc(x.desc)}</td>
     <td class="good">${x.inAmt > 0 ? `+${money(x.inAmt)}` : '—'}</td>
     <td class="bad">${x.outAmt > 0 ? `-${money(x.outAmt)}` : '—'}</td>
-    <td style="white-space:nowrap"><button type="button" class="secondary sm" style="margin:0;padding:2px 7px" onclick="jumpFromWalletLedger('${esc(x.tab)}')" title="${L('এই সেকশনে যান', 'Go to section')}">🔍</button>${canUndo && x.kind && x.recId ? ` <button type="button" class="danger sm perm-del" style="margin:0;padding:2px 7px" onclick="undoWalletLedgerEntry('${esc(x.kind)}','${esc(x.recId)}')" title="${L('ভুল হলে বাতিল করুন (টাকা ওয়ালেটে ফেরত যাবে)', 'Undo / Cancel entry (restores wallet balance)')}">↩️ ${L('বাতিল', 'Undo')}</button>` : ''}</td>
-  </tr>`).join('') || `<tr><td colspan="6" class="muted">${entries.length ? L('ফিল্টারে কোনো লেনদেন মেলেনি', 'No matching transactions for this filter') : L('এই ওয়ালেটে এখনো কোনো লেনদেন নেই', 'No transactions in this wallet yet')}</td></tr>`;
+    <td class="${x.runBal < 0 ? 'bad' : 'good'}"><strong>${money(x.runBal)}</strong></td>
+    <td class="noprint" style="white-space:nowrap"><button type="button" class="secondary sm" style="margin:0;padding:2px 7px" onclick="jumpFromWalletLedger('${esc(x.tab)}')" title="${L('এই সেকশনে যান', 'Go to section')}">🔍</button>${canUndo && x.kind && x.recId ? ` <button type="button" class="danger sm perm-del" style="margin:0;padding:2px 7px" onclick="undoWalletLedgerEntry('${esc(x.kind)}','${esc(x.recId)}')" title="${L('ভুল হলে বাতিল করুন (টাকা ওয়ালেটে ফেরত যাবে)', 'Undo / Cancel entry (restores wallet balance)')}">↩️ ${L('বাতিল', 'Undo')}</button>` : ''}</td>
+  </tr>`).join('') || `<tr><td colspan="7" class="muted">${periodEntries.length ? L('ফিল্টারে কোনো লেনদেন মেলেনি', 'No matching transactions for this filter') : L('এই ওয়ালেটে এখনো কোনো লেনদেন নেই', 'No transactions in this wallet yet')}</td></tr>`;
 };
 
 // ============================================================================
@@ -33596,7 +33769,12 @@ if (typeof UI_BN_TO_EN === 'object' && UI_BN_TO_EN) {
     'Page ID (Facebook / Channel ID)': 'Page ID (Facebook / Channel ID)',
     'Page ID (সংখ্যা, লিংক দিলে অটো বসবে)': 'Page ID (numeric, auto-filled from URL)',
     'Page ID (সংখ্যা, যেমন: 6155...)': 'Page ID (numeric, e.g. 6155...)',
-    'যেমন: act_123456... বা অ্যাড অ্যাকাউন্ট আইডি': 'e.g. act_123456... or Ad Account ID'
+    'যেমন: act_123456... বা অ্যাড অ্যাকাউন্ট আইডি': 'e.g. act_123456... or Ad Account ID',
+    'নিট ব্যালেন্স (৳)': 'Net Balance (৳)',
+    'ওয়ালেট': 'Wallet',
+    'ধরণ': 'Type',
+    'খুঁজুন': 'Search',
+    'ব্যালেন্স (৳)': 'Balance (৳)'
   });
   if (getAppLang() !== 'bn') {
     translateStaticDom('en');
