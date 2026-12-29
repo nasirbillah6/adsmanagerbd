@@ -16726,6 +16726,16 @@ window.exportFilteredWorksCsv = () => {
 };
 window.quickJumpNewWork = () => { goToSection('works'); setTimeout(() => $('wCustomer')?.focus(), 70); };
 window.quickJumpNewPayment = () => { goToSection('payments'); setTimeout(() => $('pCustomer')?.focus(), 70); };
+window.quickJumpCustomerList = () => {
+  goToSection('customers');
+  setTimeout(() => {
+    const target = $('customerListHeading') || $('customerRows');
+    if (target && typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    if ($('customerSearch')) $('customerSearch').focus({ preventScroll: true });
+  }, 90);
+};
 window.runAiFullBusinessAudit = () => {
   if (typeof setAiGuideMode === 'function') setAiGuideMode('audit');
   if (typeof openAiGuideModal === 'function') openAiGuideModal();
@@ -33551,7 +33561,8 @@ if (typeof UI_BN_TO_EN === 'object' && UI_BN_TO_EN) {
     'দৈনিক রেট অটো': 'Auto daily rate',
     'অটো হিসাব হবে': 'Auto-calculated',
     'যেমন: 12200': 'e.g. 12200',
-    'যেমন: 122': 'e.g. 122'
+    'যেমন: 122': 'e.g. 122',
+    '📋 কাস্টমার লিস্ট': '📋 Customer List'
   });
   if (getAppLang() !== 'bn') {
     translateStaticDom('en');

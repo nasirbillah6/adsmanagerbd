@@ -2786,6 +2786,7 @@
           <button type="button" class="secondary sm" style="margin:0" onclick="openWalletLedgerModal('__ALL__','all','activity')">📜 সব কাজের হিস্ট্রি</button>
           <button type="button" class="secondary sm" style="margin:0" onclick="openReportDeliveryModal()">📬 রিপোর্ট ট্র্যাকার</button>
           <button type="button" class="secondary sm" style="margin:0" onclick="openQuickCustomerModal()">👥 কাস্টমার</button>
+          <button type="button" class="secondary sm" style="margin:0" onclick="quickJumpCustomerList()">📋 কাস্টমার লিস্ট</button>
           <button type="button" class="secondary sm" style="margin:0" onclick="openAdAccountOverviewModal()">📢 অ্যাড অ্যাকাউন্ট</button>
           <button type="button" class="secondary sm" style="margin:0" onclick="goToSection('quotations')">🧾 কোটেশন</button>
           <button type="button" class="secondary sm" style="margin:0" onclick="openUtmStudioModal()">🔗 UTM ও QR</button>
@@ -2965,7 +2966,7 @@
         </div>
         <button type="submit">+ পেজ / চ্যানেল যুক্ত করুন</button>
       </form>
-      <div style="margin-top:24px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <div id="customerListHeading" style="margin-top:24px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
         <h2 style="margin:0">কাস্টমার তালিকা</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <select id="custStageFilter" style="width:160px"><option value="">সব স্টেজ</option><option value="Active Client">Active Client</option><option value="New Inquiry">New Inquiry</option><option value="Quotation Sent">Quotation Sent</option><option value="Advance Pending">Advance Pending</option><option value="Paused">Paused</option></select>
