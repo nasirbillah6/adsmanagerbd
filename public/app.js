@@ -2517,10 +2517,10 @@ if ($('quickSearchBtn')) $('quickSearchBtn').onclick = openQuickSearch;
 function renderQuickSearch(q) {
   const host = $('quickSearchResults'); if (!host) return; const s = String(q || '').trim().toLowerCase(), res = [];
   const commands = [
-    { keys: '+work work +w add work কাজ', label: L('⚡ + নতুন ক্যাম্পেইন / কাজ যোগ', '⚡ + Add New Campaign / Work'), sub: L('কাজের হিসাব ফর্ম খুলুন', 'Jump to Campaign entry form'), action: "closeModal('quickSearchModal');goToSection('works');setTimeout(()=>$('wName')?.focus(),70)" },
-    { keys: '+pay pay +p payment পেমেন্ট জমা', label: L('💰 + নতুন পেমেন্ট / জমা এন্ট্রি', '💰 + Record Payment / Receipt'), sub: L('পেমেন্ট ও ওয়ালেট ফর্ম খুলুন', 'Jump to Payment entry form'), action: "closeModal('quickSearchModal');goToSection('payments');setTimeout(()=>$('pAmount')?.focus(),70)" },
-    { keys: '+cust cust +c client কাস্টমার', label: L('👥 + নতুন কাস্টমার যোগ', '👥 + Add New Customer'), sub: L('কাস্টমার ও CRM ফর্ম খুলুন', 'Jump to Customer creation form'), action: "closeModal('quickSearchModal');goToSection('customers');setTimeout(()=>$('custName')?.focus(),70)" },
-    { keys: '+exp exp +e expense খরচ', label: L('💸 + অফিস খরচ এন্ট্রি', '💸 + Log Office Expense'), sub: L('খরচের ফর্ম খুলুন', 'Jump to Office Expense form'), action: "closeModal('quickSearchModal');goToSection('expenses');setTimeout(()=>$('expTitle')?.focus(),70)" },
+    { keys: '+work work +w add work কাজ', label: L('⚡ + নতুন ক্যাম্পেইন / কাজ যোগ', '⚡ + Add New Campaign / Work'), sub: L('কাজের হিসাব ফর্ম খুলুন', 'Jump to Campaign entry form'), action: "closeModal('quickSearchModal');goToSection('works');if(typeof switchWorksSubTab==='function')switchWorksSubTab('add');setTimeout(()=>$('wName')?.focus(),70)" },
+    { keys: '+pay pay +p payment পেমেন্ট জমা', label: L('💰 + নতুন পেমেন্ট / জমা এন্ট্রি', '💰 + Record Payment / Receipt'), sub: L('পেমেন্ট ও ওয়ালেট ফর্ম খুলুন', 'Jump to Payment entry form'), action: "closeModal('quickSearchModal');goToSection('payments');if(typeof switchPaySubTab==='function')switchPaySubTab('add');setTimeout(()=>$('pAmount')?.focus(),70)" },
+    { keys: '+cust cust +c client কাস্টমার', label: L('👥 + নতুন কাস্টমার যোগ', '👥 + Add New Customer'), sub: L('কাস্টমার ও CRM ফর্ম খুলুন', 'Jump to Customer creation form'), action: "closeModal('quickSearchModal');goToSection('customers');if(typeof switchCustSubTab==='function')switchCustSubTab('list');if(typeof toggleCustAddForm==='function')toggleCustAddForm(true);setTimeout(()=>$('custName')?.focus(),70)" },
+    { keys: '+exp exp +e expense খরচ', label: L('💸 + অফিস খরচ এন্ট্রি', '💸 + Log Office Expense'), sub: L('খরচের ফর্ম খুলুন', 'Jump to Office Expense form'), action: "closeModal('quickSearchModal');goToSection('expenses');if(typeof switchExpSubTab==='function')switchExpSubTab('add');setTimeout(()=>$('expTitle')?.focus(),70)" },
     { keys: 'due dues বকেয়া whatsapp', label: L('📑 বকেয়া ও ১-ক্লিক WhatsApp', '📑 Dues & 1-Click WhatsApp'), sub: L('সব বকেয়া ও লো-অ্যাডভান্স দেখুন', 'Open Dues & Broadcast panel'), action: "closeModal('quickSearchModal');goToSection('dues')" },
     { keys: 'ai gemini audit অডিট', label: L('🤖 Gemini AI চ্যাট ও বিজনেস অডিট', '🤖 Gemini AI Chat & Business Audit'), sub: L('অটো-এন্ট্রি বা যেকোনো প্রশ্ন করুন', 'Ask anything or auto-fill forms'), action: "closeModal('quickSearchModal');openAiGuideModal()" },
     { keys: 'ads account অ্যাড অ্যাকাউন্ট', label: L('📢 অ্যাড অ্যাকাউন্ট ও চলমান অ্যাডস', '📢 Ad Accounts & Running Ads'), sub: L('কোন অ্যাকাউন্টে কী চলছে দেখুন', 'Open Ad Account overview'), action: "closeModal('quickSearchModal');openAdAccountOverviewModal()" },
@@ -2545,7 +2545,7 @@ function renderQuickSearch(q) {
     db.works.filter(w => {
       const aa = (db.adAccounts || []).find(a => a.id === w.adAccountId);
       return !s || String(w.name || '').toLowerCase().includes(s) || (w.platform || 'Meta').toLowerCase().includes(s) || cname(w.customerId).toLowerCase().includes(s) || aaname(w.adAccountId).toLowerCase().includes(s) || String(aa?.adId || '').toLowerCase().includes(s);
-    }).slice(0, 6).forEach(w => res.push(`<div class="search-item" onclick="closeModal('quickSearchModal');goToSection('works');$('workSearch').value='${esc(w.name).replace(/'/g, "\\'")}';workPage=1;render()"><div><strong>⚡ ${esc(w.name)}</strong> ${platformBadge(w.platform)}<br><small class="muted">${esc(cname(w.customerId))} · ${esc(w.date)} · ${money(bill(w))}</small></div><span class="badge-status status-running">${esc(translateStatus(w.status))}</span></div>`));
+    }).slice(0, 6).forEach(w => res.push(`<div class="search-item" onclick="closeModal('quickSearchModal');goToSection('works');if(typeof switchWorksSubTab==='function')switchWorksSubTab('list');$('workSearch').value='${esc(w.name).replace(/'/g, "\\'")}';workPage=1;render()"><div><strong>⚡ ${esc(w.name)}</strong> ${platformBadge(w.platform)}<br><small class="muted">${esc(cname(w.customerId))} · ${esc(w.date)} · ${money(bill(w))}</small></div><span class="badge-status status-running">${esc(translateStatus(w.status))}</span></div>`));
     if (s) {
       db.payments.filter(p => {
         const cust = db.customers.find(c => c.id === p.customerId);
@@ -2559,7 +2559,7 @@ function renderQuickSearch(q) {
     db.pages.filter(p => !s || String(p.name || '').toLowerCase().includes(s) || (p.platform || 'Meta').toLowerCase().includes(s) || (p.metaPageId || '').toLowerCase().includes(s) || (p.adId || '').toLowerCase().includes(s) || (p.pixelId || '').toLowerCase().includes(s)).slice(0, 5).forEach(p => {
       const ids = typeof resolvePageAssetIds === 'function' ? resolvePageAssetIds(p) : { pageId: p.metaPageId || '', adAccountId: p.adId || '' };
       const idBits = [ids.pageId ? `Page: ${esc(ids.pageId)}` : '', ids.adAccountId ? `Ad Acc: ${esc(ids.adAccountId)}` : ''].filter(Boolean).join(' · ') || '—';
-      res.push(`<div class="search-item" onclick="closeModal('quickSearchModal');goToSection('customers')"><div><strong>📄 ${esc(p.name)}</strong> ${platformBadge(p.platform)}<br><small class="muted">${esc(cname(p.customerId))} · ${idBits}</small></div><span class="badge-success">${L('অ্যাসেট', 'Asset')}</span></div>`);
+      res.push(`<div class="search-item" onclick="closeModal('quickSearchModal');goToSection('customers');if(typeof switchCustSubTab==='function')switchCustSubTab('pages')"><div><strong>📄 ${esc(p.name)}</strong> ${platformBadge(p.platform)}<br><small class="muted">${esc(cname(p.customerId))} · ${idBits}</small></div><span class="badge-success">${L('অ্যাসেট', 'Asset')}</span></div>`);
     });
     (db.graphicsOrders || []).filter(g => !s || String(g.title || '').toLowerCase().includes(s) || cname(g.customerId).toLowerCase().includes(s) || (g.designer || '').toLowerCase().includes(s)).slice(0, 4).forEach(g => res.push(`<div class="search-item" onclick="closeModal('quickSearchModal');goToSection('graphicsHub')"><div><strong>🎨 ${esc(g.title)}</strong> <span class="badge-admin">${esc(g.type || 'Design')}</span><br><small class="muted">${esc(cname(g.customerId))} · ${esc(translateStatus(g.status || 'Pending'))}</small></div><span class="badge-warn">${money(g.charge)}</span></div>`));
   }
@@ -6738,7 +6738,7 @@ window.renderThemeStudioUi = (stInput) => {
       </div>
       <div class="ts-foot">
         <small class="muted">${L('১০টি প্রিসেট + আনলিমিটেড কালার', '10 themes + custom color')}</small>
-        <button type="button" class="secondary sm" style="margin:0" onclick="if($('themeStudioPopover'))$('themeStudioPopover').style.display='none';goToSection('settings');switchSettingsSubTab('textDisplayPanel')">⚙ ${L('সব ডিসপ্লে সেটিংস', 'Display Settings')}</button>
+        <button type="button" class="secondary sm" style="margin:0" onclick="if($('themeStudioPopover'))$('themeStudioPopover').style.display='none';goToSection('settings');switchSettingsTab('textDisplayPanel')">⚙ ${L('সব ডিসপ্লে সেটিংস', 'Display Settings')}</button>
       </div>
     `;
   }
@@ -7111,7 +7111,7 @@ window.syncBankQuickPicker = (selId, wrapId) => {
   const choices = linkedBankChoices();
   wrap.style.display = 'block';
   if (!choices.length) {
-    wrap.innerHTML = `<div style="padding:7px 9px;border-radius:8px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.35);font-size:11.5px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap"><span>🏦 ${L('এখনো কোনো ব্যাংক অ্যাকাউন্ট বা কার্ড যোগ করা হয়নি — <strong>কার্ড সেকশন</strong> বা <strong>সেটিংস</strong> থেকে ব্যাংক যোগ করুন।', 'No bank accounts or cards yet — add one in <strong>Cards</strong> or <strong>Settings</strong>.')}</span><span style="display:flex;gap:5px"><button type="button" class="secondary sm" style="margin:0;padding:2px 8px;font-size:11px" onclick="goToSection('cards')">${L('+ কার্ড যোগ', '+ Add Card')}</button><button type="button" class="secondary sm" style="margin:0;padding:2px 8px;font-size:11px" onclick="goToSection('settings')">${L('+ সেটিংস ব্যাংক', '+ Settings Bank')}</button></span></div>`;
+    wrap.innerHTML = `<div style="padding:7px 9px;border-radius:8px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.35);font-size:11.5px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap"><span>🏦 ${L('এখনো কোনো ব্যাংক অ্যাকাউন্ট বা কার্ড যোগ করা হয়নি — <strong>কার্ড সেকশন</strong> বা <strong>সেটিংস</strong> থেকে ব্যাংক যোগ করুন।', 'No bank accounts or cards yet — add one in <strong>Cards</strong> or <strong>Settings</strong>.')}</span><span style="display:flex;gap:5px"><button type="button" class="secondary sm" style="margin:0;padding:2px 8px;font-size:11px" onclick="goToSection('cards');if(typeof switchCardsSubTab==='function')switchCardsSubTab('overview');if(typeof toggleCardAddForm==='function')toggleCardAddForm(true)">${L('+ কার্ড যোগ', '+ Add Card')}</button><button type="button" class="secondary sm" style="margin:0;padding:2px 8px;font-size:11px" onclick="goToSection('settings')">${L('+ সেটিংস ব্যাংক', '+ Settings Bank')}</button></span></div>`;
     return;
   }
   wrap.innerHTML = `<div style="padding:7px 9px;border-radius:8px;background:var(--soft);border:1px solid var(--line);font-size:11.5px"><span class="muted" style="display:block;margin-bottom:5px;font-weight:600">🏦 ${L('কোন ব্যাংক / ব্যাংক কার্ডে রাখবেন বা ব্যবহার করবেন নির্বাচন করুন:', 'Select which bank / card to use:')}</span><div style="display:flex;flex-wrap:wrap;gap:5px">${choices.map(c => `<button type="button" class="secondary sm" style="margin:0;padding:3px 9px;font-size:11.5px" data-pick-bank="${esc(c.walletKey)}">${esc(c.label)}</button>`).join('')}</div></div>`;
@@ -7495,6 +7495,7 @@ window.syncPaymentFormMode = () => {
 window.prefillClientRefund = (custId, amt = 0) => {
   if (!hasPerm('canPayments')) return toast(L('পেমেন্ট/রিফান্ড এন্ট্রির অনুমতি নেই!', 'No payment/refund permission!'), 'error');
   goToSection('payments');
+  if (typeof switchPaySubTab === 'function') switchPaySubTab('add');
   if ($('pType')) $('pType').value = 'refund';
   if ($('pCustomer') && custId) $('pCustomer').value = custId;
   const adv = amt > 0 ? num(amt) : Math.max(0, clientBalance(custId));
@@ -8002,6 +8003,7 @@ window.convertPortalOrderToWork = key => {
   }
   if ($('portalInboxModal')) $('portalInboxModal').style.display = 'none';
   goToSection('works');
+  if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add');
   if ($('wPlatform')) $('wPlatform').value = AD_PLATFORMS.includes(o.platform) ? o.platform : 'Meta';
   $('wCustomer').value = o.customerId || ''; updatePages();
   $('wName').value = o.campName || L('ক্লায়েন্ট পোর্টাল অর্ডার', 'Client Portal Order'); $('wDays').value = num(o.days) || 7;
@@ -10076,7 +10078,7 @@ if ($('qtCustomer')) $('qtCustomer').onchange = () => {
 if ($('quoteForm')) $('quoteForm').onsubmit = e => {
   e.preventDefault();
   db.quotations.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), date: $('qtDate').value || today(), platform: $('qtPlatform')?.value || 'Meta', customerId: $('qtCustomer').value || '', custName: $('qtCustName').value.trim(), phone: $('qtPhone').value.trim(), title: $('qtTitle').value.trim(), days: num($('qtDays').value) || 7, dollar: num($('qtDollar').value), rate: num($('qtRate').value), serviceFee: num($('qtServiceFee').value), serviceFeeType: $('qtServiceFeeType').value || 'fixed', validUntil: $('qtValidUntil').value || '', note: $('qtNote').value.trim(), status: 'sent' });
-  save(); logActivity(L(`নতুন কোটেশন: ${$('qtCustName').value.trim()}`, `New quotation: ${$('qtCustName').value.trim()}`)); e.target.reset(); $('qtDate').value = today(); $('qtDays').value = 7; $('qtDollar').value = 50; if ($('qtDailyDollar')) $('qtDailyDollar').value = ''; if ($('qtRate')) { delete $('qtRate').dataset.manualEdit; $('qtRate').value = effectiveRateFor('', today(), 50) || 125; } updateQuotePreview(); toast(L('কোটেশন সেভ হয়েছে!', 'Quotation saved!'));
+  save(); logActivity(L(`নতুন কোটেশন: ${$('qtCustName').value.trim()}`, `New quotation: ${$('qtCustName').value.trim()}`)); e.target.reset(); $('qtDate').value = today(); $('qtDays').value = 7; $('qtDollar').value = 50; if ($('qtDailyDollar')) $('qtDailyDollar').value = ''; if ($('qtRate')) { delete $('qtRate').dataset.manualEdit; $('qtRate').value = effectiveRateFor('', today(), 50) || 125; } updateQuotePreview(); if (typeof switchQuoteSubTab === 'function') switchQuoteSubTab('list'); toast(L('কোটেশন সেভ হয়েছে!', 'Quotation saved!'));
 };
 let currentQuoteId = null;
 window.openQuoteModal = id => {
@@ -10233,6 +10235,7 @@ window.convertQuoteToCustomer = id => {
   if (created) logActivity(L(`কোটেশন থেকে নতুন কাস্টমার: ${q.custName}`, `New customer from quotation: ${q.custName}`));
   q.status = 'accepted'; q.updatedAt = Date.now(); save();
   goToSection('customers');
+  if (typeof switchCustSubTab === 'function') switchCustSubTab('list');
   if (created) toast(L(`"${q.custName}" কাস্টমার ও CRM-এ যোগ হয়েছে!`, `"${q.custName}" added to Customers & CRM!`));
   else toast(L(`"${q.custName}" আগে থেকেই কাস্টমার তালিকায় আছে — লিংক করা হয়েছে!`, `"${q.custName}" already exists — linked to quotation!`), 'warn');
   return cid;
@@ -10243,7 +10246,7 @@ window.convertQuoteToWork = id => {
   if (blocked || !cid) return;
   if (created) logActivity(L(`কোটেশন থেকে নতুন কাস্টমার: ${q.custName}`, `New customer from quotation: ${q.custName}`));
   q.status = 'accepted'; q.updatedAt = Date.now(); save();
-  goToSection('works'); if ($('wPlatform')) $('wPlatform').value = AD_PLATFORMS.includes(q.platform) ? q.platform : 'Meta';
+  goToSection('works'); if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add'); if ($('wPlatform')) $('wPlatform').value = AD_PLATFORMS.includes(q.platform) ? q.platform : 'Meta';
   $('wCustomer').value = cid; updatePages(); $('wName').value = q.title; $('wDays').value = q.days; $('wDollar').value = q.dollar; if ($('wDailyDollar')) $('wDailyDollar').value = ''; $('wRate').value = q.rate; if ($('wRate')) delete $('wRate').dataset.manualEdit; $('wActualDollar').value = 0;
   if ($('wServiceFee')) $('wServiceFee').value = q.serviceFee || 0; if ($('wServiceFeeType')) $('wServiceFeeType').value = q.serviceFeeType || 'fixed';
   $('wNote').value = q.note || ''; updateWorkPreview();
@@ -10263,6 +10266,7 @@ window.startWorkForCustomer = custId => {
       return Boolean(cNameLower && String(q.custName || '').trim().toLowerCase() === cNameLower);
     });
   goToSection('works');
+  if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add');
   if ($('wCustomer')) { $('wCustomer').value = c.id; updatePages(); }
   if (linkedQuote) {
     if ($('wPlatform')) $('wPlatform').value = AD_PLATFORMS.includes(linkedQuote.platform) ? linkedQuote.platform : 'Meta';
@@ -10423,7 +10427,7 @@ if ($('copyPixelBtn')) $('copyPixelBtn').onclick = () => copyText($('pixelCodeOu
 if ($('adAccountForm')) $('adAccountForm').onsubmit = e => {
   e.preventDefault();
   db.adAccounts.push({ id: uid(), updatedAt: Date.now(), platform: $('aaPlatform')?.value || 'Meta', name: $('aaName').value.trim(), adId: $('aaId').value.trim(), bm: $('aaBm').value.trim(), cardId: $('aaCard')?.value || '', threshold: num($('aaThreshold').value), unpaid: num($('aaUnpaid').value), dailyLimit: num($('aaDailyLimit')?.value), billingDay: Math.max(0, Math.min(31, Math.round(num($('aaBillingDay')?.value)))), syncFromDate: ($('aaSyncFromDate')?.value || '').trim(), defaultCustomerId: ($('aaDefaultCustomer')?.value || '').trim(), status: $('aaStatus').value });
-  save(); logActivity(L(`Ad Account (${$('aaPlatform')?.value || 'Meta'}): ${$('aaName').value.trim()}`, `Ad Account (${$('aaPlatform')?.value || 'Meta'}): ${$('aaName').value.trim()}`)); e.target.reset(); toast(L('Ad Account সেভ হয়েছে!', 'Ad Account saved!'));
+  save(); logActivity(L(`Ad Account (${$('aaPlatform')?.value || 'Meta'}): ${$('aaName').value.trim()}`, `Ad Account (${$('aaPlatform')?.value || 'Meta'}): ${$('aaName').value.trim()}`)); e.target.reset(); if (typeof toggleAdAccForm === 'function') toggleAdAccForm(false); toast(L('Ad Account সেভ হয়েছে!', 'Ad Account saved!'));
 };
 window.openEditAdAccountModal = id => {
   if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const a = db.adAccounts.find(x => x.id === id); if (!a) return; refresh();
@@ -10905,6 +10909,7 @@ function syncCustomerPortalIfLinked(custId) {
 window.quickCollectPayment = custId => {
   if (!hasPerm('canPayments')) return toast(L('পেমেন্ট এন্ট্রির অনুমতি নেই!', 'No payment permission!'), 'error');
   goToSection('payments');
+  if (typeof switchPaySubTab === 'function') switchPaySubTab('add');
   if ($('pType')) $('pType').value = 'receive';
   syncPaymentFormMode();
   if ($('pCustomer')) $('pCustomer').value = custId;
@@ -11115,6 +11120,7 @@ let cpActiveTab = 'all', cpAdSearch = '', cpAdPlatFilter = '', cpAdStatusFilter 
 window.quickNewWorkForCustomer = custId => {
   if (typeof startWorkForCustomer === 'function') return startWorkForCustomer(custId);
   goToSection('works');
+  if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add');
   if ($('wCustomer') && custId) {
     $('wCustomer').value = custId;
     if (typeof updatePages === 'function') updatePages();
@@ -11957,6 +11963,7 @@ if ($('addCardForm')) $('addCardForm').onsubmit = e => {
   logActivity(L(`নতুন কার্ড যোগ: ${n}${cardNumber ? ` (${cardNumber})` : ''}`, `Card added: ${n}${cardNumber ? ` (${cardNumber})` : ''}`), { adminOnly: true, tab: 'cards' });
   save();
   $('newCardInput').value = ''; if ($('newCardNumber')) $('newCardNumber').value = ''; if ($('newCardDate')) $('newCardDate').value = today(); if ($('newCardLimitInput')) $('newCardLimitInput').value = ''; if ($('newCardDueDay')) $('newCardDueDay').value = ''; if ($('newCardLowAlert')) $('newCardLowAlert').value = 50; if ($('newCardVat15')) $('newCardVat15').checked = false; if ($('newCardPassportHolder')) $('newCardPassportHolder').value = ''; if ($('newCardPassportQuota')) $('newCardPassportQuota').value = 12000; if ($('newCardOwner')) $('newCardOwner').value = ''; if ($('newCardOwnerSharePct')) $('newCardOwnerSharePct').value = 0;
+  if (typeof toggleCardAddForm === 'function') toggleCardAddForm(false);
   toast(wasMasked ? L(`নতুন কার্ড যুক্ত হয়েছে! (নিরাপত্তার জন্য ${cardNumber} সংরক্ষিত)`, `New card added! (Masked as ${cardNumber} for security)`) : L('নতুন কার্ড যুক্ত হয়েছে!', 'New card added!'));
 };
 function shouldUseMakerChecker() {
@@ -12375,6 +12382,7 @@ if ($('cardRentForm')) $('cardRentForm').onsubmit = async e => {
   if ($('cardRentRate')) $('cardRentRate').value = rateFor(today()) || num(db.agency?.defaultRate) || 125;
   if ($('cardRentMethod') && db.wallets.includes('Cash')) $('cardRentMethod').value = 'Cash';
   updateCardRentPreview();
+  if (typeof toggleCardRentForm === 'function') toggleCardRentForm(false);
   toast(L('কার্ড ডলার বরাদ্দ সেভ হয়েছে!', 'Card allocation saved!'));
 };
 function renderCards() {
@@ -12539,6 +12547,7 @@ window.payPartnerShare = (cardId, payableAmt) => {
   if (!hasPerm('canExpenses')) return toast(L('খরচ যোগ করার অনুমতি নেই!', 'No expense permission!'), 'error');
   const c = db.cards.find(x => x.id === cardId); if (!c) return;
   goToSection('expenses');
+  if (typeof switchExpSubTab === 'function') switchExpSubTab('add');
   if ($('expDate')) $('expDate').value = today();
   if ($('expCategory')) $('expCategory').value = 'Partner Share';
   if ($('expTitle')) $('expTitle').value = `Partner Share — ${c.ownerName || 'Partner'} (${c.name})`;
@@ -12565,6 +12574,7 @@ window.applyAllCardsBlendedRate = (target = 'work') => {
   }
   if (target === 'goWork') {
     goToSection('works');
+    if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add');
   }
   pendingWorkCardSplits = null;
   if ($('wCard')) $('wCard').value = '';
@@ -12721,6 +12731,7 @@ window.applyMultiCardMixToTarget = () => {
   }
   closeModal('multiCardMixModal');
   goToSection('works');
+  if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add');
   pendingWorkCardSplits = splits;
   if ($('wCard')) $('wCard').value = singleCardId;
   if ($('wActualDollar')) $('wActualDollar').value = m.totalUsd;
@@ -12741,7 +12752,7 @@ if ($('editDepositForm')) $('editDepositForm').onsubmit = e => { e.preventDefaul
 function updateTradePreview() { const type = $('trdType')?.value || 'sell', u = num($('trdUsd')?.value), br = num($('trdBuyRate')?.value), sr = num($('trdSellRate')?.value), p = num($('trdPaidTk')?.value), tot = type === 'sell' ? u * sr : u * br, due = Math.max(0, tot - p), pr = type === 'sell' ? (sr - br) * u : 0; if ($('trdPreview')) $('trdPreview').innerHTML = type === 'sell' ? `${L('বিক্রি বিল', 'Sale Total')}: <strong>${money(tot)}</strong> · ${L('বাকি', 'Due')}: <strong class="bad">${money(due)}</strong> · ${L('লাভ', 'Profit')}: <strong class="${pr >= 0 ? 'good' : 'bad'}">${money(pr)}</strong>` : `${L('কেনা খরচ', 'Buy Cost')}: <strong>${money(tot)}</strong> · ${L('বাকি', 'Due')}: <strong class="bad">${money(due)}</strong>`; }
 ['trdType', 'trdUsd', 'trdBuyRate', 'trdSellRate', 'trdPaidTk'].forEach(id => { if ($(id)) { $(id).oninput = updateTradePreview; $(id).onchange = updateTradePreview; } });
 if ($('trdCard')) $('trdCard').onchange = () => { const avg = cardAvgRate($('trdCard').value); if (avg > 0 && $('trdBuyRate')) { $('trdBuyRate').value = avg; updateTradePreview(); } };
-if ($('tradeForm')) $('tradeForm').onsubmit = e => { e.preventDefault(); const type = $('trdType').value, u = num($('trdUsd').value), party = $('trdParty').value.trim(), paidTk = num($('trdPaidTk').value), m = canonicalWallet($('trdMethod')?.value || 'Cash'); db.trades.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), date: $('trdDate').value || today(), type, party, phone: $('trdPhone').value.trim(), cardId: $('trdCard').value || '', usd: u, buyRate: num($('trdBuyRate').value), sellRate: num($('trdSellRate').value), paidTk, method: m, note: $('trdNote').value.trim() }); save(); logActivity(L(`ডলার ট্রেড (${type === 'sell' ? 'বিক্রি' : 'কেনা'}): ${party || 'Party'} ${usd(u)} · ${money(paidTk)} (${m})`, `Dollar trade (${type}): ${party || 'Party'} ${usd(u)} · ${money(paidTk)} (${m})`)); e.target.reset(); $('trdDate').value = today(); if ($('trdMethod') && db.wallets.includes('Cash')) $('trdMethod').value = 'Cash'; updateTradePreview(); toast(L('ডলার ট্রেড সেভ হয়েছে!', 'Dollar trade saved!')); };
+if ($('tradeForm')) $('tradeForm').onsubmit = e => { e.preventDefault(); const type = $('trdType').value, u = num($('trdUsd').value), party = $('trdParty').value.trim(), paidTk = num($('trdPaidTk').value), m = canonicalWallet($('trdMethod')?.value || 'Cash'); db.trades.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), date: $('trdDate').value || today(), type, party, phone: $('trdPhone').value.trim(), cardId: $('trdCard').value || '', usd: u, buyRate: num($('trdBuyRate').value), sellRate: num($('trdSellRate').value), paidTk, method: m, note: $('trdNote').value.trim() }); save(); logActivity(L(`ডলার ট্রেড (${type === 'sell' ? 'বিক্রি' : 'কেনা'}): ${party || 'Party'} ${usd(u)} · ${money(paidTk)} (${m})`, `Dollar trade (${type}): ${party || 'Party'} ${usd(u)} · ${money(paidTk)} (${m})`)); e.target.reset(); $('trdDate').value = today(); if ($('trdMethod') && db.wallets.includes('Cash')) $('trdMethod').value = 'Cash'; updateTradePreview(); if (typeof switchTradeSubTab === 'function') switchTradeSubTab('list'); toast(L('ডলার ট্রেড সেভ হয়েছে!', 'Dollar trade saved!')); };
 window.payTradeDue = async id => { const t = db.trades.find(x => x.id === id); if (!t) return; const tot = t.type === 'sell' ? num(t.usd) * num(t.sellRate) : num(t.usd) * num(t.buyRate), rem = Math.max(0, tot - num(t.paidTk)), add = await askPrompt(L(`বাকি ${money(rem)}। কত যোগ করবেন?`, `Due ${money(rem)}. Add payment:`), rem.toFixed(2), L('ট্রেড বকেয়া পরিশোধ', 'Pay Trade Due'), { type: 'number' }); if (add === null) return; const v = num(add); if (v <= 0) return toast(L('সঠিক সংখ্যা দিন!', 'Enter a valid amount!'), 'error'); t.paidTk = +(num(t.paidTk) + v).toFixed(2); t.updatedAt = Date.now(); save(); logActivity(L(`ডলার ট্রেড বকেয়া আপডেট: ${t.party || 'Party'} +${money(v)} (${t.method || 'Cash'})`, `Trade due updated: ${t.party || 'Party'} +${money(v)} (${t.method || 'Cash'})`)); toast(L('আপডেট হয়েছে!', 'Updated!')); };
 window.sendTradeWhatsApp = id => { const t = db.trades.find(x => x.id === id); if (!t) return; const wa = normalizeBdPhone(t.phone); if (!wa) return toast(L('মোবাইল নম্বর নেই!', 'No mobile number!'), 'error'); const tot = t.type === 'sell' ? num(t.usd) * num(t.sellRate) : num(t.usd) * num(t.buyRate); const msg = L(`আসসালামু আলাইকুম ${t.party}, $${num(t.usd).toFixed(2)} ট্রেডের মোট ${money(tot)}, জমা ${money(t.paidTk)}, বাকি ${money(Math.max(0, tot - num(t.paidTk)))}।`, `Hello ${t.party}, for $${num(t.usd).toFixed(2)} USD trade: Total ${money(tot)}, Paid ${money(t.paidTk)}, Due ${money(Math.max(0, tot - num(t.paidTk)))}.`); openExternalUrl(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`); };
 window.deleteTrade = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); if (!(await requireMasterPin(L('ডলার ট্রেড ডিলিট', 'Delete Dollar Trade')))) return; if (!(await askConfirm(L('মুছবেন?', 'Delete?')))) return; const t = db.trades.find(x => x.id === id); if (t) { moveToTrash('trade', `${L('ট্রেড', 'Trade')}: ${t.party} $${t.usd}`, t); markDeleted(id); db.trades = db.trades.filter(x => x.id !== id); save(); logActivity(L(`ডলার ট্রেড ডিলিট: ${t.party || 'Party'} ${usd(t.usd)}`, `Deleted dollar trade: ${t.party || 'Party'} ${usd(t.usd)}`)); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); } };
@@ -13189,7 +13200,7 @@ if ($('applyDailySpendConfirmBtn')) $('applyDailySpendConfirmBtn').onclick = () 
 };
 window.renewWork = workId => {
   if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const w = db.works.find(x => x.id === workId); if (!w) return;
-  goToSection('works'); if ($('wPlatform')) $('wPlatform').value = AD_PLATFORMS.includes(w.platform) ? w.platform : 'Meta';
+  goToSection('works'); if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add'); if ($('wPlatform')) $('wPlatform').value = AD_PLATFORMS.includes(w.platform) ? w.platform : 'Meta';
   $('wDate').value = today(); $('wCustomer').value = w.customerId || ''; updatePages(); $('wPage').value = w.pageId || '';
   const custCustom = num(db.customers.find(x => x.id === w.customerId)?.customRate);
   $('wName').value = w.name.replace(/ \(Renew\)$/i, '') + ' (Renew)'; $('wDays').value = w.days || 7; $('wDollar').value = w.dollar || 0;
@@ -13281,7 +13292,9 @@ if ($('workForm')) $('workForm').onsubmit = async e => {
   if ($('wRate')) { delete $('wRate').dataset.manualEdit; $('wRate').value = rateFor(today()) || ''; }
   $('wFeePct').value = num(db.agency?.defaultFeePct) || 0;
   if ($('wDiscount')) $('wDiscount').value = 0; if ($('wTaxPct')) $('wTaxPct').value = 0;
-  syncVatBtnState(); updateWorkPreview(); toast(L('কাজ সেভ হয়েছে!', 'Campaign saved!'));
+  syncVatBtnState(); updateWorkPreview();
+  if (typeof switchWorksSubTab === 'function') switchWorksSubTab('list');
+  toast(L('কাজ সেভ হয়েছে!', 'Campaign saved!'));
 };
 
 window.cycleWorkStatus = workId => {
@@ -13594,6 +13607,7 @@ if ($('riskLogForm')) $('riskLogForm').onsubmit = e => {
     status: $('rlStatus')?.value || 'Pending Appeal', note: $('rlNote')?.value.trim() || ''
   });
   save(); logActivity(L(`রিস্ক লগ: ${$('rlAsset').value.trim()}`, `Risk log: ${$('rlAsset').value.trim()}`)); e.target.reset(); if ($('rlDate')) $('rlDate').value = today();
+  if (typeof toggleRiskLogForm === 'function') toggleRiskLogForm(false);
   toast(L('রিস্ক লগ সেভ হয়েছে!', 'Risk log saved!'));
 };
 window.cycleRiskStatus = id => {
@@ -13808,6 +13822,7 @@ window.shareDayClosingWhatsApp = () => {
 window.payStaffCommission = (staffName, payableAmt) => {
   if (!hasPerm('canExpenses')) return toast(L('খরচ যোগ করার অনুমতি নেই!', 'No expense permission!'), 'error');
   goToSection('expenses');
+  if (typeof switchExpSubTab === 'function') switchExpSubTab('add');
   if ($('expDate')) $('expDate').value = today();
   if ($('expCategory')) $('expCategory').value = 'Salary';
   if ($('expTitle')) $('expTitle').value = `${L('কমিশন পেআউট', 'Commission Payout')} — ${staffName}`;
@@ -14013,6 +14028,7 @@ window.renderCreativeVault = () => {
 window.useCreativeInWork = crId => {
   const cr = (db.creatives || []).find(x => x.id === crId); if (!cr) return;
   closeModal('creativeVaultModal'); goToSection('works');
+  if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add');
   if ($('wPlatform')) $('wPlatform').value = AD_PLATFORMS.includes(cr.platform) ? cr.platform : 'Meta';
   if (cr.customerId && $('wCustomer')) { $('wCustomer').value = cr.customerId; updatePages(); const r = effectiveRateFor(cr.customerId, $('wDate')?.value || today()); if (r && $('wRate')) $('wRate').value = r; }
   if ($('wName')) $('wName').value = cr.title || '';
@@ -14077,7 +14093,7 @@ if ($('eeReceiptFile')) $('eeReceiptFile').onchange = async e => {
     if ($('eeReceiptClearBtn')) $('eeReceiptClearBtn').style.display = 'inline-block';
   } catch (_) { toast(L('ছবি পড়া যায়নি', 'Failed to read image'), 'error'); }
 };
-if ($('expenseForm')) $('expenseForm').onsubmit = e => { e.preventDefault(); if (!hasPerm('canExpenses')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const pend = isStaff() && getRules().requireApproval; const tTitle = $('expTitle').value.trim(), tAmt = num($('expAmount').value); db.expenses.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), approvalStatus: pend ? 'pending' : 'approved', date: $('expDate').value, title: tTitle, category: $('expCategory').value, method: canonicalWallet($('expMethod')?.value || 'Cash'), amount: tAmt, vatAmount: Math.max(0, num($('expVat')?.value)), receiptImg: pendingExpReceiptImg || '', note: $('expNote').value.trim(), createdByUsername: activeAccount?.username || '', createdByName: activeAccount?.name || '' }); save(); logActivity(L(`খরচ এন্ট্রি: ${tTitle} (${money(tAmt)})`, `Recorded expense: ${tTitle} (${money(tAmt)})`)); e.target.reset(); $('expDate').value = today(); if ($('expVat')) $('expVat').value = 0; clearExpenseReceiptPreview('exp'); if ($('expMethod') && db.wallets.includes('Cash')) $('expMethod').value = 'Cash'; syncBankQuickPicker('expMethod', 'expBankQuickWrap'); toast(pend ? L('খরচ অ্যাপ্রুভালের জন্য পাঠানো হয়েছে!', 'Expense sent for approval!') : L('খরচ সেভ হয়েছে!', 'Expense saved!')); };
+if ($('expenseForm')) $('expenseForm').onsubmit = e => { e.preventDefault(); if (!hasPerm('canExpenses')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const pend = isStaff() && getRules().requireApproval; const tTitle = $('expTitle').value.trim(), tAmt = num($('expAmount').value); db.expenses.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), approvalStatus: pend ? 'pending' : 'approved', date: $('expDate').value, title: tTitle, category: $('expCategory').value, method: canonicalWallet($('expMethod')?.value || 'Cash'), amount: tAmt, vatAmount: Math.max(0, num($('expVat')?.value)), receiptImg: pendingExpReceiptImg || '', note: $('expNote').value.trim(), createdByUsername: activeAccount?.username || '', createdByName: activeAccount?.name || '' }); save(); logActivity(L(`খরচ এন্ট্রি: ${tTitle} (${money(tAmt)})`, `Recorded expense: ${tTitle} (${money(tAmt)})`)); e.target.reset(); $('expDate').value = today(); if ($('expVat')) $('expVat').value = 0; clearExpenseReceiptPreview('exp'); if ($('expMethod') && db.wallets.includes('Cash')) $('expMethod').value = 'Cash'; syncBankQuickPicker('expMethod', 'expBankQuickWrap'); if (typeof switchExpSubTab === 'function') switchExpSubTab('list'); toast(pend ? L('খরচ অ্যাপ্রুভালের জন্য পাঠানো হয়েছে!', 'Expense sent for approval!') : L('খরচ সেভ হয়েছে!', 'Expense saved!')); };
 if ($('recurringBillForm')) $('recurringBillForm').onsubmit = e => {
   e.preventDefault(); if (!hasPerm('canExpenses')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
   const title = $('rbTitle')?.value.trim(), amt = num($('rbAmount')?.value), day = Math.max(1, Math.min(31, Math.round(num($('rbDay')?.value))));
@@ -14330,6 +14346,7 @@ if ($('paymentForm')) $('paymentForm').onsubmit = async e => {
   syncPaymentFormMode();
   updatePaymentCustomerStatus();
   updatePaymentWalletHint();
+  if (typeof switchPaySubTab === 'function') switchPaySubTab('list');
   toast(pend
     ? (type === 'refund' ? L('রিফান্ড অ্যাপ্রুভালের জন্য পাঠানো হয়েছে!', 'Refund sent for approval!') : L('পেমেন্ট অ্যাপ্রুভালের জন্য পাঠানো হয়েছে!', 'Payment sent for approval!'))
     : (type === 'refund'
@@ -15787,7 +15804,7 @@ function renderDashHealthAlerts() {
   const pendRefs = (db.pendingRefunds || []).filter(r => (r.status || 'pending') === 'pending');
   if (pendRefs.length && !isStaff()) {
     const pUsd = pendRefs.reduce((s, r) => s + num(r.amount), 0);
-    pills.push(`<span class="health-pill warn" onclick="goToSection('cards');setTimeout(()=>$('pendingRefundBox')?.scrollIntoView({behavior:'smooth'}),150)">⏳ ${L(`${pendRefs.length}টি পেন্ডিং রিফান্ড (${usd(pUsd)})`, `${pendRefs.length} Pending Refund (${usd(pUsd)})`)}</span>`);
+    pills.push(`<span class="health-pill warn" onclick="goToSection('cards');if(typeof switchCardsSubTab==='function')switchCardsSubTab('refunds')">⏳ ${L(`${pendRefs.length}টি পেন্ডিং রিফান্ড (${usd(pUsd)})`, `${pendRefs.length} Pending Refund (${usd(pUsd)})`)}</span>`);
   }
   const urgentWorks = (db.works || []).filter(w => {
     if ((w.status || 'running') !== 'running') return false;
@@ -16244,7 +16261,7 @@ window.copyRoasSummary = () => {
 window.applyRoasBudgetToQuote = () => {
   if (!lastRoasCalc || lastRoasCalc.dailyBudgetUsd <= 0) return toast(L('প্রথমে প্রফিট লক্ষ্য দিয়ে বাজেট হিসাব করুন!', 'Calculate a valid budget first!'), 'warn');
   const r = lastRoasCalc;
-  closeModal('roasCalcModal'); goToSection('quotations');
+  closeModal('roasCalcModal'); goToSection('quotations'); if (typeof switchQuoteSubTab === 'function') switchQuoteSubTab('add');
   if ($('qtTitle')) $('qtTitle').value = `ROAS Ad Campaign (Break-Even ${r.beRoas.toFixed(2)}x, Target ${r.targetRoas.toFixed(2)}x)`;
   if ($('qtDollar')) $('qtDollar').value = Math.max(1, +(r.dailyBudgetUsd * 7).toFixed(2));
   if ($('qtRate')) { delete $('qtRate').dataset.manualEdit; $('qtRate').value = r.rate; }
@@ -16289,13 +16306,14 @@ window.applyTargetRateTo = target => {
   calcTargetSellRate();
   closeModal('usdCalcModal');
   if (target === 'quote') {
-    goToSection('quotations');
+    goToSection('quotations'); if (typeof switchQuoteSubTab === 'function') switchQuoteSubTab('add');
     if ($('qtDollar')) $('qtDollar').value = lastCalcUsd;
     if ($('qtRate')) $('qtRate').value = lastCalcSellRate;
     updateQuotePreview();
     toast(L(`৳${lastCalcSellRate} রেটে কোটেশন ফর্মে বসানো হয়েছে!`, `Applied rate ৳${lastCalcSellRate} to Quotation!`));
   } else {
     goToSection('works');
+    if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add');
     if ($('wDollar')) $('wDollar').value = lastCalcUsd;
     if ($('wRate')) { $('wRate').value = lastCalcSellRate; $('wRate').dataset.manualEdit = '1'; }
     updateWorkPreview();
@@ -16454,7 +16472,7 @@ function render() {
     $('dashPlatformGrid').innerHTML = AD_PLATFORMS.map(plat => {
       const pW = fW.filter(w => (AD_PLATFORMS.includes(w.platform) ? w.platform : 'Meta') === plat);
       const pUsd = pW.reduce((s, w) => s + num(w.actualDollar), 0), pBill = pW.reduce((s, w) => s + bill(w), 0), pProf = pW.reduce((s, w) => s + profit(w), 0);
-      return `<div class="plat-card" onclick="goToSection('works');if($('workPlatformFilter')){$('workPlatformFilter').value='${plat}';workPage=1;render()}"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">${platformBadge(plat)}<small class="muted">${pW.length} ${L('ক্যাম্পেইন', 'campaigns')}</small></div><strong>${usd(pUsd)}</strong><div class="plat-meta">${L('বিল', 'Bill')}: ${money(pBill)}${isStaff() ? '' : `<br>${L('লাভ', 'Profit')}: <span class="${pProf >= 0 ? 'good' : 'bad'} priv-blur">${money(pProf)}</span>`}</div></div>`;
+      return `<div class="plat-card" onclick="goToSection('works');if(typeof switchWorksSubTab==='function')switchWorksSubTab('list');if($('workPlatformFilter')){$('workPlatformFilter').value='${plat}';workPage=1;render()}"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">${platformBadge(plat)}<small class="muted">${pW.length} ${L('ক্যাম্পেইন', 'campaigns')}</small></div><strong>${usd(pUsd)}</strong><div class="plat-meta">${L('বিল', 'Bill')}: ${money(pBill)}${isStaff() ? '' : `<br>${L('লাভ', 'Profit')}: <span class="${pProf >= 0 ? 'good' : 'bad'} priv-blur">${money(pProf)}</span>`}</div></div>`;
     }).join('');
   }
   renderPlatformComparisonChart(fW);
@@ -16627,6 +16645,7 @@ function render() {
   if ($('rateRows')) $('rateRows').innerHTML = [...db.rates].sort(byDateDesc).map(r => `<tr><td>${esc(r.date)}</td><td><strong>${money(r.value)}</strong></td><td class="staff-hide">${num(r.buyRate) > 0 ? `<strong class="good">${money(r.buyRate)}</strong>` : '<span class="muted">—</span>'}</td><td>${esc(r.note || '—')}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditRateModal('${r.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteRate('${r.id}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="${isStaff() ? 4 : 5}">${L('নেই', 'None')}</td></tr>`;
 
   const fWL = getFilteredWorks();
+  if ($('worksTabCount')) $('worksTabCount').textContent = String(fWL.length);
   if ($('worksProfitSummary') && !isStaff()) {
     const finW = fWL.filter(isProfitRealizedWork);
     const runW = fWL.filter(w => !isProfitRealizedWork(w));
@@ -16893,8 +16912,72 @@ window.exportFilteredWorksCsv = () => {
   downloadBlob('\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\n'), `works_filtered_${today()}.csv`, 'text/csv;charset=utf-8;');
   toast(L(`${list.length}টি কাজের ফিল্টার CSV ডাউনলোড হয়েছে!`, `Exported ${list.length} filtered campaigns to CSV!`));
 };
-window.quickJumpNewWork = () => { goToSection('works'); setTimeout(() => $('wCustomer')?.focus(), 70); };
-window.quickJumpNewPayment = () => { goToSection('payments'); setTimeout(() => $('pCustomer')?.focus(), 70); };
+window.switchWorksSubTab = (tab = 'list') => {
+  const map = { list: 'worksPaneList', add: 'worksPaneAdd', recurring: 'worksPaneRecurring' };
+  const activeKey = Object.prototype.hasOwnProperty.call(map, tab) ? tab : 'list';
+  Object.entries(map).forEach(([k, id]) => {
+    const el = $(id);
+    if (el) el.style.display = k === activeKey ? 'block' : 'none';
+  });
+  document.querySelectorAll('#worksSubTabs [data-works-tab]').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-works-tab') === activeKey);
+  });
+  if (activeKey === 'recurring' && $('recurringWorksBox')) $('recurringWorksBox').open = true;
+};
+window.toggleWorksMoreTools = () => {
+  const bar = $('worksMoreToolsBar');
+  if (!bar) return;
+  const open = bar.style.display === 'none';
+  bar.style.display = open ? 'flex' : 'none';
+  if ($('worksMoreToolsBtn')) {
+    $('worksMoreToolsBtn').textContent = open ? L('▲ টুলস লুকান', '▲ Hide Tools') : L('🧰 আরও টুলস', '🧰 More Tools');
+  }
+};
+window.toggleWorksMoreFilters = () => {
+  const bar = $('worksMoreFiltersBar');
+  if (!bar) return;
+  const open = bar.style.display === 'none';
+  bar.style.display = open ? 'flex' : 'none';
+  if ($('worksMoreFiltersBtn')) {
+    $('worksMoreFiltersBtn').textContent = open ? L('▲ কম ফিল্টার', '▲ Fewer Filters') : L('🎛️ আরও ফিল্টার', '🎛️ More Filters');
+  }
+};
+window.toggleWorkFormAdv = () => {
+  const wrap = $('workFormAdvWrap');
+  if (!wrap) return;
+  const open = wrap.style.display === 'none';
+  wrap.style.display = open ? 'block' : 'none';
+  if ($('workAdvToggleBtn')) {
+    $('workAdvToggleBtn').textContent = open
+      ? L('▲ কম অপশন দেখান', '▲ Hide Extra Options')
+      : L('⚙️ চার্জ, রেজাল্ট, স্টাফ ও নোট (ঐচ্ছিক)', '⚙️ Charges, Results, Staff & Note (Optional)');
+  }
+};
+window.quickJumpNewWork = () => { goToSection('works'); switchWorksSubTab('add'); setTimeout(() => $('wCustomer')?.focus(), 70); };
+window.quickJumpNewPayment = () => { goToSection('payments'); if (typeof switchPaySubTab === 'function') switchPaySubTab('add'); setTimeout(() => $('pCustomer')?.focus(), 70); };
+function _switchSimpleTabs(map, tabAttr, activeKey, fallback) {
+  const key = Object.prototype.hasOwnProperty.call(map, activeKey) ? activeKey : fallback;
+  Object.entries(map).forEach(([k, id]) => { const el = $(id); if (el) el.style.display = k === key ? 'block' : 'none'; });
+  document.querySelectorAll(`[${tabAttr}]`).forEach(btn => btn.classList.toggle('active', btn.getAttribute(tabAttr) === key));
+}
+window.switchQuoteSubTab = (tab = 'list') => _switchSimpleTabs({ list: 'quotePaneList', add: 'quotePaneAdd', packages: 'quotePanePackages' }, 'data-quote-tab', tab, 'list');
+window.switchCardsSubTab = (tab = 'overview') => _switchSimpleTabs({ overview: 'cardsPaneOverview', deposit: 'cardsPaneDeposit', refunds: 'cardsPaneRefunds', lending: 'cardsPaneLending' }, 'data-cards-tab', tab, 'overview');
+window.toggleCardAddForm = force => { const el = $('cardAddFormWrap'); if (!el) return; const show = typeof force === 'boolean' ? force : el.style.display === 'none'; el.style.display = show ? 'block' : 'none'; if (show) setTimeout(() => $('newCardInput')?.focus(), 60); };
+window.toggleCardTxExtra = force => { const el = $('cardTxExtraWrap'); if (!el) return; const show = typeof force === 'boolean' ? force : el.style.display === 'none'; el.style.display = show ? 'grid' : 'none'; if ($('cardTxExtraToggleBtn')) $('cardTxExtraToggleBtn').textContent = show ? L('▲ ট্রান্সফার ও রিফান্ড লুকান', '▲ Hide Transfer & Refund') : L('🔄 ট্রান্সফার ও রিফান্ড দেখুন', '🔄 Show Transfer & Refund'); };
+window.toggleCardRentForm = force => { const el = $('cardRentFormWrap'); if (!el) return; const show = typeof force === 'boolean' ? force : el.style.display === 'none'; el.style.display = show ? 'block' : 'none'; if (show) setTimeout(() => $('cardRentUser')?.focus(), 60); };
+window.switchTradeSubTab = (tab = 'list') => _switchSimpleTabs({ list: 'tradePaneList', add: 'tradePaneAdd', parties: 'tradePaneParties' }, 'data-trade-tab', tab, 'list');
+window.switchRatesSubTab = (tab = 'daily') => _switchSimpleTabs({ daily: 'ratesPaneDaily', slabs: 'ratesPaneSlabs' }, 'data-rates-tab', tab, 'daily');
+window.switchExpSubTab = (tab = 'list') => _switchSimpleTabs({ list: 'expPaneList', add: 'expPaneAdd', budget: 'expPaneBudget' }, 'data-exp-tab', tab, 'list');
+window.switchPaySubTab = (tab = 'list') => _switchSimpleTabs({ list: 'payPaneList', add: 'payPaneAdd', wallets: 'payPaneWallets' }, 'data-pay-tab', tab, 'list');
+window.switchDuesSubTab = (tab = 'due') => _switchSimpleTabs({ due: 'duesPaneDue', prepaid: 'duesPanePrepaid', broadcast: 'duesPaneBroadcast' }, 'data-dues-tab', tab, 'due');
+window.switchGfxSubTab = (tab = 'studio') => _switchSimpleTabs({ studio: 'gfxPaneStudio', orders: 'gfxPaneOrders' }, 'data-gfx-tab', tab, 'studio');
+window.toggleGfxOrderForm = force => { const el = $('gfxOrderFormWrap'); if (!el) return; const show = typeof force === 'boolean' ? force : el.style.display === 'none'; el.style.display = show ? 'block' : 'none'; if (show) setTimeout(() => $('goTitle')?.focus(), 60); };
+window.switchPixelSubTab = (tab = 'accounts') => _switchSimpleTabs({ accounts: 'pixelPaneAccounts', pixels: 'pixelPanePixels', risk: 'pixelPaneRisk' }, 'data-pixel-tab', tab, 'accounts');
+window.toggleAdAccForm = force => { const el = $('adAccFormWrap'); if (!el) return; const show = typeof force === 'boolean' ? force : el.style.display === 'none'; el.style.display = show ? 'block' : 'none'; if (show) setTimeout(() => $('aaName')?.focus(), 60); };
+window.toggleRiskLogForm = force => { const el = $('riskLogFormWrap'); if (!el) return; const show = typeof force === 'boolean' ? force : el.style.display === 'none'; el.style.display = show ? 'block' : 'none'; if (show) setTimeout(() => $('rlAsset')?.focus(), 60); };
+window.switchReportsSubTab = (tab = 'pnl') => _switchSimpleTabs({ pnl: 'reportsPanePnl', platforms: 'reportsPanePlatforms', staff: 'reportsPaneStaff', backup: 'reportsPaneBackup' }, 'data-reports-tab', tab, 'pnl');
+window.toggleReportsMoreTools = () => { const bar = $('reportsMoreToolsBar'); if (!bar) return; const open = bar.style.display === 'none'; bar.style.display = open ? 'flex' : 'none'; if ($('reportsMoreToolsBtn')) $('reportsMoreToolsBtn').textContent = open ? L('▲ টুলস লুকান', '▲ Hide Tools') : L('🧰 আরও টুলস', '🧰 More Tools'); };
+window.switchTeamSubTab = (tab = 'list') => _switchSimpleTabs({ list: 'teamPaneList', add: 'teamPaneAdd', audit: 'teamPaneAudit' }, 'data-team-tab', tab, 'list');
 window.switchCustSubTab = (tab = 'list') => {
   const map = { list: 'custPaneList', pages: 'custPanePages', referral: 'custPaneReferral', winback: 'custPaneWinback' };
   const activeKey = Object.prototype.hasOwnProperty.call(map, tab) ? tab : 'list';
@@ -17001,6 +17084,7 @@ if (!window.__workRelTicker) {
 }
 window.filterWorksByAdAccount = id => {
   goToSection('works');
+  if (typeof switchWorksSubTab === 'function') switchWorksSubTab('list');
   ['workFrom', 'workTo', 'workSearch', 'workStatusFilter', 'workCustomerFilter', 'workPlatformFilter'].forEach(fid => { if ($(fid)) $(fid).value = ''; });
   if ($('workAdAccountFilter')) $('workAdAccountFilter').value = id || '';
   workPage = 1;
@@ -19471,6 +19555,7 @@ if ($('gfxOrderForm')) $('gfxOrderForm').onsubmit = e => {
   if ($('goDeadline')) $('goDeadline').value = today();
   if ($('goCharge')) $('goCharge').value = 500;
   if ($('goCost')) $('goCost').value = 0;
+  if (typeof toggleGfxOrderForm === 'function') toggleGfxOrderForm(false);
   toast(L('গ্রাফিক্স অর্ডার সেভ হয়েছে!', 'Graphics order saved!'));
 };
 
@@ -19609,7 +19694,7 @@ window.applyFunnelTo = target => {
   const f = lastFunnelPlan; if (!f) return;
   closeModal('funnelPlannerModal');
   if (target === 'quote') {
-    goToSection('quotations');
+    goToSection('quotations'); if (typeof switchQuoteSubTab === 'function') switchQuoteSubTab('add');
     if ($('qtPlatform')) $('qtPlatform').value = f.plat;
     if ($('qtTitle')) $('qtTitle').value = `${f.plat} Funnel Campaign (Target: ${f.sales} Orders / ${f.reqLeads} Leads)`;
     if ($('qtDays')) $('qtDays').value = f.days;
@@ -19622,6 +19707,7 @@ window.applyFunnelTo = target => {
     toast(L('ফানেল প্ল্যান কোটেশন ফর্মে বসানো হয়েছে!', 'Funnel plan loaded into Quotation!'));
   } else {
     goToSection('works');
+    if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add');
     if ($('wPlatform')) $('wPlatform').value = f.plat;
     if ($('wName')) $('wName').value = `${f.plat} Funnel (${f.sales} Orders Target)`;
     if ($('wDays')) $('wDays').value = f.days;
@@ -19701,7 +19787,7 @@ window.applyPackageTo = (id, target) => {
   const p = (db.packages || []).find(x => x.id === id); if (!p) return;
   const r = rateFor(today()) || num(db.agency?.defaultRate) || 125;
   if (target === 'quote') {
-    goToSection('quotations');
+    goToSection('quotations'); if (typeof switchQuoteSubTab === 'function') switchQuoteSubTab('add');
     if ($('qtPlatform')) $('qtPlatform').value = p.platform || 'Meta';
     if ($('qtTitle')) $('qtTitle').value = p.name;
     if ($('qtDays')) $('qtDays').value = p.days || 7;
@@ -19714,6 +19800,7 @@ window.applyPackageTo = (id, target) => {
     toast(L(`"${p.name}" কোটেশন ফর্মে বসানো হয়েছে!`, `"${p.name}" loaded into Quotation!`));
   } else {
     goToSection('works');
+    if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add');
     if ($('wPlatform')) $('wPlatform').value = p.platform || 'Meta';
     if ($('wName')) $('wName').value = p.name;
     if ($('wDays')) $('wDays').value = p.days || 7;
@@ -22816,6 +22903,7 @@ window.sendCalendarToWork = id => {
   if (!c) return;
   closeModal('contentCalendarModal');
   goToSection('works');
+  if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add');
   if ($('wDate')) $('wDate').value = c.date || today();
   if ($('wCustomer') && c.customerId) { $('wCustomer').value = c.customerId; updatePages(); }
   if ($('wPlatform') && ['Meta', 'Google', 'YouTube', 'TikTok'].includes(c.platform)) $('wPlatform').value = c.platform;
@@ -23069,7 +23157,7 @@ if ($('aiCopyForm')) {
 window.applyAiCopyToPoster = () => {
   if (!lastAiCopyResult) return;
   closeModal('aiCopyModal');
-  goToSection('graphicsHub');
+  goToSection('graphicsHub'); if (typeof switchGfxSubTab === 'function') switchGfxSubTab('studio');
   if ($('gfxHeadline') && lastAiCopyResult.posterHeadline) $('gfxHeadline').value = lastAiCopyResult.posterHeadline;
   if ($('gfxSubhead') && lastAiCopyResult.posterSubhead) $('gfxSubhead').value = lastAiCopyResult.posterSubhead;
   if ($('gfxCtaText') && lastAiCopyResult.posterCta) $('gfxCtaText').value = lastAiCopyResult.posterCta;
@@ -26658,6 +26746,7 @@ window.sendTaskApprovalWa = id => {
 window.convertTaskToWork = id => {
   const t = (db.tasks || []).find(x => x.id === id); if (!t) return;
   goToSection('works');
+  if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add');
   if ($('wPlatform') && t.platform) $('wPlatform').value = t.platform;
   if ($('wCustomer') && t.customerId) { $('wCustomer').value = t.customerId; if ($('wCustomer').onchange) $('wCustomer').onchange(); }
   if ($('wName')) $('wName').value = t.title || '';
@@ -26928,6 +27017,7 @@ window.applyAiPrefill = idx => {
   const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(String(pf.date || '').trim()) ? String(pf.date).trim() : today();
   if (pf.action === 'prefillPayment') {
     goToSection('payments');
+    if (typeof switchPaySubTab === 'function') switchPaySubTab('add');
     if ($('pType')) $('pType').value = 'receive';
     if (typeof syncPaymentFormMode === 'function') syncPaymentFormMode();
     const cust = findMatchingCustomerForPrefill(pf.customerName, pf.phone);
@@ -26952,6 +27042,7 @@ window.applyAiPrefill = idx => {
   }
   if (pf.action === 'prefillWork') {
     goToSection('works');
+    if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add');
     if ($('wDate')) $('wDate').value = cleanDate;
     if (pf.platform && $('wPlatform') && AD_PLATFORMS.includes(pf.platform)) $('wPlatform').value = pf.platform;
     const cust = findMatchingCustomerForPrefill(pf.customerName, pf.phone);
@@ -26978,6 +27069,8 @@ window.applyAiPrefill = idx => {
   }
   if (pf.action === 'prefillCustomer') {
     goToSection('customers');
+    if (typeof switchCustSubTab === 'function') switchCustSubTab('list');
+    if (typeof toggleCustAddForm === 'function') toggleCustAddForm(true);
     if ($('custName') && pf.customerName) $('custName').value = pf.customerName;
     if ($('custPhone') && pf.phone) $('custPhone').value = pf.phone;
     if ($('custNote') && pf.note) $('custNote').value = pf.note;
@@ -26987,6 +27080,7 @@ window.applyAiPrefill = idx => {
   }
   if (pf.action === 'prefillExpense') {
     goToSection('expenses');
+    if (typeof switchExpSubTab === 'function') switchExpSubTab('add');
     if ($('expDate')) $('expDate').value = cleanDate;
     if ($('expTitle') && (pf.title || pf.note)) $('expTitle').value = pf.title || pf.note;
     if ($('expAmount') && num(pf.amount) > 0) $('expAmount').value = num(pf.amount);
@@ -27021,7 +27115,7 @@ window.navigateFromAiGuide = (targetType, targetId, arg = '') => {
     if (targetId === 'openCustomerInvoice' && arg) { openInvoice(arg); return; }
     if (targetId === 'openCustomerStatement' && arg) { openStatementModal(arg); return; }
     if (targetId === 'openCustomerMessages' && arg) { openMsgTemplatesModal(arg, ''); return; }
-    if (targetId === 'openAddWork') { goToSection('works'); setTimeout(() => $('wCustomer')?.focus(), 80); return; }
+    if (targetId === 'openAddWork') { goToSection('works'); if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add'); setTimeout(() => $('wCustomer')?.focus(), 80); return; }
     if (targetId === 'togglePrivacy') { togglePrivacyMode(); return; }
     if (targetId === 'backupData') { $('backupBtn')?.click(); return; }
     return;
@@ -29556,6 +29650,7 @@ function getCardRunwayInfo(cardId) {
 window.jumpCardDeposit = cardId => {
   if (isStaff()) return;
   goToSection('cards');
+  if (typeof switchCardsSubTab === 'function') switchCardsSubTab('deposit');
   setTimeout(() => {
     if ($('depositCard') && cardId) $('depositCard').value = cardId;
     if (typeof prefillDepositBuyRate === 'function') prefillDepositBuyRate(false, true);
@@ -29707,7 +29802,7 @@ function renderRecurringWorks() {
       ].join(' · ');
       dashBox.innerHTML = `
         <div style="flex:1;min-width:220px"><strong>🔁 ${L(`রিকারিং ও রিটেইনার কিউ: আজ ${dueCount}টি কাজ তৈরি বাকি`, `Recurring & Retainer Queue: ${dueCount} Due Today`)}</strong><br><small class="muted">${labels}${dueCount > 5 ? ` +${dueCount - 5} ${L('টি', 'more')}` : ''}</small></div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="secondary sm" style="margin:0" onclick="goToSection('works');if($('recurringWorksBox'))$('recurringWorksBox').open=true">⚙️ ${L('রুল দেখুন', 'Manage')}</button><button type="button" class="sm perm-edit" style="margin:0;background:#059669" onclick="runAllDueRecurringAndRetainers()">⚡ ${L('সব চালান', 'Run All Due')}</button></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="secondary sm" style="margin:0" onclick="goToSection('works');if(typeof switchWorksSubTab==='function')switchWorksSubTab('recurring')">⚙️ ${L('রুল দেখুন', 'Manage')}</button><button type="button" class="sm perm-edit" style="margin:0;background:#059669" onclick="runAllDueRecurringAndRetainers()">⚡ ${L('সব চালান', 'Run All Due')}</button></div>
       `;
     } else {
       dashBox.style.display = 'none';
@@ -30116,6 +30211,7 @@ window.resetSubAccountForm = () => {
 window.editAgencySubAccount = id => {
   const sa = agencySubAccountsCache.find(x => x.id === id);
   if (!sa) return;
+  if (typeof switchTeamSubTab === 'function') switchTeamSubTab('add');
   if ($('subAccEditId')) $('subAccEditId').value = sa.id;
   if ($('subAccName')) $('subAccName').value = sa.name || '';
   if ($('subAccUsername')) $('subAccUsername').value = sa.username || '';
@@ -30327,6 +30423,7 @@ if ($('subAccForm')) $('subAccForm').onsubmit = async e => {
       if (!r.ok || !d.ok) return toast(d.error || L('সেভ করা যায়নি!', 'Failed to save sub-account!'), 'error');
       logActivity(editId ? L(`সাব-অ্যাকাউন্ট এডিট: ${name} (@${username} · ${role})`, `Edited sub-account: ${name} (@${username} · ${role})`) : L(`নতুন সাব-অ্যাকাউন্ট তৈরি: ${name} (@${username} · ${role})`, `Created sub-account: ${name} (@${username} · ${role})`));
       resetSubAccountForm();
+      if (typeof switchTeamSubTab === 'function') switchTeamSubTab('list');
       await loadAgencySubAccounts(false);
       toast(editId ? L(`✅ @${username} আপডেট হয়েছে!`, `✅ @${username} updated!`) : L(`✅ নতুন সাব-অ্যাকাউন্ট @${username} তৈরি হয়েছে!`, `✅ Sub-account @${username} created!`));
       return;
@@ -32629,6 +32726,7 @@ window.sendRenewWa = workId => {
 window.renewCampaignToForm = workId => {
   const w = (db.works || []).find(x => x.id === workId); if (!w) return;
   goToSection('works');
+  if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add');
   if ($('wDate')) $('wDate').value = today();
   if ($('wPlatform')) $('wPlatform').value = AD_PLATFORMS.includes(w.platform) ? w.platform : 'Meta';
   if ($('wCustomer')) { $('wCustomer').value = w.customerId || ''; updatePages(); }
@@ -33715,6 +33813,52 @@ syncNotifSettingsUi();
 // Extend UI_BN_TO_EN for all newly added HTML labels (12-lang base + instant BN<->EN)
 if (typeof UI_BN_TO_EN === 'object' && UI_BN_TO_EN) {
   Object.assign(UI_BN_TO_EN, {
+    '👥 কাস্টমার তালিকা': '👥 Customer List',
+    '📋 কোটেশন তালিকা': '📋 Quotation List',
+    '➕ নতুন কোটেশন': '➕ New Quotation',
+    '+ নতুন কোটেশন': '+ New Quotation',
+    '📦 সার্ভিস প্যাকেজ': '📦 Service Packages',
+    '💳 কার্ড ও ব্যালেন্স': '💳 Cards & Balance',
+    '➕ ডিপোজিট ও ট্রান্সফার': '➕ Deposit & Transfer',
+    '⏳ পেন্ডিং রিফান্ড': '⏳ Pending Refunds',
+    '🤝 লেন্ডিং ও পার্টনার': '🤝 Lending & Partners',
+    '+ ডলার ডিপোজিট': '+ Dollar Deposit',
+    '+ নতুন কার্ড': '+ New Card',
+    '🔄 ট্রান্সফার ও রিফান্ড দেখুন': '🔄 Show Transfer & Refund',
+    '+ নতুন বরাদ্দ / লেন্ডিং': '+ New Allocation / Lending',
+    '📋 ট্রেডিং হিস্ট্রি': '📋 Trading History',
+    '➕ নতুন ট্রেড': '➕ New Trade',
+    '+ নতুন ট্রেড': '+ New Trade',
+    '🤝 পার্টি লেজার': '🤝 Party Ledger',
+    '📈 দৈনিক রেট': '📈 Daily Rates',
+    '🎚️ ভলিউম স্ল্যাব': '🎚️ Volume Slabs',
+    '💸 খরচের তালিকা': '💸 Expense List',
+    '➕ নতুন খরচ': '➕ New Expense',
+    '+ নতুন খরচ': '+ New Expense',
+    '🔁 রিকারিং ও বাজেট': '🔁 Recurring & Budget',
+    '💰 পেমেন্ট তালিকা': '💰 Payment List',
+    '➕ নতুন পেমেন্ট / রিফান্ড': '➕ New Payment / Refund',
+    '+ নতুন পেমেন্ট': '+ New Payment',
+    '🏦 ওয়ালেট ও ট্রান্সফার': '🏦 Wallets & Transfer',
+    '🔴 বকেয়া তালিকা': '🔴 Due List',
+    '💼 প্রিপেইড ওয়ালেট': '💼 Prepaid Wallets',
+    '📢 WhatsApp ব্রডকাস্ট': '📢 WhatsApp Broadcast',
+    '🖼️ পোস্টার স্টুডিও': '🖼️ Poster Studio',
+    '📋 ডিজাইন অর্ডার': '📋 Design Orders',
+    '+ নতুন অর্ডার': '+ New Order',
+    '📢 অ্যাড অ্যাকাউন্ট': '📢 Ad Accounts',
+    '📡 পিক্সেল ও ট্র্যাকিং': '📡 Pixels & Tracking',
+    '🚨 রিস্ক ও আপিল লগ': '🚨 Risk & Appeal Log',
+    '+ নতুন অ্যাড অ্যাকাউন্ট': '+ New Ad Account',
+    '+ নতুন রিস্ক লগ': '+ New Risk Log',
+    '📊 লাভ-ক্ষতি (P&L)': '📊 Profit & Loss (P&L)',
+    '🌐 প্ল্যাটফর্ম ও অ্যাকাউন্ট': '🌐 Platforms & Accounts',
+    '👥 স্টাফ ও কমিশন': '👥 Staff & Commission',
+    '💾 ব্যাকআপ ও ক্লোজিং': '💾 Backup & Closing',
+    '👥 সাব-অ্যাকাউন্ট তালিকা': '👥 Sub-Account List',
+    '➕ যোগ / এডিট': '➕ Add / Edit',
+    '🕵️ অ্যাক্টিভিটি অডিট': '🕵️ Activity Audit',
+    '+ নতুন অ্যাকাউন্ট': '+ New Account',
     '🌐 ভাষা ও হোয়াইট-লেবেল সেটিংস (12 Languages)': '🌐 Language & White-Label Settings (12 Languages)',
     'সফটওয়্যারের ভাষা নির্বাচন করুন (বাংলা, English, Arabic, Chinese সহ ১২টি)': 'Select software language (12 languages incl. Bengali, English, Arabic, Chinese)',
     '✓ ভাষা প্রয়োগ করুন': '✓ Apply Language',
@@ -33857,7 +34001,19 @@ if (typeof UI_BN_TO_EN === 'object' && UI_BN_TO_EN) {
     '💤 ইন-অ্যাক্টিভ': '💤 Inactive',
     '📊 লিড CRM': '📊 Lead CRM',
     '📈 রিপোর্ট কার্ড': '📈 Report Card',
-    'কোটেশন থেকে সিলেক্ট (ঐচ্ছিক)': 'Select from Quotation (Optional)'
+    'কোটেশন থেকে সিলেক্ট (ঐচ্ছিক)': 'Select from Quotation (Optional)',
+    '+ নতুন কাজ': '+ New Campaign',
+    '⚡ ডেইলি স্পেন্ড': '⚡ Daily Spend',
+    '📡 Meta সিঙ্ক': '📡 Meta Sync',
+    '🧰 আরও টুলস': '🧰 More Tools',
+    '▲ টুলস লুকান': '▲ Hide Tools',
+    '⚡ কাজের তালিকা': '⚡ Campaigns',
+    '➕ নতুন কাজ': '➕ New Campaign',
+    '🔁 রিকারিং ও শিডিউল': '🔁 Recurring',
+    '🎛️ আরও ফিল্টার': '🎛️ More Filters',
+    '▲ কম ফিল্টার': '▲ Fewer Filters',
+    '← তালিকায় ফিরুন': '← Back to List',
+    '⚙️ চার্জ, রেজাল্ট, স্টাফ ও নোট (ঐচ্ছিক)': '⚙️ Charges, Results, Staff & Note (Optional)'
   });
   if (getAppLang() !== 'bn') {
     translateStaticDom('en');
@@ -34274,6 +34430,7 @@ window.addReconcileRowToPayments = idx => {
   const row = lastReconcileRows[idx];
   if (!row) return;
   goToSection('payments');
+  if (typeof switchPaySubTab === 'function') switchPaySubTab('add');
   setTimeout(() => {
     if ($('pAmount')) $('pAmount').value = row.amount > 0 ? row.amount : '';
     if ($('pRef')) $('pRef').value = row.trx || '';
@@ -34372,6 +34529,7 @@ window.applyOcrToForm = () => {
   const g = k => ($('ocrF_' + k)?.value || '').trim();
   if (lastOcrResult.mode === 'ad_spend') {
     goToSection('works');
+    if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add');
     setTimeout(() => {
       if ($('wName') && g('campaignName')) $('wName').value = g('campaignName');
       if ($('wPlatform') && g('platform')) {
@@ -34390,6 +34548,7 @@ window.applyOcrToForm = () => {
     }, 120);
   } else {
     goToSection('payments');
+    if (typeof switchPaySubTab === 'function') switchPaySubTab('add');
     setTimeout(() => {
       if ($('pAmount') && Number(g('amount')) > 0) $('pAmount').value = Number(g('amount'));
       if ($('pRef') && g('trxId')) $('pRef').value = g('trxId');
