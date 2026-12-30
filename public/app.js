@@ -1652,7 +1652,7 @@ function loadDb() {
 loadDb();
 
 function markDeleted(id) { if (!id) return; db.deletedIds[id] = Date.now(); const c = Date.now() - 45 * 86400000; Object.keys(db.deletedIds).forEach(k => { if (db.deletedIds[k] < c) delete db.deletedIds[k]; }); }
-function toast(msg, type = 'success') { if (isDemoMode() && type === 'success' && (Date.now() - lastDemoBlockTs) < 500) return; const h = $('toastContainer'); if (!h) return; const el = document.createElement('div'); el.className = `toast ${type}`; el.textContent = autoLocalizeText(msg); h.appendChild(el); if (typeof maybePlayToastSound === 'function') maybePlayToastSound(type); setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; setTimeout(() => el.remove(), 260); }, 3200); }
+function toast(msg, type = 'success') { if (isDemoMode() && type === 'success' && (Date.now() - lastDemoBlockTs) < 500) return; const h = $('toastContainer'); if (!h) return; const el = document.createElement('div'); el.className = `toast ${type}`; el.textContent = autoLocalizeText(msg); h.prepend(el); if (typeof maybePlayToastSound === 'function') maybePlayToastSound(type); setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; setTimeout(() => el.remove(), 260); }, 3200); }
 function closeModal(id) {
   if (id === 'aiGuideModal' && typeof stopAiGuideSpeech === 'function') stopAiGuideSpeech();
   if ($(id)) $(id).style.display = 'none';
@@ -2613,49 +2613,60 @@ if ($('lockScreenBtn')) $('lockScreenBtn').onclick = () => {
 let currentNotifKeys = [];
 const getNotifStateKey = () => 'ads_hisab_notif_state_v72_' + (activeAccount?.id || 'legacy-super-admin');
 function readNotifState() {
-  if (isDemoMode()) return { date: today(), seen: [], dismissed: [] };
+  if (isDemoMode()) return { date: today(), seen: [], dismissed: [], firstSeen: {} };
   try {
     const r = JSON.parse(localStorage.getItem(getNotifStateKey()) || '{}');
     return {
       date: today(),
       seen: Array.isArray(r.seen) ? r.seen : [],
-      dismissed: Array.isArray(r.dismissed) ? r.dismissed : []
+      dismissed: Array.isArray(r.dismissed) ? r.dismissed : [],
+      firstSeen: (r.firstSeen && typeof r.firstSeen === 'object' && !Array.isArray(r.firstSeen)) ? r.firstSeen : {}
     };
   } catch (e) {}
-  return { date: today(), seen: [], dismissed: [] };
+  return { date: today(), seen: [], dismissed: [], firstSeen: {} };
 }
 function writeNotifState(s) {
   if (isDemoMode()) return;
   try {
+    const uniqSeen = Array.isArray(s?.seen) ? [...new Set(s.seen)].slice(-400) : [];
+    const uniqDismissed = Array.isArray(s?.dismissed) ? [...new Set(s.dismissed)].slice(-400) : [];
+    const rawFs = (s?.firstSeen && typeof s.firstSeen === 'object' && !Array.isArray(s.firstSeen)) ? s.firstSeen : {};
+    const fsEntries = Object.entries(rawFs).filter(([, ts]) => Number(ts) > 0).sort((a, b) => Number(b[1]) - Number(a[1])).slice(0, 400);
     const trimmed = {
       date: today(),
-      seen: Array.isArray(s?.seen) ? s.seen.slice(-400) : [],
-      dismissed: Array.isArray(s?.dismissed) ? s.dismissed.slice(-400) : []
+      seen: uniqSeen,
+      dismissed: uniqDismissed,
+      firstSeen: Object.fromEntries(fsEntries)
     };
     localStorage.setItem(getNotifStateKey(), JSON.stringify(trimmed));
   } catch (e) {}
+}
+function markCommunityNotifIdsRead(commIds, markAll = false) {
+  if (isDemoMode() || !Array.isArray(communityState?.notifications)) return;
+  const me = typeof getCurrentActor === 'function' ? getCurrentActor().username : '';
+  const saMatch = n => n.toUsername === me || (isSuperAdmin() && n.toUsername === 'admin');
+  const idSet = new Set((commIds || []).map(x => String(x)));
+  let changed = false;
+  communityState.notifications.forEach(n => {
+    if (!n.read && saMatch(n) && (markAll || idSet.has(String(n.id)))) {
+      n.read = true;
+      changed = true;
+    }
+  });
+  if (changed) {
+    if (typeof persistCommunityCache === 'function') persistCommunityCache();
+    const stillUnread = communityState.notifications.some(n => !n.read && saMatch(n));
+    if ((markAll || !stillUnread) && typeof postCommunityAction === 'function') {
+      postCommunityAction({ action: 'mark_feed_notifs_read' });
+    }
+  }
 }
 function markNotifsSeen(keys) { if (!keys?.length) return; const st = readNotifState(); keys.forEach(k => { if (!st.seen.includes(k)) st.seen.push(k); }); writeNotifState(st); updateNotifications(); }
 window.markNotifRead = key => {
   if (!key) return;
   const st = readNotifState();
   if (!st.seen.includes(key)) { st.seen.push(key); writeNotifState(st); }
-  if (String(key).startsWith('comm_') && !isDemoMode() && Array.isArray(communityState?.notifications)) {
-    const cid = String(key).slice(5);
-    const me = typeof getCurrentActor === 'function' ? getCurrentActor().username : '';
-    const saMatch = n => n.toUsername === me || (isSuperAdmin() && n.toUsername === 'admin');
-    let changed = false;
-    communityState.notifications.forEach(n => {
-      if (String(n.id) === cid && !n.read) { n.read = true; changed = true; }
-    });
-    if (changed) {
-      if (typeof persistCommunityCache === 'function') persistCommunityCache();
-      const stillUnread = communityState.notifications.some(n => !n.read && saMatch(n));
-      if (!stillUnread && typeof postCommunityAction === 'function') {
-        postCommunityAction({ action: 'mark_feed_notifs_read' });
-      }
-    }
-  }
+  if (String(key).startsWith('comm_')) markCommunityNotifIdsRead([String(key).slice(5)], false);
   updateNotifications();
 };
 window.markAllNotifsRead = e => {
@@ -2663,18 +2674,33 @@ window.markAllNotifsRead = e => {
   const st = readNotifState();
   (currentNotifKeys || []).forEach(k => { if (!st.seen.includes(k)) st.seen.push(k); });
   writeNotifState(st);
-  const me = typeof getCurrentActor === 'function' ? getCurrentActor().username : '';
-  const saMatch = n => n.toUsername === me || (isSuperAdmin() && n.toUsername === 'admin');
-  const hasUnreadFeed = !isDemoMode() && (communityState.notifications || []).some(n => !n.read && saMatch(n));
-  if (hasUnreadFeed) {
-    (communityState.notifications || []).forEach(n => { if (saMatch(n)) n.read = true; });
-    if (typeof persistCommunityCache === 'function') persistCommunityCache();
-    if (typeof postCommunityAction === 'function') postCommunityAction({ action: 'mark_feed_notifs_read' });
-  }
+  markCommunityNotifIdsRead([], true);
   updateNotifications();
   if (typeof toast === 'function') toast(L('✓ সব বিজ্ঞপ্তি পড়া হয়েছে হিসেবে চিহ্নিত করা হয়েছে', '✓ All notifications marked as read'));
 };
-window.dismissNotif = (e, key) => { e.stopPropagation(); const st = readNotifState(); if (!st.seen.includes(key)) st.seen.push(key); if (!st.dismissed.includes(key)) st.dismissed.push(key); writeNotifState(st); updateNotifications(); };
+window.clearAllNotifs = e => {
+  if (e && e.stopPropagation) e.stopPropagation();
+  const keys = Array.isArray(currentNotifKeys) ? currentNotifKeys : [];
+  if (!keys.length) return;
+  const st = readNotifState();
+  keys.forEach(k => {
+    if (!st.seen.includes(k)) st.seen.push(k);
+    if (!st.dismissed.includes(k)) st.dismissed.push(k);
+  });
+  writeNotifState(st);
+  markCommunityNotifIdsRead([], true);
+  updateNotifications();
+  if (typeof toast === 'function') toast(L('🗑️ সব বিজ্ঞপ্তি পরিষ্কার করা হয়েছে', '🗑️ All notifications cleared'));
+};
+window.dismissNotif = (e, key) => {
+  if (e && e.stopPropagation) e.stopPropagation();
+  const st = readNotifState();
+  if (!st.seen.includes(key)) st.seen.push(key);
+  if (!st.dismissed.includes(key)) st.dismissed.push(key);
+  writeNotifState(st);
+  if (String(key).startsWith('comm_')) markCommunityNotifIdsRead([String(key).slice(5)], false);
+  updateNotifications();
+};
 if ($('notifIcon') && $('notifBox')) {
   $('notifIcon').onclick = e => {
     e.stopPropagation();
@@ -15374,6 +15400,7 @@ function updateNotifications() {
         pSubs.slice(0, 8).forEach(r => {
           items.push({
             key: `subreq_${r.id}`,
+            ts: num(r.createdAt || r.ts || 0),
             text: L(
               `💎 সাবস্ক্রিপশন রিকোয়েস্ট: ${r.name} (@${r.username}) — ${planLabelFor(r.planKey, r.planLabel)} (৳${num(r.price)})${r.trxId ? ` · Trx: ${r.trxId}` : ''}`,
               `💎 Subscription Request: ${r.name} (@${r.username}) — ${planLabelFor(r.planKey, r.planLabel)} (৳${num(r.price)})${r.trxId ? ` · Trx: ${r.trxId}` : ''}`
@@ -15386,7 +15413,7 @@ function updateNotifications() {
       const openHelps = readHelpRequests().filter(h => h.status === 'open' && (isSuperAdmin() || h.target !== 'Super Admin'));
       if (openHelps.length > 0) {
         const newestHelp = openHelps.reduce((best, cur) => (String(cur.id || '') > String(best?.id || '') ? cur : best), openHelps[0]);
-        items.push({ key: `help_${newestHelp?.id || openHelps.length}`, text: L(`📩 ${openHelps.length} টি নতুন হেল্প মেসেজ!`, `📩 ${openHelps.length} new help requests!`), tab: 'adminPanel', subTab: 'help' });
+        items.push({ key: `help_${newestHelp?.id || openHelps.length}`, ts: num(newestHelp?.createdAt || newestHelp?.ts || 0), text: L(`📩 ${openHelps.length} টি নতুন হেল্প মেসেজ!`, `📩 ${openHelps.length} new help requests!`), tab: 'adminPanel', subTab: 'help' });
       }
     }
   }
@@ -15394,12 +15421,12 @@ function updateNotifications() {
     const canAdmPanel = isSuperAdmin() || isMasterOfficeAdmin();
     if (portalOrders.length > 0) {
       const newestPo = portalOrders[0]?.key || portalOrders[0]?.id || portalOrders.length;
-      items.push({ key: `po_${newestPo}`, text: L(`🛒 পোর্টাল থেকে ${portalOrders.length}টি নতুন অর্ডার এসেছে!`, `🛒 ${portalOrders.length} new orders from Client Portal!`), ...(canAdmPanel ? { tab: 'adminPanel', subTab: 'help' } : { onClick: 'openPortalInboxModal()' }) });
+      items.push({ key: `po_${newestPo}`, ts: num(portalOrders[0]?.createdAt || portalOrders[0]?.ts || 0), text: L(`🛒 পোর্টাল থেকে ${portalOrders.length}টি নতুন অর্ডার এসেছে!`, `🛒 ${portalOrders.length} new orders from Client Portal!`), ...(canAdmPanel ? { tab: 'adminPanel', subTab: 'help' } : { onClick: 'openPortalInboxModal()' }) });
     }
     if (portalPayments.length > 0) {
       const ppTot = portalPayments.reduce((s, p) => s + num(p.amount), 0);
       const newestPp = portalPayments[0]?.key || portalPayments[0]?.id || portalPayments.length;
-      items.push({ key: `pp_${newestPp}`, text: L(`💳 পোর্টাল থেকে ${portalPayments.length}টি পেমেন্ট ক্লেইম (${money(ppTot)}) যাচাইয়ের অপেক্ষায়!`, `💳 ${portalPayments.length} Client Portal payment claims (${money(ppTot)}) awaiting verification!`), ...(canAdmPanel ? { tab: 'adminPanel', subTab: 'help' } : { onClick: 'openPortalInboxModal()' }) });
+      items.push({ key: `pp_${newestPp}`, ts: num(portalPayments[0]?.createdAt || portalPayments[0]?.ts || 0), text: L(`💳 পোর্টাল থেকে ${portalPayments.length}টি পেমেন্ট ক্লেইম (${money(ppTot)}) যাচাইয়ের অপেক্ষায়!`, `💳 ${portalPayments.length} Client Portal payment claims (${money(ppTot)}) awaiting verification!`), ...(canAdmPanel ? { tab: 'adminPanel', subTab: 'help' } : { onClick: 'openPortalInboxModal()' }) });
     }
   }
   const todayCal = (db.contentCalendar || []).filter(c => c.date === todayS && c.status !== 'published');
@@ -15411,11 +15438,16 @@ function updateNotifications() {
     ? "openSaPlatformTab('users')"
     : "goToSection('adminPanel');switchAdminSubTab('users')";
   const existingSignupIds = new Set();
+  const escJsAttr = s => esc(String(s ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, ' '));
   if (me && Array.isArray(communityState?.notifications)) {
     const existingSubIds = new Set(items.filter(x => x.key.startsWith('subreq_')).map(x => x.key.slice(7)));
     const stPre = readNotifState();
-    communityState.notifications.filter(n => (n.toUsername === me || (isSuperAdmin() && n.toUsername === 'admin')) && (!n.read || stPre.seen.includes(`comm_${n.id}`))).slice(0, 10).forEach(n => {
+    const sortedComm = [...communityState.notifications]
+      .filter(n => (n.toUsername === me || (isSuperAdmin() && n.toUsername === 'admin')) && (!n.read || stPre.seen.includes(`comm_${n.id}`)))
+      .sort((a, b) => num(b.ts || b.createdAt || 0) - num(a.ts || a.createdAt || 0));
+    sortedComm.slice(0, 10).forEach(n => {
       if (n.kind === 'subscription_request' && existingSubIds.has(n.postId)) return;
+      const nTs = num(n.ts || n.createdAt || 0);
       if (n.kind === 'new_user_signup') {
         if (n.postId) {
           if (existingSignupIds.has(n.postId)) return;
@@ -15429,6 +15461,7 @@ function updateNotifications() {
         const dispUser = n.fromUsername ? ` (@${n.fromUsername})` : '';
         items.push({
           key: `comm_${n.id}`,
+          ts: nTs,
           text: isPend
             ? L(
                 `🆕 নতুন অ্যাকাউন্ট (অ্যাপ্রুভাল বাকি): ${dispName}${dispUser}${contactInfo ? ` · ${contactInfo}` : ''}`,
@@ -15442,9 +15475,10 @@ function updateNotifications() {
         });
         return;
       }
-      const fn = esc(n.fromUsername || '').replace(/'/g, "\\'"), fnm = esc(n.fromName || '').replace(/'/g, "\\'");
+      const fn = escJsAttr(n.fromUsername || ''), fnm = escJsAttr(n.fromName || '');
       items.push({
         key: `comm_${n.id}`,
+        ts: nTs,
         text: n.text ? autoLocalizeText(n.text) : L('🔔 কমিউনিটি আপডেট', '🔔 Community update'),
         onClick: n.kind === 'subscription_request'
           ? openUsersAction
@@ -15456,6 +15490,7 @@ function updateNotifications() {
     readLocalAccounts().filter(a => a.status === 'pending' && !existingSignupIds.has(a.id)).slice(0, 8).forEach(a => {
       items.push({
         key: `pend_acc_${a.id}`,
+        ts: num(a.createdAt || 0),
         text: L(
           `⏳ নতুন অ্যাকাউন্ট অনুমোদন বাকি: ${a.name} (@${a.username})${a.phone ? ` · ${a.phone}` : ''}`,
           `⏳ New account awaiting approval: ${a.name} (@${a.username})${a.phone ? ` · ${a.phone}` : ''}`
@@ -15483,7 +15518,7 @@ function updateNotifications() {
       if (!ts || ts < cutoffTs || !l?.text) return false;
       if (isStaff() && (l.adminOnly || sensitiveRe.test(String(l.text)))) return false;
       return true;
-    });
+    }).sort((a, b) => num(b?.ts) - num(a?.ts));
     const seenAct = new Set();
     recentLogs.slice(0, 8).forEach(l => {
       const key = `act_${l.ts}_${String(l.text || '').slice(0, 18).replace(/[^a-zA-Z0-9\u0980-\u09FF]+/g, '_')}`;
@@ -15496,13 +15531,39 @@ function updateNotifications() {
       const isAutoMetaLog = /^(\[[^\]]+\]\s*)?Meta অটো-সিঙ্ক:/i.test(String(l.text || ''));
       items.push({
         key,
+        ts: num(l.ts),
         text: `📝 ${autoLocalizeText(String(l.text))}`,
         tab: inferTab(l),
         passive: isSelfLog || isAutoMetaLog
       });
     });
   }
-  const st = readNotifState(), vis = items.filter(i => !st.dismissed.includes(i.key));
+  const st = readNotifState();
+  const fsMap = st.firstSeen && typeof st.firstSeen === 'object' ? st.firstSeen : {};
+  let fsDirty = false;
+  const nowNotifTs = Date.now();
+  const dedupMap = new Map();
+  items.forEach(i => {
+    if (!i || !i.key || dedupMap.has(i.key)) return;
+    if (!num(fsMap[i.key])) {
+      fsMap[i.key] = num(i.ts) || nowNotifTs;
+      fsDirty = true;
+    }
+    i._sortTs = num(i.ts) || num(fsMap[i.key]) || 0;
+    dedupMap.set(i.key, i);
+  });
+  if (fsDirty) {
+    st.firstSeen = fsMap;
+    writeNotifState(st);
+  }
+  const vis = [...dedupMap.values()]
+    .filter(i => !st.dismissed.includes(i.key))
+    .sort((a, b) => {
+      const aSeen = (a.passive || st.seen.includes(a.key)) ? 1 : 0;
+      const bSeen = (b.passive || st.seen.includes(b.key)) ? 1 : 0;
+      if (aSeen !== bSeen) return aSeen - bSeen;
+      return (b._sortTs || 0) - (a._sortTs || 0);
+    });
   const alertVis = vis.filter(i => !i.passive);
   const newArrivedKeys = alertVis.map(i => i.key).filter(k => !st.seen.includes(k) && !currentNotifKeys.includes(k));
   currentNotifKeys = vis.map(i => i.key);
@@ -15517,6 +15578,11 @@ function updateNotifications() {
       ? L(`✓ সব পড়া হয়েছে (${unread})`, `✓ Read all (${unread})`)
       : L('✓ সব পড়া হয়েছে', '✓ All read');
   }
+  const clearAllBtn = $('notifClearAllBtn');
+  if (clearAllBtn) {
+    clearAllBtn.disabled = vis.length === 0;
+    clearAllBtn.textContent = L('🗑️ সব মুছুন', '🗑️ Clear all');
+  }
   if (newArrivedKeys.length > 0 && window._notifBooted && np.enabled !== false && typeof playNotifSound === 'function') {
     playNotifSound(np.tone);
     if (np.vibrate && navigator.vibrate) { try { navigator.vibrate(120); } catch (_) {} }
@@ -15525,8 +15591,8 @@ function updateNotifications() {
   nl.innerHTML = vis.length
     ? vis.map(i => {
       const isSeen = i.passive || st.seen.includes(i.key);
-      const navAction = i.onClick ? i.onClick : `goToSection('${i.tab}');${i.subTab ? `switchAdminSubTab('${i.subTab}');` : ''}`;
-      const safeKey = esc(i.key).replace(/'/g, "\\'");
+      const navAction = i.onClick ? i.onClick : `goToSection('${escJsAttr(i.tab)}');${i.subTab ? `switchAdminSubTab('${escJsAttr(i.subTab)}');` : ''}`;
+      const safeKey = escJsAttr(i.key);
       return `<div class="notif-item ${isSeen ? 'read' : 'unread'}" onclick="markNotifRead('${safeKey}');${navAction};$('notifBox').style.display='none'">`
         + `<div class="notif-body">${isSeen ? '' : '<span class="notif-dot" aria-hidden="true"></span>'}<span class="notif-text">${esc(i.text)}${isSeen ? ` <span class="notif-seen-tag">✓</span>` : ''}</span></div>`
         + `<div class="notif-actions"><button type="button" class="secondary sm notif-x-btn" onclick="dismissNotif(event,'${safeKey}')">✕</button></div>`
