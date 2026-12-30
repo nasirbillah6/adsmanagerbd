@@ -120,6 +120,7 @@ const ACK_BUILD_HASH_KEY = 'ads_hisab_ack_build_hash_v82';
 const SNOOZED_UPDATE_EPOCH_KEY = 'ads_hisab_snoozed_update_v82';
 const SNOOZED_UPDATE_HASH_KEY = 'ads_hisab_snoozed_build_hash_v82';
 const JUST_UPDATED_TS_KEY = 'ads_hisab_just_updated_ts_v82';
+const APP_BOOT_TS = Date.now();
 let clientInitialBuildHash = '';
 let latestServerBuildHash = '';
 let newServerBuildDetected = false;
@@ -17061,6 +17062,7 @@ window.toggleWorkFormAdv = () => {
   }
 };
 window.quickJumpNewWork = () => { goToSection('works'); switchWorksSubTab('add'); setTimeout(() => $('wCustomer')?.focus(), 70); };
+window.quickJumpWorkList = () => { goToSection('works'); switchWorksSubTab('list'); };
 window.quickJumpNewPayment = () => { goToSection('payments'); if (typeof switchPaySubTab === 'function') switchPaySubTab('add'); setTimeout(() => $('pCustomer')?.focus(), 70); };
 function _switchSimpleTabs(map, tabAttr, activeKey, fallback) {
   const key = Object.prototype.hasOwnProperty.call(map, activeKey) ? activeKey : fallback;
@@ -24131,7 +24133,7 @@ window.checkAppUpdateManually = async () => {
 
 function renderAppLiveUpdateBanner() {
   const st = liveUpdateState || { stage: 'idle', screenLock: false, updateMode: 'optional', message: '', changelog: '', reloadEpoch: 1 };
-  const { epoch, hashMatchesTarget, hasReadyUpdate, isForceMode } = isLiveUpdatePendingState();
+  const { epoch, hashMatchesTarget, epochReady, hasReadyUpdate, isForceMode } = isLiveUpdatePendingState();
   const isUpdating = st.stage === 'updating';
   const lockActive = Boolean(isUpdating && st.screenLock);
   const isSaViewer = Boolean(isSuperAdmin() || isRealSuperAdmin());
@@ -24266,11 +24268,12 @@ function handleServerVersionSnapshot(data, fromBroadcast) {
   const prevEpoch = Number(liveUpdateState?.reloadEpoch || 1);
   const prevMode = liveUpdateState?.updateMode || 'optional';
 
+  const isFirstSnapshot = !clientInitialBuildHash;
   if (incomingHash) {
     latestServerBuildHash = incomingHash;
     if (!clientInitialBuildHash) {
       clientInitialBuildHash = incomingHash;
-      if (isJustUpdatedRecently()) {
+      if (navigator.onLine || isJustUpdatedRecently()) {
         setAckedBuildHash(incomingHash);
         newServerBuildDetected = false;
         swUpdateDetected = false;
@@ -24304,6 +24307,18 @@ function handleServerVersionSnapshot(data, fromBroadcast) {
       updatedAt: Number(data.updateStatus.updatedAt) || Date.now(),
     };
     if (!nextLock) gslAdminBypassed = false;
+    // Fresh online page open already fetched the latest app shell (network-first no-store), so never prompt a brand-new visitor to reload immediately
+    if (isFirstSnapshot && !fromBroadcast && navigator.onLine && liveUpdateState.stage === 'ready') {
+      if (liveUpdateState.reloadEpoch > getAckedReloadEpoch()) {
+        setAckedReloadEpoch(liveUpdateState.reloadEpoch);
+      }
+      if (incomingHash) setAckedBuildHash(incomingHash);
+      setSnoozedUpdateEpoch(0);
+      setSnoozedUpdateHash('');
+      dismissedLiveBuildTag = '';
+      newServerBuildDetected = false;
+      swUpdateDetected = false;
+    }
     if (prevStage !== liveUpdateState.stage || prevLock !== nextLock || prevEpoch !== liveUpdateState.reloadEpoch || prevMode !== nextMode) {
       dismissedLiveBuildTag = '';
       if (liveUpdateState.reloadEpoch > prevEpoch || (nextMode === 'force' && prevMode !== 'force')) {
@@ -24423,8 +24438,9 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
       swRegistrationRef = reg;
+      const shouldSilentlyAdoptSw = () => isJustUpdatedRecently() || (navigator.onLine && (Date.now() - APP_BOOT_TS) < 15000 && !newServerBuildDetected);
       if (reg.waiting) {
-        if (isJustUpdatedRecently()) {
+        if (shouldSilentlyAdoptSw()) {
           reg.waiting.postMessage({ type: 'SKIP_WAITING' });
           swWaitingWorker = null;
           swUpdateDetected = false;
@@ -24439,7 +24455,7 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
         if (!nw) return;
         nw.addEventListener('statechange', () => {
           if (nw.state === 'installed' && navigator.serviceWorker.controller) {
-            if (isJustUpdatedRecently()) {
+            if (shouldSilentlyAdoptSw()) {
               nw.postMessage({ type: 'SKIP_WAITING' });
               swWaitingWorker = null;
               swUpdateDetected = false;

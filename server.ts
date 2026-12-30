@@ -1349,6 +1349,12 @@ function syncBuildHashUpdateStatus(persistOnChange = true) {
         updatedAt: Date.now(),
         updatedBy: "system",
       };
+    } else if (workspaceStore.liveUpdateStatus.stage === "ready") {
+      workspaceStore.liveUpdateStatus = {
+        ...workspaceStore.liveUpdateStatus,
+        targetBuildHash: initialBuildHash,
+        versionLabel: cachedPkgVersion,
+      };
     }
     workspaceStore.lastDeployedBuildHash = initialBuildHash;
     if (persistOnChange) persistWorkspaceStore();
