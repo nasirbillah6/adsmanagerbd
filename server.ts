@@ -9035,7 +9035,7 @@ async function startServer() {
       adsetUrl.searchParams.set("access_token", token);
 
       const adsUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/ads`);
-      adsUrl.searchParams.set("fields", "campaign_id,creative{effective_object_story_id,object_story_id,actor_id,video_id,instagram_permalink_url,object_url,link_url,object_story_spec,asset_feed_spec}");
+      adsUrl.searchParams.set("fields", "campaign_id,creative{effective_object_story_id,object_story_id,actor_id,video_id,instagram_permalink_url,object_url,link_url,thumbnail_url,image_url,picture,object_story_spec,asset_feed_spec}");
       adsUrl.searchParams.set("effective_status", JSON.stringify(["ACTIVE", "PAUSED", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO", "CAMPAIGN_PAUSED", "ARCHIVED", "ADSET_PAUSED", "IN_PROCESS", "WITH_ISSUES"]));
       adsUrl.searchParams.set("limit", "200");
       adsUrl.searchParams.set("access_token", token);
@@ -9084,7 +9084,7 @@ async function startServer() {
       let adsPaged = (adsResSettled.status === "fulfilled" && adsResSettled.value.ok) ? adsResSettled.value : null;
       if (!adsPaged) {
         const adsFallbackUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/ads`);
-        adsFallbackUrl.searchParams.set("fields", "campaign_id,creative{effective_object_story_id,video_id,object_story_spec}");
+        adsFallbackUrl.searchParams.set("fields", "campaign_id,creative{effective_object_story_id,video_id,thumbnail_url,image_url,picture,object_story_spec}");
         adsFallbackUrl.searchParams.set("limit", "200");
         adsFallbackUrl.searchParams.set("access_token", token);
         const fbAds = await fetchAllMetaPages(adsFallbackUrl, 10).catch(() => null);
@@ -9231,6 +9231,9 @@ async function startServer() {
           addCreativeUrl(assets, cr.instagram_permalink_url);
           addCreativeUrl(assets, cr.object_url);
           addCreativeUrl(assets, cr.link_url);
+          addCreativeUrl(assets, cr.thumbnail_url);
+          addCreativeUrl(assets, cr.image_url);
+          addCreativeUrl(assets, cr.picture);
           const directVid = String(cr.video_id || "").trim();
           if (directVid) assets.videoIds.add(directVid);
 
