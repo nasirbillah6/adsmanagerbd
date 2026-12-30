@@ -553,7 +553,7 @@
   </div>
 </div>
 
-<div id="quickAdAccountModal" class="modal-overlay">
+<div id="quickAdAccountModal" class="modal-overlay" style="z-index:100006">
   <div class="modal-box" style="width:min(460px,100%)">
     <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:14px"><h3 style="margin:0">⚡ দ্রুত অ্যাড অ্যাকাউন্ট (নাম ও নম্বর) যোগ</h3><button type="button" class="secondary sm" onclick="closeModal('quickAdAccountModal')">✕</button></div>
     <form id="quickAdAccountForm">
@@ -2827,7 +2827,7 @@
           <button type="button" class="secondary sm" style="margin:0" onclick="openReportDeliveryModal()">📬 রিপোর্ট ট্র্যাকার</button>
           <button type="button" class="secondary sm" style="margin:0" onclick="openQuickCustomerModal()">👥 কাস্টমার</button>
           <button type="button" class="secondary sm" style="margin:0" onclick="quickJumpCustomerList()">📋 কাস্টমার লিস্ট</button>
-          <button type="button" class="secondary sm" style="margin:0" onclick="goToSection('pixelGen');switchPixelSubTab('accounts');toggleAdAccForm(true)">📢 অ্যাড অ্যাকাউন্ট</button>
+          <button type="button" class="secondary sm" style="margin:0" onclick="openAdAccountOverviewModal()">📢 অ্যাড অ্যাকাউন্ট</button>
           <button type="button" class="secondary sm" style="margin:0" onclick="goToSection('quotations')">🧾 কোটেশন</button>
           <button type="button" class="secondary sm" style="margin:0" onclick="openUtmStudioModal()">🔗 UTM ও QR</button>
           <button type="button" class="sm staff-hide" style="margin:0;background:linear-gradient(135deg,#0ea5e9,#6366f1)" onclick="runAiFullBusinessAudit()">🤖 AI অডিট</button>

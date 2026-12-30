@@ -9030,12 +9030,12 @@ async function startServer() {
       campUrl.searchParams.set("access_token", token);
 
       const adsetUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/adsets`);
-      adsetUrl.searchParams.set("fields", "campaign_id,optimization_goal,promoted_object,start_time,end_time");
+      adsetUrl.searchParams.set("fields", "campaign_id,status,effective_status,optimization_goal,promoted_object,start_time,end_time");
       adsetUrl.searchParams.set("limit", "200");
       adsetUrl.searchParams.set("access_token", token);
 
       const adsUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/ads`);
-      adsUrl.searchParams.set("fields", "campaign_id,creative{effective_object_story_id,object_story_id,actor_id,video_id,instagram_permalink_url,object_url,link_url,thumbnail_url,image_url,picture,object_story_spec,asset_feed_spec}");
+      adsUrl.searchParams.set("fields", "campaign_id,creative{effective_object_story_id,object_story_id,actor_id,video_id,instagram_permalink_url,object_url,link_url,thumbnail_url,image_url,object_story_spec,asset_feed_spec}");
       adsUrl.searchParams.set("effective_status", JSON.stringify(["ACTIVE", "PAUSED", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO", "CAMPAIGN_PAUSED", "ARCHIVED", "ADSET_PAUSED", "IN_PROCESS", "WITH_ISSUES"]));
       adsUrl.searchParams.set("limit", "200");
       adsUrl.searchParams.set("access_token", token);
@@ -9084,7 +9084,7 @@ async function startServer() {
       let adsPaged = (adsResSettled.status === "fulfilled" && adsResSettled.value.ok) ? adsResSettled.value : null;
       if (!adsPaged) {
         const adsFallbackUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/ads`);
-        adsFallbackUrl.searchParams.set("fields", "campaign_id,creative{effective_object_story_id,video_id,thumbnail_url,image_url,picture,object_story_spec}");
+        adsFallbackUrl.searchParams.set("fields", "campaign_id,creative{effective_object_story_id,video_id,thumbnail_url,image_url,object_story_spec}");
         adsFallbackUrl.searchParams.set("limit", "200");
         adsFallbackUrl.searchParams.set("access_token", token);
         const fbAds = await fetchAllMetaPages(adsFallbackUrl, 10).catch(() => null);
@@ -9150,12 +9150,12 @@ async function startServer() {
         pagesResSettled.value.data.forEach(storePageMeta);
       }
 
-      type CampAssets = { pageIds: Set<string>; pageNames: Set<string>; pageLinks: Set<string>; postIds: Set<string>; videoIds: Set<string>; creativeUrls: Set<string> };
+      type CampAssets = { pageIds: Set<string>; pageNames: Set<string>; pageLinks: Set<string>; postIds: Set<string>; videoIds: Set<string>; creativeUrls: Set<string>; thumbnailUrl: string };
       const assetsByCampId = new Map<string, CampAssets>();
       const ensureAssets = (cid: string): CampAssets => {
         let a = assetsByCampId.get(cid);
         if (!a) {
-          a = { pageIds: new Set(), pageNames: new Set(), pageLinks: new Set(), postIds: new Set(), videoIds: new Set(), creativeUrls: new Set() };
+          a = { pageIds: new Set(), pageNames: new Set(), pageLinks: new Set(), postIds: new Set(), videoIds: new Set(), creativeUrls: new Set(), thumbnailUrl: "" };
           assetsByCampId.set(cid, a);
         }
         return a;
@@ -9179,9 +9179,15 @@ async function startServer() {
         const u = String(raw || "").trim();
         if (u && /^https?:\/\//i.test(u)) a.creativeUrls.add(u);
       };
+      const setThumbnailUrl = (a: CampAssets, raw: unknown) => {
+        if (a.thumbnailUrl) return;
+        const u = String(raw || "").trim();
+        if (u && /^https?:\/\//i.test(u)) a.thumbnailUrl = u;
+      };
 
       const optGoalByCampId = new Map<string, string>();
-      const adsetSchedByCampId = new Map<string, { startRaw: string; startDate: string; endRaw: string; endDate: string }>();
+      type AdsetSchedInfo = { startRaw: string; startDate: string; endRaw: string; endDate: string; latestEndMs: number; hasOpenEnded: boolean; count: number; endedCount: number };
+      const adsetSchedByCampId = new Map<string, AdsetSchedInfo>();
       if (adsetPaged && adsetPaged.ok) {
         adsetPaged.data.forEach((a) => {
           const cid = String(a.campaign_id || "").trim();
@@ -9194,18 +9200,27 @@ async function startServer() {
           const stDate = stRaw ? stRaw.slice(0, 10) : "";
           const enRaw = a.end_time ? String(a.end_time).trim() : "";
           const enDate = enRaw ? enRaw.slice(0, 10) : "";
-          if (stDate || enDate) {
-            const cur = adsetSchedByCampId.get(cid) || { startRaw: "", startDate: "", endRaw: "", endDate: "" };
-            if (stDate && (!cur.startDate || stDate < cur.startDate)) {
-              cur.startDate = stDate;
-              cur.startRaw = stRaw;
-            }
-            if (enDate && (!cur.endDate || enDate > cur.endDate)) {
-              cur.endDate = enDate;
-              cur.endRaw = enRaw;
-            }
-            adsetSchedByCampId.set(cid, cur);
+          const enMs = enRaw ? Date.parse(enRaw) : NaN;
+          const adsetEff = String(a.effective_status || a.status || "").trim().toUpperCase();
+          const cur = adsetSchedByCampId.get(cid) || { startRaw: "", startDate: "", endRaw: "", endDate: "", latestEndMs: 0, hasOpenEnded: false, count: 0, endedCount: 0 };
+          cur.count += 1;
+          if (!enRaw) {
+            cur.hasOpenEnded = true;
+          } else if (Number.isFinite(enMs) && enMs > cur.latestEndMs) {
+            cur.latestEndMs = enMs;
           }
+          if (["ARCHIVED", "DELETED", "COMPLETED"].includes(adsetEff) || (Number.isFinite(enMs) && enMs > 0 && enMs <= Date.now())) {
+            cur.endedCount += 1;
+          }
+          if (stDate && (!cur.startDate || stDate < cur.startDate)) {
+            cur.startDate = stDate;
+            cur.startRaw = stRaw;
+          }
+          if (enDate && (!cur.endDate || enDate > cur.endDate)) {
+            cur.endDate = enDate;
+            cur.endRaw = enRaw;
+          }
+          adsetSchedByCampId.set(cid, cur);
           const prom = (a.promoted_object && typeof a.promoted_object === "object") ? (a.promoted_object as Record<string, unknown>) : null;
           if (prom?.page_id) addPageAsset(cid, prom.page_id);
         });
@@ -9231,9 +9246,8 @@ async function startServer() {
           addCreativeUrl(assets, cr.instagram_permalink_url);
           addCreativeUrl(assets, cr.object_url);
           addCreativeUrl(assets, cr.link_url);
-          addCreativeUrl(assets, cr.thumbnail_url);
-          addCreativeUrl(assets, cr.image_url);
-          addCreativeUrl(assets, cr.picture);
+          setThumbnailUrl(assets, cr.thumbnail_url);
+          setThumbnailUrl(assets, cr.image_url);
           const directVid = String(cr.video_id || "").trim();
           if (directVid) assets.videoIds.add(directVid);
 
@@ -9250,36 +9264,52 @@ async function startServer() {
             if (spec.page_id) addPageAsset(cid, spec.page_id);
             const vData = (spec.video_data && typeof spec.video_data === "object") ? (spec.video_data as Record<string, unknown>) : null;
             if (vData?.video_id) assets.videoIds.add(String(vData.video_id).trim());
+            setThumbnailUrl(assets, vData?.image_url);
             extractCtaLink(vData);
             const lData = (spec.link_data && typeof spec.link_data === "object") ? (spec.link_data as Record<string, unknown>) : null;
+            setThumbnailUrl(assets, lData?.picture);
             extractCtaLink(lData);
             if (Array.isArray(lData?.child_attachments)) {
               lData.child_attachments.forEach((ch) => {
                 if (ch && typeof ch === "object") {
                   const rec = ch as Record<string, unknown>;
+                  setThumbnailUrl(assets, rec.picture);
                   extractCtaLink(rec);
                   if (rec.video_id) assets.videoIds.add(String(rec.video_id).trim());
                 }
               });
             }
             const phData = (spec.photo_data && typeof spec.photo_data === "object") ? (spec.photo_data as Record<string, unknown>) : null;
+            setThumbnailUrl(assets, phData?.url);
             extractCtaLink(phData);
             const tmplData = (spec.template_data && typeof spec.template_data === "object") ? (spec.template_data as Record<string, unknown>) : null;
+            setThumbnailUrl(assets, tmplData?.picture);
             extractCtaLink(tmplData);
             if (Array.isArray(tmplData?.child_attachments)) {
               tmplData.child_attachments.forEach((ch) => {
-                if (ch && typeof ch === "object") extractCtaLink(ch as Record<string, unknown>);
+                if (ch && typeof ch === "object") {
+                  const rec = ch as Record<string, unknown>;
+                  setThumbnailUrl(assets, rec.picture);
+                  extractCtaLink(rec);
+                }
               });
             }
           }
 
           const feedSpec = (cr.asset_feed_spec && typeof cr.asset_feed_spec === "object") ? (cr.asset_feed_spec as Record<string, unknown>) : null;
           if (feedSpec) {
+            if (Array.isArray(feedSpec.images)) {
+              feedSpec.images.forEach((im) => {
+                if (im && typeof im === "object") setThumbnailUrl(assets, (im as Record<string, unknown>).url);
+              });
+            }
             if (Array.isArray(feedSpec.videos)) {
               feedSpec.videos.forEach((v) => {
                 if (v && typeof v === "object") {
-                  const vid = String((v as Record<string, unknown>).video_id || "").trim();
+                  const vr = v as Record<string, unknown>;
+                  const vid = String(vr.video_id || "").trim();
                   if (vid) assets.videoIds.add(vid);
+                  setThumbnailUrl(assets, vr.thumbnail_url);
                 }
               });
             }
@@ -9353,7 +9383,7 @@ async function startServer() {
 
       const serializeAssets = (cid: string) => {
         const a = assetsByCampId.get(cid);
-        if (!a) return { pageIds: [] as string[], pageNames: [] as string[], pageLinks: [] as string[], postIds: [] as string[], videoIds: [] as string[], creativeUrls: [] as string[] };
+        if (!a) return { pageIds: [] as string[], pageNames: [] as string[], pageLinks: [] as string[], postIds: [] as string[], videoIds: [] as string[], creativeUrls: [] as string[], thumbnailUrl: "" };
         return {
           pageIds: [...a.pageIds].slice(0, 10),
           pageNames: [...a.pageNames].slice(0, 10),
@@ -9361,6 +9391,7 @@ async function startServer() {
           postIds: [...a.postIds].slice(0, 20),
           videoIds: [...a.videoIds].slice(0, 20),
           creativeUrls: [...a.creativeUrls].slice(0, 20),
+          thumbnailUrl: a.thumbnailUrl || "",
         };
       };
 
@@ -9534,16 +9565,31 @@ async function startServer() {
         return 0;
       };
       const campInfoById = new Map<string, { name: string; objective: string; appStatus: string; effectiveStatus: string; budgetUsd: number; startDate: string; createdDate: string; stopDate: string; durationDays: number }>();
-      const mapMetaCampStatus = (eff: string) => {
+      const nowMs = Date.now();
+      const mapMetaCampStatus = (eff: string, rawStatus: string, campStopRaw: string, asSched?: AdsetSchedInfo) => {
         const u = eff.toUpperCase();
-        if (u === "ACTIVE") return "running";
-        if (u === "ARCHIVED" || u === "DELETED" || u === "COMPLETED") return "completed";
-        return "paused";
+        const r = rawStatus.toUpperCase();
+        if (u === "ARCHIVED" || u === "DELETED" || u === "COMPLETED" || r === "ARCHIVED" || r === "DELETED" || r === "COMPLETED") {
+          return { appStatus: "completed", endedBySchedule: false };
+        }
+        const campStopMs = campStopRaw ? Date.parse(campStopRaw) : NaN;
+        if (Number.isFinite(campStopMs) && campStopMs > 0 && campStopMs <= nowMs) {
+          return { appStatus: "completed", endedBySchedule: true };
+        }
+        if (!campStopRaw && asSched && asSched.count > 0 && !asSched.hasOpenEnded && asSched.latestEndMs > 0 && asSched.latestEndMs <= nowMs) {
+          return { appStatus: "completed", endedBySchedule: true };
+        }
+        if (u === "ACTIVE" && asSched && asSched.count > 0 && asSched.endedCount === asSched.count) {
+          return { appStatus: "completed", endedBySchedule: true };
+        }
+        if (u === "ACTIVE") return { appStatus: "running", endedBySchedule: false };
+        return { appStatus: "paused", endedBySchedule: false };
       };
       if (campPaged && campPaged.ok) {
         campPaged.data.forEach((c) => {
           const cid = String(c.id || "").trim();
           if (!cid) return;
+          const rawStatus = String(c.status || "").toUpperCase();
           const eff = String(c.effective_status || c.status || "ACTIVE").toUpperCase();
           const rawLife = Number(c.lifetime_budget || 0);
           const rawDaily = Number(c.daily_budget || 0);
@@ -9552,14 +9598,16 @@ async function startServer() {
           const startRaw = c.start_time ? String(c.start_time).trim() : (asSched?.startRaw || (c.created_time ? String(c.created_time).trim() : ""));
           const startDate = c.start_time ? String(c.start_time).slice(0, 10) : (asSched?.startDate || (c.created_time ? String(c.created_time).slice(0, 10) : ""));
           const createdDate = c.created_time ? String(c.created_time).slice(0, 10) : "";
-          const stopRaw = c.stop_time ? String(c.stop_time).trim() : (asSched?.endRaw || "");
-          const stopDate = c.stop_time ? String(c.stop_time).slice(0, 10) : (asSched?.endDate || "");
+          const campStopRaw = c.stop_time ? String(c.stop_time).trim() : "";
+          const stopRaw = campStopRaw || asSched?.endRaw || "";
+          const stopDate = campStopRaw ? campStopRaw.slice(0, 10) : (asSched?.endDate || "");
           const durationDays = computeMetaDurationDays(startRaw, stopRaw, startDate, stopDate);
+          const mapped = mapMetaCampStatus(eff, rawStatus, campStopRaw, asSched);
           campInfoById.set(cid, {
             name: String(c.name || "Meta Campaign"),
             objective: String(c.objective || "").toUpperCase(),
-            appStatus: mapMetaCampStatus(eff),
-            effectiveStatus: eff,
+            appStatus: mapped.appStatus,
+            effectiveStatus: mapped.endedBySchedule && eff === "ACTIVE" ? "COMPLETED" : eff,
             budgetUsd,
             startDate,
             createdDate,

@@ -7443,6 +7443,11 @@ window.assignWorkAdAccount = (workId, adAccountId) => {
   if ($('adAccountOverviewModal')?.style.display === 'flex') renderAdAccountOverviewModal();
   toast(adAccountId ? L('অ্যাড অ্যাকাউন্ট যুক্ত হয়েছে!', 'Ad Account assigned!') : L('অ্যাড অ্যাকাউন্ট সরানো হয়েছে', 'Ad Account unassigned'));
 };
+function renderAdThumbHtml(w, size = 36) {
+  const raw = String(w?.thumbnailUrl || w?.proofImg || '').trim();
+  if (!raw || !/^(https?:\/\/|data:image\/)/i.test(raw)) return '';
+  return `<img src="${esc(raw)}" alt="Ad" loading="lazy" onclick="event.stopPropagation();openLightbox(this.src)" title="${L('ছবি বড় করে দেখতে ক্লিক করুন', 'Click to enlarge')}" style="width:${size}px;height:${size}px;object-fit:cover;border-radius:6px;border:1px solid var(--line);vertical-align:middle;margin-right:7px;flex-shrink:0;cursor:zoom-in;background:var(--soft)" onerror="this.style.display='none'">`;
+}
 window.renderAdAccountOverviewModal = () => {
   const host = $('adAccountOverviewBody'); if (!host) return;
   const q = ($('aaOverviewSearch')?.value || '').trim().toLowerCase();
@@ -7467,7 +7472,7 @@ window.renderAdAccountOverviewModal = () => {
     const listHtml = matchedW.length
       ? `<div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>${L('তারিখ', 'Date')}</th><th>${L('কাস্টমার ও পেজ', 'Customer & Asset')}</th><th>${L('অ্যাড / ক্যাম্পেইন', 'Ad / Campaign')}</th><th>${L('ব্যবহৃত / বাজেট $', 'Spent / Budget $')}</th><th>${L('স্ট্যাটাস', 'Status')}</th><th>${L('অ্যাকশন', 'Action')}</th></tr></thead><tbody>${matchedW.map(w => {
         const st = w.status || 'running', stT = st === 'completed' ? L('সম্পন্ন', 'Completed') : (st === 'paused' ? L('পজ', 'Paused') : L('চলমান', 'Running')), stC = st === 'completed' ? 'status-completed' : (st === 'paused' ? 'status-paused' : 'status-running');
-        return `<tr><td>${esc(w.date)}</td><td><strong>${esc(cname(w.customerId))}</strong>${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}</td><td>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong></td><td><strong>${usd(w.actualDollar)}</strong> <small class="muted">/ ${usd(w.dollar)}</small></td><td><span class="badge-status ${stC}">${stT}</span></td><td><button type="button" class="secondary sm perm-edit" onclick="closeModal('adAccountOverviewModal');openEditWorkModal('${w.id}')">✏️</button></td></tr>`;
+        return `<tr><td>${esc(w.date)}</td><td><strong>${esc(cname(w.customerId))}</strong>${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}</td><td><div style="display:flex;align-items:center">${renderAdThumbHtml(w, 32)}<div>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong></div></div></td><td><strong>${usd(w.actualDollar)}</strong> <small class="muted">/ ${usd(w.dollar)}</small></td><td><span class="badge-status ${stC}">${stT}</span></td><td><button type="button" class="secondary sm perm-edit" onclick="closeModal('adAccountOverviewModal');openEditWorkModal('${w.id}')">✏️</button></td></tr>`;
       }).join('')}</tbody></table></div>`
       : `<div class="muted" style="margin-top:8px;font-size:12.5px">${L('এই অ্যাড অ্যাকাউন্টে এখনো কোনো অ্যাড/ক্যাম্পেইন যুক্ত করা হয়নি। নিচে বা নতুন কাজে গিয়ে এটি সিলেক্ট করুন।', 'No ads assigned to this Ad Account yet. Select it in New Campaign or assign below.')}</div>`;
     return `<div class="closing-box" style="padding:14px">
@@ -7498,7 +7503,7 @@ window.renderAdAccountOverviewModal = () => {
     </div>
     <div class="tablewrap"><table><thead><tr><th>${L('তারিখ', 'Date')}</th><th>${L('কাস্টমার', 'Customer')}</th><th>${L('অ্যাড / ক্যাম্পেইন', 'Ad / Campaign')}</th><th>${L('স্ট্যাটাস / খরচ', 'Status / Spend')}</th><th>${L('অ্যাড অ্যাকাউন্ট দিন', 'Assign Ad Account')}</th></tr></thead><tbody>${unassigned.slice(0, 25).map(w => {
       const st = w.status || 'running', stT = st === 'completed' ? L('সম্পন্ন', 'Completed') : (st === 'paused' ? L('পজ', 'Paused') : L('চলমান', 'Running'));
-      return `<tr><td>${esc(w.date)}</td><td><strong>${esc(cname(w.customerId))}</strong></td><td>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong></td><td>${stT} · ${usd(w.actualDollar)}</td><td><select style="min-width:190px;padding:4px 8px;font-size:12px" onchange="assignWorkAdAccount('${w.id}', this.value)"><option value="">${L('-- অ্যাড অ্যাকাউন্ট বাছুন --', '-- Select Ad Account --')}</option>${activeOpts}</select></td></tr>`;
+      return `<tr><td>${esc(w.date)}</td><td><strong>${esc(cname(w.customerId))}</strong></td><td><div style="display:flex;align-items:center">${renderAdThumbHtml(w, 32)}<div>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong></div></div></td><td>${stT} · ${usd(w.actualDollar)}</td><td><select style="min-width:190px;padding:4px 8px;font-size:12px" onchange="assignWorkAdAccount('${w.id}', this.value)"><option value="">${L('-- অ্যাড অ্যাকাউন্ট বাছুন --', '-- Select Ad Account --')}</option>${activeOpts}</select></td></tr>`;
     }).join('')}</tbody></table></div>
   </div>` : '';
 
@@ -16810,14 +16815,7 @@ function render() {
       })()
       : '';
     const schedHtml = formatWorkScheduleHtml(w);
-     const adThumbHtml = (() => {
-       const links = w.creativeUrls || (db.adAssets?.[w.metaCampaignId]?.creativeUrls) || [];
-       const thumbUrl = Array.isArray(links) ? links.find(u => /\.(png|jpg|jpeg|gif|webp)(\?.*)?$/i.test(u) || u.includes('scontent') || u.includes('fbcdn')) || links[0] : '';
-       if (thumbUrl) {
-         return `<img src="${esc(thumbUrl)}" alt="Ad" style="width:36px;height:36px;object-fit:cover;border-radius:6px;border:1px solid var(--line);vertical-align:middle;margin-right:6px;flex-shrink:0" onerror="this.style.display='none'">`;
-       }
-       return '';
-     })();
+    const adThumbHtml = renderAdThumbHtml(w, 36);
      return `<tr${wIsNew ? ` data-new-row="1" data-ts="${cTs}" style="box-shadow:inset 3px 0 0 #10b981"` : ''}><td><input type="checkbox" class="work-row-chk row-chk" data-id="${w.id}" ${selectedWorkIds.has(w.id) ? 'checked' : ''} onchange="toggleWorkSelect('${w.id}',this.checked)"></td><td>#${(workPage - 1) * PAGE_SIZE + idx + 1}</td><td style="white-space:nowrap">${esc(w.date)}${schedHtml}${relLine}${editedTag}</td><td>${w.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${w.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(w.customerId))}</span>` : `<strong>${esc(cname(w.customerId))}</strong>`}${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}${cBalLine}</td><td><div style="display:flex;align-items:center">${adThumbHtml}<div>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong>${newBadge}${lockBadge}${w.objective ? ` <small class="badge-admin" style="font-size:10px">${esc(w.objective)}</small>` : ''}${aaLine}${polB}${w.staffName ? `<br><small class="muted">👤 ${esc(w.staffName)}</small>` : ''}</div></div></td><td>${usd(w.actualDollar)} <small class="muted">/ ${usd(w.dollar)}</small>${syncHistTip}${quickSpendBtns}${refBadge}${progressBarHtml(num(w.actualDollar), num(w.dollar))}</td><td><strong>${money(bill(w))}</strong>${billMeta ? `<br><small class="muted">${billMeta}</small>` : ''}</td>${isStaff() ? '' : `<td class="priv-blur">${money(actual(w))}</td><td class="priv-blur ${profit(w) >= 0 ? 'good' : 'bad'}">${money(profit(w))}${profTag}</td>`}<td><small>Res: <strong>${resCnt}</strong><br>CPR: <strong>${cpr}</strong></small></td><td>${statusBadge}</td><td><button type="button" class="secondary sm perm-edit" onclick="toggleWorkSpendLock('${w.id}')" title="${w.spendLocked ? L('খরচ লক খুলুন', 'Unlock Spend') : L('খরচ স্থায়ী লক করুন', 'Lock Spend')}">${w.spendLocked ? '🔒' : '🔓'}</button><button type="button" class="secondary sm" onclick="openWorkPerfReport('${w.id}')" title="${L('ক্লায়েন্ট রিপোর্ট', 'Client Report')}">📊</button><button type="button" class="secondary sm" onclick="copyWorkBrief('${w.id}')" title="${L('ব্রিফ কপি', 'Copy Brief')}">📋</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${w.customerId}','${w.id}')" title="${L('মেসেজ', 'Message')}">💬</button><button type="button" class="secondary sm perm-edit" onclick="quickAddSpend('${w.id}')" title="${L('খরচ যোগ', 'Add Spend')}">+$</button><button type="button" class="secondary sm perm-edit" onclick="refundWork('${w.id}')" title="${L('আংশিক রিফান্ড / ক্রেডিট', 'Partial Refund / Credit')}">↩️</button><button type="button" class="secondary sm perm-edit" onclick="openEditWorkModal('${w.id}')">✏️</button><button type="button" class="secondary sm perm-edit" onclick="renewWork('${w.id}')">🔄</button><button type="button" class="danger sm perm-del" onclick="deleteWork('${w.id}')">✕</button></td></tr>`;
   }).join('') || `<tr><td colspan="${isStaff() ? 10 : 12}">${L('কোনো কাজ নেই', 'No campaigns yet')}</td></tr>`;
   renderPager('workPager', workPage, fWL.length, 'setWorkPage'); updateWorkBulkBar();
@@ -26697,7 +26695,10 @@ window.importMetaRowsToWorks = async () => {
     const prefix = plat === 'Google' ? '[Google Ads]' : '[Meta API]';
     const workDate = clampPastOrTodayDate(r.dateStop);
     const workName = `${prefix} ${r.campaignName}`;
-    const resolvedStatus = (plat === 'Meta' && r.status) ? r.status : importStatus;
+    const rawCampEndPast = plat === 'Meta' && r.campaignEndDate && String(r.campaignEndDate).slice(0, 10) < today();
+    const resolvedStatus = (plat === 'Meta' && (r.status === 'completed' || rawCampEndPast))
+      ? 'completed'
+      : ((plat === 'Meta' && r.status) ? r.status : importStatus);
     if (matchedAa && r._accountSummary) {
       if (r._accountSummary.status) matchedAa.status = r._accountSummary.status;
       if (r._accountSummary.unpaid !== undefined) matchedAa.unpaid = Number(num(r._accountSummary.unpaid).toFixed(2));
@@ -26773,11 +26774,14 @@ window.importMetaRowsToWorks = async () => {
       }
       if (r.objective) existing.objective = r.objective;
       if (r.resultType) existing.resultType = r.resultType;
+      if (r.thumbnailUrl && /^https?:\/\//i.test(String(r.thumbnailUrl).trim())) existing.thumbnailUrl = String(r.thumbnailUrl).trim();
       if (revTk > num(existing.revenue)) existing.revenue = revTk;
-      // Smart Resume: if spend increased and Meta reports running, resume status automatically; otherwise respect completed/paused when spend didn't change
-      if (spendIncreased && resolvedStatus === 'running') {
+      // Smart Resume: never override completed status back to running; only resume paused/completed on real spend increase when Meta says running
+      if (resolvedStatus === 'completed') {
+        existing.status = 'completed';
+      } else if (spendIncreased && resolvedStatus === 'running') {
         existing.status = 'running';
-      } else if (existing.status !== 'completed' || resolvedStatus === 'completed') {
+      } else if (existing.status !== 'completed') {
         existing.status = resolvedStatus;
       }
       if (isProfitRealizedWork(existing)) {
@@ -26832,6 +26836,7 @@ window.importMetaRowsToWorks = async () => {
         cardId: matchedCardId, staffName: activeAccount?.name || 'Admin', commPct: 0,
         reach: num(r.impressions), clicks: num(r.clicks), conversions: num(r.results), revenue: revTk,
         objective: r.objective || '', resultType: r.resultType || '',
+        thumbnailUrl: (r.thumbnailUrl && /^https?:\/\//i.test(String(r.thumbnailUrl).trim())) ? String(r.thumbnailUrl).trim() : '',
         creativeLink: '', status: resolvedStatus, profitRealizedAt: (resolvedStatus === 'paused' || resolvedStatus === 'completed') ? metaRowTs : 0, metaImportedAt: metaRowTs, proofImg: '', note: `${plat} Campaign ID: ${cidStr || 'synced'}`
       };
       if (isProfitRealizedWork(newWork)) ensureWorkRatesForProfit(newWork);
@@ -32580,7 +32585,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
   const ignoredCampIds = getMetaIgnoredCampaignIds();
   _metaAutoSyncRunning = true;
   updateMetaAutoSyncUi();
-  let matched = 0, updated = 0, autoAdded = 0, unmatchedNew = 0, seenTotal = 0, totalSpend = 0, okAcc = 0, nonUsdCount = 0, skippedConflicts = 0, skippedDupes = 0, skippedLocked = 0, protectedLower = 0, lastErr = '';
+  let matched = 0, updated = 0, autoAdded = 0, unmatchedNew = 0, seenTotal = 0, totalSpend = 0, okAcc = 0, nonUsdCount = 0, skippedConflicts = 0, skippedDupes = 0, skippedLocked = 0, protectedLower = 0, silentThumbSaved = 0, lastErr = '';
   const touchedCustIds = new Set();
   const usedMetaCampIds = new Set();
   const usedWorkIds = new Set();
@@ -32687,6 +32692,9 @@ window.runMetaAutoSpendSync = async (manual = false) => {
                 const autoStart = r.campStartDate || r.dateStart || clampPastOrTodayDate(r.dateStop, metaRowTs);
                 const autoEnd = r.campaignEndDate || '';
                 const autoDays = autoEnd ? (num(r.durationDays) || calcScheduleDays(autoStart, autoEnd) || 1) : 1;
+                const autoEndPast = autoEnd && String(autoEnd).slice(0, 10) < todayIso;
+                const autoStatus = (r.status === 'completed' || autoEndPast) ? 'completed' : (r.status === 'paused' ? 'paused' : 'running');
+                const autoThumb = (r.thumbnailUrl && /^https?:\/\//i.test(String(r.thumbnailUrl).trim())) ? String(r.thumbnailUrl).trim() : '';
                 const newWork = {
                   id: newWorkId, createdAt: metaRowTs, updatedAt: metaRowTs,
                   date: clampPastOrTodayDate(r.dateStop, metaRowTs), campaignStartDate: autoStart, campaignEndDate: autoEnd, durationDays: autoEnd ? autoDays : 0, platform: 'Meta', customerId: m.customerId, pageId: safePageId, adAccountId: acc.id,
@@ -32699,7 +32707,8 @@ window.runMetaAutoSpendSync = async (manual = false) => {
                   cardId: matchedCardId, staffName: activeAccount?.name || 'Admin', commPct: 0,
                   reach: num(r.impressions), clicks: num(r.clicks), conversions: num(r.results), revenue: revTk,
                   objective: r.objective || '', resultType: r.resultType || '',
-                  creativeLink: '', status: 'running', profitRealizedAt: 0,
+                  thumbnailUrl: autoThumb,
+                  creativeLink: '', status: autoStatus, profitRealizedAt: (autoStatus === 'paused' || autoStatus === 'completed') ? metaRowTs : 0,
                   metaImportedAt: metaRowTs, metaAutoImported: true, proofImg: '',
                   note: `Meta Campaign ID: ${cidStr}`
                 };
@@ -32730,17 +32739,27 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           const nextRev = Number((num(r.revenueUsd) * (num(w.rate) || custRate)).toFixed(2));
           const metaEffRow = String(r.metaEffectiveStatus || '').toUpperCase();
           const isReviewRow = ['IN_PROCESS', 'PENDING_REVIEW', 'PREAPPROVED'].includes(metaEffRow);
-          const metaStatus = (isReviewRow && (w.status || 'running') === 'running') ? 'running' : (r.status || w.status || 'running');
+          const rowEndPast = Boolean(r.campaignEndDate && String(r.campaignEndDate).slice(0, 10) < todayIso);
+          const rawMetaStatus = (r.status === 'completed' || rowEndPast) ? 'completed' : (r.status || w.status || 'running');
+          const metaStatus = (isReviewRow && (w.status || 'running') === 'running' && rawMetaStatus !== 'completed') ? 'running' : rawMetaStatus;
+          const nextThumb = (r.thumbnailUrl && /^https?:\/\//i.test(String(r.thumbnailUrl).trim())) ? String(r.thumbnailUrl).trim() : '';
+          if (nextThumb && nextThumb !== (w.thumbnailUrl || '')) {
+            const hadThumb = Boolean(w.thumbnailUrl);
+            w.thumbnailUrl = nextThumb;
+            if (!hadThumb) silentThumbSaved++;
+          }
           const prevSpend = Number(num(w.actualDollar).toFixed(2));
           const spendIncreased = spend > prevSpend + 0.01;
           const spendDecreased = prevSpend > spend + 0.01;
           if (spendDecreased) protectedLower++;
           // Strict Never Decrease: keep existing spend if Meta reports less
           const effectiveSpend = spendIncreased ? spend : prevSpend;
-          // Smart Resume: resume completed/paused campaign only if spend actually increased and Meta says running
-          const nextStatus = (spendIncreased && metaStatus === 'running')
-            ? 'running'
-            : ((w.status === 'completed' && !spendIncreased && metaStatus !== 'completed') ? 'completed' : metaStatus);
+          // Smart Resume: never keep a completed Meta ad stuck as running; only resume when Meta says running and spend actually increased
+          const nextStatus = metaStatus === 'completed'
+            ? 'completed'
+            : ((spendIncreased && metaStatus === 'running')
+              ? 'running'
+              : ((w.status === 'completed' && !spendIncreased) ? 'completed' : metaStatus));
           const nextReach = spendDecreased ? num(w.reach) : Math.max(num(w.reach), num(r.impressions));
           const nextClicks = spendDecreased ? num(w.clicks) : Math.max(num(w.clicks), num(r.clicks));
           const nextConv = spendDecreased ? num(w.conversions) : Math.max(num(w.conversions), num(r.results));
@@ -32823,7 +32842,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
         if (updated > 0) msgParts.push(L(`${updated}টি আপডেট`, `${updated} updated`));
         logActivity(`Meta অটো-সিঙ্ক: ${msgParts.join(' ও ')} হয়েছে`, { tab: 'works' });
       }
-      if (manual || updated > 0 || autoAdded > 0) {
+      if (manual || updated > 0 || autoAdded > 0 || silentThumbSaved > 0) {
         save();
         touchedCustIds.forEach(cid => { if (typeof syncCustomerPortalIfLinked === 'function') syncCustomerPortalIfLinked(cid); });
         render();
