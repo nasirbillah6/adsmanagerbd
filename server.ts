@@ -9532,7 +9532,7 @@ async function startServer() {
       adsetUrl.searchParams.set("access_token", token);
 
       const adsUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/ads`);
-      adsUrl.searchParams.set("fields", "campaign_id,status,effective_status,issues_info,creative{effective_object_story_id,object_story_id,actor_id,video_id,instagram_permalink_url,object_url,link_url,thumbnail_url,image_url,object_story_spec,asset_feed_spec}");
+      adsUrl.searchParams.set("fields", "campaign_id,status,effective_status,issues_info,creative{id,effective_object_story_id,object_story_id,actor_id,video_id,instagram_permalink_url,object_url,link_url,thumbnail_url,image_url,object_story_spec,asset_feed_spec}");
       adsUrl.searchParams.set("effective_status", JSON.stringify(["ACTIVE", "PAUSED", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO", "CAMPAIGN_PAUSED", "ARCHIVED", "ADSET_PAUSED", "IN_PROCESS", "WITH_ISSUES"]));
       adsUrl.searchParams.set("limit", "200");
       adsUrl.searchParams.set("access_token", token);
@@ -9594,7 +9594,7 @@ async function startServer() {
       let adsPaged = (adsResSettled.status === "fulfilled" && adsResSettled.value.ok) ? adsResSettled.value : null;
       if (!adsPaged) {
         const adsFallbackUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/ads`);
-        adsFallbackUrl.searchParams.set("fields", "campaign_id,status,effective_status,creative{effective_object_story_id,video_id,thumbnail_url,image_url,object_story_spec}");
+        adsFallbackUrl.searchParams.set("fields", "campaign_id,status,effective_status,creative{id,effective_object_story_id,object_story_id,video_id,thumbnail_url,image_url,object_story_spec}");
         adsFallbackUrl.searchParams.set("limit", "200");
         adsFallbackUrl.searchParams.set("access_token", token);
         const fbAds = await fetchAllMetaPages(adsFallbackUrl, 10).catch(() => null);
@@ -9689,10 +9689,20 @@ async function startServer() {
         const u = String(raw || "").trim();
         if (u && /^https?:\/\//i.test(u)) a.creativeUrls.add(u);
       };
+      const creativeIdByCamp = new Map<string, string>();
+      const storyIdByCamp = new Map<string, string>();
+      const isTinyFbThumb = (u: string) => /[/_](?:p|s)64x64(?:[/_?.]|$)|safe_image\.php\?[^#]*&w=64\b/i.test(u);
       const setThumbnailUrl = (a: CampAssets, raw: unknown) => {
-        if (a.thumbnailUrl) return;
         const u = String(raw || "").trim();
-        if (u && /^https?:\/\//i.test(u)) a.thumbnailUrl = u;
+        if (!u || !/^https?:\/\//i.test(u)) return;
+        if (!a.thumbnailUrl) {
+          a.thumbnailUrl = u;
+          return;
+        }
+        // Upgrade tiny 64x64 thumbnail to full-res URL when available
+        if (isTinyFbThumb(a.thumbnailUrl) && !isTinyFbThumb(u)) {
+          a.thumbnailUrl = u;
+        }
       };
 
       const optGoalByCampId = new Map<string, string>();
@@ -9766,9 +9776,12 @@ async function startServer() {
           if (!cr) return;
           const assets = ensureAssets(cid);
           if (cr.actor_id) addPageAsset(cid, cr.actor_id);
+          const crId = String(cr.id || "").trim();
+          if (crId && /^\d{5,30}$/.test(crId) && !creativeIdByCamp.has(cid)) creativeIdByCamp.set(cid, crId);
           const storyIds = [cr.effective_object_story_id, cr.object_story_id].map((x) => String(x || "").trim()).filter(Boolean);
           storyIds.forEach((storyId) => {
             assets.postIds.add(storyId);
+            if (storyId.includes("_") && !storyIdByCamp.has(cid)) storyIdByCamp.set(cid, storyId);
             const parts = storyId.split("_");
             if (parts.length >= 2) {
               if (parts[0]) addPageAsset(cid, parts[0]);
@@ -9778,8 +9791,9 @@ async function startServer() {
           addCreativeUrl(assets, cr.instagram_permalink_url);
           addCreativeUrl(assets, cr.object_url);
           addCreativeUrl(assets, cr.link_url);
-          setThumbnailUrl(assets, cr.thumbnail_url);
+          // Prefer full-res image_url over potentially tiny 64x64 thumbnail_url
           setThumbnailUrl(assets, cr.image_url);
+          setThumbnailUrl(assets, cr.thumbnail_url);
           const directVid = String(cr.video_id || "").trim();
           if (directVid) assets.videoIds.add(directVid);
 
@@ -9912,6 +9926,63 @@ async function startServer() {
         }));
       }
       if (collectMissingPageIds().size > 0) syncWarnings.push("page_meta_missing");
+
+      // Fallback 3: resolve missing or tiny 64x64 campaign thumbnails via post full_picture, video picture, or high-res creative lookup (capped at 20)
+      const campsNeedingThumb: Array<[string, CampAssets]> = [];
+      assetsByCampId.forEach((a, cid) => {
+        if ((!a.thumbnailUrl || isTinyFbThumb(a.thumbnailUrl)) && campsNeedingThumb.length < 20) {
+          campsNeedingThumb.push([cid, a]);
+        }
+      });
+      if (campsNeedingThumb.length > 0) {
+        await Promise.allSettled(campsNeedingThumb.map(async ([cid, a]) => {
+          const storyId = storyIdByCamp.get(cid);
+          if (storyId) {
+            const pUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(storyId)}`);
+            pUrl.searchParams.set("fields", "full_picture,picture");
+            pUrl.searchParams.set("access_token", token);
+            const pr = await fetch(pUrl.toString(), { method: "GET" }).catch(() => null);
+            if (pr?.ok) {
+              const pd = await pr.json().catch(() => null) as Record<string, unknown> | null;
+              if (pd && !pd.error) {
+                setThumbnailUrl(a, pd.full_picture);
+                setThumbnailUrl(a, pd.picture);
+              }
+            }
+          }
+          if ((!a.thumbnailUrl || isTinyFbThumb(a.thumbnailUrl)) && a.videoIds.size > 0) {
+            const vid = [...a.videoIds][0];
+            if (/^\d{5,30}$/.test(vid)) {
+              const vUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(vid)}`);
+              vUrl.searchParams.set("fields", "picture");
+              vUrl.searchParams.set("access_token", token);
+              const vr = await fetch(vUrl.toString(), { method: "GET" }).catch(() => null);
+              if (vr?.ok) {
+                const vd = await vr.json().catch(() => null) as Record<string, unknown> | null;
+                if (vd && !vd.error) setThumbnailUrl(a, vd.picture);
+              }
+            }
+          }
+          if (!a.thumbnailUrl || isTinyFbThumb(a.thumbnailUrl)) {
+            const crId = creativeIdByCamp.get(cid);
+            if (crId) {
+              const cUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(crId)}`);
+              cUrl.searchParams.set("fields", "image_url,thumbnail_url");
+              cUrl.searchParams.set("thumbnail_width", "256");
+              cUrl.searchParams.set("thumbnail_height", "256");
+              cUrl.searchParams.set("access_token", token);
+              const cr = await fetch(cUrl.toString(), { method: "GET" }).catch(() => null);
+              if (cr?.ok) {
+                const cd = await cr.json().catch(() => null) as Record<string, unknown> | null;
+                if (cd && !cd.error) {
+                  setThumbnailUrl(a, cd.image_url);
+                  setThumbnailUrl(a, cd.thumbnail_url);
+                }
+              }
+            }
+          }
+        }));
+      }
 
       const serializeAssets = (cid: string) => {
         const a = assetsByCampId.get(cid);
@@ -11527,6 +11598,116 @@ async function startServer() {
     const metaToken = suppliedTok || (claims ? String(process.env.META_ACCESS_TOKEN || "").trim() : "");
     const out = await resolvePageAvatarShared(rawUrl, rawPageId, metaToken);
     res.json(out);
+  });
+
+  // Lightweight Meta campaign ad thumbnail refresher (heals expired fbcdn signed URLs on demand)
+  const adThumbCache = new Map<string, { url: string; ts: number }>();
+  const isSafeAdThumbUrl = (u: string) => {
+    try {
+      const p = new URL(u);
+      return p.protocol === "https:" && !p.username && !p.password;
+    } catch { return false; }
+  };
+  const isTinyThumbSrv = (u: string) => /[/_](?:p|s)64x64(?:[/_?.]|$)|safe_image\.php\?[^#]*&w=64\b/i.test(u);
+  app.post("/api/meta/ad-thumb", async (req, res) => {
+    const claims = extractBearer(req);
+    if (!claims) { res.status(401).json({ ok: false, thumbnailUrl: "" }); return; }
+    const campaignId = String(req.body?.campaignId || "").trim();
+    if (!/^\d{5,30}$/.test(campaignId)) { res.json({ ok: false, thumbnailUrl: "" }); return; }
+    const suppliedTok = typeof req.body?.metaToken === "string" ? req.body.metaToken.trim() : "";
+    const token = suppliedTok || String(process.env.META_ACCESS_TOKEN || "").trim();
+    if (!token) { res.json({ ok: false, thumbnailUrl: "" }); return; }
+
+    const cacheHit = adThumbCache.get(campaignId);
+    const ttl = cacheHit?.url ? 15 * 60_000 : 2 * 60_000;
+    if (cacheHit && Date.now() - cacheHit.ts < ttl) {
+      res.json({ ok: Boolean(cacheHit.url), thumbnailUrl: cacheHit.url });
+      return;
+    }
+    let best = "";
+    const consider = (raw: unknown) => {
+      const u = String(raw || "").trim();
+      if (!u || !isSafeAdThumbUrl(u)) return;
+      if (!best || (isTinyThumbSrv(best) && !isTinyThumbSrv(u))) best = u;
+    };
+    try {
+      const adsU = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(campaignId)}/ads`);
+      adsU.searchParams.set("fields", "creative{id,image_url,thumbnail_url,effective_object_story_id,object_story_id,video_id,object_story_spec,asset_feed_spec}");
+      adsU.searchParams.set("limit", "5");
+      adsU.searchParams.set("access_token", token);
+      const r = await fetch(adsU.toString(), { method: "GET" });
+      const data = r.ok ? (await r.json().catch(() => null) as { data?: Array<Record<string, unknown>> } | null) : null;
+      let storyId = "";
+      let videoId = "";
+      let creativeId = "";
+      for (const ad of data?.data || []) {
+        const cr = (ad.creative && typeof ad.creative === "object") ? (ad.creative as Record<string, unknown>) : null;
+        if (!cr) continue;
+        if (!creativeId && /^\d{5,30}$/.test(String(cr.id || ""))) creativeId = String(cr.id);
+        const sId = String(cr.effective_object_story_id || cr.object_story_id || "").trim();
+        if (!storyId && sId.includes("_")) storyId = sId;
+        if (!videoId && /^\d{5,30}$/.test(String(cr.video_id || ""))) videoId = String(cr.video_id);
+        consider(cr.image_url);
+        consider(cr.thumbnail_url);
+        const spec = (cr.object_story_spec && typeof cr.object_story_spec === "object") ? (cr.object_story_spec as Record<string, unknown>) : null;
+        if (spec) {
+          const vData = (spec.video_data && typeof spec.video_data === "object") ? (spec.video_data as Record<string, unknown>) : null;
+          if (!videoId && /^\d{5,30}$/.test(String(vData?.video_id || ""))) videoId = String(vData?.video_id);
+          consider(vData?.image_url);
+          const lData = (spec.link_data && typeof spec.link_data === "object") ? (spec.link_data as Record<string, unknown>) : null;
+          consider(lData?.picture);
+          const phData = (spec.photo_data && typeof spec.photo_data === "object") ? (spec.photo_data as Record<string, unknown>) : null;
+          consider(phData?.url);
+          const tData = (spec.template_data && typeof spec.template_data === "object") ? (spec.template_data as Record<string, unknown>) : null;
+          consider(tData?.picture);
+        }
+        const feed = (cr.asset_feed_spec && typeof cr.asset_feed_spec === "object") ? (cr.asset_feed_spec as Record<string, unknown>) : null;
+        if (feed && Array.isArray(feed.images)) {
+          for (const im of feed.images) {
+            if (im && typeof im === "object") consider((im as Record<string, unknown>).url);
+          }
+        }
+        if (best && !isTinyThumbSrv(best)) break;
+      }
+      if ((!best || isTinyThumbSrv(best)) && storyId) {
+        const pU = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(storyId)}`);
+        pU.searchParams.set("fields", "full_picture,picture");
+        pU.searchParams.set("access_token", token);
+        const pr = await fetch(pU.toString(), { method: "GET" }).catch(() => null);
+        if (pr?.ok) {
+          const pd = await pr.json().catch(() => null) as Record<string, unknown> | null;
+          if (pd && !pd.error) { consider(pd.full_picture); consider(pd.picture); }
+        }
+      }
+      if ((!best || isTinyThumbSrv(best)) && videoId) {
+        const vU = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(videoId)}`);
+        vU.searchParams.set("fields", "picture");
+        vU.searchParams.set("access_token", token);
+        const vr = await fetch(vU.toString(), { method: "GET" }).catch(() => null);
+        if (vr?.ok) {
+          const vd = await vr.json().catch(() => null) as Record<string, unknown> | null;
+          if (vd && !vd.error) consider(vd.picture);
+        }
+      }
+      if ((!best || isTinyThumbSrv(best)) && creativeId) {
+        const cU = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(creativeId)}`);
+        cU.searchParams.set("fields", "image_url,thumbnail_url");
+        cU.searchParams.set("thumbnail_width", "256");
+        cU.searchParams.set("thumbnail_height", "256");
+        cU.searchParams.set("access_token", token);
+        const cr = await fetch(cU.toString(), { method: "GET" }).catch(() => null);
+        if (cr?.ok) {
+          const cd = await cr.json().catch(() => null) as Record<string, unknown> | null;
+          if (cd && !cd.error) { consider(cd.image_url); consider(cd.thumbnail_url); }
+        }
+      }
+    } catch { /* ignore transient graph error */ }
+    if (adThumbCache.size >= 2000) {
+      const oldest = adThumbCache.keys().next().value;
+      if (oldest) adThumbCache.delete(oldest);
+    }
+    adThumbCache.set(campaignId, { url: best, ts: Date.now() });
+    res.json({ ok: Boolean(best), thumbnailUrl: best });
   });
 
   app.post("/api/client-intake/link", (req, res) => {

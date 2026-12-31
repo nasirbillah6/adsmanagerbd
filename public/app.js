@@ -7701,10 +7701,88 @@ window.assignWorkAdAccount = (workId, adAccountId) => {
   if ($('adAccountOverviewModal')?.style.display === 'flex') renderAdAccountOverviewModal();
   toast(adAccountId ? L('অ্যাড অ্যাকাউন্ট যুক্ত হয়েছে!', 'Ad Account assigned!') : L('অ্যাড অ্যাকাউন্ট সরানো হয়েছে', 'Ad Account unassigned'));
 };
+const __adThumbRefreshTried = new Set();
+const __adThumbInFlight = new Map();
+let __adThumbSaveTimer = null;
+function getWorkMetaCampaignId(w) {
+  const direct = String(w?.metaCampaignId || '').trim();
+  if (/^\d{5,30}$/.test(direct)) return direct;
+  const m = String(w?.note || '').match(/Meta Campaign ID:\s*(\d{5,30})/i);
+  return m ? m[1] : '';
+}
+function fetchFreshMetaAdThumb(campId) {
+  if (!campId || !serverAuthToken || !navigator.onLine) return Promise.resolve('');
+  if (__adThumbInFlight.has(campId)) return __adThumbInFlight.get(campId);
+  const p = serverFetch('/api/meta/ad-thumb', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ campaignId: campId, metaToken: db.agency?.metaToken || '' })
+  }).then(r => (r.ok ? r.json() : null)).then(d => {
+    const u = String(d?.thumbnailUrl || '').trim();
+    return /^https:\/\//i.test(u) ? u : '';
+  }).catch(() => '').finally(() => { __adThumbInFlight.delete(campId); });
+  __adThumbInFlight.set(campId, p);
+  return p;
+}
+window.handleAdThumbError = async img => {
+  if (!img || !img.isConnected) return;
+  const workId = String(img.dataset.workId || '');
+  const campId = String(img.dataset.campId || '');
+  const pageId = String(img.dataset.pageId || '');
+  const tryKey = `${workId}::${campId}`;
+  if (campId && !__adThumbRefreshTried.has(tryKey)) {
+    __adThumbRefreshTried.add(tryKey);
+    const fresh = await fetchFreshMetaAdThumb(campId);
+    if (fresh && img.isConnected) {
+      img.onerror = function() { this.style.display = 'none'; };
+      img.src = fresh;
+      const w = (db.works || []).find(x => x.id === workId);
+      if (w && w.thumbnailUrl !== fresh) {
+        w.thumbnailUrl = fresh;
+        clearTimeout(__adThumbSaveTimer);
+        __adThumbSaveTimer = setTimeout(() => { try { if (typeof save === 'function') save(); } catch (_) {} }, 1200);
+      }
+      return;
+    }
+  }
+  if (pageId && typeof fetchPageAvatarCached === 'function' && img.dataset.avTried !== '1') {
+    img.dataset.avTried = '1';
+    const pg = (db.pages || []).find(p => p.id === pageId);
+    if (pg && (pg.link || pg.metaPageId)) {
+      const av = await fetchPageAvatarCached(pg.link || '', pg.metaPageId || '');
+      if (av && av.avatarUrl && img.isConnected) {
+        img.style.borderRadius = '50%';
+        img.onerror = function() { this.style.display = 'none'; };
+        img.src = av.avatarUrl;
+        return;
+      }
+    }
+  }
+  img.style.display = 'none';
+};
 function renderAdThumbHtml(w, size = 36) {
   const raw = String(w?.thumbnailUrl || w?.proofImg || '').trim();
-  if (!raw || !/^(https?:\/\/|data:image\/)/i.test(raw)) return '';
-  return `<img src="${esc(raw)}" alt="Ad" loading="lazy" onclick="event.stopPropagation();openLightbox(this.src)" title="${L('ছবি বড় করে দেখতে ক্লিক করুন', 'Click to enlarge')}" style="width:${size}px;height:${size}px;object-fit:cover;border-radius:6px;border:1px solid var(--line);vertical-align:middle;margin-right:7px;flex-shrink:0;cursor:zoom-in;background:var(--soft)" onerror="this.style.display='none'">`;
+  const campId = getWorkMetaCampaignId(w);
+  const hasValidRaw = Boolean(raw && /^(https?:\/\/|data:image\/)/i.test(raw));
+  if (!hasValidRaw && !campId) return '';
+  if (!hasValidRaw && campId) {
+    // Auto-load missing Meta thumbnail quietly once per session
+    const tryKey = `${w?.id || ''}::${campId}`;
+    if (!__adThumbRefreshTried.has(tryKey) && serverAuthToken && navigator.onLine) {
+      __adThumbRefreshTried.add(tryKey);
+      void fetchFreshMetaAdThumb(campId).then(fresh => {
+        if (!fresh) return;
+        const targetW = (db.works || []).find(x => x.id === w.id);
+        if (targetW && targetW.thumbnailUrl !== fresh) {
+          targetW.thumbnailUrl = fresh;
+          clearTimeout(__adThumbSaveTimer);
+          __adThumbSaveTimer = setTimeout(() => { try { if (typeof save === 'function') save(); if (typeof render === 'function') render(); } catch (_) {} }, 900);
+        }
+      });
+    }
+    return '';
+  }
+  return `<img src="${esc(raw)}" alt="Ad" loading="lazy" referrerpolicy="no-referrer" data-work-id="${esc(w?.id || '')}" data-camp-id="${esc(campId)}" data-page-id="${esc(w?.pageId || '')}" data-thumb-size="${size}" onclick="event.stopPropagation();openLightbox(this.src)" title="${L('ছবি বড় করে দেখতে ক্লিক করুন', 'Click to enlarge')}" style="width:${size}px;height:${size}px;object-fit:cover;border-radius:6px;border:1px solid var(--line);vertical-align:middle;margin-right:7px;flex-shrink:0;cursor:zoom-in;background:var(--soft)" onerror="handleAdThumbError(this)">`;
 }
 function isAdItemRejected(item) {
   return Boolean(item && (item.metaRejected || item.adRejected || item.policyIssue === 'Policy Violation'));
@@ -33588,9 +33666,8 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           const metaStatus = (isReviewRow && !r.adRejected && (w.status || 'running') === 'running' && rawMetaStatus !== 'completed') ? 'running' : rawMetaStatus;
           const nextThumb = (r.thumbnailUrl && /^https?:\/\//i.test(String(r.thumbnailUrl).trim())) ? String(r.thumbnailUrl).trim() : '';
           if (nextThumb && nextThumb !== (w.thumbnailUrl || '')) {
-            const hadThumb = Boolean(w.thumbnailUrl);
             w.thumbnailUrl = nextThumb;
-            if (!hadThumb) silentThumbSaved++;
+            silentThumbSaved++;
           }
           const prevSpend = Number(num(w.actualDollar).toFixed(2));
           const spendIncreased = spend > prevSpend + 0.001;
