@@ -7839,6 +7839,7 @@ window.loadPortalOrders = async (manual = false) => {
     });
   }
   renderPortalOrders(); renderPortalPayments(); renderPortalApprovals(); renderPortalMessages(); updateNotifications();
+  if (typeof loadClientIntakes === 'function') loadClientIntakes(false);
   if (manual) toast(L('পোর্টাল ইনবক্স রিফ্রেশ হয়েছে!', 'Portal inbox refreshed!'));
 };
 function updatePortalInboxBadge() {
@@ -10907,6 +10908,7 @@ if ($('pageForm')) $('pageForm').onsubmit = e => {
   db.pages.push({ id: uid(), updatedAt: Date.now(), customerId: $('pageCustomer').value, platform: plat, name: n, link: linkVal, adId: adIdVal, metaPageId, pixelId: $('pagePixelId').value.trim() });
   save(); e.target.reset(); if ($('pageAdAccountPick')) $('pageAdAccountPick').value = '';
   if ($('pageLinkIdHint')) { $('pageLinkIdHint').style.display = 'none'; $('pageLinkIdHint').textContent = ''; }
+  if ($('pageAvatarPreviewWrap')) $('pageAvatarPreviewWrap').style.display = 'none';
   if (typeof togglePageAddForm === 'function') togglePageAddForm(false);
   toast(metaPageId ? L(`পেজ সেভ হয়েছে! (Page ID: ${metaPageId})`, `Page saved! (Page ID: ${metaPageId})`) : L('পেজ / চ্যানেল সেভ হয়েছে!', 'Page / Channel saved!'));
 };
@@ -16840,8 +16842,16 @@ function render() {
     const cust = db.customers.find(c => c.id === p.customerId);
     const phoneLine = cust?.phone ? `<br><small class="muted">📞 ${esc(cust.phone)}</small>` : '';
     const ids = resolvePageAssetIds(p);
-    return `<tr><td>#${origIdx + 1}</td><td>${esc(cname(p.customerId))}${phoneLine}</td><td>${platformBadge(p.platform)}</td><td><strong>${esc(p.name || L('পেজ', 'Asset'))}</strong></td><td>${p.link ? `<a href="${esc(p.link)}" target="_blank">${L('লিংক', 'Link')} ↗</a>` : '—'}</td><td>${ids.pageId ? `<code>${esc(ids.pageId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(ids.pageId).replace(/'/g, "\\'")}','Page ID')">📋</button>` : '—'}</td><td>${ids.adAccountId ? `<code>${esc(ids.adAccountId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(ids.adAccountId).replace(/'/g, "\\'")}','Ad Account ID')">📋</button>` : '—'}</td><td>${p.pixelId ? `<code>${esc(p.pixelId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(p.pixelId).replace(/'/g, "\\'")}','Pixel/Tag ID')">📋</button>` : '—'}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditPageModal('${p.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deletePage('${p.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
+    const safePageLink = (p.link && /^https?:\/\//i.test(String(p.link).trim())) ? String(p.link).trim() : '';
+    const isFbPage = (p.platform || 'Meta') === 'Meta' || /facebook\.com|fb\.com/i.test(safePageLink) || Boolean(ids.pageId);
+    const avKey = ids.pageId ? `id:${ids.pageId}` : (safePageLink ? `url:${safePageLink}` : '');
+    const cachedAv = avKey && typeof _pageAvatarCache !== 'undefined' ? _pageAvatarCache.get(avKey) : undefined;
+    const avImgHtml = isFbPage && (ids.pageId || safePageLink)
+      ? `<img class="fb-page-av" data-av-key="${esc(avKey)}" data-av-url="${esc(safePageLink)}" data-av-pid="${esc(ids.pageId)}" src="${esc(cachedAv || '')}" alt="" style="width:26px;height:26px;border-radius:50%;object-fit:cover;border:1px solid var(--line);vertical-align:middle;margin-right:6px;${cachedAv ? 'display:inline-block' : 'display:none'}" onerror="this.style.display='none'">`
+      : '';
+    return `<tr><td>#${origIdx + 1}</td><td>${esc(cname(p.customerId))}${phoneLine}</td><td>${platformBadge(p.platform)}</td><td style="white-space:nowrap">${avImgHtml}<strong>${esc(p.name || L('পেজ', 'Asset'))}</strong></td><td>${safePageLink ? `<a href="${esc(safePageLink)}" target="_blank" rel="noopener noreferrer">${L('লিংক', 'Link')} ↗</a>` : '—'}</td><td>${ids.pageId ? `<code>${esc(ids.pageId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(ids.pageId).replace(/'/g, "\\'")}','Page ID')">📋</button>` : '—'}</td><td>${ids.adAccountId ? `<code>${esc(ids.adAccountId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(ids.adAccountId).replace(/'/g, "\\'")}','Ad Account ID')">📋</button>` : '—'}</td><td>${p.pixelId ? `<code>${esc(p.pixelId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(p.pixelId).replace(/'/g, "\\'")}','Pixel/Tag ID')">📋</button>` : '—'}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditPageModal('${p.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deletePage('${p.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
   }).join('') || `<tr><td colspan="9" class="muted">${(pQ || pCF || pPF) ? L('ফিল্টার অনুযায়ী কোনো পেজ পাওয়া যায়নি', 'No matching pages found') : L('নেই', 'None')}</td></tr>`;
+  if (typeof hydrateFbPageAvatars === 'function') hydrateFbPageAvatars($('pageRows'));
   renderPager('pagePager', pageListPage, fPages.length, 'setPageListPage');
   const cc = id => db.cards.find(x => x.id === id)?.name || '—';
   if ($('adAccountRows')) $('adAccountRows').innerHTML = db.adAccounts.map(a => {
@@ -17209,7 +17219,7 @@ window.switchReportsSubTab = (tab = 'pnl') => _switchSimpleTabs({ pnl: 'reportsP
 window.toggleReportsMoreTools = () => { const bar = $('reportsMoreToolsBar'); if (!bar) return; const open = bar.style.display === 'none'; bar.style.display = open ? 'flex' : 'none'; if ($('reportsMoreToolsBtn')) $('reportsMoreToolsBtn').textContent = open ? L('▲ টুলস লুকান', '▲ Hide Tools') : L('🧰 আরও টুলস', '🧰 More Tools'); };
 window.switchTeamSubTab = (tab = 'list') => _switchSimpleTabs({ list: 'teamPaneList', add: 'teamPaneAdd', audit: 'teamPaneAudit' }, 'data-team-tab', tab, 'list');
 window.switchCustSubTab = (tab = 'list') => {
-  const map = { list: 'custPaneList', pages: 'custPanePages', referral: 'custPaneReferral', winback: 'custPaneWinback' };
+  const map = { list: 'custPaneList', pages: 'custPanePages', referral: 'custPaneReferral', winback: 'custPaneWinback', intake: 'custPaneIntake' };
   const activeKey = Object.prototype.hasOwnProperty.call(map, tab) ? tab : 'list';
   Object.entries(map).forEach(([k, id]) => {
     const el = $(id);
@@ -17218,6 +17228,7 @@ window.switchCustSubTab = (tab = 'list') => {
   document.querySelectorAll('#custSubTabs [data-cust-tab]').forEach(btn => {
     btn.classList.toggle('active', btn.getAttribute('data-cust-tab') === activeKey);
   });
+  if (activeKey === 'intake' && typeof loadClientIntakes === 'function') loadClientIntakes(false);
 };
 window.toggleCustAddForm = forceOpen => {
   const wrap = $('custAddFormWrap');
@@ -24601,6 +24612,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
 
 (async function bootApp() {
   if (await checkAndRenderPortal()) return;
+  if (typeof checkAndRenderClientIntake === 'function' && await checkAndRenderClientIntake()) return;
   let serverReachable = false;
   try {
     const stRes = await fetch('/api/auth/status?_t=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' });
@@ -26287,6 +26299,413 @@ function updatePageLinkIdHint(linkInputId, adIdInputId, hintId, autoFill = true)
   hintEl.style.display = 'none';
   hintEl.textContent = '';
   return '';
+}
+
+// =========================================================================
+// SHAREABLE CUSTOMER INTAKE FORM (?intake=TOKEN), APPROVE/CANCEL QUEUE & FB PAGE AVATARS
+// =========================================================================
+let clientIntakeItems = [];
+let clientIntakeLinkToken = '';
+const _pageAvatarCache = new Map();
+const _pageAvatarInflight = new Map();
+
+function safeIntakeHttpUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(s) && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s)) return 'https://' + s;
+  return '';
+}
+function safeIntakeAvatarUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'https:') return '';
+    const h = u.hostname.toLowerCase();
+    if (h.endsWith('.fbcdn.net') || h.endsWith('.fbsbx.com') || h === 'graph.facebook.com' || h.endsWith('.facebook.com')) return u.toString();
+  } catch (_) {}
+  return '';
+}
+async function fetchFbPageAvatar(url, pageId) {
+  const cleanUrl = safeIntakeHttpUrl(url);
+  const cleanPid = String(pageId || '').trim().replace(/\D/g, '');
+  const key = cleanPid ? `id:${cleanPid}` : (cleanUrl ? `url:${cleanUrl}` : '');
+  if (!key) return { avatarUrl: '', pageId: '' };
+  if (_pageAvatarCache.has(key)) {
+    return { avatarUrl: _pageAvatarCache.get(key) || '', pageId: cleanPid };
+  }
+  if (_pageAvatarInflight.has(key)) return _pageAvatarInflight.get(key);
+  const p = (async () => {
+    try {
+      const qs = new URLSearchParams();
+      if (cleanUrl) qs.set('url', cleanUrl);
+      if (cleanPid) qs.set('pageId', cleanPid);
+      const res = serverAuthToken
+        ? await serverFetch(`/api/page-avatar?${qs.toString()}`)
+        : await fetch(`/api/page-avatar?${qs.toString()}`);
+      if (!res.ok) throw new Error('avatar_fail');
+      const data = await res.json().catch(() => null);
+      const av = safeIntakeAvatarUrl(data?.avatarUrl || '');
+      _pageAvatarCache.set(key, av);
+      if (data?.pageId && /^\d{6,22}$/.test(String(data.pageId))) {
+        _pageAvatarCache.set(`id:${data.pageId}`, av);
+      }
+      return { avatarUrl: av, pageId: String(data?.pageId || cleanPid || '') };
+    } catch (_) {
+      _pageAvatarCache.set(key, '');
+      return { avatarUrl: '', pageId: cleanPid };
+    } finally {
+      _pageAvatarInflight.delete(key);
+    }
+  })();
+  _pageAvatarInflight.set(key, p);
+  return p;
+}
+function hydrateFbPageAvatars(container) {
+  if (!container || typeof container.querySelectorAll !== 'function') return;
+  const imgs = container.querySelectorAll('img.fb-page-av');
+  imgs.forEach(img => {
+    const key = img.getAttribute('data-av-key') || '';
+    if (!key) return;
+    if (_pageAvatarCache.has(key)) {
+      const cached = _pageAvatarCache.get(key) || '';
+      if (cached) {
+        img.src = cached;
+        img.style.display = 'inline-block';
+        const fb = img.nextElementSibling;
+        if (fb && fb.classList && fb.classList.contains('fb-page-av-fb')) fb.style.display = 'none';
+      }
+      return;
+    }
+    const url = img.getAttribute('data-av-url') || '';
+    const pid = img.getAttribute('data-av-pid') || '';
+    fetchFbPageAvatar(url, pid).then(r => {
+      if (r && r.avatarUrl && img.isConnected) {
+        img.src = r.avatarUrl;
+        img.style.display = 'inline-block';
+        const fb = img.nextElementSibling;
+        if (fb && fb.classList && fb.classList.contains('fb-page-av-fb')) fb.style.display = 'none';
+      }
+    });
+  });
+}
+let _pageLinkAvTimer = null;
+function bindPageLinkAvatarPreview() {
+  const inp = $('pageLink');
+  if (!inp || inp.dataset.avBound === '1') return;
+  inp.dataset.avBound = '1';
+  const runPreview = () => {
+    clearTimeout(_pageLinkAvTimer);
+    const wrap = $('pageAvatarPreviewWrap');
+    const img = $('pageAvatarPreviewImg');
+    if (!wrap || !img) return;
+    const raw = String(inp.value || '').trim();
+    if (!raw || !/(?:facebook\.com|fb\.com)/i.test(raw)) { wrap.style.display = 'none'; return; }
+    _pageLinkAvTimer = setTimeout(async () => {
+      const pid = typeof extractFbPageIdFromLink === 'function' ? extractFbPageIdFromLink(raw) : '';
+      const r = await fetchFbPageAvatar(raw, pid);
+      if (r && r.avatarUrl && String(inp.value || '').trim() === raw) {
+        img.src = r.avatarUrl;
+        wrap.style.display = 'flex';
+        if (r.pageId && $('pageMetaId') && !$('pageMetaId').value.trim()) $('pageMetaId').value = r.pageId;
+      } else {
+        wrap.style.display = 'none';
+      }
+    }, 350);
+  };
+  inp.addEventListener('input', runPreview);
+  inp.addEventListener('paste', () => setTimeout(runPreview, 40));
+}
+bindPageLinkAvatarPreview();
+
+function updateClientIntakeBadge() {
+  const badge = $('intakeTabCount');
+  if (!badge) return;
+  const cnt = Array.isArray(clientIntakeItems) ? clientIntakeItems.length : 0;
+  badge.textContent = String(cnt);
+  badge.style.display = cnt > 0 ? 'inline-block' : 'none';
+}
+function renderClientIntakes() {
+  updateClientIntakeBadge();
+  const host = $('clientIntakeRows');
+  if (!host) return;
+  if (!Array.isArray(clientIntakeItems) || !clientIntakeItems.length) {
+    host.innerHTML = `<p class="muted" style="margin:0;padding:18px;text-align:center;border:1px dashed var(--line);border-radius:12px">${L('কোনো পেন্ডিং আবেদন নেই।', 'No pending customer applications.')}</p>`;
+    return;
+  }
+  host.innerHTML = clientIntakeItems.map(item => {
+    const safeUrl = safeIntakeHttpUrl(item.pageLink || '');
+    const pid = String(item.metaPageId || extractFbPageIdFromLink(safeUrl) || '').trim();
+    const avKey = pid ? `id:${pid}` : (safeUrl ? `url:${safeUrl}` : '');
+    const cachedAv = avKey ? (_pageAvatarCache.get(avKey) || '') : '';
+    const initLetter = esc((String(item.pageName || item.name || 'C').trim()[0] || 'C').toUpperCase());
+    const avatarHtml = avKey
+      ? `<img class="fb-page-av" data-av-key="${esc(avKey)}" data-av-url="${esc(safeUrl)}" data-av-pid="${esc(pid)}" src="${esc(cachedAv)}" alt="" style="width:46px;height:46px;border-radius:50%;object-fit:cover;border:1px solid var(--line);flex-shrink:0;${cachedAv ? 'display:inline-block' : 'display:none'}" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex'"><div class="fb-page-av-fb" style="width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,#3157e8,#7c3aed);color:#fff;font-weight:700;font-size:18px;align-items:center;justify-content:center;flex-shrink:0;${cachedAv ? 'display:none' : 'display:flex'}">${initLetter}</div>`
+      : `<div style="width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,#3157e8,#7c3aed);color:#fff;font-weight:700;font-size:18px;display:flex;align-items:center;justify-content:center;flex-shrink:0">${initLetter}</div>`;
+    const relTime = item.ts ? formatWorkRelTime(item.ts) : '';
+    const pageInfo = (item.pageName || safeUrl)
+      ? `<div style="margin-top:4px;font-size:12.5px">🌐 ${item.pageName ? `<strong>${esc(item.pageName)}</strong> ` : ''}${safeUrl ? `<a href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">${L('পেজ লিংক', 'Page Link')} ↗</a>` : ''}</div>`
+      : '';
+    const extras = [
+      item.email ? `✉️ ${esc(item.email)}` : '',
+      item.budget ? `💵 ${esc(item.budget)}` : '',
+      item.note ? `📝 ${esc(item.note)}` : ''
+    ].filter(Boolean).join(' · ');
+    const safeId = esc(item.id).replace(/'/g, "\\'");
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;background:var(--soft);border:1px solid var(--line);border-radius:12px">
+      <div style="display:flex;align-items:center;gap:12px;min-width:220px;flex:1">
+        ${avatarHtml}
+        <div style="min-width:0">
+          <div style="font-size:15px;font-weight:700">${esc(item.name)} <small class="muted" style="font-weight:500">${esc(relTime)}</small></div>
+          <div style="font-size:13px;color:var(--brand);font-weight:600">📞 ${esc(item.phone)}</div>
+          ${pageInfo}
+          ${extras ? `<div class="muted" style="margin-top:3px;font-size:12px">${extras}</div>` : ''}
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-shrink:0">
+        <button type="button" class="sm perm-edit" style="margin:0;background:#059669" onclick="resolveClientIntake('${safeId}','approve')">✅ ${L('Approve', 'Approve')}</button>
+        <button type="button" class="danger sm perm-edit" style="margin:0" onclick="resolveClientIntake('${safeId}','cancel')">✕ ${L('Cancel', 'Cancel')}</button>
+      </div>
+    </div>`;
+  }).join('');
+  hydrateFbPageAvatars(host);
+}
+window.loadClientIntakes = async (manual = false) => {
+  if (!serverAuthToken || !navigator.onLine || isDemoMode()) return;
+  try {
+    const res = await serverFetch('/api/client-intake/list');
+    if (!res.ok) return;
+    const data = await res.json().catch(() => null);
+    if (data && data.ok) {
+      clientIntakeItems = Array.isArray(data.items) ? data.items : [];
+      if (data.token) clientIntakeLinkToken = String(data.token);
+      renderClientIntakes();
+      if (manual) toast(L('আবেদন তালিকা রিফ্রেশ হয়েছে!', 'Applications refreshed!'));
+    }
+  } catch (_) {}
+};
+window.copyClientIntakeLink = async () => {
+  if (isDemoMode()) { if (typeof promptDemoAccountSignup === 'function') promptDemoAccountSignup(); return; }
+  if (!serverAuthToken || !navigator.onLine) {
+    toast(L('অনলাইনে লগইন থাকা অবস্থায় ফর্ম লিংক তৈরি হবে।', 'Please stay logged in online to generate the intake link.'), 'warn');
+    return;
+  }
+  try {
+    const ag = db.agency || {};
+    const agLogo = (ag.logo && (String(ag.logo).startsWith('https://') || String(ag.logo).startsWith('http://') || String(ag.logo).startsWith('data:image/'))) ? String(ag.logo) : '';
+    const res = await serverFetch('/api/client-intake/link', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agencyName: getAgencyDisplayName(ag), agencyLogo: agLogo })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.token) return toast(data.error || L('লিংক তৈরি হয়নি!', 'Could not create link!'), 'error');
+    clientIntakeLinkToken = String(data.token);
+    const url = `${location.origin}${location.pathname}?intake=${encodeURIComponent(clientIntakeLinkToken)}`;
+    copyText(url, L('নতুন কাস্টমার ফর্ম লিংক', 'Customer Intake Link'));
+  } catch (_) {
+    toast(L('নেটওয়ার্ক সমস্যা!', 'Network error!'), 'error');
+  }
+};
+window.rotateClientIntakeLink = async () => {
+  if (!hasPerm('canEdit') || !serverAuthToken || !navigator.onLine) return;
+  const ok = await askConfirm(
+    L('পুরোনো ফর্ম লিংক বন্ধ করে নতুন লিংক তৈরি করবেন?', 'Disable the old intake link and generate a new one?'),
+    L('নতুন লিংক', 'Rotate Link')
+  );
+  if (!ok) return;
+  try {
+    const res = await serverFetch('/api/client-intake/link/rotate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.token) return toast(data.error || L('লিংক পরিবর্তন হয়নি!', 'Failed to rotate link!'), 'error');
+    clientIntakeLinkToken = String(data.token);
+    const url = `${location.origin}${location.pathname}?intake=${encodeURIComponent(clientIntakeLinkToken)}`;
+    copyText(url, L('নতুন ফর্ম লিংক', 'New Intake Link'));
+  } catch (_) {}
+};
+window.resolveClientIntake = async (id, action) => {
+  if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  const item = clientIntakeItems.find(x => x.id === id);
+  if (!item) return;
+  if (action === 'cancel') {
+    const ok = await askConfirm(
+      L(`"${item.name}" এর আবেদনটি বাতিল করবেন?`, `Cancel application from "${item.name}"?`),
+      L('আবেদন বাতিল', 'Cancel Application')
+    );
+    if (!ok) return;
+  }
+  if (action === 'approve' && typeof checkTrialFeatureLimit === 'function' && !checkTrialFeatureLimit('client')) return;
+  try {
+    const res = await serverFetch(`/api/client-intake/${encodeURIComponent(id)}/resolve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return toast(data.error || L('কাজটি সম্পন্ন হয়নি!', 'Action failed!'), 'error');
+    if (action === 'approve') {
+      const custId = uid();
+      const noteParts = [
+        item.budget ? `আনুমানিক বাজেট: ${item.budget}` : '',
+        item.email ? `Email: ${item.email}` : '',
+        item.note || ''
+      ].filter(Boolean).join(' | ');
+      db.customers.push({
+        id: custId,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        portalToken: uid().slice(-6),
+        name: String(item.name || '').trim(),
+        phone: String(item.phone || '').trim(),
+        stage: 'Active Client',
+        followUpDate: '',
+        retainer: 0,
+        dueLimit: 0,
+        customRate: 0,
+        lowAdvLimit: 1000,
+        pkgName: '',
+        pkgEnd: '',
+        referredBy: '',
+        assignedStaff: '',
+        website: '',
+        note: noteParts,
+        checklist: DEFAULT_CHECKLIST()
+      });
+      const safeUrl = safeIntakeHttpUrl(item.pageLink || '');
+      if (item.pageName || safeUrl) {
+        const metaPid = String(item.metaPageId || extractFbPageIdFromLink(safeUrl) || '').trim();
+        db.pages.push({
+          id: uid(),
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          customerId: custId,
+          platform: 'Meta',
+          name: String(item.pageName || item.name || 'Page').trim(),
+          link: safeUrl,
+          adId: metaPid,
+          metaPageId: metaPid,
+          pixelId: ''
+        });
+      }
+      save();
+      render();
+      logActivity(L(`আবেদন থেকে নতুন কাস্টমার যুক্ত: ${item.name}`, `Approved intake customer: ${item.name}`));
+      toast(L(`✅ "${item.name}" কাস্টমারে যুক্ত হয়েছে!`, `✅ "${item.name}" added to Customers!`));
+    } else {
+      toast(L(`"${item.name}" এর আবেদন বাতিল হয়েছে।`, `Application from "${item.name}" cancelled.`), 'warn');
+    }
+    clientIntakeItems = clientIntakeItems.filter(x => x.id !== id);
+    renderClientIntakes();
+  } catch (_) {
+    toast(L('নেটওয়ার্ক সমস্যা!', 'Network error!'), 'error');
+  }
+};
+
+async function checkAndRenderClientIntake() {
+  const tok = new URLSearchParams(location.search).get('intake');
+  if (!tok) return false;
+  if ($('authOverlay')) $('authOverlay').style.display = 'none';
+  const overlay = $('clientPortalOverlay');
+  const body = $('portalBody');
+  if (overlay) overlay.style.display = 'flex';
+  if (!body) return true;
+  body.innerHTML = `<p class="muted" style="text-align:center;margin:20px 0">${L('ফর্ম লোড হচ্ছে...', 'Loading form...')}</p>`;
+  try {
+    const res = await fetch(`/api/client-intake/${encodeURIComponent(tok)}/info?_t=${Date.now()}`, { cache: 'no-store' });
+    const info = await res.json().catch(() => null);
+    if (!res.ok || !info?.ok) {
+      body.innerHTML = `<div style="text-align:center;padding:28px 12px"><h3>⚠️ ${L('ফর্মটি পাওয়া যায়নি', 'Form Unavailable')}</h3><p class="muted">${esc(info?.error || L('লিংকটি সঠিক নয় বা মেয়াদ শেষ।', 'Invalid or expired link.'))}</p></div>`;
+      return true;
+    }
+    const rawLogo = String(info.agencyLogo || '');
+    const safeLogo = (rawLogo.startsWith('https://') || rawLogo.startsWith('http://') || rawLogo.startsWith('data:image/')) ? rawLogo : '';
+    body.innerHTML = `
+      <div style="max-width:520px;margin:0 auto">
+        <div style="text-align:center;margin-bottom:20px">
+          ${safeLogo ? `<img src="${esc(safeLogo)}" alt="" style="width:62px;height:62px;border-radius:16px;object-fit:cover;border:1px solid var(--line);margin-bottom:10px">` : ''}
+          <h2 style="margin:0 0 4px">${esc(info.agencyName || 'Ads হিসাব ম্যানেজার')}</h2>
+          <p class="muted" style="margin:0;font-size:13.5px">${L('কাজ শুরু করতে আপনার তথ্য দিয়ে ফর্মটি পূরণ করুন', 'Fill in your details below to get started')}</p>
+        </div>
+        <form id="publicIntakeForm" style="display:grid;gap:12px">
+          <div class="field"><label>${L('আপনার নাম *', 'Your Name *')}</label><input id="piName" required maxlength="100" placeholder="${L('পুরো নাম লিখুন', 'Enter your full name')}"></div>
+          <div class="field"><label>${L('ফোন / WhatsApp নম্বর *', 'Phone / WhatsApp Number *')}</label><input id="piPhone" required maxlength="32" inputmode="tel" placeholder="01XXXXXXXXX"></div>
+          <div class="field"><label>${L('ফেসবুক পেজ / ওয়েবসাইট লিংক (ঐচ্ছিক)', 'Facebook Page / Website Link (Optional)')}</label><input id="piPageLink" type="url" maxlength="400" placeholder="https://facebook.com/yourpage"><div id="piAvatarPreview" style="display:none;align-items:center;gap:10px;margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--soft);border:1px solid var(--line)"><img id="piAvatarImg" alt="" style="width:42px;height:42px;border-radius:50%;object-fit:cover;border:1px solid var(--line)"><small style="font-weight:600;color:#059669">✓ ${L('পেজ প্রোফাইল ছবি পাওয়া গেছে', 'Page profile photo loaded')}</small></div></div>
+          <div class="field"><label>${L('পেজ / ব্যবসার নাম (ঐচ্ছিক)', 'Page / Business Name (Optional)')}</label><input id="piPageName" maxlength="120" placeholder="${L('আপনার পেজ বা শপের নাম', 'Your page or business name')}"></div>
+          <div class="field"><label>${L('ইমেইল (ঐচ্ছিক)', 'Email (Optional)')}</label><input id="piEmail" type="email" maxlength="120" placeholder="example@gmail.com"></div>
+          <div class="field"><label>${L('আনুমানিক অ্যাড বাজেট (ঐচ্ছিক)', 'Estimated Ad Budget (Optional)')}</label><input id="piBudget" maxlength="60" placeholder="${L('যেমন: $20 বা ৳2500', 'e.g. $20 or ৳2500')}"></div>
+          <div class="field"><label>${L('অতিরিক্ত তথ্য / নোট (ঐচ্ছিক)', 'Extra Note (Optional)')}</label><textarea id="piNote" rows="2" maxlength="500" placeholder="${L('কী ধরনের বিজ্ঞাপন চালাতে চান...', 'What kind of campaign would you like...')}"></textarea></div>
+          <div id="piErrBox" style="display:none;color:#dc2626;font-size:13px;font-weight:600"></div>
+          <button type="submit" id="piSubmitBtn" style="margin:4px 0 0;padding:12px 18px;font-size:15px">✅ ${L('তথ্য জমা দিন', 'Submit Details')}</button>
+        </form>
+      </div>`;
+    let avTimer = null;
+    const plInp = $('piPageLink');
+    if (plInp) {
+      const checkAv = () => {
+        clearTimeout(avTimer);
+        const wrap = $('piAvatarPreview');
+        const img = $('piAvatarImg');
+        if (!wrap || !img) return;
+        const raw = String(plInp.value || '').trim();
+        if (!raw || !/(?:facebook\.com|fb\.com)/i.test(raw)) { wrap.style.display = 'none'; return; }
+        avTimer = setTimeout(async () => {
+          const r = await fetchFbPageAvatar(raw, extractFbPageIdFromLink(raw));
+          if (r && r.avatarUrl && String(plInp.value || '').trim() === raw) {
+            img.src = r.avatarUrl;
+            wrap.style.display = 'flex';
+          } else {
+            wrap.style.display = 'none';
+          }
+        }, 400);
+      };
+      plInp.addEventListener('input', checkAv);
+      plInp.addEventListener('paste', () => setTimeout(checkAv, 50));
+    }
+    const form = $('publicIntakeForm');
+    if (form) {
+      form.addEventListener('submit', async ev => {
+        ev.preventDefault();
+        const errBox = $('piErrBox');
+        const btn = $('piSubmitBtn');
+        if (errBox) errBox.style.display = 'none';
+        const payload = {
+          name: ($('piName')?.value || '').trim(),
+          phone: ($('piPhone')?.value || '').trim(),
+          pageLink: ($('piPageLink')?.value || '').trim(),
+          pageName: ($('piPageName')?.value || '').trim(),
+          email: ($('piEmail')?.value || '').trim(),
+          budget: ($('piBudget')?.value || '').trim(),
+          note: ($('piNote')?.value || '').trim(),
+        };
+        if (payload.name.length < 2 || payload.phone.replace(/\D/g, '').length < 8) {
+          if (errBox) { errBox.textContent = L('সঠিক নাম এবং ফোন নম্বর দিন।', 'Please enter a valid name and phone number.'); errBox.style.display = 'block'; }
+          return;
+        }
+        if (btn) { btn.disabled = true; btn.textContent = L('জমা হচ্ছে...', 'Submitting...'); }
+        try {
+          const sRes = await fetch(`/api/client-intake/${encodeURIComponent(tok)}/submit`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const sData = await sRes.json().catch(() => ({}));
+          if (!sRes.ok || !sData.ok) throw new Error(sData.error || L('জমা হয়নি। আবার চেষ্টা করুন।', 'Submission failed. Please try again.'));
+          body.innerHTML = `<div style="max-width:460px;margin:0 auto;text-align:center;padding:30px 14px">
+            <div style="font-size:48px;margin-bottom:10px">✅</div>
+            <h2 style="margin:0 0 8px">${L('ধন্যবাদ!', 'Thank you!')}</h2>
+            <p class="muted" style="margin:0;font-size:14.5px;line-height:1.6">${L('আপনার তথ্য সফলভাবে জমা হয়েছে। খুব দ্রুত আমরা আপনার সাথে যোগাযোগ করব।', 'Your details have been submitted successfully. We will contact you shortly.')}</p>
+          </div>`;
+        } catch (err) {
+          if (btn) { btn.disabled = false; btn.textContent = `✅ ${L('তথ্য জমা দিন', 'Submit Details')}`; }
+          if (errBox) { errBox.textContent = err?.message || L('নেটওয়ার্ক সমস্যা!', 'Network error!'); errBox.style.display = 'block'; }
+        }
+      });
+    }
+  } catch (_) {
+    body.innerHTML = `<div style="text-align:center;padding:28px 12px"><h3>⚠️ ${L('লোড করা যায়নি', 'Failed to Load')}</h3><p class="muted">${L('দয়া করে একটু পরে আবার চেষ্টা করুন।', 'Please try again shortly.')}</p></div>`;
+  }
+  return true;
 }
 [
   ['pageLink', 'pageMetaId', 'pageLinkIdHint'],

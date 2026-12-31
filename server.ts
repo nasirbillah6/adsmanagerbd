@@ -601,6 +601,26 @@ interface WorkspaceStore {
   nativePushDevices?: NativePushDeviceRecord[];
   nativePushAlerts?: NativePushAlertItem[];
   serverMetaMonitorState?: Record<string, { rejectedIds?: string[]; completedIds?: string[]; checkedAt?: number }>;
+  clientIntakeLinks?: Record<string, { token: string; workspaceKey: string; agencyName?: string; agencyLogo?: string; createdAt: number; updatedAt: number }>;
+  clientIntakes?: ClientIntakeItem[];
+}
+
+interface ClientIntakeItem {
+  id: string;
+  workspaceKey: string;
+  token: string;
+  name: string;
+  phone: string;
+  pageName?: string;
+  pageLink?: string;
+  metaPageId?: string;
+  email?: string;
+  budget?: string;
+  note?: string;
+  status: "pending" | "approved" | "cancelled";
+  ts: number;
+  time: string;
+  resolvedAt?: number;
 }
 
 interface PushSubscriptionRecord {
@@ -1020,6 +1040,8 @@ function createEmptyWorkspaceStore(): WorkspaceStore {
     nativePushDevices: [],
     nativePushAlerts: [],
     serverMetaMonitorState: {},
+    clientIntakeLinks: {},
+    clientIntakes: [],
   };
 }
 
@@ -1134,6 +1156,12 @@ function normalizeWorkspaceStore(raw?: Partial<WorkspaceStore> | null): { loaded
           .slice(0, 250)
       : [],
     serverMetaMonitorState: raw.serverMetaMonitorState && typeof raw.serverMetaMonitorState === "object" ? raw.serverMetaMonitorState : {},
+    clientIntakeLinks: raw.clientIntakeLinks && typeof raw.clientIntakeLinks === "object" ? raw.clientIntakeLinks : {},
+    clientIntakes: Array.isArray(raw.clientIntakes)
+      ? raw.clientIntakes
+          .filter((i) => i && typeof i.id === "string" && typeof i.workspaceKey === "string" && typeof i.name === "string" && typeof i.phone === "string")
+          .slice(0, 500)
+      : [],
   };
   return { loaded, hadSessionSecret: hasSessionSecret };
 }
@@ -11250,6 +11278,354 @@ async function startServer() {
       }
     );
     res.json({ ok: true, payment });
+  });
+
+  // Shareable Customer Onboarding Intake Form (?intake=TOKEN) & Approval Queue (scoped per workspace)
+  const intakeSubmitRateBuckets = new Map<string, number[]>();
+  const isIntakeRateLimited = (ip: string): boolean => {
+    const now = Date.now();
+    const win = 10 * 60 * 1000;
+    const prev = (intakeSubmitRateBuckets.get(ip) || []).filter((t) => now - t < win);
+    if (prev.length >= 15) {
+      intakeSubmitRateBuckets.set(ip, prev);
+      return true;
+    }
+    prev.push(now);
+    intakeSubmitRateBuckets.set(ip, prev);
+    if (intakeSubmitRateBuckets.size > 1000) {
+      const oldestKey = intakeSubmitRateBuckets.keys().next().value;
+      if (oldestKey) intakeSubmitRateBuckets.delete(oldestKey);
+    }
+    return false;
+  };
+  const extractFbRefServer = (rawUrl: string, rawPageId: string): { pageId: string; username: string } => {
+    const pidArg = String(rawPageId || "").trim();
+    if (/^\d{6,22}$/.test(pidArg)) return { pageId: pidArg, username: "" };
+    const s = String(rawUrl || "").trim();
+    if (!s) return { pageId: "", username: "" };
+    if (/^\d{6,22}$/.test(s)) return { pageId: s, username: "" };
+    let parsed: URL;
+    try {
+      parsed = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+    } catch {
+      return { pageId: "", username: "" };
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (!(host === "facebook.com" || host === "www.facebook.com" || host === "m.facebook.com" || host === "web.facebook.com" || host === "fb.com" || host === "www.fb.com")) {
+      return { pageId: "", username: "" };
+    }
+    const full = parsed.toString();
+    if (/\/(?:share|posts|videos|reel|reels|watch|photo|photos)\//i.test(parsed.pathname)) {
+      return { pageId: "", username: "" };
+    }
+    const qId = parsed.searchParams.get("id") || parsed.searchParams.get("page_id") || parsed.searchParams.get("asset_id") || "";
+    if (/^\d{6,22}$/.test(qId)) return { pageId: qId, username: "" };
+    const mPeople = parsed.pathname.match(/\/people\/[^/]+\/(\d{6,22})(?:\/|$)/i);
+    if (mPeople && mPeople[1]) return { pageId: mPeople[1], username: "" };
+    const mTrail = full.match(/(?:facebook\.com|fb\.com)\/(?:[^/?#]*-)?(\d{10,22})(?:[/?#]|$)/i);
+    if (mTrail && mTrail[1]) return { pageId: mTrail[1], username: "" };
+    const seg = parsed.pathname.split("/").filter(Boolean)[0] || "";
+    if (seg && !["profile.php", "pages", "groups", "events", "marketplace", "gaming", "help", "settings", "login", "share"].includes(seg.toLowerCase()) && /^[a-zA-Z0-9._-]{3,80}$/.test(seg)) {
+      return { pageId: "", username: seg };
+    }
+    return { pageId: "", username: "" };
+  };
+  const sanitizeHttpUrl = (raw: string): string => {
+    const v = String(raw || "").trim().slice(0, 400);
+    if (!v) return "";
+    const withProto = /^https?:\/\//i.test(v) ? v : (v.includes(".") && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(v) ? `https://${v}` : "");
+    if (!withProto) return "";
+    try {
+      const u = new URL(withProto);
+      if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+      return u.toString();
+    } catch {
+      return "";
+    }
+  };
+  const getOrCreateIntakeLink = (wKey: string, agencyName = "", agencyLogo = "") => {
+    if (!workspaceStore.clientIntakeLinks || typeof workspaceStore.clientIntakeLinks !== "object") {
+      workspaceStore.clientIntakeLinks = {};
+    }
+    let rec = workspaceStore.clientIntakeLinks[wKey];
+    const cleanName = String(agencyName || "").trim().slice(0, 120);
+    const cleanLogo = sanitizeHttpUrl(agencyLogo) || (String(agencyLogo || "").startsWith("data:image/") && String(agencyLogo).length <= 300000 ? String(agencyLogo) : "");
+    if (!rec || !rec.token) {
+      rec = {
+        token: crypto.randomBytes(12).toString("base64url"),
+        workspaceKey: wKey,
+        agencyName: cleanName,
+        agencyLogo: cleanLogo,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      workspaceStore.clientIntakeLinks[wKey] = rec;
+      persistWorkspaceStore();
+    } else if ((cleanName && rec.agencyName !== cleanName) || (cleanLogo && rec.agencyLogo !== cleanLogo)) {
+      if (cleanName) rec.agencyName = cleanName;
+      if (cleanLogo) rec.agencyLogo = cleanLogo;
+      rec.updatedAt = Date.now();
+      persistWorkspaceStore();
+    }
+    return rec;
+  };
+  const findIntakeLinkByToken = (token: string) => {
+    const cleanTok = String(token || "").trim();
+    if (!/^[a-zA-Z0-9_-]{10,64}$/.test(cleanTok)) return null;
+    const links = workspaceStore.clientIntakeLinks || {};
+    return Object.values(links).find((l) => l && l.token === cleanTok) || null;
+  };
+
+  const pageAvatarCache = new Map<string, { url: string; ts: number }>();
+  const isAllowedFbImageUrl = (raw: string): boolean => {
+    try {
+      const u = new URL(raw);
+      if (u.protocol !== "https:") return false;
+      const h = u.hostname.toLowerCase();
+      return h.endsWith(".fbcdn.net") || h.endsWith(".fbsbx.com") || h === "graph.facebook.com" || h.endsWith(".facebook.com");
+    } catch {
+      return false;
+    }
+  };
+  app.get("/api/page-avatar", async (req, res) => {
+    const rawUrl = String(req.query.url || "").trim().slice(0, 400);
+    const rawPageId = String(req.query.pageId || "").trim().slice(0, 40);
+    const ref = extractFbRefServer(rawUrl, rawPageId);
+    const cacheKey = ref.pageId ? `id:${ref.pageId}` : (ref.username ? `un:${ref.username.toLowerCase()}` : "");
+    if (!cacheKey) {
+      res.json({ ok: false, avatarUrl: "", pageId: "" });
+      return;
+    }
+    const cached = pageAvatarCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
+      res.json({ ok: Boolean(cached.url), avatarUrl: cached.url, pageId: ref.pageId });
+      return;
+    }
+    const claims = extractBearer(req);
+    const metaToken = claims ? String(process.env.META_ACCESS_TOKEN || "").trim() : "";
+    let avatarUrl = "";
+    let resolvedPageId = ref.pageId;
+    try {
+      const targetKey = ref.pageId || ref.username;
+      const gUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(targetKey)}/picture`);
+      gUrl.searchParams.set("type", "normal");
+      gUrl.searchParams.set("redirect", "false");
+      if (metaToken) gUrl.searchParams.set("access_token", metaToken);
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 5000);
+      const gRes = await fetch(gUrl.toString(), { method: "GET", signal: ac.signal }).finally(() => clearTimeout(timer));
+      if (gRes.ok) {
+        const gJson = (await gRes.json().catch(() => null)) as { data?: { url?: string; is_silhouette?: boolean } } | null;
+        const candUrl = String(gJson?.data?.url || "").trim();
+        if (candUrl && !gJson?.data?.is_silhouette && isAllowedFbImageUrl(candUrl)) {
+          avatarUrl = candUrl;
+        }
+      }
+      if (!avatarUrl && !ref.pageId && metaToken) {
+        const mUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(ref.username)}`);
+        mUrl.searchParams.set("fields", "id,picture.type(normal)");
+        mUrl.searchParams.set("access_token", metaToken);
+        const ac2 = new AbortController();
+        const t2 = setTimeout(() => ac2.abort(), 5000);
+        const mRes = await fetch(mUrl.toString(), { method: "GET", signal: ac2.signal }).finally(() => clearTimeout(t2));
+        if (mRes.ok) {
+          const mJson = (await mRes.json().catch(() => null)) as { id?: string; picture?: { data?: { url?: string; is_silhouette?: boolean } } } | null;
+          if (mJson?.id && /^\d{6,22}$/.test(String(mJson.id))) resolvedPageId = String(mJson.id);
+          const candUrl = String(mJson?.picture?.data?.url || "").trim();
+          if (candUrl && !mJson?.picture?.data?.is_silhouette && isAllowedFbImageUrl(candUrl)) {
+            avatarUrl = candUrl;
+          }
+        }
+      }
+    } catch {
+      // ignore remote lookup error and fall back gracefully
+    }
+    if (pageAvatarCache.size > 300) {
+      const oldest = pageAvatarCache.keys().next().value;
+      if (oldest) pageAvatarCache.delete(oldest);
+    }
+    pageAvatarCache.set(cacheKey, { url: avatarUrl, ts: Date.now() });
+    res.json({ ok: Boolean(avatarUrl), avatarUrl, pageId: resolvedPageId });
+  });
+
+  app.post("/api/client-intake/link", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "সেশন অনুমোদিত নয়।", "Session unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const wKey = workspaceKeyForClaims(claims);
+    const rec = getOrCreateIntakeLink(wKey, String(req.body?.agencyName || ""), String(req.body?.agencyLogo || ""));
+    res.json({ ok: true, token: rec.token, agencyName: rec.agencyName || "" });
+  });
+
+  app.post("/api/client-intake/link/rotate", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "সেশন অনুমোদিত নয়।", "Session unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const wKey = workspaceKeyForClaims(claims);
+    if (!workspaceStore.clientIntakeLinks || typeof workspaceStore.clientIntakeLinks !== "object") {
+      workspaceStore.clientIntakeLinks = {};
+    }
+    const prev = workspaceStore.clientIntakeLinks[wKey];
+    const rec = {
+      token: crypto.randomBytes(12).toString("base64url"),
+      workspaceKey: wKey,
+      agencyName: prev?.agencyName || String(req.body?.agencyName || "").slice(0, 120),
+      agencyLogo: prev?.agencyLogo || "",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    workspaceStore.clientIntakeLinks[wKey] = rec;
+    persistWorkspaceStore();
+    res.json({ ok: true, token: rec.token });
+  });
+
+  app.get("/api/client-intake/list", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "সেশন অনুমোদিত নয়।", "Session unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const wKey = workspaceKeyForClaims(claims);
+    const items = (Array.isArray(workspaceStore.clientIntakes) ? workspaceStore.clientIntakes : [])
+      .filter((i) => i.workspaceKey === wKey && i.status === "pending")
+      .sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0))
+      .slice(0, 200);
+    const linkRec = workspaceStore.clientIntakeLinks?.[wKey] || null;
+    res.json({ ok: true, items, token: linkRec?.token || "" });
+  });
+
+  app.post("/api/client-intake/:id/resolve", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "সেশন অনুমোদিত নয়।", "Session unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const id = String(req.params.id || "").trim();
+    const action = String(req.body?.action || "").trim().toLowerCase();
+    if (action !== "approve" && action !== "cancel") {
+      res.status(400).json({ error: tSrv(lang, "সঠিক অ্যাকশন দিন।", "Invalid action.") });
+      return;
+    }
+    const wKey = workspaceKeyForClaims(claims);
+    const list = Array.isArray(workspaceStore.clientIntakes) ? workspaceStore.clientIntakes : [];
+    const target = list.find((i) => i.id === id && i.workspaceKey === wKey);
+    if (!target) {
+      res.status(404).json({ error: tSrv(lang, "আবেদনটি পাওয়া যায়নি।", "Application not found.") });
+      return;
+    }
+    target.status = action === "approve" ? "approved" : "cancelled";
+    target.resolvedAt = Date.now();
+    workspaceStore.clientIntakes = list.filter((i) => i.status === "pending" || Date.now() - Number(i.resolvedAt || i.ts) < 7 * 86400000).slice(0, 500);
+    persistWorkspaceStore();
+    res.json({ ok: true, item: target });
+  });
+
+  app.get("/api/client-intake/:token/info", (req, res) => {
+    const lang = reqLang(req);
+    const link = findIntakeLinkByToken(String(req.params.token || ""));
+    if (!link) {
+      res.status(404).json({ error: tSrv(lang, "ফর্ম লিংকটি সঠিক নয় বা মেয়াদ শেষ।", "This intake form link is invalid or expired.") });
+      return;
+    }
+    res.json({
+      ok: true,
+      agencyName: link.agencyName || "Ads হিসাব ম্যানেজার",
+      agencyLogo: link.agencyLogo || "",
+    });
+  });
+
+  app.post("/api/client-intake/:token/submit", (req, res) => {
+    const lang = reqLang(req);
+    const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown").split(",")[0].trim();
+    if (isIntakeRateLimited(ip)) {
+      res.status(429).json({ error: tSrv(lang, "অনেকবার চেষ্টা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।", "Too many submissions. Please try again later.") });
+      return;
+    }
+    const link = findIntakeLinkByToken(String(req.params.token || ""));
+    if (!link) {
+      res.status(404).json({ error: tSrv(lang, "ফর্ম লিংকটি সঠিক নয় বা মেয়াদ শেষ।", "This intake form link is invalid or expired.") });
+      return;
+    }
+    const name = String(req.body?.name || "").trim().slice(0, 100);
+    const phoneRaw = String(req.body?.phone || "").trim().slice(0, 32);
+    const phoneDigits = phoneRaw.replace(/\D/g, "");
+    if (name.length < 2) {
+      res.status(400).json({ error: tSrv(lang, "সঠিক নাম লিখুন।", "Please enter your name.") });
+      return;
+    }
+    if (phoneDigits.length < 8 || phoneDigits.length > 15) {
+      res.status(400).json({ error: tSrv(lang, "সঠিক ফোন নম্বর দিন।", "Please enter a valid phone number.") });
+      return;
+    }
+    const pageName = String(req.body?.pageName || "").trim().slice(0, 120);
+    const pageLink = sanitizeHttpUrl(String(req.body?.pageLink || ""));
+    const rawEmail = String(req.body?.email || "").trim().slice(0, 120);
+    const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : "";
+    const budget = String(req.body?.budget || "").trim().slice(0, 60);
+    const note = String(req.body?.note || "").trim().slice(0, 500);
+    const fbRef = extractFbRefServer(pageLink, "");
+    if (!Array.isArray(workspaceStore.clientIntakes)) workspaceStore.clientIntakes = [];
+    const pendingForWs = workspaceStore.clientIntakes.filter((i) => i.workspaceKey === link.workspaceKey && i.status === "pending");
+    if (pendingForWs.length >= 200) {
+      res.status(429).json({ error: tSrv(lang, "বর্তমানে অনেক আবেদন জমা আছে। সরাসরি ফোনে যোগাযোগ করুন।", "The queue is currently full. Please contact directly.") });
+      return;
+    }
+    const item: ClientIntakeItem = {
+      id: `ci_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`,
+      workspaceKey: link.workspaceKey,
+      token: link.token,
+      name,
+      phone: phoneRaw,
+      pageName,
+      pageLink,
+      metaPageId: fbRef.pageId,
+      email,
+      budget,
+      note,
+      status: "pending",
+      ts: Date.now(),
+      time: fmtSrvTime("en"),
+    };
+    workspaceStore.clientIntakes.unshift(item);
+    workspaceStore.clientIntakes = workspaceStore.clientIntakes.slice(0, 500);
+    persistWorkspaceStore();
+    void sendPushToTargets(
+      { workspaceKeys: [link.workspaceKey] },
+      {
+        title: "📝 নতুন কাস্টমার আবেদন!",
+        body: `${name} (${phoneRaw})${pageName ? ` · ${pageName}` : ""}`,
+        tag: `ci-${item.id}`,
+      }
+    );
+    res.json({ ok: true, id: item.id });
   });
 
   app.post("/api/tts", async (req, res) => {
