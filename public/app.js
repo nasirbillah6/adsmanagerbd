@@ -11313,7 +11313,7 @@ function buildClientPortalPayload(c) {
     bankAccounts: mergedBankOpts,
     totalReach, totalClicks, totalResults, totalRevenue,
     works: cW.sort(byDateDesc).map(w => ({ id: w.id, date: w.date, days: num(w.days) || 0, platform: w.platform || 'Meta', name: w.name, page: pname(w.pageId), objective: w.objective || '', budget: num(w.dollar), budgetUsd: num(w.dollar), spentUsd: num(w.actualDollar), refundedUsd: num(w.refundedUsd), bill: bill(w), reach: num(w.reach), clicks: num(w.clicks), results: num(w.conversions), revenue: num(w.revenue), status: w.status })),
-    payments: db.payments.filter(p => p.customerId === c.id && p.approvalStatus !== 'pending').sort(byDateDesc).map(p => ({ date: p.date, type: p.type === 'refund' ? 'refund' : 'receive', amount: num(p.amount), method: p.method, ref: p.ref || '', verified: true }))
+    payments: db.payments.filter(p => p.customerId === c.id && p.approvalStatus !== 'pending').sort(byDateDesc).map(p => ({ date: p.date, type: p.type === 'refund' ? 'refund' : 'receive', amount: p.type === 'refund' ? num(p.amount) : payNetVal(p), grossAmount: num(p.amount), fee: num(p.fee), feeByCustomer: Boolean(p.feeByCustomer), method: p.method, ref: p.ref || '', verified: true }))
   };
 }
 function syncCustomerPortalIfLinked(custId) {
@@ -19790,7 +19790,7 @@ async function checkAndRenderPortal() {
       <h3>⚡ ${L('ক্যাম্পেইন ও রেজাল্টসমূহ', 'Campaigns & Results')} (${(d.works || []).length})</h3>
       <div class="tablewrap" style="margin-bottom:18px"><table><thead><tr><th>${L('তারিখ', 'Date')}</th><th>${L('প্ল্যাটফর্ম ও ক্যাম্পেইন', 'Platform & Campaign')}</th><th>${L('ব্যবহৃত $', 'Spent $')}</th><th>${L('মোট বিল', 'Total Bill')}</th><th>${L('রিচ / ক্লিক / রেজাল্ট', 'Reach / Clicks / Results')}</th><th>${L('স্ট্যাটাস', 'Status')}</th><th>${L('দ্রুত অ্যাকশন', 'Quick Actions')}</th></tr></thead><tbody>${portalWorksRows || `<tr><td colspan="7">${L('কোনো কাজ নেই', 'No campaigns yet')}</td></tr>`}</tbody></table></div>
       <h3>💰 ${L('পেমেন্ট হিস্ট্রি', 'Payment History')} (${(d.payments || []).length})</h3>
-      <div class="tablewrap" style="margin-bottom:20px"><table><thead><tr><th>${L('তারিখ', 'Date')}</th><th>${L('পরিমাণ', 'Amount')}</th><th>${L('মাধ্যম', 'Method')}</th><th>${L('রেফারেন্স ও স্ট্যাটাস', 'Reference & Status')}</th><th>${L('রিসিপ্ট', 'Receipt')}</th></tr></thead><tbody>${(d.payments || []).map((p, idx) => `<tr><td>${esc(p.date)}</td><td class="good">${money(p.amount)}</td><td>${esc(translateStatus(p.method))}</td><td>${esc(p.ref || '—')} <span class="badge-success" style="font-size:10px">✓ ${L('ভেরিফাইড', 'Verified')}</span></td><td><button type="button" class="secondary sm" style="margin:0" onclick="openPortalReceipt(${idx})">🧾 ${L('রিসিপ্ট', 'Receipt')}</button></td></tr>`).join('') || `<tr><td colspan="5">${L('কোনো পেমেন্ট নেই', 'No payments yet')}</td></tr>`}</tbody></table></div>
+      <div class="tablewrap" style="margin-bottom:20px"><table><thead><tr><th>${L('তারিখ', 'Date')}</th><th>${L('পরিমাণ', 'Amount')}</th><th>${L('মাধ্যম', 'Method')}</th><th>${L('রেফারেন্স ও স্ট্যাটাস', 'Reference & Status')}</th><th>${L('রিসিপ্ট', 'Receipt')}</th></tr></thead><tbody>${(d.payments || []).map((p, idx) => `<tr><td>${esc(p.date)}</td><td class="good">${money(p.amount)}${p.feeByCustomer && num(p.fee) > 0 && num(p.grossAmount) > 0 ? `<br><small class="muted">${money(p.grossAmount)} − ${money(p.fee)}</small>` : ''}</td><td>${esc(translateStatus(p.method))}</td><td>${esc(p.ref || '—')} <span class="badge-success" style="font-size:10px">✓ ${L('ভেরিফাইড', 'Verified')}</span></td><td><button type="button" class="secondary sm" style="margin:0" onclick="openPortalReceipt(${idx})">🧾 ${L('রিসিপ্ট', 'Receipt')}</button></td></tr>`).join('') || `<tr><td colspan="5">${L('কোনো পেমেন্ট নেই', 'No payments yet')}</td></tr>`}</tbody></table></div>
       ${usingServerPortal ? `<div class="grid" style="margin-bottom:18px">
         <div class="card-add-box" style="margin:0">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
@@ -29673,7 +29673,7 @@ window.inspectUserWorkspace = async userId => {
         payments: pays.length,
         cards: Array.isArray(ws.cards) ? ws.cards.length : 0,
         totalUsd: works.reduce((s, w) => s + num(w.actualDollar), 0),
-        totalPaid: pays.filter(p => p.approvalStatus !== 'pending' && p.type !== 'refund').reduce((s, p) => s + num(p.amount), 0),
+        totalPaid: pays.filter(p => p.approvalStatus !== 'pending' && p.type !== 'refund').reduce((s, p) => s + payNetVal(p), 0),
         topClients: custs.slice(0, 8),
         recentWorks: [...works].slice(-8).reverse().map(w => ({ date: w.date || '', name: w.name || '', platform: w.platform || 'Meta', dollar: num(w.actualDollar || w.dollar), status: w.status || 'running' })),
         recentLogs: logs.slice(0, 40)
@@ -34791,7 +34791,7 @@ window.renderCustomerInvoicesTab = () => {
     .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || num(b.updatedAt) - num(a.updatedAt));
 
   const approvedPays = filtPays.filter(p => p.approvalStatus !== 'pending');
-  const totalIn = approvedPays.filter(p => p.type !== 'refund').reduce((s, p) => s + num(p.amount), 0);
+  const totalIn = approvedPays.filter(p => p.type !== 'refund').reduce((s, p) => s + payNetVal(p), 0);
   const totalRef = approvedPays.filter(p => p.type === 'refund').reduce((s, p) => s + num(p.amount), 0);
   const netPaid = totalIn - totalRef;
 
@@ -34839,7 +34839,7 @@ window.renderCustomerInvoicesTab = () => {
       <td style="white-space:nowrap">${esc(p.date || '—')}</td>
       <td>${p.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${esc(p.customerId)}')">${esc(cName)}</span>` : `<strong>${esc(cName)}</strong>`}</td>
       <td><strong>${esc(p.method || 'Cash')}</strong><br><small class="muted">${esc(refText)}</small></td>
-      <td style="text-align:right;white-space:nowrap"><strong class="${isRef ? 'bad' : 'good'}">${isRef ? '-' : '+'}${money(p.amount)}</strong></td>
+      <td style="text-align:right;white-space:nowrap"><strong class="${isRef ? 'bad' : 'good'}">${isRef ? '-' : '+'}${money(isRef ? p.amount : payNetVal(p))}</strong>${!isRef && p.feeByCustomer && num(p.fee) > 0 ? `<br><small class="muted">${money(p.amount)} − ${money(p.fee)}</small>` : ''}</td>
       <td>${stBadge}</td>
       <td style="white-space:nowrap">
         <button type="button" class="secondary sm" style="margin:0" onclick="openPaymentReceipt('${esc(p.id)}')">🧾 ${L('রিসিপ্ট', 'Receipt')}</button>

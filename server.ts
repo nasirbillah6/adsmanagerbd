@@ -7674,7 +7674,7 @@ async function startServer() {
       ? workspaceStore.accounts.filter((a) => !a.ownerAccountId && (a.role === "admin" || a.role === "staff")).map(sanitizeAccountForClient)
       : workspaceStore.accounts.filter((a) => a.ownerAccountId === rootTenantId).map(sanitizeAccountForClient);
     const totalUsd = works.reduce((s, w) => s + (Number(w.actualDollar) || 0), 0);
-    const totalPaid = payments.filter((p) => p.approvalStatus !== "pending" && p.type !== "refund").reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    const totalPaid = payments.filter((p) => p.approvalStatus !== "pending" && p.type !== "refund").reduce((s, p) => s + (p.feeByCustomer ? Math.max(0, (Number(p.amount) || 0) - (Number(p.fee) || 0)) : (Number(p.amount) || 0)), 0);
     res.json({
       ok: true,
       workspaceKey: wKey,
