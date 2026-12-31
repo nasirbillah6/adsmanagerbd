@@ -8269,13 +8269,14 @@ function enterLoggedInUI(account, skipLog = false) {
   if (typeof refreshContactVerifyUi === 'function') refreshContactVerifyUi();
   if (typeof loadMySaasReferrals === 'function') loadMySaasReferrals();
   if (typeof ensureMetaAutoSyncBooted === 'function') setTimeout(() => ensureMetaAutoSyncBooted(!serverAuthToken), 1500);
-  if (typeof syncBrowserPushSubscription === 'function' && serverAuthToken && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+  if (typeof syncBrowserPushSubscription === 'function' && serverAuthToken && ((typeof getNativePushBridge === 'function' && getNativePushBridge()) || (typeof Notification !== 'undefined' && Notification.permission === 'granted'))) {
     setTimeout(() => { void syncBrowserPushSubscription(false); }, 1800);
   }
 }
 window.performLocalLogout = reasonMsg => {
   if (isDemoMode() && !reasonMsg) { exitDemoToAuth('register'); return; }
   serverAuthToken = '';
+  try { if (window.AdsHisabNative && typeof window.AdsHisabNative.clearPushConfig === 'function') window.AdsHisabNative.clearPushConfig(); } catch (_) {}
   demoDeleteSecret = { pin: '', enabled: true };
   pendingExpiredSubCreds = null;
   fetch('/api/auth/logout', { method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-App-Lang': isEn() ? 'en' : 'bn' }, credentials: 'same-origin' }).catch(() => {});
@@ -33902,10 +33903,12 @@ window.syncNotifSettingsUi = () => {
         : '';
       permEl.innerHTML = `${esc(L(diag.reasonBn, diag.reasonEn))}${linkHtml}`;
     } else if (diag.perm === 'granted') {
-      const bgOk = localStorage.getItem('ads_hisab_push_subscribed_v1') === '1';
-      permEl.textContent = bgOk
-        ? L('✅ ব্যাকগ্রাউন্ড পুশ চালু — অ্যাপ/ব্রাউজার বন্ধ থাকলেও নোটিফিকেশন আসবে।', '✅ Background push active — alerts arrive even when closed.')
-        : L('✅ চালু আছে — গুরুত্বপূর্ণ অ্যালার্ট ব্রাউজারেও দেখাবে।', '✅ Enabled — important alerts will appear in browser too.');
+      const bgOk = diag.nativeAndroid || localStorage.getItem('ads_hisab_push_subscribed_v1') === '1';
+      permEl.textContent = diag.nativeAndroid
+        ? L('✅ অ্যান্ড্রয়েড অ্যাপ ব্যাকগ্রাউন্ড পুশ চালু — অ্যাপ বন্ধ থাকলেও নোটিফিকেশন আসবে।', '✅ Android app background push active — alerts arrive even when closed.')
+        : (bgOk
+          ? L('✅ ব্যাকগ্রাউন্ড পুশ চালু — অ্যাপ/ব্রাউজার বন্ধ থাকলেও নোটিফিকেশন আসবে।', '✅ Background push active — alerts arrive even when closed.')
+          : L('✅ চালু আছে — গুরুত্বপূর্ণ অ্যালার্ট ব্রাউজারেও দেখাবে।', '✅ Enabled — important alerts will appear in browser too.'));
     } else if (diag.perm === 'denied') {
       const iframeHint = diag.inIframe
         ? ` <a href="${esc(location.href)}" target="_blank" rel="noopener noreferrer" class="secondary sm" style="display:inline-flex;margin-top:4px;text-decoration:none">🔗 ${L('নতুন ট্যাবে খুলুন', 'Open in New Tab')}</a>`
@@ -35368,7 +35371,65 @@ function urlBase64ToUint8Array(base64String) {
   for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
   return outputArray;
 }
+function getNativePushBridge() {
+  try {
+    const b = window.AdsHisabNative;
+    if (b && typeof b.isAndroidApp === 'function' && b.isAndroidApp()) return b;
+  } catch (_) {}
+  return null;
+}
+function requestNativePushPermission() {
+  return new Promise((resolve) => {
+    const b = getNativePushBridge();
+    if (!b) { resolve(false); return; }
+    try {
+      if (b.hasNotificationPermission()) { resolve(true); return; }
+    } catch (_) {}
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { resolve(Boolean(b.hasNotificationPermission())); } catch (_) { resolve(false); }
+    }, 20000);
+    window.__onNativePushPermResult = (granted) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(Boolean(granted));
+    };
+    try {
+      b.requestNotificationPermission();
+    } catch (_) {
+      clearTimeout(timer);
+      resolve(false);
+    }
+  });
+}
 window.syncBrowserPushSubscription = async (interactive = false) => {
+  const nativeBridge = getNativePushBridge();
+  if (nativeBridge) {
+    if (!serverAuthToken || !navigator.onLine) return false;
+    let permitted = false;
+    try { permitted = Boolean(nativeBridge.hasNotificationPermission()); } catch (_) { permitted = false; }
+    if (!permitted) return false;
+    try {
+      nativeBridge.syncPushConfig(location.origin, serverAuthToken, true);
+      const regRes = await serverFetch('/api/push/native-register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prefs: readPushPrefs() })
+      });
+      if (regRes.ok) {
+        localStorage.setItem(PUSH_SUB_OK_KEY, '1');
+        refreshSheetsPushUi();
+        if (typeof syncNotifSettingsUi === 'function') syncNotifSettingsUi();
+        return true;
+      }
+    } catch (err) {
+      if (interactive) console.warn('Native push sync warning:', err);
+    }
+    return false;
+  }
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) return false;
   if (!serverAuthToken || !navigator.onLine) return false;
@@ -35413,23 +35474,41 @@ window.savePushAlertPrefs = () => {
     login: Boolean($('pushPrefLogin')?.checked)
   };
   localStorage.setItem(PUSH_PREFS_KEY, JSON.stringify(next));
-  if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && serverAuthToken) {
+  const nativeBridge = getNativePushBridge();
+  const webOk = typeof Notification !== 'undefined' && Notification.permission === 'granted';
+  if ((nativeBridge || webOk) && serverAuthToken) {
     void syncBrowserPushSubscription(false);
   }
 };
 function diagnosePushSupport() {
+  const nativeBridge = getNativePushBridge();
+  if (nativeBridge) {
+    let granted = false;
+    try { granted = Boolean(nativeBridge.hasNotificationPermission()); } catch (_) { granted = false; }
+    return {
+      supported: true,
+      nativeAndroid: true,
+      perm: granted ? 'granted' : 'default',
+      inIframe: false,
+      needNewTab: false,
+      needIosPwa: false,
+      reasonBn: '',
+      reasonEn: ''
+    };
+  }
   let inIframe = false;
   try { inIframe = window.self !== window.top; } catch (_) { inIframe = true; }
   const ua = String(navigator.userAgent || '');
   const isIos = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
   const isStandalone = Boolean((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator?.standalone);
+  const isAndroidWv = /;\s*wv\)/i.test(ua) && /Android/i.test(ua);
   const isInApp = /FBAN|FBAV|FB_IAB|Instagram|Line\/|MicroMessenger|Telegram|WhatsApp|;\s*wv\)/i.test(ua);
   const isSecure = Boolean(window.isSecureContext);
   const hasNotif = typeof Notification !== 'undefined';
   const perm = hasNotif ? Notification.permission : 'unsupported';
   if (!isSecure) {
     return {
-      supported: false, perm, inIframe, needNewTab: false, needIosPwa: false,
+      supported: false, nativeAndroid: false, perm, inIframe, needNewTab: false, needIosPwa: false,
       reasonBn: '🔒 নিরাপদ HTTPS লিংক ছাড়া পুশ নোটিফিকেশন চালু করা যায় না।',
       reasonEn: '🔒 HTTPS is required to enable Web Push notifications.'
     };
@@ -35437,7 +35516,7 @@ function diagnosePushSupport() {
   if (!hasNotif) {
     if (isIos && !isStandalone) {
       return {
-        supported: false, perm, inIframe, needNewTab: inIframe, needIosPwa: true,
+        supported: false, nativeAndroid: false, perm, inIframe, needNewTab: inIframe, needIosPwa: true,
         reasonBn: inIframe
           ? '📱 আইফোনে পুশ চালু করতে আগে নতুন ট্যাবে Safari দিয়ে খুলুন → Share (⬆️) → Add to Home Screen দিন, তারপর হোম স্ক্রিন অ্যাপ থেকে অন করুন।'
           : '📱 আইফোনে সাধারণ ব্রাউজারে পুশ থাকে না — Safari-তে Share (⬆️) → Add to Home Screen দিয়ে হোম স্ক্রিনের অ্যাপ থেকে চালু করুন।',
@@ -35446,25 +35525,32 @@ function diagnosePushSupport() {
     }
     if (inIframe) {
       return {
-        supported: false, perm, inIframe, needNewTab: true, needIosPwa: false,
+        supported: false, nativeAndroid: false, perm, inIframe, needNewTab: true, needIosPwa: false,
         reasonBn: '🖼️ প্রিভিউ ফ্রেমের ভেতর ব্রাউজার পুশ কাজ করে না — "নতুন ট্যাবে খুলুন" চাপ দিয়ে ওপেন করে চালু করুন।',
         reasonEn: '🖼️ Push is blocked inside preview frames — tap "Open in New Tab" and enable it there.'
       };
     }
+    if (isAndroidWv) {
+      return {
+        supported: false, nativeAndroid: false, perm, inIframe, needNewTab: true, needIosPwa: false,
+        reasonBn: '📱 এই পুরোনো APK ভার্সনে ব্যাকগ্রাউন্ড পুশ যুক্ত নেই — নতুন APK আপডেট ইনস্টল করুন অথবা "নতুন ট্যাবে খুলুন" দিয়ে Chrome-এ অন করুন।',
+        reasonEn: '📱 This older APK build lacks native push — install the updated APK or tap "Open in New Tab" in Chrome.'
+      };
+    }
     if (isInApp) {
       return {
-        supported: false, perm, inIframe, needNewTab: true, needIosPwa: false,
+        supported: false, nativeAndroid: false, perm, inIframe, needNewTab: true, needIosPwa: false,
         reasonBn: '🔗 ইন-অ্যাপ ব্রাউজারে পুশ কাজ করে না — মেনু থেকে "Open in Chrome / Safari" দিয়ে খুলুন।',
         reasonEn: '🔗 In-app browsers block push — open this page in Chrome or Safari.'
       };
     }
     return {
-      supported: false, perm, inIframe, needNewTab: true, needIosPwa: false,
+      supported: false, nativeAndroid: false, perm, inIframe, needNewTab: true, needIosPwa: false,
       reasonBn: 'ℹ️ এই ব্রাউজারে পুশ সাপোর্ট নেই — Chrome, Edge বা Safari (হোম স্ক্রিন অ্যাপ) দিয়ে খুলুন।',
       reasonEn: 'ℹ️ This browser does not support Web Push — open in Chrome, Edge, or installed Safari PWA.'
     };
   }
-  return { supported: true, perm, inIframe, needNewTab: inIframe && perm === 'denied', needIosPwa: false, reasonBn: '', reasonEn: '' };
+  return { supported: true, nativeAndroid: false, perm, inIframe, needNewTab: inIframe && perm === 'denied', needIosPwa: false, reasonBn: '', reasonEn: '' };
 }
 window.refreshSheetsPushUi = () => {
   const sp = readSheetsPrefs();
@@ -35479,13 +35565,15 @@ window.refreshSheetsPushUi = () => {
 
   const diag = diagnosePushSupport();
   const perm = diag.supported ? diag.perm : 'unsupported';
-  const bgSub = perm === 'granted' && localStorage.getItem(PUSH_SUB_OK_KEY) === '1';
+  const bgSub = perm === 'granted' && (diag.nativeAndroid || localStorage.getItem(PUSH_SUB_OK_KEY) === '1');
   const badge = $('pushPermBadge');
   const topBtn = $('webPushToggleBtn');
   const txtMap = {
-    granted: bgSub
-      ? L('🟢 চালু (অ্যাপ/ব্রাউজার বন্ধ থাকলেও ব্যাকগ্রাউন্ড পুশ সক্রিয়)', '🟢 Active (Background push works even when closed)')
-      : L('🟢 চালু (ব্রাউজার পুশ সক্রিয়)', '🟢 Enabled (Browser push active)'),
+    granted: diag.nativeAndroid
+      ? L('🟢 চালু (অ্যান্ড্রয়েড অ্যাপ ব্যাকগ্রাউন্ড পুশ সক্রিয়)', '🟢 Active (Android app background push active)')
+      : (bgSub
+        ? L('🟢 চালু (অ্যাপ/ব্রাউজার বন্ধ থাকলেও ব্যাকগ্রাউন্ড পুশ সক্রিয়)', '🟢 Active (Background push works even when closed)')
+        : L('🟢 চালু (ব্রাউজার পুশ সক্রিয়)', '🟢 Enabled (Browser push active)')),
     denied: diag.inIframe
       ? L('🔴 প্রিভিউ ফ্রেমে ব্লক করা — নতুন ট্যাবে খুলে চালু করুন', '🔴 Blocked inside preview frame — open in a new tab')
       : L('🔴 ব্লক করা (ব্রাউজার সেটিংস থেকে অনুমতি দিন)', '🔴 Blocked (Allow in browser settings)'),
@@ -35501,6 +35589,16 @@ window.refreshSheetsPushUi = () => {
   if (topBtn) topBtn.textContent = perm === 'granted' ? (bgSub ? L('🔔 ব্যাকগ্রাউন্ড পুশ: চালু', '🔔 BG Push: On') : L('🔔 পুশ: চালু', '🔔 Push: On')) : L('🔔 পুশ নোটিফিকেশন', '🔔 Push Alerts');
 };
 async function dispatchLocalWebPush(title, body) {
+  const nativeBridge = getNativePushBridge();
+  if (nativeBridge) {
+    try {
+      if (nativeBridge.hasNotificationPermission()) {
+        nativeBridge.showNotification(String(title || 'Ads হিসাব ম্যানেজার Pro'), String(body || ''), 'ads-hisab-alert');
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
   try {
     if ('serviceWorker' in navigator) {
@@ -35520,6 +35618,21 @@ window.enableWebPushNotifications = async () => {
     refreshSheetsPushUi();
     if (typeof syncNotifSettingsUi === 'function') syncNotifSettingsUi();
     toast(L(diag.reasonBn, diag.reasonEn), 'warn');
+    return;
+  }
+  if (diag.nativeAndroid) {
+    const granted = await requestNativePushPermission();
+    refreshSheetsPushUi();
+    if (typeof syncNotifSettingsUi === 'function') syncNotifSettingsUi();
+    if (granted) {
+      const bgOk = await syncBrowserPushSubscription(true);
+      void dispatchLocalWebPush('Ads হিসাব ম্যানেজার Pro', L('🔔 অ্যান্ড্রয়েড অ্যাপ ব্যাকগ্রাউন্ড পুশ চালু হয়েছে!', '🔔 Android app background push is now active!'));
+      toast(bgOk
+        ? L('🔔 অ্যান্ড্রয়েড অ্যাপে ব্যাকগ্রাউন্ড পুশ চালু হয়েছে — অ্যাপ বন্ধ থাকলেও নোটিফিকেশন আসবে!', '🔔 Android app background push active — alerts arrive even when closed!')
+        : L('🔔 অ্যান্ড্রয়েড নোটিফিকেশন চালু হয়েছে!', '🔔 Android notifications enabled!'));
+    } else {
+      toast(L('ফোনের সেটিংস থেকে নোটিফিকেশন অনুমতি Allow দিন।', 'Allow notification permission in Android settings.'), 'warn');
+    }
     return;
   }
   try {
@@ -35551,6 +35664,19 @@ window.sendTestWebPush = async () => {
   const diag = diagnosePushSupport();
   if (!diag.supported || diag.perm !== 'granted') {
     await enableWebPushNotifications();
+    return;
+  }
+  if (diag.nativeAndroid) {
+    if (serverAuthToken && navigator.onLine) {
+      await syncBrowserPushSubscription(true);
+      await serverFetch('/api/push/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nativeAndroid: true })
+      }).catch(() => {});
+    }
+    const ok = await dispatchLocalWebPush('Ads হিসাব ম্যানেজার Pro', L('🧪 টেস্ট সফল! অ্যান্ড্রয়েড অ্যাপ বন্ধ থাকলেও নোটিফিকেশন আসবে।', '🧪 Test ok! Android alerts arrive even when closed.'));
+    toast(ok ? L('✅ অ্যান্ড্রয়েড টেস্ট নোটিফিকেশন পাঠানো হয়েছে!', '✅ Android test notification sent!') : L('পাঠানো যায়নি।', 'Could not send notification.'), ok ? 'success' : 'warn');
     return;
   }
   if (serverAuthToken && navigator.onLine) {

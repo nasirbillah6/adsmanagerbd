@@ -598,6 +598,8 @@ interface WorkspaceStore {
   portalApprovals?: PortalApprovalItem[];
   vapidKeys?: { publicKey: string; privateKey: string; subject: string };
   pushSubscriptions?: PushSubscriptionRecord[];
+  nativePushDevices?: NativePushDeviceRecord[];
+  nativePushAlerts?: NativePushAlertItem[];
   serverMetaMonitorState?: Record<string, { rejectedIds?: string[]; completedIds?: string[]; checkedAt?: number }>;
 }
 
@@ -613,6 +615,32 @@ interface PushSubscriptionRecord {
   userAgent?: string;
   createdAt: number;
   updatedAt: number;
+}
+
+interface NativePushDeviceRecord {
+  userId: string;
+  username: string;
+  role: string;
+  workspaceKey: string;
+  prefs?: { payment?: boolean; lowCard?: boolean; login?: boolean };
+  updatedAt: number;
+}
+
+interface NativePushAlertItem {
+  id: string;
+  ts: number;
+  title: string;
+  body: string;
+  url?: string;
+  tag?: string;
+  superAdmins?: boolean;
+  usernames?: string[];
+  userIds?: string[];
+  workspaceKeys?: string[];
+  excludeUsernames?: string[];
+  excludeUserIds?: string[];
+  prefKey?: "payment" | "lowCard" | "login";
+  allUsers?: boolean;
 }
 
 interface PortalRecord {
@@ -989,6 +1017,8 @@ function createEmptyWorkspaceStore(): WorkspaceStore {
     portalMessages: [],
     portalApprovals: [],
     pushSubscriptions: [],
+    nativePushDevices: [],
+    nativePushAlerts: [],
     serverMetaMonitorState: {},
   };
 }
@@ -1093,6 +1123,16 @@ function normalizeWorkspaceStore(raw?: Partial<WorkspaceStore> | null): { loaded
           .filter((s) => s && typeof s.endpoint === "string" && s.keys && typeof s.keys.p256dh === "string" && typeof s.keys.auth === "string")
           .slice(0, 500)
       : [],
+    nativePushDevices: Array.isArray(raw.nativePushDevices)
+      ? raw.nativePushDevices
+          .filter((d) => d && typeof d.userId === "string" && typeof d.workspaceKey === "string")
+          .slice(0, 300)
+      : [],
+    nativePushAlerts: Array.isArray(raw.nativePushAlerts)
+      ? raw.nativePushAlerts
+          .filter((a) => a && typeof a.id === "string" && Number.isFinite(Number(a.ts)) && Number(a.ts) > now - 7 * 86400000)
+          .slice(0, 250)
+      : [],
     serverMetaMonitorState: raw.serverMetaMonitorState && typeof raw.serverMetaMonitorState === "object" ? raw.serverMetaMonitorState : {},
   };
   return { loaded, hadSessionSecret: hasSessionSecret };
@@ -1157,6 +1197,64 @@ function validatePushSubscriptionInput(raw: unknown): { endpoint: string; keys: 
   if (!endpointUrl || !p256dh || !auth || p256dh.length > 512 || auth.length > 256) return null;
   return { endpoint: endpointUrl.toString(), keys: { p256dh, auth } };
 }
+function recordNativePushAlert(
+  targets: {
+    superAdmins?: boolean;
+    usernames?: string[];
+    userIds?: string[];
+    workspaceKeys?: string[];
+    excludeUsernames?: string[];
+    excludeUserIds?: string[];
+    prefKey?: "payment" | "lowCard" | "login";
+    allUsers?: boolean;
+  },
+  payload: { title: string; body: string; url?: string; tag?: string }
+): void {
+  const now = Date.now();
+  const minTs = now - 7 * 86400000;
+  if (!Array.isArray(workspaceStore.nativePushAlerts)) workspaceStore.nativePushAlerts = [];
+  const item: NativePushAlertItem = {
+    id: `na_${now.toString(36)}_${crypto.randomBytes(3).toString("hex")}`,
+    ts: now,
+    title: String(payload.title || "Ads হিসাব ম্যানেজার Pro").slice(0, 100),
+    body: String(payload.body || "").slice(0, 240),
+    url: payload.url || "./",
+    tag: payload.tag || `ads-hisab-${now}`,
+    superAdmins: Boolean(targets.superAdmins),
+    usernames: (targets.usernames || []).map((u) => String(u || "").trim().toLowerCase()).filter(Boolean),
+    userIds: (targets.userIds || []).map((u) => String(u || "").trim()).filter(Boolean),
+    workspaceKeys: (targets.workspaceKeys || []).map((w) => String(w || "").trim()).filter(Boolean),
+    excludeUsernames: (targets.excludeUsernames || []).map((u) => String(u || "").trim().toLowerCase()).filter(Boolean),
+    excludeUserIds: (targets.excludeUserIds || []).map((u) => String(u || "").trim()).filter(Boolean),
+    prefKey: targets.prefKey,
+    allUsers: Boolean(targets.allUsers),
+  };
+  workspaceStore.nativePushAlerts = [
+    item,
+    ...workspaceStore.nativePushAlerts.filter((a) => a && Number(a.ts) > minTs),
+  ].slice(0, 250);
+  persistWorkspaceStore();
+}
+function matchesNativeAlertForClaims(
+  alert: NativePushAlertItem,
+  claims: AuthSessionClaims,
+  wKey: string,
+  prefs?: { payment?: boolean; lowCard?: boolean; login?: boolean }
+): boolean {
+  const uname = String(claims.username || "").trim().toLowerCase();
+  const uid = String(claims.id || "").trim();
+  const saUser = String(workspaceStore.adminUsername || process.env.ADMIN_USERNAME || "admin").trim().toLowerCase();
+  if (uname && Array.isArray(alert.excludeUsernames) && alert.excludeUsernames.includes(uname)) return false;
+  if (uid && Array.isArray(alert.excludeUserIds) && alert.excludeUserIds.includes(uid)) return false;
+  if (alert.prefKey && prefs && prefs[alert.prefKey] === false) return false;
+  const isSuper = claims.role === "super_admin" || uid === "legacy-super-admin" || uname === "admin" || (saUser && uname === saUser);
+  if (alert.allUsers) return true;
+  if (alert.superAdmins && isSuper) return true;
+  if (Array.isArray(alert.usernames) && alert.usernames.length && (alert.usernames.includes(uname) || (alert.usernames.includes("admin") && isSuper))) return true;
+  if (Array.isArray(alert.userIds) && alert.userIds.length && alert.userIds.includes(uid)) return true;
+  if (Array.isArray(alert.workspaceKeys) && alert.workspaceKeys.length && alert.workspaceKeys.includes(wKey)) return true;
+  return false;
+}
 async function sendPushToTargets(
   targets: {
     superAdmins?: boolean;
@@ -1170,6 +1268,7 @@ async function sendPushToTargets(
   },
   payload: { title: string; body: string; url?: string; tag?: string }
 ): Promise<{ sent: number; failed: number }> {
+  recordNativePushAlert(targets, payload);
   const subs = Array.isArray(workspaceStore.pushSubscriptions) ? workspaceStore.pushSubscriptions : [];
   if (!subs.length) return { sent: 0, failed: 0 };
   ensureVapidKeys();
@@ -3668,6 +3767,73 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  app.post("/api/push/native-register", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "অনুমতি নেই। আগে লগইন করুন।", "Unauthorized. Please log in first.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const rawPrefs = req.body?.prefs && typeof req.body.prefs === "object" ? (req.body.prefs as Record<string, unknown>) : {};
+    const prefs = {
+      payment: rawPrefs.payment !== false,
+      lowCard: rawPrefs.lowCard !== false,
+      login: rawPrefs.login !== false,
+    };
+    const wKey = workspaceKeyForClaims(claims);
+    const now = Date.now();
+    if (!Array.isArray(workspaceStore.nativePushDevices)) workspaceStore.nativePushDevices = [];
+    const existing = workspaceStore.nativePushDevices.find((d) => d.userId === claims.id && d.workspaceKey === wKey);
+    if (existing) {
+      existing.username = String(claims.username || "").trim().toLowerCase();
+      existing.role = claims.role;
+      existing.prefs = prefs;
+      existing.updatedAt = now;
+    } else {
+      workspaceStore.nativePushDevices.unshift({
+        userId: claims.id,
+        username: String(claims.username || "").trim().toLowerCase(),
+        role: claims.role,
+        workspaceKey: wKey,
+        prefs,
+        updatedAt: now,
+      });
+      workspaceStore.nativePushDevices = workspaceStore.nativePushDevices.slice(0, 300);
+    }
+    persistWorkspaceStore();
+    res.json({ ok: true, serverTime: now });
+  });
+
+  app.get("/api/push/pending", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "অনুমতি নেই।", "Unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const wKey = workspaceKeyForClaims(claims);
+    const rawSince = Number(req.query?.since || 0);
+    const now = Date.now();
+    const since = Number.isFinite(rawSince) && rawSince > 0 ? rawSince : now - 3600000;
+    const device = (workspaceStore.nativePushDevices || []).find((d) => d.userId === claims.id && d.workspaceKey === wKey);
+    const list = (workspaceStore.nativePushAlerts || [])
+      .filter((a) => a && Number(a.ts) > since && matchesNativeAlertForClaims(a, claims, wKey, device?.prefs))
+      .slice(0, 15)
+      .reverse()
+      .map((a) => ({ id: a.id, ts: a.ts, title: a.title, body: a.body, tag: a.tag || "ads-hisab-alert" }));
+    res.json({ ok: true, alerts: list, serverTime: now });
+  });
+
   app.post("/api/push/test", async (req, res) => {
     const lang = reqLang(req);
     const claims = extractBearer(req);
@@ -3680,8 +3846,9 @@ async function startServer() {
       res.status(activeCheck.status).json(activeCheck);
       return;
     }
+    const isNative = Boolean(req.body?.nativeAndroid);
     const mySubs = (workspaceStore.pushSubscriptions || []).filter((s) => s.userId === claims.id);
-    if (!mySubs.length) {
+    if (!mySubs.length && !isNative) {
       res.status(404).json({ error: tSrv(lang, "এই ডিভাইসটি এখনো ব্যাকগ্রাউন্ড পুশ নোটিফিকেশনে যুক্ত হয়নি।", "This device is not subscribed to background push yet.") });
       return;
     }
@@ -3689,11 +3856,11 @@ async function startServer() {
       { userIds: [claims.id] },
       {
         title: "Ads হিসাব ম্যানেজার Pro",
-        body: tSrv(lang, "🧪 ব্যাকগ্রাউন্ড পুশ চালু আছে! ব্রাউজার বন্ধ থাকলেও নোটিফিকেশন আসবে।", "🧪 Background push is active! Alerts arrive even when the app is closed."),
+        body: tSrv(lang, "🧪 ব্যাকগ্রাউন্ড পুশ চালু আছে! অ্যাপ বন্ধ থাকলেও নোটিফিকেশন আসবে।", "🧪 Background push is active! Alerts arrive even when the app is closed."),
         tag: `push-test-${claims.id}`,
       }
     );
-    res.json({ ok: r.sent > 0, sent: r.sent, failed: r.failed, count: mySubs.length });
+    res.json({ ok: r.sent > 0 || isNative, nativeQueued: isNative, sent: r.sent, failed: r.failed, count: mySubs.length });
   });
 
   app.post("/api/system/update-status", (req, res) => {
@@ -13766,10 +13933,14 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
   const runBackgroundMetaMonitor = async () => {
     if (bgMetaMonitorBusy) return;
     const subs = Array.isArray(workspaceStore.pushSubscriptions) ? workspaceStore.pushSubscriptions : [];
-    if (!subs.length) return;
+    const nativeDevs = Array.isArray(workspaceStore.nativePushDevices) ? workspaceStore.nativePushDevices : [];
+    if (!subs.length && !nativeDevs.length) return;
     bgMetaMonitorBusy = true;
     try {
-      const subWKeys = [...new Set(subs.map((s) => String(s.workspaceKey || "").trim()).filter(Boolean))];
+      const subWKeys = [...new Set([
+        ...subs.map((s) => String(s.workspaceKey || "").trim()),
+        ...nativeDevs.map((d) => String(d.workspaceKey || "").trim()),
+      ].filter(Boolean))];
       if (!workspaceStore.serverMetaMonitorState) workspaceStore.serverMetaMonitorState = {};
       let stateChanged = false;
       for (const wKey of subWKeys) {

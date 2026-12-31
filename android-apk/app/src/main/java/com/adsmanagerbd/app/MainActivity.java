@@ -9,10 +9,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Message;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
@@ -69,6 +71,14 @@ public class MainActivity extends AppCompatActivity {
                 pendingWebPermission = null;
             });
 
+    private final ActivityResultLauncher<String> notifPermissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                if (webView != null) {
+                    String js = "if(typeof window.__onNativePushPermResult==='function')window.__onNativePushPermResult(" + (granted ? "true" : "false") + ");";
+                    webView.post(() -> webView.evaluateJavascript(js, null));
+                }
+            });
+
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -76,8 +86,10 @@ public class MainActivity extends AppCompatActivity {
 
         appUrl = getString(R.string.app_url);
         appHost = getString(R.string.app_host);
+        NotificationHelper.ensureChannel(this);
 
         webView = new WebView(this);
+        webView.addJavascriptInterface(new AdsHisabNativeBridge(), "AdsHisabNative");
         setContentView(webView);
 
         WebSettings settings = webView.getSettings();
@@ -280,6 +292,49 @@ public class MainActivity extends AppCompatActivity {
                 + "<p>Ads হিসাব ম্যানেজার Pro চালু করতে আপনার ইন্টারনেট সংযোগ চেক করে আবার চেষ্টা করুন।</p>"
                 + "<a href='" + appUrl + "'>পুনরায় চেষ্টা করুন</a></div></body></html>";
         webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+    }
+
+    private class AdsHisabNativeBridge {
+        @JavascriptInterface
+        public boolean isAndroidApp() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean hasNotificationPermission() {
+            return NotificationHelper.hasPermission(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void requestNotificationPermission() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !NotificationHelper.hasPermission(MainActivity.this)) {
+                runOnUiThread(() -> notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS));
+            } else if (webView != null) {
+                runOnUiThread(() -> webView.evaluateJavascript(
+                        "if(typeof window.__onNativePushPermResult==='function')window.__onNativePushPermResult(true);",
+                        null
+                ));
+            }
+        }
+
+        @JavascriptInterface
+        public void showNotification(String title, String body, String tag) {
+            NotificationHelper.showNotification(MainActivity.this, title, body, tag);
+        }
+
+        @JavascriptInterface
+        public void syncPushConfig(String baseUrl, String authToken, boolean enabled) {
+            if (baseUrl == null || !baseUrl.startsWith("https://")) return;
+            Uri parsed = Uri.parse(baseUrl);
+            String host = parsed.getHost();
+            if (host == null || !host.equalsIgnoreCase(appHost)) return;
+            NotificationHelper.saveConfig(MainActivity.this, baseUrl, authToken, enabled);
+        }
+
+        @JavascriptInterface
+        public void clearPushConfig() {
+            NotificationHelper.clearConfig(MainActivity.this);
+        }
     }
 
     @Override
