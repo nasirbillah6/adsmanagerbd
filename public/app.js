@@ -26630,7 +26630,7 @@ window.fetchMetaCampaignInsights = async () => {
     const res = await serverFetch('/api/meta/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ adAccountId, datePreset, since, until, activeOnly, withSpendOnly, cutoffFrom: effCutoffFrom, cutoffTo: cfg.cutoffTo, strictCutoff: cfg.strictCutoff, metaToken: db.agency?.metaToken || '' })
+      body: JSON.stringify({ adAccountId, datePreset, since, until, activeOnly, withSpendOnly, cutoffFrom: effCutoffFrom, cutoffTo: cfg.cutoffTo, strictCutoff: cfg.strictCutoff, clientToday: today(), metaToken: db.agency?.metaToken || '' })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || L('Meta Sync ব্যর্থ', 'Meta Sync failed'));
@@ -32727,16 +32727,19 @@ window.runMetaAutoSpendSync = async (manual = false) => {
   const usedMetaCampIds = new Set();
   const usedWorkIds = new Set();
   const todayIso = today();
+  const trackedCampaignIds = [...new Set((db.works || []).map(w => String(w.metaCampaignId || '').trim()).filter(id => /^\d{5,30}$/.test(id)))].slice(0, 300);
+  const trackedSet = new Set(trackedCampaignIds);
   try {
     for (const acc of metaAccs) {
       const effCutoffFrom = effectiveMetaCutoffFrom(acc.syncFromDate || '');
       // When a cutoffFrom date is set, ask Meta from cutoffFrom..today even if preset is 'today' so multi-day cumulative spend never freezes at day 1
       const accDatePreset = (effCutoffFrom && basePreset === 'today') ? 'maximum' : basePreset;
+      const wantLife = !effCutoffFrom && !cfg.cutoffTo && accDatePreset !== 'maximum';
       try {
         const res = await serverFetch('/api/meta/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ adAccountId: acc.adId, datePreset: accDatePreset, cutoffFrom: effCutoffFrom, cutoffTo: cfg.cutoffTo, strictCutoff: cfg.strictCutoff, metaToken: token })
+          body: JSON.stringify({ adAccountId: acc.adId, datePreset: accDatePreset, cutoffFrom: effCutoffFrom, cutoffTo: cfg.cutoffTo, strictCutoff: cfg.strictCutoff, clientToday: today(), includeLifetimeSpend: wantLife, trackedCampaignIds, metaToken: token })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -32750,13 +32753,23 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           acc.currency = cur;
           acc.updatedAt = Date.now();
         }
-        const rows = filterMetaRowsByCutoff(Array.isArray(data.rows) ? data.rows : [], acc.syncFromDate || '');
+        const rawSyncedRows = Array.isArray(data.rows) ? data.rows : [];
+        const rows = filterMetaRowsByCutoff(rawSyncedRows, acc.syncFromDate || '');
+        if (rawSyncedRows.length !== rows.length) {
+          const keptIds = new Set(rows.map(x => String(x.campaignId || '').trim()));
+          rawSyncedRows.forEach(x => {
+            const xid = String(x.campaignId || '').trim();
+            if (xid && trackedSet.has(xid) && !keptIds.has(xid)) rows.push(x);
+          });
+        }
         rows.forEach(r => {
           const cidStr = String(r.campaignId || '').trim();
           if (cidStr && cidStr !== 'synced' && usedMetaCampIds.has(cidStr)) { skippedDupes++; return; }
           if (cidStr && cidStr !== 'synced') usedMetaCampIds.add(cidStr);
           seenTotal++;
-          const spend = Number(num(r.spend).toFixed(2));
+          const rawDailySpend = Number(num(r.spend).toFixed(2));
+          const lifeSpend = Number(num(r.lifetimeSpend).toFixed(2));
+          const spend = (!effCutoffFrom && !cfg.cutoffTo && lifeSpend > rawDailySpend) ? lifeSpend : rawDailySpend;
           totalSpend += spend;
           const cNameLow = normMatchName(r.campaignName || '');
           const prefLow = `[meta api] ${cNameLow}`;
@@ -33113,7 +33126,7 @@ window.syncAllMetaAdAccountsInsights = async () => {
         const res = await serverFetch('/api/meta/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ adAccountId: acc.adId, datePreset, since, until, activeOnly, withSpendOnly, cutoffFrom: effCutoffFrom, cutoffTo: cfg.cutoffTo, strictCutoff: cfg.strictCutoff, metaToken: token })
+          body: JSON.stringify({ adAccountId: acc.adId, datePreset, since, until, activeOnly, withSpendOnly, cutoffFrom: effCutoffFrom, cutoffTo: cfg.cutoffTo, strictCutoff: cfg.strictCutoff, clientToday: today(), metaToken: token })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);

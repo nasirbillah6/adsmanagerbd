@@ -9438,7 +9438,16 @@ async function startServer() {
       return;
     }
 
-    const srvToday = new Date().toISOString().slice(0, 10);
+    const rawClientToday = String(req.body?.clientToday || "").trim();
+    const utcToday = new Date().toISOString().slice(0, 10);
+    const bdToday = new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 10);
+    const srvToday = dateRe.test(rawClientToday) ? rawClientToday : (bdToday > utcToday ? bdToday : utcToday);
+    const includeLifetimeSpend = Boolean(req.body?.includeLifetimeSpend) && effectivePreset !== "maximum" && !useCustomRange && !cutoffFrom && !cutoffTo;
+    const trackedCampSet = new Set<string>(
+      Array.isArray(req.body?.trackedCampaignIds)
+        ? (req.body.trackedCampaignIds as unknown[]).map((x) => String(x || "").trim()).filter((x) => /^\d{5,30}$/.test(x)).slice(0, 300)
+        : []
+    );
     const shiftIsoDays = (baseIso: string, delta: number) => {
       const d = new Date(`${baseIso}T00:00:00Z`);
       d.setUTCDate(d.getUTCDate() + delta);
@@ -9505,13 +9514,26 @@ async function startServer() {
       pagesUrl.searchParams.set("limit", "200");
       pagesUrl.searchParams.set("access_token", token);
 
-      const [insResSettled, accResSettled, campResSettled, adsetResSettled, adsResSettled, pagesResSettled] = await Promise.allSettled([
+      const insLifeUrl = includeLifetimeSpend
+        ? (() => {
+            const u = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/insights`);
+            u.searchParams.set("level", "campaign");
+            u.searchParams.set("date_preset", "maximum");
+            u.searchParams.set("fields", "campaign_id,spend");
+            u.searchParams.set("limit", "200");
+            u.searchParams.set("access_token", token);
+            return u;
+          })()
+        : null;
+
+      const [insResSettled, accResSettled, campResSettled, adsetResSettled, adsResSettled, pagesResSettled, insLifeSettled] = await Promise.allSettled([
         fetchAllMetaPages(insUrl, 10),
         fetch(accUrl.toString(), { method: "GET" }),
         fetchAllMetaPages(campUrl, 10),
         fetchAllMetaPages(adsetUrl, 10),
         fetchAllMetaPages(adsUrl, 10),
         fetchAllMetaPages(pagesUrl, 2),
+        insLifeUrl ? fetchAllMetaPages(insLifeUrl, 10) : Promise.resolve({ ok: false, status: 200, data: [] as Array<Record<string, unknown>> }),
       ]);
 
       const syncWarnings: string[] = [];
@@ -10118,6 +10140,17 @@ async function startServer() {
         });
       }
 
+      const lifetimeSpendByCampId = new Map<string, number>();
+      if (insLifeSettled.status === "fulfilled" && insLifeSettled.value.ok) {
+        insLifeSettled.value.data.forEach((lr) => {
+          const lcid = String(lr.campaign_id || "").trim();
+          const lspend = Number(Number(lr.spend || 0).toFixed(2));
+          if (lcid && Number.isFinite(lspend) && lspend > (lifetimeSpendByCampId.get(lcid) || 0)) {
+            lifetimeSpendByCampId.set(lcid, lspend);
+          }
+        });
+      }
+
       const seenCampIds = new Set<string>();
       const rows = insPaged.data.map((r) => {
         const cid = String(r.campaign_id || "");
@@ -10134,6 +10167,8 @@ async function startServer() {
         const { results, resultType } = pickMetaResults(objective, optGoal, actions, linkClicks, reach, impressions);
         const revVal = pickActionVal(vals, ["omni_purchase", "offsite_conversion.fb_pixel_purchase", "purchase", "onsite_conversion.purchase"]);
         const spend = Number(Number(r.spend || 0).toFixed(2));
+        const lifeSpendRaw = lifetimeSpendByCampId.get(cid);
+        const lifetimeSpend = lifeSpendRaw !== undefined ? Number(Math.max(spend, lifeSpendRaw).toFixed(2)) : spend;
         const effStartDate = metaInfo?.startDate || asSched?.startDate || String(r.date_start || "").slice(0, 10);
         const effStopDate = metaInfo?.stopDate || asSched?.endDate || "";
         const effDurationDays = metaInfo?.durationDays || computeMetaDurationDays(asSched?.startRaw || "", asSched?.endRaw || "", effStartDate, effStopDate);
@@ -10146,6 +10181,7 @@ async function startServer() {
           objective,
           resultType,
           spend,
+          lifetimeSpend,
           impressions,
           reach,
           clicks: Number(r.clicks || 0),
@@ -10168,23 +10204,28 @@ async function startServer() {
         };
       });
 
-      // Append $0-spend campaigns only when relevant and within any cutoff/custom date window
+      // Append $0-spend campaigns when active/review/rejected, or when tracked in works so final cumulative spend & completion status always sync
       const includeZeroNonActive = effectivePreset === "maximum" && !useCustomRange && !cutoffFrom && !cutoffTo && !activeOnly && !withSpendOnly;
       if (!withSpendOnly) {
         campInfoById.forEach((metaInfo, cid) => {
           if (seenCampIds.has(cid)) return;
+          const isTracked = trackedCampSet.has(cid);
           const isFreshReview = ["IN_PROCESS", "PENDING_REVIEW", "PREAPPROVED"].includes(metaInfo.effectiveStatus);
-          if (!includeZeroNonActive && metaInfo.appStatus !== "running" && !isFreshReview && !metaInfo.adRejected) return;
-          if (cutoffFrom && metaInfo.stopDate && metaInfo.stopDate < cutoffFrom) return;
-          if (cutoffFrom && strictCutoff && metaInfo.startDate && metaInfo.startDate < cutoffFrom) return;
-          if (cutoffTo && metaInfo.startDate && metaInfo.startDate > cutoffTo) return;
+          if (!includeZeroNonActive && !isTracked && metaInfo.appStatus !== "running" && !isFreshReview && !metaInfo.adRejected) return;
+          if (!isTracked) {
+            if (cutoffFrom && metaInfo.stopDate && metaInfo.stopDate < cutoffFrom) return;
+            if (cutoffFrom && strictCutoff && metaInfo.startDate && metaInfo.startDate < cutoffFrom) return;
+            if (cutoffTo && metaInfo.startDate && metaInfo.startDate > cutoffTo) return;
+          }
           const safeMetaStop = (metaInfo.stopDate && metaInfo.stopDate <= srvToday) ? metaInfo.stopDate : srvToday;
+          const trackedLifeSpend = Number((lifetimeSpendByCampId.get(cid) || 0).toFixed(2));
           rows.push({
             campaignId: cid,
             campaignName: metaInfo.name,
             objective: metaInfo.objective,
             resultType: "",
             spend: 0,
+            lifetimeSpend: trackedLifeSpend,
             impressions: 0,
             reach: 0,
             clicks: 0,
@@ -10218,6 +10259,7 @@ async function startServer() {
       let finalRows = [...uniqueRowsMap.values()];
       if (cutoffFrom) {
         finalRows = finalRows.filter((x) => {
+          if (trackedCampSet.has(String(x.campaignId || "").trim())) return true;
           if (x.campaignEndDate && x.campaignEndDate < cutoffFrom) return false;
           if (strictCutoff) {
             const cmpStart = x.campStartDate || x.dateStart;
@@ -10228,6 +10270,7 @@ async function startServer() {
       }
       if (cutoffTo) {
         finalRows = finalRows.filter((x) => {
+          if (trackedCampSet.has(String(x.campaignId || "").trim())) return true;
           const cmpStart = x.campStartDate || x.dateStart;
           if (cmpStart && cmpStart > cutoffTo) return false;
           return true;
