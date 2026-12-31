@@ -11376,7 +11376,11 @@ async function startServer() {
     return Object.values(links).find((l) => l && l.token === cleanTok) || null;
   };
 
-  const pageAvatarCache = new Map<string, { url: string; ts: number }>();
+  const pageAvatarCache = new Map<string, { url: string; pageId: string; ts: number }>();
+  const isAllowedFbHost = (hostRaw: string): boolean => {
+    const h = hostRaw.toLowerCase();
+    return h === "facebook.com" || h === "www.facebook.com" || h === "m.facebook.com" || h === "web.facebook.com" || h === "fb.com" || h === "www.fb.com";
+  };
   const isAllowedFbImageUrl = (raw: string): boolean => {
     try {
       const u = new URL(raw);
@@ -11387,65 +11391,142 @@ async function startServer() {
       return false;
     }
   };
-  app.get("/api/page-avatar", async (req, res) => {
-    const rawUrl = String(req.query.url || "").trim().slice(0, 400);
-    const rawPageId = String(req.query.pageId || "").trim().slice(0, 40);
-    const ref = extractFbRefServer(rawUrl, rawPageId);
-    const cacheKey = ref.pageId ? `id:${ref.pageId}` : (ref.username ? `un:${ref.username.toLowerCase()}` : "");
-    if (!cacheKey) {
-      res.json({ ok: false, avatarUrl: "", pageId: "" });
-      return;
+  const unwrapFbShareUrl = async (rawUrl: string): Promise<string> => {
+    try {
+      let cur = rawUrl;
+      for (let hop = 0; hop < 3; hop++) {
+        const parsed = new URL(/^https?:\/\//i.test(cur) ? cur : `https://${cur}`);
+        if (!isAllowedFbHost(parsed.hostname)) return cur;
+        if (!/\/share\//i.test(parsed.pathname)) return parsed.toString();
+        const ac = new AbortController();
+        const timer = setTimeout(() => ac.abort(), 3500);
+        const r = await fetch(parsed.toString(), { method: "GET", redirect: "manual", headers: { "User-Agent": "Mozilla/5.0" }, signal: ac.signal }).finally(() => clearTimeout(timer));
+        const loc = r.headers.get("location");
+        if (!loc) return cur;
+        const nextUrl = new URL(loc, parsed.toString());
+        if (!isAllowedFbHost(nextUrl.hostname)) return cur;
+        cur = nextUrl.toString();
+      }
+      return cur;
+    } catch {
+      return rawUrl;
     }
+  };
+  const resolvePageAvatarShared = async (rawUrl: string, rawPageId: string, metaToken: string) => {
+    let workingUrl = rawUrl;
+    if (/\/share\//i.test(workingUrl)) {
+      workingUrl = await unwrapFbShareUrl(workingUrl);
+    }
+    const ref = extractFbRefServer(workingUrl, rawPageId);
+    const hasTok = Boolean(metaToken);
+    const baseKey = ref.pageId ? `id:${ref.pageId}` : (ref.username ? `un:${ref.username.toLowerCase()}` : "");
+    if (!baseKey) return { ok: false, avatarUrl: "", pageId: "" };
+    const cacheKey = `${hasTok ? "auth:" : "pub:"}${baseKey}`;
     const cached = pageAvatarCache.get(cacheKey);
-    if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
-      res.json({ ok: Boolean(cached.url), avatarUrl: cached.url, pageId: ref.pageId });
-      return;
+    const ttl = cached?.url ? 30 * 60 * 1000 : 2 * 60 * 1000;
+    if (cached && Date.now() - cached.ts < ttl) {
+      return { ok: Boolean(cached.url), avatarUrl: cached.url, pageId: cached.pageId || ref.pageId };
     }
-    const claims = extractBearer(req);
-    const metaToken = claims ? String(process.env.META_ACCESS_TOKEN || "").trim() : "";
     let avatarUrl = "";
     let resolvedPageId = ref.pageId;
-    try {
-      const targetKey = ref.pageId || ref.username;
+    const tryGraphPic = async (targetKey: string, tok: string) => {
       const gUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(targetKey)}/picture`);
       gUrl.searchParams.set("type", "normal");
       gUrl.searchParams.set("redirect", "false");
-      if (metaToken) gUrl.searchParams.set("access_token", metaToken);
+      if (tok) gUrl.searchParams.set("access_token", tok);
       const ac = new AbortController();
       const timer = setTimeout(() => ac.abort(), 5000);
       const gRes = await fetch(gUrl.toString(), { method: "GET", signal: ac.signal }).finally(() => clearTimeout(timer));
-      if (gRes.ok) {
-        const gJson = (await gRes.json().catch(() => null)) as { data?: { url?: string; is_silhouette?: boolean } } | null;
-        const candUrl = String(gJson?.data?.url || "").trim();
-        if (candUrl && !gJson?.data?.is_silhouette && isAllowedFbImageUrl(candUrl)) {
-          avatarUrl = candUrl;
-        }
+      if (!gRes.ok) return "";
+      const gJson = (await gRes.json().catch(() => null)) as { data?: { url?: string; is_silhouette?: boolean } } | null;
+      const candUrl = String(gJson?.data?.url || "").trim();
+      if (candUrl && !gJson?.data?.is_silhouette && isAllowedFbImageUrl(candUrl)) return candUrl;
+      return "";
+    };
+    const tryGraphNode = async (targetKey: string, tok: string) => {
+      if (!tok) return "";
+      const mUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(targetKey)}`);
+      mUrl.searchParams.set("fields", "id,picture.type(normal)");
+      mUrl.searchParams.set("access_token", tok);
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 5000);
+      const mRes = await fetch(mUrl.toString(), { method: "GET", signal: ac.signal }).finally(() => clearTimeout(timer));
+      if (!mRes.ok) return "";
+      const mJson = (await mRes.json().catch(() => null)) as { id?: string; picture?: { data?: { url?: string; is_silhouette?: boolean } } } | null;
+      if (mJson?.id && /^\d{6,22}$/.test(String(mJson.id))) resolvedPageId = String(mJson.id);
+      const candUrl = String(mJson?.picture?.data?.url || "").trim();
+      if (candUrl && !mJson?.picture?.data?.is_silhouette && isAllowedFbImageUrl(candUrl)) return candUrl;
+      return "";
+    };
+    try {
+      const targetKey = ref.pageId || ref.username;
+      if (metaToken) {
+        avatarUrl = await tryGraphNode(targetKey, metaToken);
+        if (!avatarUrl) avatarUrl = await tryGraphPic(targetKey, metaToken);
       }
-      if (!avatarUrl && !ref.pageId && metaToken) {
-        const mUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(ref.username)}`);
-        mUrl.searchParams.set("fields", "id,picture.type(normal)");
-        mUrl.searchParams.set("access_token", metaToken);
-        const ac2 = new AbortController();
-        const t2 = setTimeout(() => ac2.abort(), 5000);
-        const mRes = await fetch(mUrl.toString(), { method: "GET", signal: ac2.signal }).finally(() => clearTimeout(t2));
-        if (mRes.ok) {
-          const mJson = (await mRes.json().catch(() => null)) as { id?: string; picture?: { data?: { url?: string; is_silhouette?: boolean } } } | null;
-          if (mJson?.id && /^\d{6,22}$/.test(String(mJson.id))) resolvedPageId = String(mJson.id);
-          const candUrl = String(mJson?.picture?.data?.url || "").trim();
-          if (candUrl && !mJson?.picture?.data?.is_silhouette && isAllowedFbImageUrl(candUrl)) {
-            avatarUrl = candUrl;
+      if (!avatarUrl) avatarUrl = await tryGraphPic(targetKey, "");
+      if (!avatarUrl && resolvedPageId && resolvedPageId !== targetKey) {
+        avatarUrl = await tryGraphPic(resolvedPageId, metaToken || "");
+      }
+      // Also check og:image from public facebook page strictly when host is facebook.com
+      if (!avatarUrl && workingUrl && /^https?:\/\//i.test(workingUrl)) {
+        try {
+          const parsed = new URL(workingUrl);
+          if (isAllowedFbHost(parsed.hostname)) {
+            const ac = new AbortController();
+            const timer = setTimeout(() => ac.abort(), 4500);
+            const pRes = await fetch(parsed.toString(), {
+              method: "GET",
+              redirect: "follow",
+              headers: { "User-Agent": "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)" },
+              signal: ac.signal,
+            }).finally(() => clearTimeout(timer));
+            if (pRes.ok && isAllowedFbHost(new URL(pRes.url || parsed.toString()).hostname)) {
+              const html = (await pRes.text()).slice(0, 120000);
+              const ogMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)
+                || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i);
+              if (ogMatch && ogMatch[1]) {
+                const rawOg = ogMatch[1].replace(/&amp;/g, "&").trim();
+                if (isAllowedFbImageUrl(rawOg) && !/static\.xx\.fbcdn\.net\/rsrc\.php/i.test(rawOg)) {
+                  avatarUrl = rawOg;
+                }
+              }
+              if (!resolvedPageId) {
+                const idMatch = html.match(/fb:\/\/(?:page|profile)\/(\d{6,22})/i);
+                if (idMatch && idMatch[1]) resolvedPageId = idMatch[1];
+              }
+            }
           }
+        } catch {
+          // ignore og scrape failure
         }
       }
     } catch {
       // ignore remote lookup error and fall back gracefully
     }
-    if (pageAvatarCache.size > 300) {
+    if (pageAvatarCache.size > 400) {
       const oldest = pageAvatarCache.keys().next().value;
       if (oldest) pageAvatarCache.delete(oldest);
     }
-    pageAvatarCache.set(cacheKey, { url: avatarUrl, ts: Date.now() });
-    res.json({ ok: Boolean(avatarUrl), avatarUrl, pageId: resolvedPageId });
+    pageAvatarCache.set(cacheKey, { url: avatarUrl, pageId: resolvedPageId, ts: Date.now() });
+    return { ok: Boolean(avatarUrl), avatarUrl, pageId: resolvedPageId };
+  };
+  app.get("/api/page-avatar", async (req, res) => {
+    const rawUrl = String(req.query.url || "").trim().slice(0, 400);
+    const rawPageId = String(req.query.pageId || "").trim().slice(0, 40);
+    const claims = extractBearer(req);
+    const metaToken = claims ? String(process.env.META_ACCESS_TOKEN || "").trim() : "";
+    const out = await resolvePageAvatarShared(rawUrl, rawPageId, metaToken);
+    res.json(out);
+  });
+  app.post("/api/page-avatar", async (req, res) => {
+    const claims = extractBearer(req);
+    const rawUrl = String(req.body?.url || "").trim().slice(0, 400);
+    const rawPageId = String(req.body?.pageId || "").trim().slice(0, 40);
+    const suppliedTok = claims && typeof req.body?.metaToken === "string" ? req.body.metaToken.trim() : "";
+    const metaToken = suppliedTok || (claims ? String(process.env.META_ACCESS_TOKEN || "").trim() : "");
+    const out = await resolvePageAvatarShared(rawUrl, rawPageId, metaToken);
+    res.json(out);
   });
 
   app.post("/api/client-intake/link", (req, res) => {
@@ -11626,6 +11707,136 @@ async function startServer() {
       }
     );
     res.json({ ok: true, id: item.id });
+  });
+
+  // Fast standalone HTML for ?intake=TOKEN — zero login flash, zero heavy app.js download
+  const escHtmlSrv = (v: unknown) =>
+    String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] || ch));
+  app.use((req, res, next) => {
+    if (req.method !== "GET" || (req.path !== "/" && req.path !== "/index.html")) { next(); return; }
+    const rawTok = typeof req.query.intake === "string" ? req.query.intake.trim() : "";
+    if (!rawTok) { next(); return; }
+    const link = findIntakeLinkByToken(rawTok);
+    const agencyName = link?.agencyName || "Ads হিসাব ম্যানেজার";
+    const rawLogo = String(link?.agencyLogo || "");
+    const safeLogo = (rawLogo.startsWith("https://") || rawLogo.startsWith("http://") || (rawLogo.startsWith("data:image/") && rawLogo.length <= 300000)) ? rawLogo : "";
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (!link) {
+      res.status(404).send(`<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ফর্ম পাওয়া যায়নি</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:"Hind Siliguri","Noto Sans Bengali",system-ui,sans-serif;background:#f4f6fb;color:#0f172a;padding:18px}.card{max-width:420px;width:100%;background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:28px 22px;text-align:center;box-shadow:0 16px 36px rgba(15,23,42,.08)}</style></head><body><div class="card"><div style="font-size:40px;margin-bottom:8px">⚠️</div><h2 style="margin:0 0 8px">ফর্মটি পাওয়া যায়নি</h2><p style="margin:0;color:#64748b;font-size:14px">এই লিংকটি সঠিক নয় অথবা মেয়াদ শেষ হয়ে গেছে।</p></div></body></html>`);
+      return;
+    }
+    res.send(`<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#3157e8">
+<title>${escHtmlSrv(agencyName)} — কাস্টমার ফর্ম</title>
+<meta property="og:title" content="${escHtmlSrv(agencyName)} — নতুন কাস্টমার ফর্ম">
+<meta property="og:description" content="কাজ শুরু করতে আপনার তথ্য দিয়ে ফর্মটি পূরণ করুন।">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#eef2ff 0%,#f8fafc 55%,#f0fdf4 100%);color:#0f172a;font-family:"Hind Siliguri","Noto Sans Bengali",system-ui,-apple-system,sans-serif;padding:18px}
+  .wrap{width:min(520px,100%);background:#fff;border:1px solid #e2e8f0;border-radius:20px;padding:26px 22px;box-shadow:0 20px 45px rgba(15,23,42,.1)}
+  .hd{text-align:center;margin-bottom:20px}
+  .logo{width:64px;height:64px;border-radius:16px;object-fit:cover;border:1px solid #e2e8f0;margin-bottom:10px}
+  h1{margin:0 0 4px;font-size:22px;line-height:1.25}
+  .sub{margin:0;color:#64748b;font-size:13.5px}
+  form{display:grid;gap:12px}
+  .field{display:grid;gap:5px}
+  label{font-size:13px;font-weight:600;color:#1e293b}
+  input,textarea{width:100%;padding:11px 12px;border:1px solid #cbd5e1;border-radius:11px;font:inherit;font-size:14.5px;color:#0f172a;background:#fff;outline:none;transition:border-color .15s,box-shadow .15s}
+  input:focus,textarea:focus{border-color:#3157e8;box-shadow:0 0 0 3px rgba(49,87,232,.14)}
+  .av{display:none;align-items:center;gap:10px;margin-top:6px;padding:8px 10px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0}
+  .av img{width:42px;height:42px;border-radius:50%;object-fit:cover;border:1px solid #e2e8f0}
+  .err{display:none;color:#dc2626;font-size:13px;font-weight:600;background:#fef2f2;border:1px solid #fecaca;padding:8px 11px;border-radius:9px}
+  button{width:100%;margin-top:4px;padding:13px 18px;border:0;border-radius:12px;background:linear-gradient(95deg,#3157e8,#4f46e5);color:#fff;font:inherit;font-size:15.5px;font-weight:700;cursor:pointer;box-shadow:0 8px 20px rgba(49,87,232,.25)}
+  button:disabled{opacity:.7;cursor:not-allowed}
+  .done{text-align:center;padding:24px 10px}
+</style>
+</head>
+<body>
+  <div class="wrap" id="card">
+    <div class="hd">
+      ${safeLogo ? `<img class="logo" src="${escHtmlSrv(safeLogo)}" alt="">` : ""}
+      <h1>${escHtmlSrv(agencyName)}</h1>
+      <p class="sub">কাজ শুরু করতে আপনার তথ্য দিয়ে ফর্মটি পূরণ করুন</p>
+    </div>
+    <form id="f">
+      <div class="field"><label for="name">আপনার নাম *</label><input id="name" required maxlength="100" autocomplete="name" placeholder="পুরো নাম লিখুন"></div>
+      <div class="field"><label for="phone">ফোন / WhatsApp নম্বর *</label><input id="phone" required maxlength="32" inputmode="tel" autocomplete="tel" placeholder="01XXXXXXXXX"></div>
+      <div class="field">
+        <label for="pageLink">ফেসবুক পেজ / ওয়েবসাইট লিংক (ঐচ্ছিক)</label>
+        <input id="pageLink" type="url" maxlength="400" placeholder="https://facebook.com/yourpage">
+        <div class="av" id="avBox"><img id="avImg" alt=""><small style="color:#059669;font-weight:600">✓ পেজ প্রোফাইল ছবি পাওয়া গেছে</small></div>
+      </div>
+      <div class="field"><label for="pageName">পেজ / ব্যবসার নাম (ঐচ্ছিক)</label><input id="pageName" maxlength="120" placeholder="আপনার পেজ বা শপের নাম"></div>
+      <div class="field"><label for="email">ইমেইল (ঐচ্ছিক)</label><input id="email" type="email" maxlength="120" autocomplete="email" placeholder="example@gmail.com"></div>
+      <div class="field"><label for="budget">আনুমানিক অ্যাড বাজেট (ঐচ্ছিক)</label><input id="budget" maxlength="60" placeholder="যেমন: $20 বা ৳2500"></div>
+      <div class="field"><label for="note">অতিরিক্ত তথ্য / নোট (ঐচ্ছিক)</label><textarea id="note" rows="2" maxlength="500" placeholder="কী ধরনের বিজ্ঞাপন চালাতে চান..."></textarea></div>
+      <div class="err" id="err"></div>
+      <button type="submit" id="btn">✅ তথ্য জমা দিন</button>
+    </form>
+  </div>
+<script>
+(function(){
+  var TOK = ${JSON.stringify(link.token)};
+  var $ = function(id){ return document.getElementById(id); };
+  var avT = null;
+  var pl = $('pageLink');
+  function safeAv(u){
+    try{var p=new URL(u);if(p.protocol!=='https:')return '';var h=p.hostname.toLowerCase();return (h.endsWith('.fbcdn.net')||h.endsWith('.fbsbx.com')||h==='graph.facebook.com'||h.endsWith('.facebook.com'))?p.toString():'';}catch(e){return '';}
+  }
+  function checkAv(){
+    clearTimeout(avT);
+    var v = (pl.value || '').trim();
+    if(!v || !/(?:facebook\\.com|fb\\.com)/i.test(v)){ $('avBox').style.display='none'; return; }
+    avT = setTimeout(function(){
+      fetch('/api/page-avatar?url=' + encodeURIComponent(v))
+        .then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(d){
+          var av = d && d.avatarUrl ? safeAv(d.avatarUrl) : '';
+          if(av && (pl.value || '').trim() === v){ $('avImg').src = av; $('avBox').style.display = 'flex'; }
+          else { $('avBox').style.display = 'none'; }
+        }).catch(function(){ $('avBox').style.display = 'none'; });
+    }, 350);
+  }
+  pl.addEventListener('input', checkAv);
+  pl.addEventListener('paste', function(){ setTimeout(checkAv, 50); });
+  $('f').addEventListener('submit', function(e){
+    e.preventDefault();
+    var err = $('err'), btn = $('btn');
+    err.style.display = 'none';
+    var payload = {
+      name: ($('name').value || '').trim(),
+      phone: ($('phone').value || '').trim(),
+      pageLink: ($('pageLink').value || '').trim(),
+      pageName: ($('pageName').value || '').trim(),
+      email: ($('email').value || '').trim(),
+      budget: ($('budget').value || '').trim(),
+      note: ($('note').value || '').trim()
+    };
+    if(payload.name.length < 2 || payload.phone.replace(/\\D/g, '').length < 8){
+      err.textContent = 'সঠিক নাম এবং ফোন নম্বর দিন।'; err.style.display = 'block'; return;
+    }
+    btn.disabled = true; btn.textContent = 'জমা হচ্ছে...';
+    fetch('/api/client-intake/' + encodeURIComponent(TOK) + '/submit', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+    }).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(d){ return { ok: r.ok, d: d }; });
+    }).then(function(res){
+      if(!res.ok || !res.d.ok) throw new Error(res.d.error || 'জমা হয়নি। আবার চেষ্টা করুন।');
+      $('card').innerHTML = '<div class="done"><div style="font-size:52px;margin-bottom:10px">✅</div><h1 style="margin-bottom:8px">ধন্যবাদ!</h1><p class="sub" style="font-size:14.5px;line-height:1.6">আপনার তথ্য সফলভাবে জমা হয়েছে। খুব দ্রুত আমরা আপনার সাথে যোগাযোগ করব।</p></div>';
+    }).catch(function(ex){
+      btn.disabled = false; btn.textContent = '✅ তথ্য জমা দিন';
+      err.textContent = (ex && ex.message) || 'নেটওয়ার্ক সমস্যা! আবার চেষ্টা করুন।'; err.style.display = 'block';
+    });
+  });
+})();
+</script>
+</body>
+</html>`);
   });
 
   app.post("/api/tts", async (req, res) => {

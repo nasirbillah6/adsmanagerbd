@@ -16845,9 +16845,11 @@ function render() {
     const safePageLink = (p.link && /^https?:\/\//i.test(String(p.link).trim())) ? String(p.link).trim() : '';
     const isFbPage = (p.platform || 'Meta') === 'Meta' || /facebook\.com|fb\.com/i.test(safePageLink) || Boolean(ids.pageId);
     const avKey = ids.pageId ? `id:${ids.pageId}` : (safePageLink ? `url:${safePageLink}` : '');
-    const cachedAv = avKey && typeof _pageAvatarCache !== 'undefined' ? _pageAvatarCache.get(avKey) : undefined;
+    const cachedEntry = avKey && typeof _pageAvatarCache !== 'undefined' ? _pageAvatarCache.get(avKey) : undefined;
+    const cachedAv = cachedEntry && typeof cachedEntry === 'object' ? (cachedEntry.url || '') : (typeof cachedEntry === 'string' ? cachedEntry : '');
+    const pgInit = esc((String(p.name || 'P').trim()[0] || 'P').toUpperCase());
     const avImgHtml = isFbPage && (ids.pageId || safePageLink)
-      ? `<img class="fb-page-av" data-av-key="${esc(avKey)}" data-av-url="${esc(safePageLink)}" data-av-pid="${esc(ids.pageId)}" src="${esc(cachedAv || '')}" alt="" style="width:26px;height:26px;border-radius:50%;object-fit:cover;border:1px solid var(--line);vertical-align:middle;margin-right:6px;${cachedAv ? 'display:inline-block' : 'display:none'}" onerror="this.style.display='none'">`
+      ? `<img class="fb-page-av" data-av-key="${esc(avKey)}" data-av-url="${esc(safePageLink)}" data-av-pid="${esc(ids.pageId)}" src="${esc(cachedAv || '')}" alt="" style="width:26px;height:26px;border-radius:50%;object-fit:cover;border:1px solid var(--line);vertical-align:middle;margin-right:6px;${cachedAv ? 'display:inline-block' : 'display:none'}" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex'"><span class="fb-page-av-fb" style="width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#3157e8,#6366f1);color:#fff;font-size:11px;font-weight:700;align-items:center;justify-content:center;vertical-align:middle;margin-right:6px;${cachedAv ? 'display:none' : 'display:inline-flex'}">${pgInit}</span>`
       : '';
     return `<tr><td>#${origIdx + 1}</td><td>${esc(cname(p.customerId))}${phoneLine}</td><td>${platformBadge(p.platform)}</td><td style="white-space:nowrap">${avImgHtml}<strong>${esc(p.name || L('পেজ', 'Asset'))}</strong></td><td>${safePageLink ? `<a href="${esc(safePageLink)}" target="_blank" rel="noopener noreferrer">${L('লিংক', 'Link')} ↗</a>` : '—'}</td><td>${ids.pageId ? `<code>${esc(ids.pageId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(ids.pageId).replace(/'/g, "\\'")}','Page ID')">📋</button>` : '—'}</td><td>${ids.adAccountId ? `<code>${esc(ids.adAccountId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(ids.adAccountId).replace(/'/g, "\\'")}','Ad Account ID')">📋</button>` : '—'}</td><td>${p.pixelId ? `<code>${esc(p.pixelId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(p.pixelId).replace(/'/g, "\\'")}','Pixel/Tag ID')">📋</button>` : '—'}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditPageModal('${p.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deletePage('${p.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
   }).join('') || `<tr><td colspan="9" class="muted">${(pQ || pCF || pPF) ? L('ফিল্টার অনুযায়ী কোনো পেজ পাওয়া যায়নি', 'No matching pages found') : L('নেই', 'None')}</td></tr>`;
@@ -26327,33 +26329,51 @@ function safeIntakeAvatarUrl(raw) {
   } catch (_) {}
   return '';
 }
+function readPageAvCache(key) {
+  const entry = _pageAvatarCache.get(key);
+  if (!entry) return null;
+  if (typeof entry === 'string') return { url: entry, fresh: true };
+  const ttl = entry.url ? 30 * 60 * 1000 : 2 * 60 * 1000;
+  return { url: entry.url || '', fresh: (Date.now() - entry.ts) < ttl };
+}
 async function fetchFbPageAvatar(url, pageId) {
   const cleanUrl = safeIntakeHttpUrl(url);
   const cleanPid = String(pageId || '').trim().replace(/\D/g, '');
   const key = cleanPid ? `id:${cleanPid}` : (cleanUrl ? `url:${cleanUrl}` : '');
   if (!key) return { avatarUrl: '', pageId: '' };
-  if (_pageAvatarCache.has(key)) {
-    return { avatarUrl: _pageAvatarCache.get(key) || '', pageId: cleanPid };
+  const hit = readPageAvCache(key);
+  if (hit && hit.fresh) {
+    return { avatarUrl: hit.url, pageId: cleanPid };
   }
   if (_pageAvatarInflight.has(key)) return _pageAvatarInflight.get(key);
   const p = (async () => {
     try {
-      const qs = new URLSearchParams();
-      if (cleanUrl) qs.set('url', cleanUrl);
-      if (cleanPid) qs.set('pageId', cleanPid);
-      const res = serverAuthToken
-        ? await serverFetch(`/api/page-avatar?${qs.toString()}`)
-        : await fetch(`/api/page-avatar?${qs.toString()}`);
+      const agencyMetaTok = (typeof db !== 'undefined' && db?.agency?.metaToken) ? String(db.agency.metaToken).trim() : '';
+      let res;
+      if (serverAuthToken && agencyMetaTok) {
+        res = await serverFetch('/api/page-avatar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: cleanUrl, pageId: cleanPid, metaToken: agencyMetaTok })
+        });
+      } else {
+        const qs = new URLSearchParams();
+        if (cleanUrl) qs.set('url', cleanUrl);
+        if (cleanPid) qs.set('pageId', cleanPid);
+        res = serverAuthToken
+          ? await serverFetch(`/api/page-avatar?${qs.toString()}`)
+          : await fetch(`/api/page-avatar?${qs.toString()}`);
+      }
       if (!res.ok) throw new Error('avatar_fail');
       const data = await res.json().catch(() => null);
       const av = safeIntakeAvatarUrl(data?.avatarUrl || '');
-      _pageAvatarCache.set(key, av);
+      _pageAvatarCache.set(key, { url: av, ts: Date.now() });
       if (data?.pageId && /^\d{6,22}$/.test(String(data.pageId))) {
-        _pageAvatarCache.set(`id:${data.pageId}`, av);
+        _pageAvatarCache.set(`id:${data.pageId}`, { url: av, ts: Date.now() });
       }
       return { avatarUrl: av, pageId: String(data?.pageId || cleanPid || '') };
     } catch (_) {
-      _pageAvatarCache.set(key, '');
+      _pageAvatarCache.set(key, { url: '', ts: Date.now() });
       return { avatarUrl: '', pageId: cleanPid };
     } finally {
       _pageAvatarInflight.delete(key);
@@ -26368,10 +26388,10 @@ function hydrateFbPageAvatars(container) {
   imgs.forEach(img => {
     const key = img.getAttribute('data-av-key') || '';
     if (!key) return;
-    if (_pageAvatarCache.has(key)) {
-      const cached = _pageAvatarCache.get(key) || '';
-      if (cached) {
-        img.src = cached;
+    const hit = readPageAvCache(key);
+    if (hit && hit.fresh) {
+      if (hit.url) {
+        img.src = hit.url;
         img.style.display = 'inline-block';
         const fb = img.nextElementSibling;
         if (fb && fb.classList && fb.classList.contains('fb-page-av-fb')) fb.style.display = 'none';
