@@ -7475,6 +7475,14 @@ function renderAdThumbHtml(w, size = 36) {
   if (!raw || !/^(https?:\/\/|data:image\/)/i.test(raw)) return '';
   return `<img src="${esc(raw)}" alt="Ad" loading="lazy" onclick="event.stopPropagation();openLightbox(this.src)" title="${L('ছবি বড় করে দেখতে ক্লিক করুন', 'Click to enlarge')}" style="width:${size}px;height:${size}px;object-fit:cover;border-radius:6px;border:1px solid var(--line);vertical-align:middle;margin-right:7px;flex-shrink:0;cursor:zoom-in;background:var(--soft)" onerror="this.style.display='none'">`;
 }
+function isAdItemRejected(item) {
+  return Boolean(item && (item.metaRejected || item.adRejected || item.policyIssue === 'Policy Violation'));
+}
+function renderRejectedStatusHtml(item, extraStyle = '') {
+  if (!isAdItemRejected(item)) return '';
+  const rsn = String(item.rejectedReason || (item.policyIssue === 'Policy Violation' ? 'Policy Violation / Disapproved' : 'Ad Disapproved')).trim();
+  return `<span class="badge-danger" style="font-size:10px;white-space:nowrap;${extraStyle}" title="${esc(rsn)}">🚫 ${L('Rejected', 'Rejected')}</span>`;
+}
 window.renderAdAccountOverviewModal = () => {
   const host = $('adAccountOverviewBody'); if (!host) return;
   const q = ($('aaOverviewSearch')?.value || '').trim().toLowerCase();
@@ -7499,7 +7507,8 @@ window.renderAdAccountOverviewModal = () => {
     const listHtml = matchedW.length
       ? `<div class="tablewrap" style="margin-top:8px"><table><thead><tr><th>${L('তারিখ', 'Date')}</th><th>${L('কাস্টমার ও পেজ', 'Customer & Asset')}</th><th>${L('অ্যাড / ক্যাম্পেইন', 'Ad / Campaign')}</th><th>${L('ব্যবহৃত / বাজেট $', 'Spent / Budget $')}</th><th>${L('স্ট্যাটাস', 'Status')}</th><th>${L('অ্যাকশন', 'Action')}</th></tr></thead><tbody>${matchedW.map(w => {
         const st = w.status || 'running', stT = st === 'completed' ? L('সম্পন্ন', 'Completed') : (st === 'paused' ? L('পজ', 'Paused') : L('চলমান', 'Running')), stC = st === 'completed' ? 'status-completed' : (st === 'paused' ? 'status-paused' : 'status-running');
-        return `<tr><td>${esc(w.date)}</td><td><strong>${esc(cname(w.customerId))}</strong>${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}</td><td><div style="display:flex;align-items:center">${renderAdThumbHtml(w, 32)}<div>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong></div></div></td><td><strong>${usd(w.actualDollar)}</strong> <small class="muted">/ ${usd(w.dollar)}</small></td><td><span class="badge-status ${stC}">${stT}</span></td><td><button type="button" class="secondary sm perm-edit" onclick="closeModal('adAccountOverviewModal');openEditWorkModal('${w.id}')">✏️</button></td></tr>`;
+        const rejB = renderRejectedStatusHtml(w, 'margin-left:4px');
+        return `<tr><td>${esc(w.date)}</td><td><strong>${esc(cname(w.customerId))}</strong>${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}</td><td><div style="display:flex;align-items:center">${renderAdThumbHtml(w, 32)}<div>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong></div></div></td><td><strong>${usd(w.actualDollar)}</strong> <small class="muted">/ ${usd(w.dollar)}</small></td><td><span class="badge-status ${stC}">${stT}</span>${rejB}</td><td><button type="button" class="secondary sm perm-edit" onclick="closeModal('adAccountOverviewModal');openEditWorkModal('${w.id}')">✏️</button></td></tr>`;
       }).join('')}</tbody></table></div>`
       : `<div class="muted" style="margin-top:8px;font-size:12.5px">${L('এই অ্যাড অ্যাকাউন্টে এখনো কোনো অ্যাড/ক্যাম্পেইন যুক্ত করা হয়নি। নিচে বা নতুন কাজে গিয়ে এটি সিলেক্ট করুন।', 'No ads assigned to this Ad Account yet. Select it in New Campaign or assign below.')}</div>`;
     return `<div class="closing-box" style="padding:14px">
@@ -7530,7 +7539,8 @@ window.renderAdAccountOverviewModal = () => {
     </div>
     <div class="tablewrap"><table><thead><tr><th>${L('তারিখ', 'Date')}</th><th>${L('কাস্টমার', 'Customer')}</th><th>${L('অ্যাড / ক্যাম্পেইন', 'Ad / Campaign')}</th><th>${L('স্ট্যাটাস / খরচ', 'Status / Spend')}</th><th>${L('অ্যাড অ্যাকাউন্ট দিন', 'Assign Ad Account')}</th></tr></thead><tbody>${unassigned.slice(0, 25).map(w => {
       const st = w.status || 'running', stT = st === 'completed' ? L('সম্পন্ন', 'Completed') : (st === 'paused' ? L('পজ', 'Paused') : L('চলমান', 'Running'));
-      return `<tr><td>${esc(w.date)}</td><td><strong>${esc(cname(w.customerId))}</strong></td><td><div style="display:flex;align-items:center">${renderAdThumbHtml(w, 32)}<div>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong></div></div></td><td>${stT} · ${usd(w.actualDollar)}</td><td><select style="min-width:190px;padding:4px 8px;font-size:12px" onchange="assignWorkAdAccount('${w.id}', this.value)"><option value="">${L('-- অ্যাড অ্যাকাউন্ট বাছুন --', '-- Select Ad Account --')}</option>${activeOpts}</select></td></tr>`;
+      const rejB = renderRejectedStatusHtml(w, 'margin-left:4px');
+      return `<tr><td>${esc(w.date)}</td><td><strong>${esc(cname(w.customerId))}</strong></td><td><div style="display:flex;align-items:center">${renderAdThumbHtml(w, 32)}<div>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong></div></div></td><td>${stT}${rejB} · ${usd(w.actualDollar)}</td><td><select style="min-width:190px;padding:4px 8px;font-size:12px" onchange="assignWorkAdAccount('${w.id}', this.value)"><option value="">${L('-- অ্যাড অ্যাকাউন্ট বাছুন --', '-- Select Ad Account --')}</option>${activeOpts}</select></td></tr>`;
     }).join('')}</tbody></table></div>
   </div>` : '';
 
@@ -8259,6 +8269,9 @@ function enterLoggedInUI(account, skipLog = false) {
   if (typeof refreshContactVerifyUi === 'function') refreshContactVerifyUi();
   if (typeof loadMySaasReferrals === 'function') loadMySaasReferrals();
   if (typeof ensureMetaAutoSyncBooted === 'function') setTimeout(() => ensureMetaAutoSyncBooted(!serverAuthToken), 1500);
+  if (typeof syncBrowserPushSubscription === 'function' && serverAuthToken && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    setTimeout(() => { void syncBrowserPushSubscription(false); }, 1800);
+  }
 }
 window.performLocalLogout = reasonMsg => {
   if (isDemoMode() && !reasonMsg) { exitDemoToAuth('register'); return; }
@@ -13550,7 +13563,12 @@ if ($('editWorkForm')) $('editWorkForm').onsubmit = e => {
   w.reach = num($('ewReach')?.value); w.clicks = num($('ewClicks')?.value); w.revenue = num($('ewRevenue').value); w.conversions = num($('ewConversions').value);
   w.creativeLink = $('ewCreativeLink').value.trim(); w.status = $('ewStatus').value; w.spendLocked = Boolean($('ewSpendLocked')?.checked); w.profitRealizedAt = isProfitRealizedWork(w) ? (w.profitRealizedAt || Date.now()) : 0; w.note = $('ewNote').value.trim(); w.proofImg = pendingEditWorkProof || '';
   w.objective = $('ewObjective')?.value || 'Messages'; w.targetLoc = $('ewTargetLoc')?.value.trim() || ''; w.targetAge = $('ewTargetAge')?.value.trim() || '';
-  w.postUrl = $('ewPostUrl')?.value.trim() || ''; w.policyIssue = $('ewPolicyIssue')?.value || 'None'; w.audience = $('ewAudience')?.value.trim() || ''; w.adCopy = $('ewAdCopy')?.value.trim() || '';
+  w.postUrl = $('ewPostUrl')?.value.trim() || '';
+  const prevPolicy = w.policyIssue || 'None';
+  w.policyIssue = $('ewPolicyIssue')?.value || 'None';
+  if (w.policyIssue !== prevPolicy) w.manualPolicyEdited = true;
+  if (w.policyIssue === 'None') { w.metaRejected = false; w.rejectedReason = ''; }
+  w.audience = $('ewAudience')?.value.trim() || ''; w.adCopy = $('ewAdCopy')?.value.trim() || '';
   w.updatedAt = Date.now(); pendingEditWorkCardSplits = null; save(); logActivity(L(`কাজ এডিট (${w.platform || 'Meta'}): ${w.name} (${usd(w.actualDollar)})`, `Edited campaign (${w.platform || 'Meta'}): ${w.name} (${usd(w.actualDollar)})`)); syncCustomerPortalIfLinked(w.customerId); closeModal('editWorkModal'); toast(L('কাজের হিসাব আপডেট হয়েছে!', 'Campaign updated!'));
 };
 window.cloneWork = workId => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const w = db.works.find(x => x.id === workId); if (!w) return; db.works.push({ ...w, id: uid(), createdAt: Date.now(), updatedAt: Date.now(), date: today(), name: w.name + ' (Copy)' }); save(); logActivity(L(`কাজ ক্লোন: ${w.name}`, `Cloned campaign: ${w.name}`)); syncCustomerPortalIfLinked(w.customerId); toast(L('ক্লোন হয়েছে!', 'Cloned!')); };
@@ -15384,6 +15402,17 @@ function updateNotifications() {
       const bInfo = getNextCardDueInfo(a.billingDay, tD);
       if (bInfo && bInfo.diff >= 0 && bInfo.diff <= 3) items.push({ key: `aa_bill_${a.id}_${bInfo.dateStr}`, text: bInfo.diff === 0 ? L(`📅 আজ '${a.name}' অ্যাড অ্যাকাউন্টের বিলিং তারিখ!`, `📅 Today is '${a.name}' billing day!`) : L(`📅 '${a.name}' অ্যাড অ্যাকাউন্ট বিলিং আর ${bInfo.diff} দিন পর`, `📅 '${a.name}' billing in ${bInfo.diff}d`), tab: 'pixelGen' });
     });
+    const rejectedWorks = (db.works || []).filter(w => w.status !== 'completed' && isAdItemRejected(w));
+    if (rejectedWorks.length > 0) {
+      rejectedWorks.slice(0, 6).forEach(w => {
+        items.push({
+          key: `ad_rej_${w.id}`,
+          ts: num(w.rejectedAt || w.updatedAt || 0),
+          text: L(`🚫 পজ ও Rejected: '${w.name}' (${cname(w.customerId)})${w.rejectedReason ? ` — ${w.rejectedReason}` : ''}`, `🚫 Paused & Rejected: '${w.name}' (${cname(w.customerId)})${w.rejectedReason ? ` — ${w.rejectedReason}` : ''}`),
+          tab: 'works'
+        });
+      });
+    }
     const lastBkp = localStorage.getItem(LAST_BACKUP_KEY), bkpFreq = Math.max(1, num(db.agency?.backupFreqDays) || 1), bkpDiff = lastBkp ? Math.floor((new Date(todayS) - new Date(lastBkp)) / 86400000) : 99;
     if ((db.customers.length || db.works.length) && bkpDiff >= bkpFreq) {
       items.push({ key: `bkp_due_${todayS}`, text: L(`💾 ${lastBkp ? `${bkpDiff} দিন ধরে ব্যাকআপ নেওয়া হয়নি` : 'এখনো ব্যাকআপ নেওয়া হয়নি'} — আজ ব্যাকআপ নিন!`, `💾 Backup overdue (${bkpDiff}d) — export JSON backup today!`), tab: 'reports' });
@@ -16839,15 +16868,20 @@ function render() {
   const tWP = Math.max(1, Math.ceil(fWL.length / PAGE_SIZE)); if (workPage > tWP) workPage = tWP;
   if ($('workRows')) $('workRows').innerHTML = fWL.slice((workPage - 1) * PAGE_SIZE, workPage * PAGE_SIZE).map((w, idx) => {
     const st = w.status || 'running', stT = st === 'completed' ? L('সম্পন্ন', 'Completed') : (st === 'paused' ? L('পজ', 'Paused') : L('চলমান', 'Running')), stC = st === 'completed' ? 'status-completed' : (st === 'paused' ? 'status-paused' : 'status-running');
+    const isRej = isAdItemRejected(w);
+    const rejReasonText = String(w.rejectedReason || '').trim();
     const resCnt = num(w.conversions), cpr = resCnt > 0 ? usd(num(w.actualDollar) / resCnt) : '—', svc = workServiceCharge(w), disc = num(w.discount), taxAmt = workTaxAmount(w);
-    const polB = (w.policyIssue && w.policyIssue !== 'None') ? `<br><span class="badge-danger" style="font-size:10px">⚠️ ${esc(w.policyIssue)}</span>` : '';
+    const polB = (w.policyIssue && w.policyIssue !== 'None' && !(isRej && w.policyIssue === 'Policy Violation'))
+      ? `<br><span class="badge-danger" style="font-size:10px">⚠️ ${esc(w.policyIssue)}</span>`
+      : (isRej && rejReasonText && !/^Ad Disapproved \(Policy\)$/i.test(rejReasonText) ? `<br><small class="bad" style="font-size:10px">🚫 ${esc(rejReasonText)}</small>` : '');
     const refBadge = num(w.refundedUsd) > 0 ? `<br><span class="badge-warn" style="font-size:10px">↩️ -${usd(w.refundedUsd)}</span>` : '';
     const aaStr = aaname(w.adAccountId), cardStr = !isStaff() ? (Array.isArray(w.cardSplits) && w.cardSplits.length ? `🔀 ${L(`${w.cardSplits.length}টি কার্ড মিক্স`, `${w.cardSplits.length}-Card Mix`)}` : (w.cardId ? cc(w.cardId) : '')) : '';
     const aaBadge = aaStr ? `<button type="button" class="secondary sm" style="margin:2px 4px 0 0;padding:2px 7px;font-size:10.5px" onclick="filterWorksByAdAccount('${w.adAccountId}')" title="${L('এই অ্যাড অ্যাকাউন্টের সব কাজ দেখুন', 'Filter by this Ad Account')}">📢 ${esc(aaStr)}</button>` : '';
     const aaLine = (aaBadge || (cardStr && cardStr !== '—')) ? `<div style="margin-top:3px">${aaBadge}${cardStr && cardStr !== '—' ? `<small class="muted">💳 ${esc(cardStr)}</small>` : ''}</div>` : '';
     const billMeta = [svc > 0 ? `+${L('চার্জ', 'Fee')} ${money(svc)}` : '', disc > 0 ? `-${L('ছাড়', 'Disc')} ${money(disc)}` : '', taxAmt > 0 ? `+VAT ${money(taxAmt)}` : ''].filter(Boolean).join(' · ');
     const quickSpendBtns = `<div style="display:flex;gap:3px;align-items:center;margin-top:2px;flex-wrap:wrap"><button type="button" class="secondary sm perm-edit" style="padding:1px 5px;font-size:9.5px" onclick="quickAddSpendAmt('${w.id}', 1)" title="+$1">+$1</button><button type="button" class="secondary sm perm-edit" style="padding:1px 5px;font-size:9.5px" onclick="quickAddSpendAmt('${w.id}', 5)" title="+$5">+$5</button><button type="button" class="secondary sm perm-edit" style="padding:1px 5px;font-size:9.5px" onclick="quickAddSpendAmt('${w.id}', 10)" title="+$10">+$10</button></div>`;
-    const statusBadge = `<span class="badge-status ${stC}" style="cursor:pointer" onclick="cycleWorkStatus('${w.id}')" title="${L('স্ট্যাটাস বদলাতে ক্লিক করুন: চলমান ⇄ পজ ⇄ সম্পন্ন', 'Click to change status: Running ⇄ Paused ⇄ Completed')}">${stT}</span>`;
+    const rejStatusBadge = isRej ? `<br>${renderRejectedStatusHtml(w, 'margin-top:3px')}` : '';
+    const statusBadge = `<span class="badge-status ${stC}" style="cursor:pointer" onclick="cycleWorkStatus('${w.id}')" title="${L('স্ট্যাটাস বদলাতে ক্লিক করুন: চলমান ⇄ পজ ⇄ সম্পন্ন', 'Click to change status: Running ⇄ Paused ⇄ Completed')}">${stT}</span>${rejStatusBadge}`;
     const wProf = profit(w);
     const profTag = Math.abs(wProf) < 0.01
       ? (num(w.actualDollar) <= 0
@@ -26472,6 +26506,7 @@ function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
       if (isUnassigned) unmatchedCount++;
       const metaSt = r.status === 'completed' ? L('সম্পন্ন', 'Completed') : (r.status === 'paused' ? L('পজ', 'Paused') : L('চলমান', 'Running'));
       const metaStCls = r.status === 'completed' ? 'status-completed' : (r.status === 'paused' ? 'status-paused' : 'status-running');
+      const metaRejHtml = r.adRejected ? ` ${renderRejectedStatusHtml(r, 'font-size:9.5px')}` : '';
       if (r._matchedBy && !isConflict && r._custId) matchedCount++;
       const matchLbl = isConflict
         ? L('একাধিক কাস্টমার মিলেছে — বাছুন', 'Multiple clients matched — choose')
@@ -26497,7 +26532,7 @@ function renderAdSyncPreviewRows(rows, defaultPlatform = 'Meta') {
       const srch = `${r.campaignName || ''} ${Array.isArray(r.pageNames) ? r.pageNames.join(' ') : ''} ${Array.isArray(r.pageIds) ? r.pageIds.join(' ') : ''} ${r._adAccountName || ''}`.toLowerCase();
       return `<tr data-search="${esc(srch)}" data-status="${esc(r.status || 'running')}" data-spend="${num(r.spend)}">
         <td><input type="checkbox" class="ad-sync-chk row-chk" data-idx="${idx}" ${shouldCheck ? 'checked' : ''} onchange="updateAdSyncSelectionCount()"></td>
-        <td>${platformBadge(r.platform)}${r._adAccountName ? ` <span class="badge-admin" style="font-size:9.5px">${esc(r._adAccountName)}</span>` : ''} <strong>${esc(r.campaignName)}</strong> <span class="badge-status ${metaStCls}" style="font-size:9.5px">${metaSt}</span>${willUpdate ? ` <span class="badge-admin" style="font-size:10px">${L('আপডেট হবে (ডুপ্লিকেট নয়)', 'Update (No Dup)')}</span>` : ''}${metaPageTag}${metaLinkHint}<br><small class="muted">${esc(r.campStartDate || r.dateStart || rDate)}${r.campaignEndDate ? ` → ${esc(r.campaignEndDate)}${num(r.durationDays) || calcScheduleDays(r.campStartDate || r.dateStart || rDate, r.campaignEndDate) ? ` · <strong>${num(r.durationDays) || calcScheduleDays(r.campStartDate || r.dateStart || rDate, r.campaignEndDate)} ${L('দিন', 'd')}</strong>` : ''}` : (rDate && rDate !== (r.dateStart || rDate) ? ` → ${esc(rDate)}` : ` · ${L('চলমান (শেষ তারিখ নেই)', 'Ongoing')}`)}</small></td>
+        <td>${platformBadge(r.platform)}${r._adAccountName ? ` <span class="badge-admin" style="font-size:9.5px">${esc(r._adAccountName)}</span>` : ''} <strong>${esc(r.campaignName)}</strong> <span class="badge-status ${metaStCls}" style="font-size:9.5px">${metaSt}</span>${metaRejHtml}${willUpdate ? ` <span class="badge-admin" style="font-size:10px">${L('আপডেট হবে (ডুপ্লিকেট নয়)', 'Update (No Dup)')}</span>` : ''}${metaPageTag}${metaLinkHint}<br><small class="muted">${esc(r.campStartDate || r.dateStart || rDate)}${r.campaignEndDate ? ` → ${esc(r.campaignEndDate)}${num(r.durationDays) || calcScheduleDays(r.campStartDate || r.dateStart || rDate, r.campaignEndDate) ? ` · <strong>${num(r.durationDays) || calcScheduleDays(r.campStartDate || r.dateStart || rDate, r.campaignEndDate)} ${L('দিন', 'd')}</strong>` : ''}` : (rDate && rDate !== (r.dateStart || rDate) ? ` → ${esc(rDate)}` : ` · ${L('চলমান (শেষ তারিখ নেই)', 'Ongoing')}`)}</small></td>
         <td style="min-width:165px">
           <select class="ad-sync-cust-sel" data-idx="${idx}" style="min-height:30px;padding:3px 6px;font-size:12px;margin:0;width:100%" title="${lockTitle}" onchange="if(lastAdSyncRows[${idx}]){lastAdSyncRows[${idx}]._custId=this.value;var _c=document.querySelector('#metaSyncRows .ad-sync-chk[data-idx=\\\'${idx}\\\']');if(_c){_c.checked=Boolean(this.value);updateAdSyncSelectionCount();}}">${custOpts}</select>
           ${isConflict ? `<span class="badge-danger ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">⚠️ ${matchLbl}</span>` : (matchLbl ? `<span class="badge-success ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${r._matchedBy === 'video' ? '🎥' : '✨'} ${matchLbl}</span>` : `<span class="badge-warn ad-sync-match-badge" style="font-size:9.5px;margin-top:3px;display:inline-block">${L('ম্যাচ হয়নি — খালি রাখা হয়েছে', 'Unmatched — left empty')}</span>`)}
@@ -26611,7 +26646,8 @@ window.fetchMetaCampaignInsights = async () => {
     const runCnt = lastAdSyncRows.filter(x => x.status === 'running').length;
     const pauCnt = lastAdSyncRows.filter(x => x.status === 'paused').length;
     const comCnt = lastAdSyncRows.filter(x => x.status === 'completed').length;
-    const adTot = num(data.metaCounts?.totalAds);
+    const rejCnt = lastAdSyncRows.filter(x => x.adRejected).length;
+    const rejNote = rejCnt > 0 ? L(` · 🚫 রিজেক্ট: ${rejCnt}`, ` · 🚫 Rejected: ${rejCnt}`) : '';
     const adNote = adTot > lastAdSyncRows.length ? L(` · মোট অ্যাড: ${adTot}টি`, ` · Total ads: ${adTot}`) : '';
     const warns = Array.isArray(data.warnings) ? data.warnings : [];
     const wLabels = [];
@@ -26620,8 +26656,8 @@ window.fetchMetaCampaignInsights = async () => {
     if (warns.includes('page_meta_missing')) wLabels.push(L('কিছু পেজের নাম আসেনি (pages_show_list পারমিশন দিন বা Page ID বসান)', 'Some page names missing (add pages_show_list or Page ID)'));
     const warnNote = wLabels.length ? ` · ⚠️ ${wLabels.join(' · ')}` : '';
     if (st) st.textContent = L(
-      `✅ ${lastAdSyncRows.length}টি ক্যাম্পেইন (চলমান: ${runCnt} · পজ: ${pauCnt} · সম্পন্ন: ${comCnt}${adNote}) · ম্যাচ: ${mCnt} · খালি: ${uCnt} · খরচ: $${tot}${curWarn}${warnNote}`,
-      `✅ ${lastAdSyncRows.length} campaigns (Running: ${runCnt} · Paused: ${pauCnt} · Done: ${comCnt}${adNote}) · Matched: ${mCnt} · Empty: ${uCnt} · Spend: $${tot}${curWarn}${warnNote}`
+      `✅ ${lastAdSyncRows.length}টি ক্যাম্পেইন (চলমান: ${runCnt} · পজ: ${pauCnt} · সম্পন্ন: ${comCnt}${rejNote}${adNote}) · ম্যাচ: ${mCnt} · খালি: ${uCnt} · খরচ: $${tot}${curWarn}${warnNote}`,
+      `✅ ${lastAdSyncRows.length} campaigns (Running: ${runCnt} · Paused: ${pauCnt} · Done: ${comCnt}${rejNote}${adNote}) · Matched: ${mCnt} · Empty: ${uCnt} · Spend: $${tot}${curWarn}${warnNote}`
     );
   } catch (err) {
     if (st) st.textContent = `⚠️ ${err.message}`;
@@ -26778,9 +26814,10 @@ window.importMetaRowsToWorks = async () => {
     const workDate = clampPastOrTodayDate(r.dateStop);
     const workName = `${prefix} ${r.campaignName}`;
     const rawCampEndPast = plat === 'Meta' && r.campaignEndDate && String(r.campaignEndDate).slice(0, 10) < today();
+    const isMetaRej = plat === 'Meta' && Boolean(r.adRejected);
     const resolvedStatus = (plat === 'Meta' && (r.status === 'completed' || rawCampEndPast))
       ? 'completed'
-      : ((plat === 'Meta' && r.status) ? r.status : importStatus);
+      : (isMetaRej ? 'paused' : ((plat === 'Meta' && r.status) ? r.status : importStatus));
     if (matchedAa && r._accountSummary) {
       if (r._accountSummary.status) matchedAa.status = r._accountSummary.status;
       if (r._accountSummary.unpaid !== undefined) matchedAa.unpaid = Number(num(r._accountSummary.unpaid).toFixed(2));
@@ -26858,13 +26895,27 @@ window.importMetaRowsToWorks = async () => {
       if (r.resultType) existing.resultType = r.resultType;
       if (r.thumbnailUrl && /^https?:\/\//i.test(String(r.thumbnailUrl).trim())) existing.thumbnailUrl = String(r.thumbnailUrl).trim();
       if (revTk > num(existing.revenue)) existing.revenue = revTk;
-      // Smart Resume: never override completed status back to running; only resume paused/completed on real spend increase when Meta says running
+      // Smart Resume: keep rejected campaigns paused; never override completed status back to running unless spend increased when Meta says running
       if (resolvedStatus === 'completed') {
         existing.status = 'completed';
+      } else if (isMetaRej) {
+        existing.status = 'paused';
       } else if (spendIncreased && resolvedStatus === 'running') {
         existing.status = 'running';
       } else if (existing.status !== 'completed') {
         existing.status = resolvedStatus;
+      }
+      if (plat === 'Meta') {
+        if (isMetaRej) {
+          existing.metaRejected = true;
+          existing.rejectedReason = String(r.rejectedReason || existing.rejectedReason || 'Ad Disapproved (Policy)');
+          if (!existing.rejectedAt) existing.rejectedAt = Date.now();
+          if (!existing.manualPolicyEdited || !existing.policyIssue || existing.policyIssue === 'None') existing.policyIssue = 'Policy Violation';
+        } else if (resolvedStatus === 'running' || r.adRejected === false) {
+          existing.metaRejected = false;
+          existing.rejectedReason = '';
+          if (!existing.manualPolicyEdited && existing.policyIssue === 'Policy Violation') existing.policyIssue = 'None';
+        }
       }
       if (isProfitRealizedWork(existing)) {
         ensureWorkRatesForProfit(existing);
@@ -26919,7 +26970,9 @@ window.importMetaRowsToWorks = async () => {
         reach: num(r.impressions), clicks: num(r.clicks), conversions: num(r.results), revenue: revTk,
         objective: r.objective || '', resultType: r.resultType || '',
         thumbnailUrl: (r.thumbnailUrl && /^https?:\/\//i.test(String(r.thumbnailUrl).trim())) ? String(r.thumbnailUrl).trim() : '',
-        creativeLink: '', status: resolvedStatus, profitRealizedAt: (resolvedStatus === 'paused' || resolvedStatus === 'completed') ? metaRowTs : 0, metaImportedAt: metaRowTs, proofImg: '', note: `${plat} Campaign ID: ${cidStr || 'synced'}`
+        creativeLink: '', status: resolvedStatus, profitRealizedAt: (resolvedStatus === 'paused' || resolvedStatus === 'completed') ? metaRowTs : 0, metaImportedAt: metaRowTs, proofImg: '',
+        ...(isMetaRej ? { metaRejected: true, rejectedReason: String(r.rejectedReason || 'Ad Disapproved (Policy)'), rejectedAt: metaRowTs, policyIssue: 'Policy Violation' } : {}),
+        note: `${plat} Campaign ID: ${cidStr || 'synced'}`
       };
       if (isProfitRealizedWork(newWork)) ensureWorkRatesForProfit(newWork);
       db.works.push(newWork);
@@ -32668,6 +32721,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
   _metaAutoSyncRunning = true;
   updateMetaAutoSyncUi();
   let matched = 0, updated = 0, autoAdded = 0, unmatchedNew = 0, seenTotal = 0, totalSpend = 0, okAcc = 0, nonUsdCount = 0, skippedConflicts = 0, skippedDupes = 0, skippedLocked = 0, protectedLower = 0, silentThumbSaved = 0, lastErr = '';
+  const newlyRejectedNames = [];
   const touchedCustIds = new Set();
   const usedMetaCampIds = new Set();
   const usedWorkIds = new Set();
@@ -32738,7 +32792,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
             const rCreated = String(r.campCreatedDate || '').slice(0, 10);
             const rEnd = String(r.campaignEndDate || '').slice(0, 10);
             const metaEff = String(r.metaEffectiveStatus || '').toUpperCase();
-            const isLiveOrNew = (r.status || '') === 'running' || ['IN_PROCESS', 'PENDING_REVIEW', 'PREAPPROVED'].includes(metaEff);
+            const isLiveOrNew = (r.status || '') === 'running' || ['IN_PROCESS', 'PENDING_REVIEW', 'PREAPPROVED'].includes(metaEff) || Boolean(r.adRejected);
             const isFreshTodayOrCutoff = Boolean(effCutoffFrom) || (rStart && rStart >= todayIso) || (rCreated && rCreated >= todayIso);
             const blockedByCutoff =
               (effCutoffFrom && rEnd && rEnd < effCutoffFrom) ||
@@ -32751,7 +32805,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
               cidStr && cidStr !== 'synced' &&
               !ignoredCampIds.has(cidStr) &&
               isLiveOrNew &&
-              (spend > 0 || isFreshTodayOrCutoff)
+              (spend > 0 || isFreshTodayOrCutoff || Boolean(r.adRejected))
             ) {
               let m = autoMatchAdSyncCampaign(cidStr, r.campaignName, 'Meta', r);
               if (!m.customerId && m.matchedBy !== 'conflict' && acc.defaultCustomerId && (db.customers || []).some(c => c.id === acc.defaultCustomerId)) {
@@ -32792,9 +32846,11 @@ window.runMetaAutoSpendSync = async (manual = false) => {
                   thumbnailUrl: autoThumb,
                   creativeLink: '', status: autoStatus, profitRealizedAt: (autoStatus === 'paused' || autoStatus === 'completed') ? metaRowTs : 0,
                   metaImportedAt: metaRowTs, metaAutoImported: true, proofImg: '',
+                  ...(r.adRejected ? { metaRejected: true, rejectedReason: String(r.rejectedReason || 'Ad Disapproved (Policy)'), rejectedAt: metaRowTs, policyIssue: 'Policy Violation' } : {}),
                   note: `Meta Campaign ID: ${cidStr}`
                 };
                 db.works.push(newWork);
+                if (r.adRejected) newlyRejectedNames.push(r.campaignName || 'Meta Campaign');
                 usedWorkIds.add(newWorkId);
                 matched++;
                 autoAdded++;
@@ -32822,8 +32878,8 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           const metaEffRow = String(r.metaEffectiveStatus || '').toUpperCase();
           const isReviewRow = ['IN_PROCESS', 'PENDING_REVIEW', 'PREAPPROVED'].includes(metaEffRow);
           const rowEndPast = Boolean(r.campaignEndDate && String(r.campaignEndDate).slice(0, 10) < todayIso);
-          const rawMetaStatus = (r.status === 'completed' || rowEndPast) ? 'completed' : (r.status || w.status || 'running');
-          const metaStatus = (isReviewRow && (w.status || 'running') === 'running' && rawMetaStatus !== 'completed') ? 'running' : rawMetaStatus;
+          const rawMetaStatus = (r.status === 'completed' || rowEndPast) ? 'completed' : (r.adRejected ? 'paused' : (r.status || w.status || 'running'));
+          const metaStatus = (isReviewRow && !r.adRejected && (w.status || 'running') === 'running' && rawMetaStatus !== 'completed') ? 'running' : rawMetaStatus;
           const nextThumb = (r.thumbnailUrl && /^https?:\/\//i.test(String(r.thumbnailUrl).trim())) ? String(r.thumbnailUrl).trim() : '';
           if (nextThumb && nextThumb !== (w.thumbnailUrl || '')) {
             const hadThumb = Boolean(w.thumbnailUrl);
@@ -32836,25 +32892,27 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           if (spendDecreased) protectedLower++;
           // Strict Never Decrease: keep existing spend if Meta reports less
           const effectiveSpend = spendIncreased ? spend : prevSpend;
-          // Smart Resume: never keep a completed Meta ad stuck as running; only resume when Meta says running and spend actually increased
+          // Smart Resume: keep rejected ads paused; never keep a completed Meta ad stuck as running
           const nextStatus = metaStatus === 'completed'
             ? 'completed'
-            : ((spendIncreased && metaStatus === 'running')
-              ? 'running'
-              : ((w.status === 'completed' && !spendIncreased) ? 'completed' : metaStatus));
+            : (r.adRejected
+              ? 'paused'
+              : ((spendIncreased && metaStatus === 'running')
+                ? 'running'
+                : ((w.status === 'completed' && !spendIncreased) ? 'completed' : metaStatus)));
+          const nextRej = metaStatus === 'completed' ? false : Boolean(r.adRejected);
+          const nextRejReason = nextRej ? String(r.rejectedReason || w.rejectedReason || 'Ad Disapproved (Policy)') : '';
+          const rejChanged = Boolean(w.metaRejected) !== nextRej || (nextRej && String(w.rejectedReason || '') !== nextRejReason);
           const nextReach = spendDecreased ? num(w.reach) : Math.max(num(w.reach), num(r.impressions));
           const nextClicks = spendDecreased ? num(w.clicks) : Math.max(num(w.clicks), num(r.clicks));
           const nextConv = spendDecreased ? num(w.conversions) : Math.max(num(w.conversions), num(r.results));
           const nextStart = !w.manualScheduleEdited ? (r.campStartDate || r.dateStart || '') : '';
           const nextEnd = !w.manualScheduleEdited ? (r.campaignEndDate || '') : '';
           const nextDur = (nextStart && nextEnd) ? (num(r.durationDays) || calcScheduleDays(nextStart, nextEnd)) : 0;
-          const schedChanged =
-            (nextStart && nextStart !== (w.campaignStartDate || '')) ||
-            (nextEnd && nextEnd !== (w.campaignEndDate || '')) ||
-            (nextDur > 0 && nextDur !== num(w.durationDays));
           const changed =
             spendIncreased ||
             (w.status || 'running') !== nextStatus ||
+            rejChanged ||
             num(w.reach) !== nextReach ||
             num(w.clicks) !== nextClicks ||
             num(w.conversions) !== nextConv ||
@@ -32872,6 +32930,18 @@ window.runMetaAutoSpendSync = async (manual = false) => {
             if (!w.adAccountId && acc.id) w.adAccountId = acc.id;
             if (num(w.dollar) <= 0) w.dollar = num(r.budgetUsd) > 0 ? Number(num(r.budgetUsd).toFixed(2)) : effectiveSpend;
             w.status = nextStatus;
+            const wasRejected = Boolean(w.metaRejected);
+            w.metaRejected = nextRej;
+            w.rejectedReason = nextRejReason;
+            if (nextRej) {
+              if (!wasRejected) {
+                w.rejectedAt = Date.now();
+                newlyRejectedNames.push(r.campaignName || w.name || 'Meta Campaign');
+              }
+              if (!w.manualPolicyEdited || !w.policyIssue || w.policyIssue === 'None') w.policyIssue = 'Policy Violation';
+            } else if (!w.manualPolicyEdited && w.policyIssue === 'Policy Violation') {
+              w.policyIssue = 'None';
+            }
             if (isProfitRealizedWork(w)) {
               ensureWorkRatesForProfit(w);
               if (!w.profitRealizedAt) w.profitRealizedAt = Date.now();
@@ -32928,6 +32998,17 @@ window.runMetaAutoSpendSync = async (manual = false) => {
         save();
         touchedCustIds.forEach(cid => { if (typeof syncCustomerPortalIfLinked === 'function') syncCustomerPortalIfLinked(cid); });
         render();
+      }
+      if (newlyRejectedNames.length > 0) {
+        const rejMsg = L(
+          `🚫 ${newlyRejectedNames.length}টি Meta অ্যাড Rejected হয়ে পজ অবস্থায় আছে: ${newlyRejectedNames.slice(0, 2).join(', ')}`,
+          `🚫 ${newlyRejectedNames.length} Meta ad(s) rejected & paused: ${newlyRejectedNames.slice(0, 2).join(', ')}`
+        );
+        toast(rejMsg, 'warn');
+        logActivity(rejMsg, { tab: 'works' });
+        if (typeof dispatchLocalWebPush === 'function') {
+          void dispatchLocalWebPush(L('🚫 Meta অ্যাড Rejected!', '🚫 Meta Ad Rejected!'), rejMsg);
+        }
       }
       if (!manual && autoAdded > 0) {
         toast(L(`✨ Meta থেকে ${autoAdded}টি নতুন অ্যাড অটো-যোগ হয়েছে!`, `✨ ${autoAdded} new Meta ad(s) auto-added!`));
@@ -33055,6 +33136,8 @@ window.syncAllMetaAdAccountsInsights = async () => {
     const runCnt = lastAdSyncRows.filter(x => x.status === 'running').length;
     const pauCnt = lastAdSyncRows.filter(x => x.status === 'paused').length;
     const comCnt = lastAdSyncRows.filter(x => x.status === 'completed').length;
+    const rejCnt = lastAdSyncRows.filter(x => x.adRejected).length;
+    const rejNote = rejCnt > 0 ? L(` · 🚫 রিজেক্ট: ${rejCnt}`, ` · 🚫 Rejected: ${rejCnt}`) : '';
     const adNote = totalAdsAll > lastAdSyncRows.length ? L(` · মোট অ্যাড: ${totalAdsAll}টি`, ` · Total ads: ${totalAdsAll}`) : '';
     const wLabels = [];
     if (warnSet.has('campaigns_failed')) wLabels.push(L('ক্যাম্পেইন তালিকা ব্লক', 'Campaigns blocked'));
@@ -33063,8 +33146,8 @@ window.syncAllMetaAdAccountsInsights = async () => {
     const warnNote = wLabels.length ? ` · ⚠️ ${wLabels.join(' · ')}` : '';
     const summary = okCount
       ? L(
-          `✅ ${okCount}/${metaAccs.length} অ্যাকাউন্ট · ${lastAdSyncRows.length}টি ক্যাম্পেইন (চলমান: ${runCnt} · পজ: ${pauCnt} · সম্পন্ন: ${comCnt}${adNote}) · ম্যাচ: ${mCnt} · খালি: ${uCnt} · খরচ: $${totalSpend.toFixed(2)}${failCount ? ` · (${failCount}টি ব্যর্থ: ${lastErr})` : ''}${warnNote}`,
-          `✅ ${okCount}/${metaAccs.length} accounts · ${lastAdSyncRows.length} campaigns (Running: ${runCnt} · Paused: ${pauCnt} · Done: ${comCnt}${adNote}) · Matched: ${mCnt} · Empty: ${uCnt} · Spend: $${totalSpend.toFixed(2)}${failCount ? ` · (${failCount} failed: ${lastErr})` : ''}${warnNote}`
+          `✅ ${okCount}/${metaAccs.length} অ্যাকাউন্ট · ${lastAdSyncRows.length}টি ক্যাম্পেইন (চলমান: ${runCnt} · পজ: ${pauCnt} · সম্পন্ন: ${comCnt}${rejNote}${adNote}) · ম্যাচ: ${mCnt} · খালি: ${uCnt} · খরচ: $${totalSpend.toFixed(2)}${failCount ? ` · (${failCount}টি ব্যর্থ: ${lastErr})` : ''}${warnNote}`,
+          `✅ ${okCount}/${metaAccs.length} accounts · ${lastAdSyncRows.length} campaigns (Running: ${runCnt} · Paused: ${pauCnt} · Done: ${comCnt}${rejNote}${adNote}) · Matched: ${mCnt} · Empty: ${uCnt} · Spend: $${totalSpend.toFixed(2)}${failCount ? ` · (${failCount} failed: ${lastErr})` : ''}${warnNote}`
         )
       : `⚠️ ${lastErr || L('Meta সিঙ্ক ব্যর্থ হয়েছে', 'Meta sync failed')}`;
     if (st) st.textContent = summary;
@@ -33812,10 +33895,25 @@ window.syncNotifSettingsUi = () => {
   if ($('notifCatSystem')) $('notifCatSystem').checked = p.catSystem !== false;
   const permEl = $('browserNotifPermText');
   if (permEl) {
-    if (typeof Notification === 'undefined') permEl.textContent = L('এই ডিভাইসে ব্রাউজার পুশ সমর্থিত নয়।', 'Browser push notifications are not supported on this device.');
-    else if (Notification.permission === 'granted') permEl.textContent = L('✅ চালু আছে — গুরুত্বপূর্ণ অ্যালার্ট ব্রাউজারেও দেখাবে।', '✅ Enabled — important alerts will appear in browser too.');
-    else if (Notification.permission === 'denied') permEl.textContent = L('⛔ ব্লক করা আছে — ব্রাউজার সেটিংস থেকে Allow করুন।', '⛔ Blocked — allow notifications from browser settings.');
-    else permEl.textContent = L('এখনো চালু করা হয়নি — নিচের বাটনে ক্লিক করে অনুমতি দিন।', 'Not enabled yet — click the button to grant permission.');
+    const diag = diagnosePushSupport();
+    if (!diag.supported) {
+      const linkHtml = diag.needNewTab
+        ? ` <a href="${esc(location.href)}" target="_blank" rel="noopener noreferrer" class="secondary sm" style="display:inline-flex;margin-top:4px;text-decoration:none">🔗 ${L('নতুন ট্যাবে খুলুন', 'Open in New Tab')}</a>`
+        : '';
+      permEl.innerHTML = `${esc(L(diag.reasonBn, diag.reasonEn))}${linkHtml}`;
+    } else if (diag.perm === 'granted') {
+      const bgOk = localStorage.getItem('ads_hisab_push_subscribed_v1') === '1';
+      permEl.textContent = bgOk
+        ? L('✅ ব্যাকগ্রাউন্ড পুশ চালু — অ্যাপ/ব্রাউজার বন্ধ থাকলেও নোটিফিকেশন আসবে।', '✅ Background push active — alerts arrive even when closed.')
+        : L('✅ চালু আছে — গুরুত্বপূর্ণ অ্যালার্ট ব্রাউজারেও দেখাবে।', '✅ Enabled — important alerts will appear in browser too.');
+    } else if (diag.perm === 'denied') {
+      const iframeHint = diag.inIframe
+        ? ` <a href="${esc(location.href)}" target="_blank" rel="noopener noreferrer" class="secondary sm" style="display:inline-flex;margin-top:4px;text-decoration:none">🔗 ${L('নতুন ট্যাবে খুলুন', 'Open in New Tab')}</a>`
+        : '';
+      permEl.innerHTML = `${esc(L(diag.inIframe ? '⛔ প্রিভিউ ফ্রেমে নোটিফিকেশন ব্লক থাকে — নতুন ট্যাবে খুলে চালু করুন।' : '⛔ ব্লক করা আছে — ব্রাউজার সেটিংস থেকে Allow করুন।', diag.inIframe ? '⛔ Blocked inside preview frame — open in a new tab to enable.' : '⛔ Blocked — allow notifications from browser settings.'))}${iframeHint}`;
+    } else {
+      permEl.textContent = L('এখনো চালু করা হয়নি — নিচের বাটনে ক্লিক করে অনুমতি দিন।', 'Not enabled yet — click the button to grant permission.');
+    }
   }
 };
 window.updateNotifSetting = (key, val) => {
@@ -33826,15 +33924,7 @@ window.updateNotifSetting = (key, val) => {
   syncNotifSettingsUi();
 };
 window.requestBrowserNotifPerm = async () => {
-  if (typeof Notification === 'undefined') return toast(L('এই ব্রাউজার পুশ নোটিফিকেশন সাপোর্ট করে না', 'Browser does not support push notifications'), 'warn');
-  try {
-    const res = await Notification.requestPermission();
-    syncNotifSettingsUi();
-    if (res === 'granted') toast(L('✅ ব্রাউজার নোটিফিকেশন চালু হয়েছে!', '✅ Browser notifications enabled!'));
-    else toast(L('নোটিফিকেশন অনুমতি পাওয়া যায়নি', 'Notification permission was not granted'), 'warn');
-  } catch (_) {
-    toast(L('পারমিশন নেওয়া যায়নি', 'Could not request permission'), 'warn');
-  }
+  await enableWebPushNotifications();
 };
 
 // 3. Invoices & Billing History Panel (Customer Payments + Subscription Billing)
@@ -35269,6 +35359,53 @@ function readPushPrefs() {
   try { return { payment: true, lowCard: true, login: true, ...(JSON.parse(localStorage.getItem(PUSH_PREFS_KEY) || '{}') || {}) }; }
   catch (_) { return { payment: true, lowCard: true, login: true }; }
 }
+const PUSH_SUB_OK_KEY = 'ads_hisab_push_subscribed_v1';
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+  return outputArray;
+}
+window.syncBrowserPushSubscription = async (interactive = false) => {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return false;
+  if (!serverAuthToken || !navigator.onLine) return false;
+  try {
+    let reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) reg = await navigator.serviceWorker.register('./sw.js');
+    if (navigator.serviceWorker.ready) reg = await navigator.serviceWorker.ready;
+    if (!reg || !reg.pushManager) return false;
+    const keyRes = await fetch('/api/push/public-key?_t=' + Date.now(), { cache: 'no-store' });
+    const keyData = await keyRes.json().catch(() => ({}));
+    if (!keyRes.ok || !keyData.publicKey) return false;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyData.publicKey)
+      });
+    }
+    if (!sub) return false;
+    const subJson = typeof sub.toJSON === 'function' ? sub.toJSON() : JSON.parse(JSON.stringify(sub));
+    const saveRes = await serverFetch('/api/push/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subscription: subJson, prefs: readPushPrefs() })
+    });
+    if (saveRes.ok) {
+      localStorage.setItem(PUSH_SUB_OK_KEY, '1');
+      refreshSheetsPushUi();
+      if (typeof syncNotifSettingsUi === 'function') syncNotifSettingsUi();
+      return true;
+    }
+    return false;
+  } catch (err) {
+    if (interactive) console.warn('Push subscribe warning:', err);
+    return false;
+  }
+};
 window.savePushAlertPrefs = () => {
   const next = {
     payment: Boolean($('pushPrefPayment')?.checked),
@@ -35276,7 +35413,59 @@ window.savePushAlertPrefs = () => {
     login: Boolean($('pushPrefLogin')?.checked)
   };
   localStorage.setItem(PUSH_PREFS_KEY, JSON.stringify(next));
+  if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && serverAuthToken) {
+    void syncBrowserPushSubscription(false);
+  }
 };
+function diagnosePushSupport() {
+  let inIframe = false;
+  try { inIframe = window.self !== window.top; } catch (_) { inIframe = true; }
+  const ua = String(navigator.userAgent || '');
+  const isIos = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+  const isStandalone = Boolean((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator?.standalone);
+  const isInApp = /FBAN|FBAV|FB_IAB|Instagram|Line\/|MicroMessenger|Telegram|WhatsApp|;\s*wv\)/i.test(ua);
+  const isSecure = Boolean(window.isSecureContext);
+  const hasNotif = typeof Notification !== 'undefined';
+  const perm = hasNotif ? Notification.permission : 'unsupported';
+  if (!isSecure) {
+    return {
+      supported: false, perm, inIframe, needNewTab: false, needIosPwa: false,
+      reasonBn: '🔒 নিরাপদ HTTPS লিংক ছাড়া পুশ নোটিফিকেশন চালু করা যায় না।',
+      reasonEn: '🔒 HTTPS is required to enable Web Push notifications.'
+    };
+  }
+  if (!hasNotif) {
+    if (isIos && !isStandalone) {
+      return {
+        supported: false, perm, inIframe, needNewTab: inIframe, needIosPwa: true,
+        reasonBn: inIframe
+          ? '📱 আইফোনে পুশ চালু করতে আগে নতুন ট্যাবে Safari দিয়ে খুলুন → Share (⬆️) → Add to Home Screen দিন, তারপর হোম স্ক্রিন অ্যাপ থেকে অন করুন।'
+          : '📱 আইফোনে সাধারণ ব্রাউজারে পুশ থাকে না — Safari-তে Share (⬆️) → Add to Home Screen দিয়ে হোম স্ক্রিনের অ্যাপ থেকে চালু করুন।',
+        reasonEn: '📱 On iPhone/iPad, open in Safari → Share → Add to Home Screen, then launch the installed app to enable push.'
+      };
+    }
+    if (inIframe) {
+      return {
+        supported: false, perm, inIframe, needNewTab: true, needIosPwa: false,
+        reasonBn: '🖼️ প্রিভিউ ফ্রেমের ভেতর ব্রাউজার পুশ কাজ করে না — "নতুন ট্যাবে খুলুন" চাপ দিয়ে ওপেন করে চালু করুন।',
+        reasonEn: '🖼️ Push is blocked inside preview frames — tap "Open in New Tab" and enable it there.'
+      };
+    }
+    if (isInApp) {
+      return {
+        supported: false, perm, inIframe, needNewTab: true, needIosPwa: false,
+        reasonBn: '🔗 ইন-অ্যাপ ব্রাউজারে পুশ কাজ করে না — মেনু থেকে "Open in Chrome / Safari" দিয়ে খুলুন।',
+        reasonEn: '🔗 In-app browsers block push — open this page in Chrome or Safari.'
+      };
+    }
+    return {
+      supported: false, perm, inIframe, needNewTab: true, needIosPwa: false,
+      reasonBn: 'ℹ️ এই ব্রাউজারে পুশ সাপোর্ট নেই — Chrome, Edge বা Safari (হোম স্ক্রিন অ্যাপ) দিয়ে খুলুন।',
+      reasonEn: 'ℹ️ This browser does not support Web Push — open in Chrome, Edge, or installed Safari PWA.'
+    };
+  }
+  return { supported: true, perm, inIframe, needNewTab: inIframe && perm === 'denied', needIosPwa: false, reasonBn: '', reasonEn: '' };
+}
 window.refreshSheetsPushUi = () => {
   const sp = readSheetsPrefs();
   if ($('sheetsWebhookUrl') && !$('sheetsWebhookUrl').value && sp.url) $('sheetsWebhookUrl').value = sp.url;
@@ -35288,17 +35477,28 @@ window.refreshSheetsPushUi = () => {
   if ($('pushPrefLowCard')) $('pushPrefLowCard').checked = pp.lowCard;
   if ($('pushPrefLogin')) $('pushPrefLogin').checked = pp.login;
 
-  const perm = (typeof Notification !== 'undefined') ? Notification.permission : 'unsupported';
+  const diag = diagnosePushSupport();
+  const perm = diag.supported ? diag.perm : 'unsupported';
+  const bgSub = perm === 'granted' && localStorage.getItem(PUSH_SUB_OK_KEY) === '1';
   const badge = $('pushPermBadge');
   const topBtn = $('webPushToggleBtn');
   const txtMap = {
-    granted: L('🟢 চালু (ব্রাউজার পুশ সক্রিয়)', '🟢 Enabled (Browser push active)'),
-    denied: L('🔴 ব্লক করা (ব্রাউজার সেটিংস থেকে অনুমতি দিন)', '🔴 Blocked (Allow in browser settings)'),
+    granted: bgSub
+      ? L('🟢 চালু (অ্যাপ/ব্রাউজার বন্ধ থাকলেও ব্যাকগ্রাউন্ড পুশ সক্রিয়)', '🟢 Active (Background push works even when closed)')
+      : L('🟢 চালু (ব্রাউজার পুশ সক্রিয়)', '🟢 Enabled (Browser push active)'),
+    denied: diag.inIframe
+      ? L('🔴 প্রিভিউ ফ্রেমে ব্লক করা — নতুন ট্যাবে খুলে চালু করুন', '🔴 Blocked inside preview frame — open in a new tab')
+      : L('🔴 ব্লক করা (ব্রাউজার সেটিংস থেকে অনুমতি দিন)', '🔴 Blocked (Allow in browser settings)'),
     default: L('🟡 এখনো চালু হয়নি', '🟡 Not enabled yet'),
-    unsupported: L('⚪ এই ব্রাউজার পুশ সাপোর্ট করে না', '⚪ Not supported in this browser')
+    unsupported: `⚪ ${L(diag.reasonBn, diag.reasonEn)}`
   };
-  if (badge) badge.textContent = `${L('অবস্থা', 'Status')}: ${txtMap[perm] || txtMap.default}`;
-  if (topBtn) topBtn.textContent = perm === 'granted' ? L('🔔 পুশ: চালু', '🔔 Push: On') : L('🔔 পুশ নোটিফিকেশন', '🔔 Push Alerts');
+  if (badge) {
+    const newTabLink = (diag.needNewTab || (diag.inIframe && perm === 'denied'))
+      ? ` <a href="${esc(location.href)}" target="_blank" rel="noopener noreferrer" class="secondary sm" style="display:inline-flex;margin-left:6px;text-decoration:none">🔗 ${L('নতুন ট্যাবে খুলুন', 'Open in New Tab')}</a>`
+      : '';
+    badge.innerHTML = `${esc(L('অবস্থা', 'Status'))}: ${esc(txtMap[perm] || txtMap.default)}${newTabLink}`;
+  }
+  if (topBtn) topBtn.textContent = perm === 'granted' ? (bgSub ? L('🔔 ব্যাকগ্রাউন্ড পুশ: চালু', '🔔 BG Push: On') : L('🔔 পুশ: চালু', '🔔 Push: On')) : L('🔔 পুশ নোটিফিকেশন', '🔔 Push Alerts');
 };
 async function dispatchLocalWebPush(title, body) {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
@@ -35306,34 +35506,67 @@ async function dispatchLocalWebPush(title, body) {
     if ('serviceWorker' in navigator) {
       const reg = await navigator.serviceWorker.getRegistration();
       if (reg && typeof reg.showNotification === 'function') {
-        await reg.showNotification(title, { body, icon: './icons/icon-192.png', badge: './icons/icon-192.png', tag: 'ads-hisab-alert' });
+        await reg.showNotification(title, { body, icon: './pwa-192x192.png', badge: './pwa-192x192.png', tag: 'ads-hisab-alert' });
         return true;
       }
     }
-    new Notification(title, { body });
+    new Notification(title, { body, icon: './pwa-192x192.png' });
     return true;
   } catch (_) { return false; }
 }
 window.enableWebPushNotifications = async () => {
-  if (typeof Notification === 'undefined') {
-    toast(L('এই ব্রাউজার নোটিফিকেশন সাপোর্ট করে না।', 'Notifications are not supported in this browser.'), 'warn');
+  const diag = diagnosePushSupport();
+  if (!diag.supported) {
+    refreshSheetsPushUi();
+    if (typeof syncNotifSettingsUi === 'function') syncNotifSettingsUi();
+    toast(L(diag.reasonBn, diag.reasonEn), 'warn');
     return;
   }
   try {
     const res = await Notification.requestPermission();
     refreshSheetsPushUi();
+    if (typeof syncNotifSettingsUi === 'function') syncNotifSettingsUi();
     if (res === 'granted') {
-      toast(L('🔔 পুশ নোটিফিকেশন চালু হয়েছে!', '🔔 Push notifications enabled!'));
-      void dispatchLocalWebPush('Ads হিসাব ম্যানেজার Pro', L('রিয়েল-টাইম অ্যালার্ট এখন সক্রিয়!', 'Real-time alerts are now active!'));
+      const bgOk = await syncBrowserPushSubscription(true);
+      toast(bgOk
+        ? L('🔔 ব্যাকগ্রাউন্ড পুশ চালু হয়েছে — ব্রাউজার বন্ধ থাকলেও নোটিফিকেশন আসবে!', '🔔 Background push enabled — alerts arrive even when closed!')
+        : L('🔔 পুশ নোটিফিকেশন চালু হয়েছে!', '🔔 Push notifications enabled!'));
+      if (!bgOk) {
+        void dispatchLocalWebPush('Ads হিসাব ম্যানেজার Pro', L('রিয়েল-টাইম অ্যালার্ট এখন সক্রিয়!', 'Real-time alerts are now active!'));
+      } else {
+        await serverFetch('/api/push/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+      }
+    } else if (res === 'denied' && diag.inIframe) {
+      toast(L('🖼️ প্রিভিউ ফ্রেমে অনুমতি বন্ধ — "নতুন ট্যাবে খুলুন" বাটনে চাপ দিয়ে খুলুন ও Allow দিন।', '🖼️ Permission blocked in preview frame — open in a new tab and tap Allow.'), 'warn');
     } else {
       toast(L('নোটিফিকেশন অনুমতি দেওয়া হয়নি।', 'Notification permission was not granted.'), 'warn');
     }
-  } catch (_) {}
+  } catch (_) {
+    toast(diag.inIframe
+      ? L('🖼️ প্রিভিউ ফ্রেমে পুশ চালু করা যায় না — "নতুন ট্যাবে খুলুন" দিয়ে ওপেন করুন।', '🖼️ Cannot enable push inside preview frame — open in a new tab.')
+      : L('নোটিফিকেশন চালু করা যায়নি।', 'Could not enable notifications.'), 'warn');
+  }
 };
 window.sendTestWebPush = async () => {
-  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
+  const diag = diagnosePushSupport();
+  if (!diag.supported || diag.perm !== 'granted') {
     await enableWebPushNotifications();
     return;
+  }
+  if (serverAuthToken && navigator.onLine) {
+    await syncBrowserPushSubscription(true);
+    try {
+      const res = await serverFetch('/api/push/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        toast(L('✅ সার্ভার থেকে ব্যাকগ্রাউন্ড টেস্ট পুশ পাঠানো হয়েছে!', '✅ Server background test push sent!'));
+        return;
+      }
+    } catch (_) {}
   }
   const ok = await dispatchLocalWebPush('Ads হিসাব ম্যানেজার Pro', L('🧪 এটি একটি টেস্ট পুশ নোটিফিকেশন!', '🧪 This is a test push notification!'));
   toast(ok ? L('✅ টেস্ট নোটিফিকেশন পাঠানো হয়েছে!', '✅ Test notification sent!') : L('পাঠানো যায়নি।', 'Could not send notification.'), ok ? 'success' : 'warn');

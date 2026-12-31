@@ -42,6 +42,8 @@ self.addEventListener('push', e => {
       body: payload.body || '',
       icon: './pwa-192x192.png',
       badge: './pwa-192x192.png',
+      tag: payload.tag || 'ads-hisab-push',
+      renotify: true,
       data: { url: payload.url || './' }
     })
   );

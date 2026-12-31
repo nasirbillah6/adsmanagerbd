@@ -12,6 +12,10 @@ import nodemailer from "nodemailer";
 import { GoogleGenAI, Modality, ThinkingLevel, Type } from "@google/genai";
 import type { LiveServerMessage } from "@google/genai";
 import { WebSocket, WebSocketServer } from "ws";
+import { createRequire } from "module";
+import type webPushTypes from "web-push";
+const require = createRequire(import.meta.url);
+const webPush = require("web-push") as typeof webPushTypes;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -592,6 +596,23 @@ interface WorkspaceStore {
   portalPayments?: PortalPaymentItem[];
   portalMessages?: PortalMessageItem[];
   portalApprovals?: PortalApprovalItem[];
+  vapidKeys?: { publicKey: string; privateKey: string; subject: string };
+  pushSubscriptions?: PushSubscriptionRecord[];
+  serverMetaMonitorState?: Record<string, { rejectedIds?: string[]; completedIds?: string[]; checkedAt?: number }>;
+}
+
+interface PushSubscriptionRecord {
+  id: string;
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  userId: string;
+  username: string;
+  role: string;
+  workspaceKey: string;
+  prefs?: { payment?: boolean; lowCard?: boolean; login?: boolean };
+  userAgent?: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 interface PortalRecord {
@@ -967,6 +988,8 @@ function createEmptyWorkspaceStore(): WorkspaceStore {
     portalPayments: [],
     portalMessages: [],
     portalApprovals: [],
+    pushSubscriptions: [],
+    serverMetaMonitorState: {},
   };
 }
 
@@ -1058,6 +1081,19 @@ function normalizeWorkspaceStore(raw?: Partial<WorkspaceStore> | null): { loaded
     portalPayments: Array.isArray(raw.portalPayments) ? raw.portalPayments.slice(0, 500) : [],
     portalMessages: Array.isArray(raw.portalMessages) ? raw.portalMessages.slice(0, 1000) : [],
     portalApprovals: Array.isArray(raw.portalApprovals) ? raw.portalApprovals.slice(0, 500) : [],
+    vapidKeys: raw.vapidKeys && typeof raw.vapidKeys === "object" && typeof raw.vapidKeys.publicKey === "string" && typeof raw.vapidKeys.privateKey === "string"
+      ? {
+          publicKey: String(raw.vapidKeys.publicKey).trim(),
+          privateKey: String(raw.vapidKeys.privateKey).trim(),
+          subject: String(raw.vapidKeys.subject || "mailto:admin@adshisabpro.local").trim(),
+        }
+      : undefined,
+    pushSubscriptions: Array.isArray(raw.pushSubscriptions)
+      ? raw.pushSubscriptions
+          .filter((s) => s && typeof s.endpoint === "string" && s.keys && typeof s.keys.p256dh === "string" && typeof s.keys.auth === "string")
+          .slice(0, 500)
+      : [],
+    serverMetaMonitorState: raw.serverMetaMonitorState && typeof raw.serverMetaMonitorState === "object" ? raw.serverMetaMonitorState : {},
   };
   return { loaded, hadSessionSecret: hasSessionSecret };
 }
@@ -1089,6 +1125,112 @@ function getSessionSigningSecret(): string {
     workspaceStore.sessionSigningSecret = crypto.randomBytes(32).toString("hex");
   }
   return workspaceStore.sessionSigningSecret;
+}
+function ensureVapidKeys(): { publicKey: string; privateKey: string; subject: string } {
+  const envPub = String(process.env.VAPID_PUBLIC_KEY || "").trim();
+  const envPriv = String(process.env.VAPID_PRIVATE_KEY || "").trim();
+  const envSub = String(process.env.VAPID_SUBJECT || "mailto:admin@adshisabpro.local").trim();
+  if (envPub && envPriv) {
+    webPush.setVapidDetails(envSub, envPub, envPriv);
+    return { publicKey: envPub, privateKey: envPriv, subject: envSub };
+  }
+  if (!workspaceStore.vapidKeys?.publicKey || !workspaceStore.vapidKeys?.privateKey) {
+    const generated = webPush.generateVAPIDKeys();
+    workspaceStore.vapidKeys = {
+      publicKey: generated.publicKey,
+      privateKey: generated.privateKey,
+      subject: envSub,
+    };
+    persistWorkspaceStore();
+  }
+  const v = workspaceStore.vapidKeys;
+  webPush.setVapidDetails(v.subject || envSub, v.publicKey, v.privateKey);
+  return v;
+}
+function validatePushSubscriptionInput(raw: unknown): { endpoint: string; keys: { p256dh: string; auth: string } } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const endpointUrl = isSafeExternalHttpsUrl(String(obj.endpoint || ""));
+  const keys = obj.keys && typeof obj.keys === "object" ? (obj.keys as Record<string, unknown>) : null;
+  const p256dh = String(keys?.p256dh || "").trim();
+  const auth = String(keys?.auth || "").trim();
+  if (!endpointUrl || !p256dh || !auth || p256dh.length > 512 || auth.length > 256) return null;
+  return { endpoint: endpointUrl.toString(), keys: { p256dh, auth } };
+}
+async function sendPushToTargets(
+  targets: {
+    superAdmins?: boolean;
+    usernames?: string[];
+    userIds?: string[];
+    workspaceKeys?: string[];
+    excludeUsernames?: string[];
+    excludeUserIds?: string[];
+    prefKey?: "payment" | "lowCard" | "login";
+    allUsers?: boolean;
+  },
+  payload: { title: string; body: string; url?: string; tag?: string }
+): Promise<{ sent: number; failed: number }> {
+  const subs = Array.isArray(workspaceStore.pushSubscriptions) ? workspaceStore.pushSubscriptions : [];
+  if (!subs.length) return { sent: 0, failed: 0 };
+  ensureVapidKeys();
+  const wantUsernames = new Set((targets.usernames || []).map((u) => String(u || "").trim().toLowerCase()).filter(Boolean));
+  const wantUserIds = new Set((targets.userIds || []).map((u) => String(u || "").trim()).filter(Boolean));
+  const wantWorkspaces = new Set((targets.workspaceKeys || []).map((w) => String(w || "").trim()).filter(Boolean));
+  const exUsernames = new Set((targets.excludeUsernames || []).map((u) => String(u || "").trim().toLowerCase()).filter(Boolean));
+  const exUserIds = new Set((targets.excludeUserIds || []).map((u) => String(u || "").trim()).filter(Boolean));
+  const saUser = String(workspaceStore.adminUsername || process.env.ADMIN_USERNAME || "admin").trim().toLowerCase();
+
+  const seenEndpoints = new Set<string>();
+  const matched = subs.filter((s) => {
+    if (!s || !s.endpoint || seenEndpoints.has(s.endpoint)) return false;
+    const uname = String(s.username || "").trim().toLowerCase();
+    const uid = String(s.userId || "").trim();
+    if (uname && exUsernames.has(uname)) return false;
+    if (uid && exUserIds.has(uid)) return false;
+    if (targets.prefKey && s.prefs && s.prefs[targets.prefKey] === false) return false;
+    const isSuperSub = s.role === "super_admin" || uid === "legacy-super-admin" || uname === "admin" || (saUser && uname === saUser);
+    let hit = Boolean(targets.allUsers);
+    if (!hit && targets.superAdmins && isSuperSub) hit = true;
+    if (!hit && wantUsernames.size && (wantUsernames.has(uname) || (wantUsernames.has("admin") && isSuperSub))) hit = true;
+    if (!hit && wantUserIds.size && wantUserIds.has(uid)) hit = true;
+    if (!hit && wantWorkspaces.size && wantWorkspaces.has(String(s.workspaceKey || ""))) hit = true;
+    if (hit) seenEndpoints.add(s.endpoint);
+    return hit;
+  });
+
+  if (!matched.length) return { sent: 0, failed: 0 };
+  const bodyJson = JSON.stringify({
+    title: String(payload.title || "Ads হিসাব ম্যানেজার Pro").slice(0, 100),
+    body: String(payload.body || "").slice(0, 240),
+    url: payload.url || "./",
+    tag: payload.tag || `ads-hisab-${Date.now()}`,
+  });
+  let sent = 0;
+  let failed = 0;
+  const deadEndpoints = new Set<string>();
+  await Promise.allSettled(
+    matched.map(async (s) => {
+      try {
+        await webPush.sendNotification(
+          { endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } },
+          bodyJson,
+          { TTL: 86400 }
+        );
+        sent++;
+      } catch (err: unknown) {
+        failed++;
+        const statusCode = (err && typeof err === "object" && "statusCode" in err) ? Number((err as { statusCode?: number }).statusCode) : 0;
+        if (statusCode === 404 || statusCode === 410) {
+          deadEndpoints.add(s.endpoint);
+        }
+      }
+    })
+  );
+  if (deadEndpoints.size > 0 && Array.isArray(workspaceStore.pushSubscriptions)) {
+    workspaceStore.pushSubscriptions = workspaceStore.pushSubscriptions.filter((s) => !deadEndpoints.has(s.endpoint));
+    persistWorkspaceStore();
+  }
+  return { sent, failed };
 }
 let saveWorkspaceTimer: ReturnType<typeof setTimeout> | null = null;
 function persistWorkspaceStore() {
@@ -3447,6 +3589,113 @@ async function startServer() {
     });
   });
 
+  app.get("/api/push/public-key", (_req, res) => {
+    const v = ensureVapidKeys();
+    res.json({ ok: true, publicKey: v.publicKey });
+  });
+
+  app.post("/api/push/subscribe", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "অনুমতি নেই। আগে লগইন করুন।", "Unauthorized. Please log in first.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const validSub = validatePushSubscriptionInput(req.body?.subscription);
+    if (!validSub) {
+      res.status(400).json({ error: tSrv(lang, "সঠিক Web Push সাবস্ক্রিপশন তথ্য পাওয়া যায়নি।", "Invalid Web Push subscription payload.") });
+      return;
+    }
+    const rawPrefs = req.body?.prefs && typeof req.body.prefs === "object" ? (req.body.prefs as Record<string, unknown>) : {};
+    const prefs = {
+      payment: rawPrefs.payment !== false,
+      lowCard: rawPrefs.lowCard !== false,
+      login: rawPrefs.login !== false,
+    };
+    const wKey = workspaceKeyForClaims(claims);
+    const now = Date.now();
+    if (!Array.isArray(workspaceStore.pushSubscriptions)) workspaceStore.pushSubscriptions = [];
+    const existing = workspaceStore.pushSubscriptions.find((s) => s.endpoint === validSub.endpoint);
+    if (existing) {
+      existing.keys = validSub.keys;
+      existing.userId = claims.id;
+      existing.username = String(claims.username || "").trim().toLowerCase();
+      existing.role = claims.role;
+      existing.workspaceKey = wKey;
+      existing.prefs = prefs;
+      existing.userAgent = String(req.headers["user-agent"] || "").slice(0, 180);
+      existing.updatedAt = now;
+    } else {
+      workspaceStore.pushSubscriptions.unshift({
+        id: `push_${now.toString(36)}_${crypto.randomBytes(3).toString("hex")}`,
+        endpoint: validSub.endpoint,
+        keys: validSub.keys,
+        userId: claims.id,
+        username: String(claims.username || "").trim().toLowerCase(),
+        role: claims.role,
+        workspaceKey: wKey,
+        prefs,
+        userAgent: String(req.headers["user-agent"] || "").slice(0, 180),
+        createdAt: now,
+        updatedAt: now,
+      });
+      workspaceStore.pushSubscriptions = workspaceStore.pushSubscriptions.slice(0, 500);
+    }
+    persistWorkspaceStore();
+    res.json({ ok: true, count: workspaceStore.pushSubscriptions.filter((s) => s.userId === claims.id).length });
+  });
+
+  app.post("/api/push/unsubscribe", (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "অনুমতি নেই।", "Unauthorized.") });
+      return;
+    }
+    const endpoint = typeof req.body?.endpoint === "string" ? req.body.endpoint.trim() : "";
+    if (!Array.isArray(workspaceStore.pushSubscriptions)) workspaceStore.pushSubscriptions = [];
+    const before = workspaceStore.pushSubscriptions.length;
+    workspaceStore.pushSubscriptions = workspaceStore.pushSubscriptions.filter((s) => {
+      if (s.userId !== claims.id) return true;
+      return endpoint ? s.endpoint !== endpoint : false;
+    });
+    if (workspaceStore.pushSubscriptions.length !== before) persistWorkspaceStore();
+    res.json({ ok: true });
+  });
+
+  app.post("/api/push/test", async (req, res) => {
+    const lang = reqLang(req);
+    const claims = extractBearer(req);
+    if (!claims) {
+      res.status(401).json({ error: tSrv(lang, "অনুমতি নেই।", "Unauthorized.") });
+      return;
+    }
+    const activeCheck = verifyActiveServerAccount(claims, lang);
+    if (!activeCheck.ok) {
+      res.status(activeCheck.status).json(activeCheck);
+      return;
+    }
+    const mySubs = (workspaceStore.pushSubscriptions || []).filter((s) => s.userId === claims.id);
+    if (!mySubs.length) {
+      res.status(404).json({ error: tSrv(lang, "এই ডিভাইসটি এখনো ব্যাকগ্রাউন্ড পুশ নোটিফিকেশনে যুক্ত হয়নি।", "This device is not subscribed to background push yet.") });
+      return;
+    }
+    const r = await sendPushToTargets(
+      { userIds: [claims.id] },
+      {
+        title: "Ads হিসাব ম্যানেজার Pro",
+        body: tSrv(lang, "🧪 ব্যাকগ্রাউন্ড পুশ চালু আছে! ব্রাউজার বন্ধ থাকলেও নোটিফিকেশন আসবে।", "🧪 Background push is active! Alerts arrive even when the app is closed."),
+        tag: `push-test-${claims.id}`,
+      }
+    );
+    res.json({ ok: r.sent > 0, sent: r.sent, failed: r.failed, count: mySubs.length });
+  });
+
   app.post("/api/system/update-status", (req, res) => {
     const lang = reqLang(req);
     const claims = extractBearer(req);
@@ -4750,6 +4999,14 @@ async function startServer() {
     }
     persistWorkspaceStore();
     notifySuperAdminsNewSignup(newAcc, status === "pending", policy);
+    void sendPushToTargets(
+      { superAdmins: true, excludeUsernames: [newAcc.username] },
+      {
+        title: status === "pending" ? "⏳ নতুন অ্যাকাউন্ট অনুমোদন বাকি" : "🆕 নতুন অ্যাকাউন্ট তৈরি হয়েছে",
+        body: `${newAcc.name} (@${newAcc.username}) · ${plan}`,
+        tag: `signup-${newAcc.id}`,
+      }
+    );
     broadcastCommunity();
     broadcastTeamEventToSuperAdmins({
       type: "new_user_signup",
@@ -5886,6 +6143,14 @@ async function startServer() {
       reqItem.id,
       autoActivated
     );
+    void sendPushToTargets(
+      { superAdmins: true, excludeUserIds: [acc.id], prefKey: "payment" },
+      {
+        title: autoActivated ? "⚡ অটো সাবস্ক্রিপশন চালু" : "💎 নতুন সাবস্ক্রিপশন রিকোয়েস্ট",
+        body: `${acc.name} (@${acc.username}) — ${planCfg.label} (৳${planCfg.price})`,
+        tag: `subreq-${reqItem.id}`,
+      }
+    );
     broadcastCommunity();
     if (autoActivated) {
       broadcastTeamEvent({
@@ -6163,6 +6428,14 @@ async function startServer() {
           activateSubscriptionForAccount(acc, reqItem, "sslcommerz_auto", `Auto Online Payment (${whItem.method} · ${whItem.trxId})`);
           persistWorkspaceStore();
           notifySuperAdminsSubscription(`⚡ Online payment plan activated: ${acc.name} (@${acc.username}) — ${reqItem.planLabel} (৳${whItem.amount})`, acc, reqItem.id, true);
+          void sendPushToTargets(
+            { superAdmins: true, userIds: [acc.id], prefKey: "payment" },
+            {
+              title: "⚡ অনলাইন পেমেন্ট সফল ও প্ল্যান চালু!",
+              body: `${acc.name} — ${reqItem.planLabel} (৳${whItem.amount})`,
+              tag: `sslcommerz-${reqItem.id}`,
+            }
+          );
           broadcastCommunity();
           broadcastTeamEvent({
             type: "subscription_auto_activated",
@@ -6235,6 +6508,16 @@ async function startServer() {
     }
     persistWorkspaceStore();
     broadcastCommunity();
+    if (acc) {
+      void sendPushToTargets(
+        { userIds: [acc.id] },
+        {
+          title: action === "approve" ? "✅ সাবস্ক্রিপশন অনুমোদিত হয়েছে" : "❌ সাবস্ক্রিপশন বাতিল হয়েছে",
+          body: `${reqItem.planLabel}${adminNote ? ` · ${adminNote}` : ""}`,
+          tag: `subdec-${reqItem.id}`,
+        }
+      );
+    }
     if (action === "approve" && acc) {
       broadcastTeamEvent({
         type: "subscription_auto_activated",
@@ -7136,6 +7419,10 @@ async function startServer() {
     persistCommunityStore();
     broadcastCommunity();
     broadcastTeamEvent({ type: "targeted_broadcast", cohort, usernames: targets.map((t) => t.username) });
+    void sendPushToTargets(
+      { usernames: targets.map((t) => t.username) },
+      { title: `📣 ${title}`, body: message.slice(0, 180), tag: `tbc-${now}` }
+    );
 
     let emailedCount = 0;
     let emailError = "";
@@ -9041,7 +9328,7 @@ async function startServer() {
       adsetUrl.searchParams.set("access_token", token);
 
       const adsUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/ads`);
-      adsUrl.searchParams.set("fields", "campaign_id,creative{effective_object_story_id,object_story_id,actor_id,video_id,instagram_permalink_url,object_url,link_url,thumbnail_url,image_url,object_story_spec,asset_feed_spec}");
+      adsUrl.searchParams.set("fields", "campaign_id,status,effective_status,issues_info,creative{effective_object_story_id,object_story_id,actor_id,video_id,instagram_permalink_url,object_url,link_url,thumbnail_url,image_url,object_story_spec,asset_feed_spec}");
       adsUrl.searchParams.set("effective_status", JSON.stringify(["ACTIVE", "PAUSED", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO", "CAMPAIGN_PAUSED", "ARCHIVED", "ADSET_PAUSED", "IN_PROCESS", "WITH_ISSUES"]));
       adsUrl.searchParams.set("limit", "200");
       adsUrl.searchParams.set("access_token", token);
@@ -9086,11 +9373,11 @@ async function startServer() {
       }
       if (!adsetPaged) syncWarnings.push("adsets_failed");
 
-      // Fallback: if /ads rejected expanded creative fields or effective_status, retry with core fields and no filter
+      // Fallback: if /ads rejected expanded creative fields, issues_info, or effective_status, retry without issues_info / filter
       let adsPaged = (adsResSettled.status === "fulfilled" && adsResSettled.value.ok) ? adsResSettled.value : null;
       if (!adsPaged) {
         const adsFallbackUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/ads`);
-        adsFallbackUrl.searchParams.set("fields", "campaign_id,creative{effective_object_story_id,video_id,thumbnail_url,image_url,object_story_spec}");
+        adsFallbackUrl.searchParams.set("fields", "campaign_id,status,effective_status,creative{effective_object_story_id,video_id,thumbnail_url,image_url,object_story_spec}");
         adsFallbackUrl.searchParams.set("limit", "200");
         adsFallbackUrl.searchParams.set("access_token", token);
         const fbAds = await fetchAllMetaPages(adsFallbackUrl, 10).catch(() => null);
@@ -9232,10 +9519,32 @@ async function startServer() {
         });
       }
 
+      const adHealthByCampId = new Map<string, { activeAds: number; disapprovedAds: number; withIssuesAds: number; reasons: Set<string> }>();
+      const ensureAdHealth = (cid: string) => {
+        let h = adHealthByCampId.get(cid);
+        if (!h) {
+          h = { activeAds: 0, disapprovedAds: 0, withIssuesAds: 0, reasons: new Set() };
+          adHealthByCampId.set(cid, h);
+        }
+        return h;
+      };
       if (adsPaged && adsPaged.ok) {
         adsPaged.data.forEach((ad) => {
           const cid = String(ad.campaign_id || "").trim();
           if (!cid) return;
+          const adEff = String(ad.effective_status || ad.status || "").trim().toUpperCase();
+          const h = ensureAdHealth(cid);
+          if (adEff === "ACTIVE") h.activeAds += 1;
+          else if (adEff === "DISAPPROVED") h.disapprovedAds += 1;
+          else if (adEff === "WITH_ISSUES") h.withIssuesAds += 1;
+          if (Array.isArray(ad.issues_info)) {
+            ad.issues_info.forEach((iss: unknown) => {
+              if (!iss || typeof iss !== "object") return;
+              const rec = iss as Record<string, unknown>;
+              const msg = String(rec.error_summary || rec.error_message || rec.level || "").trim();
+              if (msg) h.reasons.add(msg.slice(0, 140));
+            });
+          }
           const cr = (ad.creative && typeof ad.creative === "object") ? (ad.creative as Record<string, unknown>) : null;
           if (!cr) return;
           const assets = ensureAssets(cid);
@@ -9570,26 +9879,41 @@ async function startServer() {
         }
         return 0;
       };
-      const campInfoById = new Map<string, { name: string; objective: string; appStatus: string; effectiveStatus: string; budgetUsd: number; startDate: string; createdDate: string; stopDate: string; durationDays: number }>();
+      const campInfoById = new Map<string, { name: string; objective: string; appStatus: string; effectiveStatus: string; adRejected: boolean; disapprovedAds: number; rejectedReason: string; budgetUsd: number; startDate: string; createdDate: string; stopDate: string; durationDays: number }>();
       const nowMs = Date.now();
-      const mapMetaCampStatus = (eff: string, rawStatus: string, campStopRaw: string, asSched?: AdsetSchedInfo) => {
+      const mapMetaCampStatus = (eff: string, rawStatus: string, campStopRaw: string, asSched?: AdsetSchedInfo, adH?: { activeAds: number; disapprovedAds: number; withIssuesAds: number; reasons: Set<string> }) => {
         const u = eff.toUpperCase();
         const r = rawStatus.toUpperCase();
+        const disCnt = adH?.disapprovedAds || 0;
+        const issCnt = adH?.withIssuesAds || 0;
+        const actCnt = adH?.activeAds || 0;
+        const campRej = u === "DISAPPROVED" || u === "WITH_ISSUES";
+        const adsRej = (disCnt > 0 || issCnt > 0) && actCnt === 0;
+        const rawReason = adH && adH.reasons.size ? [...adH.reasons].slice(0, 2).join(" · ") : "";
         if (u === "ARCHIVED" || u === "DELETED" || u === "COMPLETED" || r === "ARCHIVED" || r === "DELETED" || r === "COMPLETED") {
-          return { appStatus: "completed", endedBySchedule: false };
+          return { appStatus: "completed", endedBySchedule: false, adRejected: false, disapprovedAds: disCnt, rejectedReason: "" };
         }
         const campStopMs = campStopRaw ? Date.parse(campStopRaw) : NaN;
         if (Number.isFinite(campStopMs) && campStopMs > 0 && campStopMs <= nowMs) {
-          return { appStatus: "completed", endedBySchedule: true };
+          return { appStatus: "completed", endedBySchedule: true, adRejected: campRej || adsRej, disapprovedAds: disCnt, rejectedReason: rawReason };
         }
         if (!campStopRaw && asSched && asSched.count > 0 && !asSched.hasOpenEnded && asSched.latestEndMs > 0 && asSched.latestEndMs <= nowMs) {
-          return { appStatus: "completed", endedBySchedule: true };
+          return { appStatus: "completed", endedBySchedule: true, adRejected: campRej || adsRej, disapprovedAds: disCnt, rejectedReason: rawReason };
         }
         if (u === "ACTIVE" && asSched && asSched.count > 0 && asSched.endedCount === asSched.count) {
-          return { appStatus: "completed", endedBySchedule: true };
+          return { appStatus: "completed", endedBySchedule: true, adRejected: campRej || adsRej, disapprovedAds: disCnt, rejectedReason: rawReason };
         }
-        if (u === "ACTIVE") return { appStatus: "running", endedBySchedule: false };
-        return { appStatus: "paused", endedBySchedule: false };
+        if (campRej || adsRej) {
+          return {
+            appStatus: "paused",
+            endedBySchedule: false,
+            adRejected: true,
+            disapprovedAds: Math.max(disCnt, campRej ? 1 : 0),
+            rejectedReason: rawReason || (u === "DISAPPROVED" || disCnt > 0 ? "Ad Disapproved (Policy)" : "Ad With Issues"),
+          };
+        }
+        if (u === "ACTIVE") return { appStatus: "running", endedBySchedule: false, adRejected: false, disapprovedAds: 0, rejectedReason: "" };
+        return { appStatus: "paused", endedBySchedule: false, adRejected: false, disapprovedAds: 0, rejectedReason: "" };
       };
       if (campPaged && campPaged.ok) {
         campPaged.data.forEach((c) => {
@@ -9601,6 +9925,7 @@ async function startServer() {
           const rawDaily = Number(c.daily_budget || 0);
           const budgetUsd = rawLife > 0 ? Number((rawLife / 100).toFixed(2)) : (rawDaily > 0 ? Number((rawDaily / 100).toFixed(2)) : 0);
           const asSched = adsetSchedByCampId.get(cid);
+          const adH = adHealthByCampId.get(cid);
           const startRaw = c.start_time ? String(c.start_time).trim() : (asSched?.startRaw || (c.created_time ? String(c.created_time).trim() : ""));
           const startDate = c.start_time ? String(c.start_time).slice(0, 10) : (asSched?.startDate || (c.created_time ? String(c.created_time).slice(0, 10) : ""));
           const createdDate = c.created_time ? String(c.created_time).slice(0, 10) : "";
@@ -9608,12 +9933,15 @@ async function startServer() {
           const stopRaw = campStopRaw || asSched?.endRaw || "";
           const stopDate = campStopRaw ? campStopRaw.slice(0, 10) : (asSched?.endDate || "");
           const durationDays = computeMetaDurationDays(startRaw, stopRaw, startDate, stopDate);
-          const mapped = mapMetaCampStatus(eff, rawStatus, campStopRaw, asSched);
+          const mapped = mapMetaCampStatus(eff, rawStatus, campStopRaw, asSched, adH);
           campInfoById.set(cid, {
             name: String(c.name || "Meta Campaign"),
             objective: String(c.objective || "").toUpperCase(),
             appStatus: mapped.appStatus,
             effectiveStatus: mapped.endedBySchedule && eff === "ACTIVE" ? "COMPLETED" : eff,
+            adRejected: mapped.adRejected,
+            disapprovedAds: mapped.disapprovedAds,
+            rejectedReason: mapped.rejectedReason,
             budgetUsd,
             startDate,
             createdDate,
@@ -9665,6 +9993,9 @@ async function startServer() {
           durationDays: effDurationDays,
           status: metaInfo?.appStatus || "running",
           metaEffectiveStatus: metaInfo?.effectiveStatus || "",
+          adRejected: Boolean(metaInfo?.adRejected),
+          disapprovedAds: metaInfo?.disapprovedAds || 0,
+          rejectedReason: metaInfo?.rejectedReason || "",
           budgetUsd: metaInfo?.budgetUsd || 0,
           ...serializeAssets(cid),
         };
@@ -9676,7 +10007,7 @@ async function startServer() {
         campInfoById.forEach((metaInfo, cid) => {
           if (seenCampIds.has(cid)) return;
           const isFreshReview = ["IN_PROCESS", "PENDING_REVIEW", "PREAPPROVED"].includes(metaInfo.effectiveStatus);
-          if (!includeZeroNonActive && metaInfo.appStatus !== "running" && !isFreshReview) return;
+          if (!includeZeroNonActive && metaInfo.appStatus !== "running" && !isFreshReview && !metaInfo.adRejected) return;
           if (cutoffFrom && metaInfo.stopDate && metaInfo.stopDate < cutoffFrom) return;
           if (cutoffFrom && strictCutoff && metaInfo.startDate && metaInfo.startDate < cutoffFrom) return;
           if (cutoffTo && metaInfo.startDate && metaInfo.startDate > cutoffTo) return;
@@ -9701,6 +10032,9 @@ async function startServer() {
             durationDays: metaInfo.durationDays || 0,
             status: metaInfo.appStatus,
             metaEffectiveStatus: metaInfo.effectiveStatus,
+            adRejected: Boolean(metaInfo.adRejected),
+            disapprovedAds: metaInfo.disapprovedAds || 0,
+            rejectedReason: metaInfo.rejectedReason || "",
             budgetUsd: metaInfo.budgetUsd,
             ...serializeAssets(cid),
           });
@@ -9745,6 +10079,7 @@ async function startServer() {
         running: finalRows.filter((x) => x.status === "running").length,
         paused: finalRows.filter((x) => x.status === "paused").length,
         completed: finalRows.filter((x) => x.status === "completed").length,
+        rejected: finalRows.filter((x) => x.adRejected).length,
         totalAds: adsPaged?.data?.length || 0,
         campaignsWithPage: finalRows.filter((x) => x.pageIds.length > 0 || x.pageNames.length > 0).length,
         campaignsWithLink: finalRows.filter((x) => x.videoIds.length > 0 || x.postIds.length > 0 || x.creativeUrls.length > 0).length,
@@ -10090,6 +10425,14 @@ async function startServer() {
       summary: autoMatch.matched ? `Auto-activated plan for ${autoMatch.request?.username || customerName}` : `Verified payment stored (${customerName})`,
     });
     persistWorkspaceStore();
+    void sendPushToTargets(
+      { superAdmins: true, prefKey: "payment" },
+      {
+        title: "💰 ভেরিফাইড পেমেন্ট ওয়েবহুক",
+        body: `${method} ৳${amount} — ${customerName} (${trxId})`,
+        tag: `wh-${item.id}`,
+      }
+    );
     res.json({
       ok: true,
       payment: item,
@@ -10144,6 +10487,14 @@ async function startServer() {
       subscriptionRequestId: typeof req.body?.subscriptionRequestId === "string" ? req.body.subscriptionRequestId : undefined,
     });
     persistWorkspaceStore();
+    void sendPushToTargets(
+      { superAdmins: true, prefKey: "payment" },
+      {
+        title: "💰 টেস্ট পেমেন্ট ওয়েবহুক",
+        body: `${method} ৳${amount} — ${customerName} (${trxId})`,
+        tag: `wh-sim-${item.id}`,
+      }
+    );
     res.json({ ok: true, payment: item, autoActivatedSubscription: autoMatch.matched, subscriptionRequest: autoMatch.request || null });
   });
 
@@ -10539,6 +10890,14 @@ async function startServer() {
     workspaceStore.portalApprovals.unshift(item);
     workspaceStore.portalApprovals = workspaceStore.portalApprovals.slice(0, 500);
     persistWorkspaceStore();
+    void sendPushToTargets(
+      { workspaceKeys: [rec.workspaceKey] },
+      {
+        title: decision === "approved" ? "✅ ক্লায়েন্ট অ্যাপ্রুভাল" : "✏️ ক্লায়েন্ট পরিবর্তনের অনুরোধ",
+        body: `${item.customerName}: ${campName}${feedback ? ` — ${feedback.slice(0, 80)}` : ""}`,
+        tag: `pa-${item.id}`,
+      }
+    );
     res.json({ ok: true, approval: item });
   });
 
@@ -10572,6 +10931,14 @@ async function startServer() {
     workspaceStore.portalMessages.unshift(msg);
     workspaceStore.portalMessages = workspaceStore.portalMessages.slice(0, 1000);
     persistWorkspaceStore();
+    void sendPushToTargets(
+      { workspaceKeys: [rec.workspaceKey] },
+      {
+        title: "💬 ক্লায়েন্ট পোর্টাল মেসেজ",
+        body: `${msg.customerName}: ${text.slice(0, 120)}`,
+        tag: `pm-${msg.id}`,
+      }
+    );
     res.json({ ok: true, message: msg });
   });
 
@@ -10615,6 +10982,14 @@ async function startServer() {
     workspaceStore.portalOrders.unshift(order);
     workspaceStore.portalOrders = workspaceStore.portalOrders.slice(0, 500);
     persistWorkspaceStore();
+    void sendPushToTargets(
+      { workspaceKeys: [rec.workspaceKey] },
+      {
+        title: "🛒 নতুন ক্লায়েন্ট পোর্টাল অর্ডার",
+        body: `${order.customerName}: ${campName} ($${budget} · ${days}d)`,
+        tag: `po-${order.id}`,
+      }
+    );
     res.json({ ok: true, order });
   });
 
@@ -10656,6 +11031,14 @@ async function startServer() {
     workspaceStore.portalPayments.unshift(payment);
     workspaceStore.portalPayments = workspaceStore.portalPayments.slice(0, 500);
     persistWorkspaceStore();
+    void sendPushToTargets(
+      { workspaceKeys: [rec.workspaceKey], prefKey: "payment" },
+      {
+        title: "💳 পোর্টাল পেমেন্ট ক্লেইম",
+        body: `${payment.customerName}: ৳${amount} (${method} · ${trxId})`,
+        tag: `pp-${payment.id}`,
+      }
+    );
     res.json({ ok: true, payment });
   });
 
@@ -11439,6 +11822,12 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
       pushNotif(orig.authorUsername, "share", tSrv(lang, `${actorName} আপনার পোস্টটি নিউজ ফিডে শেয়ার করেছেন`, `${actorName} shared your post to the News Feed`), orig.id);
       persistCommunityStore();
       broadcastCommunity();
+      if (orig.authorUsername && orig.authorUsername !== actorUsername) {
+        void sendPushToTargets(
+          { usernames: [orig.authorUsername] },
+          { title: "↗️ আপনার পোস্ট শেয়ার হয়েছে", body: `${actorName} আপনার পোস্টটি নিউজ ফিডে শেয়ার করেছেন`, tag: `share-${sharedPost.id}` }
+        );
+      }
       res.json({ ok: true, post: sharedPost, community: communityStore });
       return;
     }
@@ -11509,6 +11898,12 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
       post.updatedAt = now;
       persistCommunityStore();
       broadcastCommunity();
+      if (post.authorUsername && post.authorUsername !== actorUsername) {
+        void sendPushToTargets(
+          { usernames: [post.authorUsername] },
+          { title: "💬 পোস্টে নতুন কমেন্ট", body: `${actorName}: ${text.slice(0, 100)}`, tag: `cmt-${post.id}` }
+        );
+      }
       res.json({ ok: true, community: communityStore });
       return;
     }
@@ -11540,6 +11935,12 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
       post.updatedAt = now;
       persistCommunityStore();
       broadcastCommunity();
+      if (comment.authorUsername && comment.authorUsername !== actorUsername) {
+        void sendPushToTargets(
+          { usernames: [comment.authorUsername] },
+          { title: "↩️ আপনার কমেন্টে রিপ্লাই", body: `${actorName}: ${text.slice(0, 100)}`, tag: `rpl-${post.id}` }
+        );
+      }
       res.json({ ok: true, community: communityStore });
       return;
     }
@@ -11621,6 +12022,10 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
       communityStore.chat = communityStore.chat.slice(-150);
       persistCommunityStore();
       broadcastCommunity();
+      void sendPushToTargets(
+        { workspaceKeys: [workspaceKeyForClaims(claims)], superAdmins: true, excludeUsernames: [actorUsername] },
+        { title: `💬 টিম চ্যাট (${actorName})`, body: (text || (audioData ? "🎙️ ভয়েস মেসেজ" : "📎 ফাইল পাঠিয়েছেন")).slice(0, 120), tag: `chat-${msgObj.id}` }
+      );
       res.json({ ok: true, message: msgObj, community: communityStore });
       return;
     }
@@ -11843,6 +12248,12 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
       pushNotif(toUsername, "dm", tSrv(lang, `✉️ ${actorName} আপনাকে প্রাইভেট মেসেজ পাঠিয়েছেন: "${(text || "🎙️ মিডিয়া").slice(0, 45)}"`, `✉️ ${actorName} sent you a direct message: "${(text || "🎙️ Media").slice(0, 45)}"`));
       persistCommunityStore();
       broadcastCommunity();
+      if (toUsername !== actorUsername) {
+        void sendPushToTargets(
+          { usernames: [toUsername] },
+          { title: `✉️ ${actorName} মেসেজ পাঠিয়েছেন`, body: (text || (audioData ? "🎙️ ভয়েস মেসেজ" : "📎 মিডিয়া ফাইল")).slice(0, 120), tag: `dm-${dmObj.id}` }
+        );
+      }
       res.json({ ok: true, dm: dmObj, community: communityStore });
       return;
     }
@@ -11929,6 +12340,10 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
       persistCommunityStore();
       broadcastCommunity();
       broadcastTeamEvent({ type: "super_broadcast", broadcast: bObj });
+      void sendPushToTargets(
+        { allUsers: true, excludeUsernames: [actorUsername] },
+        { title: `📢 ${actorName} — ঘোষণা`, body: text.slice(0, 180), tag: `broadcast-${bObj.id}` }
+      );
       res.json({ ok: true, broadcast: bObj, community: communityStore });
       return;
     }
@@ -13347,8 +13762,121 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
     });
   }, 25000);
 
+  let bgMetaMonitorBusy = false;
+  const runBackgroundMetaMonitor = async () => {
+    if (bgMetaMonitorBusy) return;
+    const subs = Array.isArray(workspaceStore.pushSubscriptions) ? workspaceStore.pushSubscriptions : [];
+    if (!subs.length) return;
+    bgMetaMonitorBusy = true;
+    try {
+      const subWKeys = [...new Set(subs.map((s) => String(s.workspaceKey || "").trim()).filter(Boolean))];
+      if (!workspaceStore.serverMetaMonitorState) workspaceStore.serverMetaMonitorState = {};
+      let stateChanged = false;
+      for (const wKey of subWKeys) {
+        const ws = workspaceStore.workspaces?.[wKey] as Record<string, unknown> | undefined;
+        if (!ws || typeof ws !== "object") continue;
+        const adAccs = Array.isArray(ws.adAccounts) ? (ws.adAccounts as Array<Record<string, unknown>>) : [];
+        const metaAccs = adAccs.filter((a) => (String(a?.platform || "Meta") === "Meta") && String(a?.adId || "").trim());
+        const agency = ws.agency && typeof ws.agency === "object" ? (ws.agency as Record<string, unknown>) : {};
+        const token = String(agency.metaToken || process.env.META_ACCESS_TOKEN || "").trim();
+        if (!metaAccs.length || !token) continue;
+        const prevState = workspaceStore.serverMetaMonitorState[wKey] || {};
+        const hadBaseline = Boolean(prevState.checkedAt);
+        const prevRej = new Set<string>(Array.isArray(prevState.rejectedIds) ? prevState.rejectedIds : []);
+        const prevComp = new Set<string>(Array.isArray(prevState.completedIds) ? prevState.completedIds : []);
+        const nextRej = new Set<string>();
+        const nextComp = new Set<string>();
+        const newlyRejNames: string[] = [];
+        const newlyCompNames: string[] = [];
+        const nowMs = Date.now();
+        for (const acc of metaAccs.slice(0, 6)) {
+          const rawId = String(acc.adId || "").trim().replace(/[^a-zA-Z0-9_]/g, "");
+          if (!rawId) continue;
+          const adAccountId = rawId.startsWith("act_") ? rawId : `act_${rawId}`;
+          try {
+            const cUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/campaigns`);
+            cUrl.searchParams.set("fields", "id,name,status,effective_status,stop_time");
+            cUrl.searchParams.set("limit", "100");
+            cUrl.searchParams.set("access_token", token);
+            const aUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/ads`);
+            aUrl.searchParams.set("fields", "campaign_id,effective_status");
+            aUrl.searchParams.set("limit", "200");
+            aUrl.searchParams.set("access_token", token);
+            const [cRes, aRes] = await Promise.all([
+              fetch(cUrl.toString()).then((r) => r.ok ? r.json() : null).catch(() => null),
+              fetch(aUrl.toString()).then((r) => r.ok ? r.json() : null).catch(() => null),
+            ]);
+            const camps = Array.isArray(cRes?.data) ? (cRes.data as Array<Record<string, unknown>>) : [];
+            const ads = Array.isArray(aRes?.data) ? (aRes.data as Array<Record<string, unknown>>) : [];
+            const adMap = new Map<string, { act: number; dis: number }>();
+            ads.forEach((ad) => {
+              const cid = String(ad.campaign_id || "").trim();
+              if (!cid) return;
+              const st = String(ad.effective_status || "").toUpperCase();
+              const h = adMap.get(cid) || { act: 0, dis: 0 };
+              if (st === "ACTIVE") h.act++;
+              else if (st === "DISAPPROVED" || st === "WITH_ISSUES") h.dis++;
+              adMap.set(cid, h);
+            });
+            camps.forEach((c) => {
+              const cid = String(c.id || "").trim();
+              if (!cid) return;
+              const cname = String(c.name || "Meta Campaign").trim();
+              const eff = String(c.effective_status || c.status || "").toUpperCase();
+              const rawSt = String(c.status || "").toUpperCase();
+              const stopMs = c.stop_time ? Date.parse(String(c.stop_time)) : NaN;
+              const isComp = ["ARCHIVED", "DELETED", "COMPLETED"].includes(eff) || ["ARCHIVED", "DELETED", "COMPLETED"].includes(rawSt) || (Number.isFinite(stopMs) && stopMs > 0 && stopMs <= nowMs);
+              const adH = adMap.get(cid);
+              const isRej = !isComp && (eff === "DISAPPROVED" || eff === "WITH_ISSUES" || Boolean(adH && adH.dis > 0 && adH.act === 0));
+              if (isComp) {
+                nextComp.add(cid);
+                if (hadBaseline && !prevComp.has(cid)) newlyCompNames.push(cname);
+              } else if (isRej) {
+                nextRej.add(cid);
+                if (!prevRej.has(cid)) newlyRejNames.push(cname);
+              }
+            });
+          } catch {
+            // ignore transient Meta fetch failures in background
+          }
+        }
+        workspaceStore.serverMetaMonitorState[wKey] = {
+          rejectedIds: [...nextRej].slice(0, 200),
+          completedIds: [...nextComp].slice(0, 300),
+          checkedAt: nowMs,
+        };
+        stateChanged = true;
+        if (newlyRejNames.length > 0) {
+          void sendPushToTargets(
+            { workspaceKeys: [wKey] },
+            {
+              title: `🚫 Meta অ্যাড Rejected হয়েছে (${newlyRejNames.length}টি)`,
+              body: `${newlyRejNames.slice(0, 2).join(", ")}${newlyRejNames.length > 2 ? ` +${newlyRejNames.length - 2}` : ""} — পজ অবস্থায় আছে।`,
+              tag: `meta-rej-${wKey}-${newlyRejNames.length}`,
+            }
+          );
+        }
+        if (newlyCompNames.length > 0) {
+          void sendPushToTargets(
+            { workspaceKeys: [wKey] },
+            {
+              title: `✅ Meta ক্যাম্পেইন সম্পন্ন (${newlyCompNames.length}টি)`,
+              body: `${newlyCompNames.slice(0, 2).join(", ")}${newlyCompNames.length > 2 ? ` +${newlyCompNames.length - 2}` : ""}`,
+              tag: `meta-done-${wKey}-${newlyCompNames.length}`,
+            }
+          );
+        }
+      }
+      if (stateChanged) persistWorkspaceStore();
+    } finally {
+      bgMetaMonitorBusy = false;
+    }
+  };
+  const bgMetaMonitorTimer = setInterval(() => { void runBackgroundMetaMonitor(); }, 180000);
+
   const flushStoresSync = () => {
     clearInterval(teamPingTimer);
+    clearInterval(bgMetaMonitorTimer);
     if (saveCommunityTimer) {
       clearTimeout(saveCommunityTimer);
       saveCommunityTimer = null;
