@@ -9442,12 +9442,12 @@ async function startServer() {
     const utcToday = new Date().toISOString().slice(0, 10);
     const bdToday = new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 10);
     const srvToday = dateRe.test(rawClientToday) ? rawClientToday : (bdToday > utcToday ? bdToday : utcToday);
-    const includeLifetimeSpend = Boolean(req.body?.includeLifetimeSpend) && effectivePreset !== "maximum" && !useCustomRange && !cutoffFrom && !cutoffTo;
     const trackedCampSet = new Set<string>(
       Array.isArray(req.body?.trackedCampaignIds)
         ? (req.body.trackedCampaignIds as unknown[]).map((x) => String(x || "").trim()).filter((x) => /^\d{5,30}$/.test(x)).slice(0, 300)
         : []
     );
+    const includeLifetimeSpend = Boolean(req.body?.includeLifetimeSpend) && effectivePreset !== "maximum" && !useCustomRange && ((!cutoffFrom && !cutoffTo) || trackedCampSet.size > 0);
     const shiftIsoDays = (baseIso: string, delta: number) => {
       const d = new Date(`${baseIso}T00:00:00Z`);
       d.setUTCDate(d.getUTCDate() + delta);
@@ -10277,7 +10277,7 @@ async function startServer() {
         });
       }
       if (activeOnly) finalRows = finalRows.filter((x) => x.status === "running");
-      if (withSpendOnly) finalRows = finalRows.filter((x) => x.spend > 0);
+      if (withSpendOnly) finalRows = finalRows.filter((x) => x.spend > 0 || (includeLifetimeSpend && x.lifetimeSpend > 0));
 
       // Put running campaigns first, then highest spend first
       const stOrder: Record<string, number> = { running: 0, paused: 1, completed: 2 };

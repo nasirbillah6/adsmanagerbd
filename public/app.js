@@ -166,7 +166,7 @@ function formatWorkRelTime(ts) {
 function formatWorkExactTime(ts) {
   const n = num(ts);
   if (!n || n <= 0) return '';
-  try { return new Date(n).toLocaleString(lang === 'en' ? 'en-US' : 'bn-BD', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; }
+  try { return new Date(n).toLocaleString(isEn() ? 'en-US' : 'bn-BD', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; }
 }
 const isStaff = () => activeAccount?.role === 'staff';
 const isDemoMode = () => Boolean(activeAccount?.isDemo);
@@ -11267,10 +11267,16 @@ window.shareClientFullProfileWa = custId => {
   const tB = billed(custId), tP = paid(custId), bal = clientBalance(custId), tU = cW.reduce((s, w) => s + num(w.actualDollar), 0);
   const runCnt = cW.filter(w => (w.status || 'running') === 'running').length;
   const balLine = bal < 0 ? `${L('বকেয়া (Due)', 'Due')}: ${money(-bal)}` : (bal > 0 ? `${L('অ্যাডভান্স ব্যালেন্স', 'Advance Balance')}: ${money(bal)}` : L('সম্পূর্ণ সমন্বিত (৳0)', 'Settled (৳0)'));
-  const topLines = cW.slice(0, 6).map((w, i) => `${i + 1}. [${w.platform || 'Meta'}] ${w.name} (${w.date}) — ${usd(w.actualDollar)} | ${money(bill(w))}`).join('\n');
+  const shown = cW.slice(0, 20);
+  const topLines = shown.map((w, i) => `${i + 1}. [${w.platform || 'Meta'}] ${w.name} (${w.date}) — ${usd(w.actualDollar)} | ${money(bill(w))}`).join('\n');
+  const moreLine = cW.length > shown.length ? L(`\n...আরও ${cW.length - shown.length}টি পুরোনো অ্যাড রয়েছে (সব দেখতে পোর্টাল খুলুন)`, `\n...and ${cW.length - shown.length} older campaigns (open portal for full list)`) : '';
+  if (!c.portalToken) { c.portalToken = uid().slice(-6); c.updatedAt = Date.now(); save(); }
+  if (typeof syncCustomerPortalIfLinked === 'function') syncCustomerPortalIfLinked(c.id);
+  const portalUrl = (c.portalToken && /^https?:/i.test(location.origin || '')) ? `${location.origin}${location.pathname}?portal=${encodeURIComponent(`${c.id}_${c.portalToken}`)}` : '';
+  const portalLine = portalUrl ? `\n\n🔗 ${L('লাইভ হিসাব পোর্টাল', 'Live Portal')}: ${portalUrl}` : '';
   const txt = L(
-    `📊 *ক্লায়েন্ট ৩৬০° সামারি রিপোর্ট — ${getAgencyDisplayName()}*\n👤 ক্লায়েন্ট: *${c.name}*\n📅 তারিখ: ${today()}\n━━━━━━━━━━━━━━\n⚡ মোট অ্যাড: ${cW.length}টি (${runCnt} চলমান)\n💵 মোট ডলার খরচ: ${usd(tU)}\n🧾 মোট বিল: ${money(tB)}\n💰 মোট জমা: ${money(tP)}\n⚖️ ${balLine}${topLines ? `\n\n📌 *সাম্প্রতিক অ্যাডসমূহ:*\n${topLines}` : ''}`,
-    `📊 *Client 360° Summary — ${getAgencyDisplayName()}*\n👤 Client: *${c.name}*\n📅 Date: ${today()}\n━━━━━━━━━━━━━━\n⚡ Total Ads: ${cW.length} (${runCnt} live)\n💵 Total USD Spend: ${usd(tU)}\n🧾 Total Billed: ${money(tB)}\n💰 Total Paid: ${money(tP)}\n⚖️ ${balLine}${topLines ? `\n\n📌 *Recent Campaigns:*\n${topLines}` : ''}`
+    `📊 *ক্লায়েন্ট ৩৬০° সামারি রিপোর্ট — ${getAgencyDisplayName()}*\n👤 ক্লায়েন্ট: *${c.name}*\n📅 তারিখ: ${today()}\n━━━━━━━━━━━━━━\n⚡ মোট অ্যাড: ${cW.length}টি (${runCnt} চলমান)\n💵 মোট ডলার খরচ: ${usd(tU)}\n🧾 মোট বিল: ${money(tB)}\n💰 মোট জমা: ${money(tP)}\n⚖️ ${balLine}${topLines ? `\n\n📌 *অ্যাডসমূহ (${shown.length}/${cW.length}টি):*\n${topLines}${moreLine}` : ''}${portalLine}`,
+    `📊 *Client 360° Summary — ${getAgencyDisplayName()}*\n👤 Client: *${c.name}*\n📅 Date: ${today()}\n━━━━━━━━━━━━━━\n⚡ Total Ads: ${cW.length} (${runCnt} live)\n💵 Total USD Spend: ${usd(tU)}\n🧾 Total Billed: ${money(tB)}\n💰 Total Paid: ${money(tP)}\n⚖️ ${balLine}${topLines ? `\n\n📌 *Campaigns (${shown.length}/${cW.length}):*\n${topLines}${moreLine}` : ''}${portalLine}`
   );
   const wa = typeof normalizeBdPhone === 'function' ? normalizeBdPhone(c.phone || '') : '';
   if (wa.length >= 11) {
@@ -12043,12 +12049,13 @@ window.sendInvoiceWhatsApp = () => {
   const balLine = bal > 0
     ? L(`🟢 মোট অ্যাডভান্স: ${money(bal)}`, `🟢 Total Advance: ${money(bal)}`)
     : (bal === 0 ? L('✅ সম্পূর্ণ পরিশোধিত (৳0 বকেয়া)', '✅ Fully Settled (৳0 Due)') : L(`🔴 সর্বমোট বকেয়া: ${money(-bal)}`, `🔴 Total Due: ${money(-bal)}`));
-  const workLines = custWorks.slice(0, 6).map(w => `• ${w.date || ''}: ${w.name} (${usd(w.actualDollar)}) = ${money(bill(w))}`).join('\n');
+  const shownWorks = custWorks.slice(0, 25);
+  const workLines = shownWorks.map(w => `• ${w.date || ''}: ${w.name} (${usd(w.actualDollar)}) = ${money(bill(w))}`).join('\n');
   const periodStr = (from || to) ? `${from || L('শুরু', 'Start')} → ${to || today()}` : today();
   const fullPay = getAgencyFullPayText(ag);
   const txt = L(
-    `🧾 *ইনভয়েস #INV-${customer.id.slice(-5).toUpperCase()} — ${customer.name}*\nএজেন্সি: ${agName}\nসময়কাল: ${periodStr}\n${from && openingBal !== 0 ? `পূর্বের জের: ${openingBal < 0 ? 'বকেয়া ' + money(-openingBal) : money(openingBal)}\n` : ''}${workLines ? `\n📋 *কাজসমূহ:*\n${workLines}${custWorks.length > 6 ? `\n...আরও ${custWorks.length - 6}টি কাজ` : ''}\n` : ''}\n• নির্বাচিত বিল: ${money(b)}\n• নির্বাচিত আদায়: ${money(p)}\n• *${balLine}*${fullPay ? `\n\n💳 পেমেন্ট মাধ্যম: ${fullPay}` : ''}\n\nধন্যবাদ!`,
-    `🧾 *Invoice #INV-${customer.id.slice(-5).toUpperCase()} — ${customer.name}*\nAgency: ${agName}\nPeriod: ${periodStr}\n${from && openingBal !== 0 ? `Opening Balance: ${openingBal < 0 ? 'Due ' + money(-openingBal) : money(openingBal)}\n` : ''}${workLines ? `\n📋 *Campaigns:*\n${workLines}${custWorks.length > 6 ? `\n...+${custWorks.length - 6} more campaigns` : ''}\n` : ''}\n• Period Bill: ${money(b)}\n• Period Paid: ${money(p)}\n• *${balLine}*${fullPay ? `\n\n💳 Payment: ${fullPay}` : ''}\n\nThank you!`
+    `🧾 *ইনভয়েস #INV-${customer.id.slice(-5).toUpperCase()} — ${customer.name}*\nএজেন্সি: ${agName}\nসময়কাল: ${periodStr}\n${from && openingBal !== 0 ? `পূর্বের জের: ${openingBal < 0 ? 'বকেয়া ' + money(-openingBal) : money(openingBal)}\n` : ''}${workLines ? `\n📋 *কাজসমূহ (${shownWorks.length}/${custWorks.length}টি):*\n${workLines}${custWorks.length > shownWorks.length ? `\n...আরও ${custWorks.length - shownWorks.length}টি কাজ রয়েছে` : ''}\n` : ''}\n• নির্বাচিত বিল: ${money(b)}\n• নির্বাচিত আদায়: ${money(p)}\n• *${balLine}*${fullPay ? `\n\n💳 পেমেন্ট মাধ্যম: ${fullPay}` : ''}\n\nধন্যবাদ!`,
+    `🧾 *Invoice #INV-${customer.id.slice(-5).toUpperCase()} — ${customer.name}*\nAgency: ${agName}\nPeriod: ${periodStr}\n${from && openingBal !== 0 ? `Opening Balance: ${openingBal < 0 ? 'Due ' + money(-openingBal) : money(openingBal)}\n` : ''}${workLines ? `\n📋 *Campaigns (${shownWorks.length}/${custWorks.length}):*\n${workLines}${custWorks.length > shownWorks.length ? `\n...+${custWorks.length - shownWorks.length} more campaigns` : ''}\n` : ''}\n• Period Bill: ${money(b)}\n• Period Paid: ${money(p)}\n• *${balLine}*${fullPay ? `\n\n💳 Payment: ${fullPay}` : ''}\n\nThank you!`
   );
   copyText(txt, L('ইনভয়েস সামারি', 'Invoice Summary'));
   const wa = normalizeBdPhone(customer.phone);
@@ -14742,13 +14749,14 @@ function buildCustomerDetailedAdsText(cust) {
     );
   }
   const td = today();
+  const recentMs = Date.now() - 48 * 3600000;
   const cWorks = (db.works || []).filter(w => w.customerId === cid).sort(byDateDesc);
-  const focusWorks = cWorks.filter(w => (w.status || 'running') === 'running' || w.date === td);
-  const list = (focusWorks.length ? focusWorks : cWorks.slice(0, 5)).slice(0, 6);
+  const focusWorks = cWorks.filter(w => (w.status || 'running') === 'running' || w.date === td || num(w.updatedAt) >= recentMs);
+  const list = (focusWorks.length ? focusWorks : cWorks).slice(0, 20);
   if (!list.length) return L('• বর্তমানে কোনো চলমান বা সাম্প্রতিক অ্যাড নেই।', '• No active or recent campaigns right now.');
   const lines = list.map((w, idx) => {
     const plat = platformMeta(w.platform).label || 'Meta';
-    const nm = String(w.name || L('অ্যাড', 'Campaign')).replace(/^\[(Meta API|Google Ads)\]\s*/i, '').slice(0, 38);
+    const nm = String(w.name || L('অ্যাড', 'Campaign')).replace(/^\[(Meta API|Google Ads)\]\s*/i, '').slice(0, 42);
     const st = w.status || 'running';
     const stIcon = st === 'running' ? '🟢' : (st === 'paused' ? '⏸' : '✓');
     const stLbl = st === 'completed' ? L('সম্পন্ন', 'Done') : (st === 'paused' ? L('পজ', 'Paused') : L('চলমান', 'Live'));
@@ -14760,10 +14768,10 @@ function buildCustomerDetailedAdsText(cust) {
       num(w.reach) > 0 ? `${L('রিচ', 'Reach')}: ${num(w.reach).toLocaleString()}` : '',
       `${L('বিল', 'Bill')}: ${money(bill(w))}`
     ].filter(Boolean).join(' · ');
-    return `${idx + 1}) ${stIcon} [${plat}] *${nm}* (${esc(w.date || td)} · ${stLbl})\n   ${metrics}`;
+    return `${idx + 1}) ${stIcon} [${plat}] *${nm}* (${w.date || td} · ${stLbl})\n   ${metrics}`;
   });
-  const extraCnt = Math.max(0, (focusWorks.length || cWorks.length) - list.length);
-  if (extraCnt > 0) lines.push(L(`...আরও ${extraCnt}টি অ্যাড রয়েছে (বিস্তারিত পোর্টালে)`, `...and ${extraCnt} more (see portal)`));
+  const extraCnt = Math.max(0, cWorks.length - list.length);
+  if (extraCnt > 0) lines.push(L(`...বাকি ${extraCnt}টি পুরোনো অ্যাডসহ পূর্ণ হিসাব পোর্টালে দেখতে পারবেন`, `...plus ${extraCnt} older campaigns (full history in portal)`));
   return lines.join('\n');
 }
 function buildCustomerDailyAdsReportText(cust) {
@@ -16840,9 +16848,16 @@ function render() {
     const aaWorks = db.works.filter(w => w.adAccountId === a.id).sort(byDateDesc);
     const aaRunning = aaWorks.filter(w => (w.status || 'running') === 'running');
     const aaSpend = aaWorks.reduce((s, w) => s + num(w.actualDollar), 0);
+    const metaTot = num(a.amountSpent);
+    const diffUsd = metaTot > 0 ? +(metaTot - aaSpend).toFixed(2) : 0;
+    const matchHtml = metaTot > 0
+      ? (Math.abs(diffUsd) < 0.05
+        ? `<div style="font-size:10.5px;margin-top:3px" class="good">✅ Meta: ${usd(metaTot)} (${L('হুবহু মিল', 'Exact match')})</div>`
+        : `<div style="font-size:10.5px;margin-top:3px" class="${diffUsd > 0 ? 'warn' : 'muted'}">⚖️ Meta: ${usd(metaTot)} · ${L('পার্থক্য', 'Diff')}: ${diffUsd > 0 ? '+' : ''}${usd(diffUsd)}</div>`)
+      : '';
     const previewList = (aaRunning.length ? aaRunning : aaWorks).slice(0, 2).map(w => `<div style="font-size:11px;margin-top:3px;color:var(--muted)">${(w.status || 'running') === 'running' ? '🟢' : '•'} <strong>${esc(w.name || '—')}</strong> (${esc(cname(w.customerId))})</div>`).join('');
     const moreCnt = aaWorks.length > (aaRunning.length ? aaRunning.slice(0, 2).length : aaWorks.slice(0, 2).length) ? `<small class="muted">+${aaWorks.length - 2} ${L('টি আরও', 'more')}</small>` : '';
-    return `<tr><td>${platformBadge(a.platform)}</td><td><strong>${esc(a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account'))}</strong><br><small class="muted">${esc(a.bm || '')}${num(a.billingDay) > 0 ? ` · 📅 ${L('বিল', 'Bill')}: ${a.billingDay}` : ''}${a.syncFromDate ? ` · 🛡️ >= ${esc(a.syncFromDate)}` : ''}${a.defaultCustomerId ? ` · 👤 ${esc(cname(a.defaultCustomerId))}` : ''}</small></td><td>${a.adId ? `<code>${esc(a.adId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(a.adId).replace(/'/g, "\\'")}','Ad Account ID')">📋</button>` : '—'}</td><td>${esc(cc(a.cardId))}</td><td><button type="button" class="secondary sm" style="margin:0" onclick="filterWorksByAdAccount('${a.id}')" title="${L('এই অ্যাড অ্যাকাউন্টের সব কাজ দেখুন', 'View all ads on this account')}">📢 ${aaRunning.length} ${L('চলমান', 'live')} / ${aaWorks.length} ${L('টি', 'ads')} · ${usd(aaSpend)}</button>${previewList}${moreCnt}</td><td>${usd(a.threshold)} / <span class="${num(a.unpaid) > 0 ? 'bad' : ''}">${usd(a.unpaid)}</span>${num(a.dailyLimit) > 0 ? `<br><small class="muted">${L('ডেইলি লিমিট', 'Daily')}: ${usd(a.dailyLimit)}/${L('দিন', 'day')}</small>` : ''}</td><td><span class="${a.status === 'Active' ? 'badge-success' : (a.status === 'Disabled' ? 'badge-danger' : 'badge-warn')}" style="cursor:pointer" onclick="cycleAdAccountStatus('${a.id}')">${esc(translateStatus(a.status))}</span></td><td><button type="button" class="secondary sm perm-edit" onclick="openEditAdAccountModal('${a.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteAdAccount('${a.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
+    return `<tr><td>${platformBadge(a.platform)}</td><td><strong>${esc(a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account'))}</strong><br><small class="muted">${esc(a.bm || '')}${num(a.billingDay) > 0 ? ` · 📅 ${L('বিল', 'Bill')}: ${a.billingDay}` : ''}${a.syncFromDate ? ` · 🛡️ >= ${esc(a.syncFromDate)}` : ''}${a.defaultCustomerId ? ` · 👤 ${esc(cname(a.defaultCustomerId))}` : ''}</small></td><td>${a.adId ? `<code>${esc(a.adId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(a.adId).replace(/'/g, "\\'")}','Ad Account ID')">📋</button>` : '—'}</td><td>${esc(cc(a.cardId))}</td><td><button type="button" class="secondary sm" style="margin:0" onclick="filterWorksByAdAccount('${a.id}')" title="${L('এই অ্যাড অ্যাকাউন্টের সব কাজ দেখুন', 'View all ads on this account')}">📢 ${aaRunning.length} ${L('চলমান', 'live')} / ${aaWorks.length} ${L('টি', 'ads')} · ${usd(aaSpend)}</button>${matchHtml}${previewList}${moreCnt}</td><td>${usd(a.threshold)} / <span class="${num(a.unpaid) > 0 ? 'bad' : ''}">${usd(a.unpaid)}</span>${num(a.dailyLimit) > 0 ? `<br><small class="muted">${L('ডেইলি লিমিট', 'Daily')}: ${usd(a.dailyLimit)}/${L('দিন', 'day')}</small>` : ''}</td><td><span class="${a.status === 'Active' ? 'badge-success' : (a.status === 'Disabled' ? 'badge-danger' : 'badge-warn')}" style="cursor:pointer" onclick="cycleAdAccountStatus('${a.id}')">${esc(translateStatus(a.status))}</span></td><td><button type="button" class="secondary sm perm-edit" onclick="openEditAdAccountModal('${a.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteAdAccount('${a.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
   }).join('') || `<tr><td colspan="8">${L('কোনো অ্যাড অ্যাকাউন্ট নেই — উপরে নাম ও নম্বর দিয়ে যোগ করুন', 'No Ad Accounts yet — add Name & Number above')}</td></tr>`;
   renderAdAccountHealthAndCalendar();
   if ($('rateRows')) $('rateRows').innerHTML = [...db.rates].sort(byDateDesc).map(r => `<tr><td>${esc(r.date)}</td><td><strong>${money(r.value)}</strong></td><td class="staff-hide">${num(r.buyRate) > 0 ? `<strong class="good">${money(r.buyRate)}</strong>` : '<span class="muted">—</span>'}</td><td>${esc(r.note || '—')}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditRateModal('${r.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteRate('${r.id}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="${isStaff() ? 4 : 5}">${L('নেই', 'None')}</td></tr>`;
@@ -16977,7 +16992,12 @@ function render() {
         return { a, list, runCnt, u, b, c, pr: b - c };
       }).sort((x, y) => y.u - x.u || y.list.length - x.list.length);
       const unassignedWorks = db.works.filter(w => !w.adAccountId || !(db.adAccounts || []).some(a => a.id === w.adAccountId));
-      const rowsHtml = aaRepList.map(({ a, list, runCnt, u, b, c, pr }) => `<tr><td><strong>${esc(a.name)}</strong>${a.adId ? `<br><code>${esc(a.adId)}</code>` : ''}</td><td>${platformBadge(a.platform)}<br><small class="muted">${esc(cc(a.cardId))}</small></td><td><span class="badge-success">${runCnt} ${L('চলমান', 'live')}</span> / ${list.length} ${L('টি', 'ads')}</td><td><strong>${usd(u)}</strong></td><td>${money(b)}</td><td>${money(c)}</td><td class="${pr >= 0 ? 'good' : 'bad'}"><strong>${money(pr)}</strong></td><td><button type="button" class="secondary sm" onclick="filterWorksByAdAccount('${a.id}')">🔍 ${L('অ্যাড দেখুন', 'Ads')}</button></td></tr>`).join('');
+      const rowsHtml = aaRepList.map(({ a, list, runCnt, u, b, c, pr }) => {
+        const mTot = num(a.amountSpent);
+        const mDiff = mTot > 0 ? +(mTot - u).toFixed(2) : 0;
+        const mNote = mTot > 0 ? `<br><small class="${Math.abs(mDiff) < 0.05 ? 'good' : 'warn'}">${Math.abs(mDiff) < 0.05 ? `✅ Meta: ${usd(mTot)}` : `⚖️ Meta: ${usd(mTot)} (${mDiff > 0 ? '+' : ''}${usd(mDiff)})`}</small>` : '';
+        return `<tr><td><strong>${esc(a.name)}</strong>${a.adId ? `<br><code>${esc(a.adId)}</code>` : ''}</td><td>${platformBadge(a.platform)}<br><small class="muted">${esc(cc(a.cardId))}</small></td><td><span class="badge-success">${runCnt} ${L('চলমান', 'live')}</span> / ${list.length} ${L('টি', 'ads')}</td><td><strong>${usd(u)}</strong>${mNote}</td><td>${money(b)}</td><td>${money(c)}</td><td class="${pr >= 0 ? 'good' : 'bad'}"><strong>${money(pr)}</strong></td><td><button type="button" class="secondary sm" onclick="filterWorksByAdAccount('${a.id}')">🔍 ${L('অ্যাড দেখুন', 'Ads')}</button></td></tr>`;
+      }).join('');
       const unRow = unassignedWorks.length ? (() => {
         const u = unassignedWorks.reduce((s, w) => s + num(w.actualDollar), 0), b = unassignedWorks.reduce((s, w) => s + bill(w), 0), c = unassignedWorks.reduce((s, w) => s + actual(w) + num(w.other), 0), pr = b - c;
         const runCnt = unassignedWorks.filter(w => (w.status || 'running') === 'running').length;
@@ -26649,6 +26669,7 @@ window.fetchMetaCampaignInsights = async () => {
     const comCnt = lastAdSyncRows.filter(x => x.status === 'completed').length;
     const rejCnt = lastAdSyncRows.filter(x => x.adRejected).length;
     const rejNote = rejCnt > 0 ? L(` · 🚫 রিজেক্ট: ${rejCnt}`, ` · 🚫 Rejected: ${rejCnt}`) : '';
+    const adTot = num(data.metaCounts?.totalAds);
     const adNote = adTot > lastAdSyncRows.length ? L(` · মোট অ্যাড: ${adTot}টি`, ` · Total ads: ${adTot}`) : '';
     const warns = Array.isArray(data.warnings) ? data.warnings : [];
     const wLabels = [];
@@ -26878,8 +26899,8 @@ window.importMetaRowsToWorks = async () => {
       if (num(existing.actualRate) <= 0 && actRate > 0) existing.actualRate = actRate;
       if (num(existing.dollar) <= 0) existing.dollar = num(r.budgetUsd) > 0 ? Number(num(r.budgetUsd).toFixed(2)) : usdSpend;
       const prevSpend = Number(num(existing.actualDollar).toFixed(2));
-      const spendIncreased = usdSpend > prevSpend + 0.01;
-      const spendDecreased = prevSpend > usdSpend + 0.01;
+      const spendIncreased = usdSpend > prevSpend + 0.001;
+      const spendDecreased = prevSpend > usdSpend + 0.001;
       // Never Decrease policy: never overwrite existing spend with a lower value from a shorter date range or delayed reporting
       if (spendIncreased) {
         existing.actualDollar = usdSpend;
@@ -27711,7 +27732,7 @@ window.navigateFromAiGuide = (targetType, targetId, arg = '') => {
     if (targetId === 'filterAdAccount') { filterWorksByAdAccount(arg || ''); return; }
     if (targetId === 'openCustomerInvoice' && arg) { openInvoice(arg); return; }
     if (targetId === 'openCustomerStatement' && arg) { openStatementModal(arg); return; }
-    if (targetId === 'openCustomerMessages' && arg) { openMsgTemplatesModal(arg, ''); return; }
+    if (targetId === 'openCustomerMessages' && arg) { openMsgTemplates(arg, ''); return; }
     if (targetId === 'openAddWork') { goToSection('works'); if (typeof switchWorksSubTab === 'function') switchWorksSubTab('add'); setTimeout(() => $('wCustomer')?.focus(), 80); return; }
     if (targetId === 'togglePrivacy') { togglePrivacyMode(); return; }
     if (targetId === 'backupData') { $('backupBtn')?.click(); return; }
@@ -31794,7 +31815,7 @@ window.resetSingleAgencyToRecycleBin = async function(targetIdArg = null, btnEl 
 
   const customLabel = ($('saSingleAgencyResetLabel')?.value || '').trim();
   const runReset = async () => {
-    const isTargetingMyCurrentMaster = isMaster && isRealSuperAdmin() && !impersonatedFrom;
+    const isTargetingMyCurrentMaster = isMaster && isRealSuperAdmin() && !realSuperAdmin;
     let clientFallbackDb = null;
     if (isTargetingMyCurrentMaster) {
       clientFallbackDb = JSON.parse(JSON.stringify(db));
@@ -31831,7 +31852,7 @@ window.resetSingleAgencyToRecycleBin = async function(targetIdArg = null, btnEl 
         if (resetBranding) {
           const p = readProfile();
           p.agencyName = ''; p.agencyTagline = ''; p.agencyLogoUrl = ''; p.agencyCoverUrl = '';
-          saveProfile(p);
+          try { localStorage.setItem(PROFILEKEY, JSON.stringify(p)); } catch (_) {}
         }
       } else {
         try { localStorage.removeItem('ads_hisab_user_data_v72_' + effectiveTargetId); } catch (_) {}
@@ -32061,7 +32082,7 @@ window.restorePlatformTrash = async function(id, btnEl) {
       serverPlatformTrashCache = Array.isArray(data.items) ? data.items : [];
       restoredType = data.restoredType || 'full_software';
       if (restoredType === 'single_agency') {
-        if (data.workspaceKey === 'master' && isRealSuperAdmin() && !impersonatedFrom) {
+        if (data.workspaceKey === 'master' && isRealSuperAdmin() && !realSuperAdmin) {
           db = normalizeDb(data.restoredDb || blank());
           try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (_) {}
           try { localStorage.setItem(MASTER_DB_KEY, JSON.stringify(db)); } catch (_) {}
@@ -32734,7 +32755,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
       const effCutoffFrom = effectiveMetaCutoffFrom(acc.syncFromDate || '');
       // When a cutoffFrom date is set, ask Meta from cutoffFrom..today even if preset is 'today' so multi-day cumulative spend never freezes at day 1
       const accDatePreset = (effCutoffFrom && basePreset === 'today') ? 'maximum' : basePreset;
-      const wantLife = !effCutoffFrom && !cfg.cutoffTo && accDatePreset !== 'maximum';
+      const wantLife = accDatePreset !== 'maximum' && ((!effCutoffFrom && !cfg.cutoffTo) || trackedCampaignIds.length > 0);
       try {
         const res = await serverFetch('/api/meta/sync', {
           method: 'POST',
@@ -32769,7 +32790,8 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           seenTotal++;
           const rawDailySpend = Number(num(r.spend).toFixed(2));
           const lifeSpend = Number(num(r.lifetimeSpend).toFixed(2));
-          const spend = (!effCutoffFrom && !cfg.cutoffTo && lifeSpend > rawDailySpend) ? lifeSpend : rawDailySpend;
+          const allowLife = (!effCutoffFrom && !cfg.cutoffTo) || (cidStr && trackedSet.has(cidStr));
+          const spend = (allowLife && lifeSpend > rawDailySpend) ? lifeSpend : rawDailySpend;
           totalSpend += spend;
           const cNameLow = normMatchName(r.campaignName || '');
           const prefLow = `[meta api] ${cNameLow}`;
@@ -32818,7 +32840,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
               hasPerm('canEdit') &&
               cidStr && cidStr !== 'synced' &&
               !ignoredCampIds.has(cidStr) &&
-              isLiveOrNew &&
+              (isLiveOrNew || (isFreshTodayOrCutoff && spend > 0)) &&
               (spend > 0 || isFreshTodayOrCutoff || Boolean(r.adRejected))
             ) {
               let m = autoMatchAdSyncCampaign(cidStr, r.campaignName, 'Meta', r);
@@ -32901,8 +32923,8 @@ window.runMetaAutoSpendSync = async (manual = false) => {
             if (!hadThumb) silentThumbSaved++;
           }
           const prevSpend = Number(num(w.actualDollar).toFixed(2));
-          const spendIncreased = spend > prevSpend + 0.01;
-          const spendDecreased = prevSpend > spend + 0.01;
+          const spendIncreased = spend > prevSpend + 0.001;
+          const spendDecreased = prevSpend > spend + 0.001;
           if (spendDecreased) protectedLower++;
           // Strict Never Decrease: keep existing spend if Meta reports less
           const effectiveSpend = spendIncreased ? spend : prevSpend;
@@ -32923,6 +32945,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           const nextStart = !w.manualScheduleEdited ? (r.campStartDate || r.dateStart || '') : '';
           const nextEnd = !w.manualScheduleEdited ? (r.campaignEndDate || '') : '';
           const nextDur = (nextStart && nextEnd) ? (num(r.durationDays) || calcScheduleDays(nextStart, nextEnd)) : 0;
+          const schedChanged = Boolean((nextStart && nextStart !== (w.campaignStartDate || '')) || (nextEnd && nextEnd !== (w.campaignEndDate || '')) || (nextDur > 0 && nextDur !== num(w.durationDays)));
           const changed =
             spendIncreased ||
             (w.status || 'running') !== nextStatus ||
