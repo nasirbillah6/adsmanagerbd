@@ -11722,24 +11722,29 @@ async function startServer() {
     const safeLogo = (rawLogo.startsWith("https://") || rawLogo.startsWith("http://") || (rawLogo.startsWith("data:image/") && rawLogo.length <= 300000)) ? rawLogo : "";
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
     res.setHeader("Content-Type", "text/html; charset=utf-8");
+    const initLang = String(req.query.lang || "").trim().toLowerCase() === "en" ? "en" : "bn";
+    const isEn = initLang === "en";
     if (!link) {
-      res.status(404).send(`<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ফর্ম পাওয়া যায়নি</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:"Hind Siliguri","Noto Sans Bengali",system-ui,sans-serif;background:#f4f6fb;color:#0f172a;padding:18px}.card{max-width:420px;width:100%;background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:28px 22px;text-align:center;box-shadow:0 16px 36px rgba(15,23,42,.08)}</style></head><body><div class="card"><div style="font-size:40px;margin-bottom:8px">⚠️</div><h2 style="margin:0 0 8px">ফর্মটি পাওয়া যায়নি</h2><p style="margin:0;color:#64748b;font-size:14px">এই লিংকটি সঠিক নয় অথবা মেয়াদ শেষ হয়ে গেছে।</p></div></body></html>`);
+      res.status(404).send(`<!doctype html><html lang="${initLang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${isEn ? "Form Not Found" : "ফর্ম পাওয়া যায়নি"}</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:"Hind Siliguri","Noto Sans Bengali",system-ui,sans-serif;background:#f4f6fb;color:#0f172a;padding:18px}.card{max-width:420px;width:100%;background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:28px 22px;text-align:center;box-shadow:0 16px 36px rgba(15,23,42,.08)}</style></head><body><div class="card"><div style="font-size:40px;margin-bottom:8px">⚠️</div><h2 style="margin:0 0 8px">${isEn ? "Form Not Found" : "ফর্মটি পাওয়া যায়নি"}</h2><p style="margin:0;color:#64748b;font-size:14px">${isEn ? "This link is invalid or has expired." : "এই লিংকটি সঠিক নয় অথবা মেয়াদ শেষ হয়ে গেছে।"}</p></div></body></html>`);
       return;
     }
     res.send(`<!doctype html>
-<html lang="bn">
+<html lang="${initLang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#3157e8">
-<title>${escHtmlSrv(agencyName)} — কাস্টমার ফর্ম</title>
-<meta property="og:title" content="${escHtmlSrv(agencyName)} — নতুন কাস্টমার ফর্ম">
-<meta property="og:description" content="কাজ শুরু করতে আপনার তথ্য দিয়ে ফর্মটি পূরণ করুন।">
+<title>${escHtmlSrv(agencyName)} — ${isEn ? "Client Intake Form" : "কাস্টমার ফর্ম"}</title>
+<meta property="og:title" content="${escHtmlSrv(agencyName)} — ${isEn ? "New Client Form" : "নতুন কাস্টমার ফর্ম"}">
+<meta property="og:description" content="${isEn ? "Fill out your details to get started with us." : "কাজ শুরু করতে আপনার তথ্য দিয়ে ফর্মটি পূরণ করুন।"}">
 <style>
   *{box-sizing:border-box}
   body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#eef2ff 0%,#f8fafc 55%,#f0fdf4 100%);color:#0f172a;font-family:"Hind Siliguri","Noto Sans Bengali",system-ui,-apple-system,sans-serif;padding:18px}
-  .wrap{width:min(520px,100%);background:#fff;border:1px solid #e2e8f0;border-radius:20px;padding:26px 22px;box-shadow:0 20px 45px rgba(15,23,42,.1)}
-  .hd{text-align:center;margin-bottom:20px}
+  .wrap{position:relative;width:min(520px,100%);background:#fff;border:1px solid #e2e8f0;border-radius:20px;padding:26px 22px;box-shadow:0 20px 45px rgba(15,23,42,.1)}
+  .lang-sw{position:absolute;top:14px;right:14px;display:inline-flex;border:1px solid #cbd5e1;border-radius:9px;overflow:hidden;background:#f8fafc}
+  .lang-sw button{width:auto;margin:0;padding:5px 10px;border:0;border-radius:0;background:transparent;color:#475569;font:inherit;font-size:12px;font-weight:700;cursor:pointer;box-shadow:none}
+  .lang-sw button.on{background:#3157e8;color:#fff}
+  .hd{text-align:center;margin-bottom:20px;padding-top:10px}
   .logo{width:64px;height:64px;border-radius:16px;object-fit:cover;border:1px solid #e2e8f0;margin-bottom:10px}
   h1{margin:0 0 4px;font-size:22px;line-height:1.25}
   .sub{margin:0;color:#64748b;font-size:13.5px}
@@ -11751,38 +11756,108 @@ async function startServer() {
   .av{display:none;align-items:center;gap:10px;margin-top:6px;padding:8px 10px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0}
   .av img{width:42px;height:42px;border-radius:50%;object-fit:cover;border:1px solid #e2e8f0}
   .err{display:none;color:#dc2626;font-size:13px;font-weight:600;background:#fef2f2;border:1px solid #fecaca;padding:8px 11px;border-radius:9px}
-  button{width:100%;margin-top:4px;padding:13px 18px;border:0;border-radius:12px;background:linear-gradient(95deg,#3157e8,#4f46e5);color:#fff;font:inherit;font-size:15.5px;font-weight:700;cursor:pointer;box-shadow:0 8px 20px rgba(49,87,232,.25)}
-  button:disabled{opacity:.7;cursor:not-allowed}
+  .subbtn{width:100%;margin-top:4px;padding:13px 18px;border:0;border-radius:12px;background:linear-gradient(95deg,#3157e8,#4f46e5);color:#fff;font:inherit;font-size:15.5px;font-weight:700;cursor:pointer;box-shadow:0 8px 20px rgba(49,87,232,.25)}
+  .subbtn:disabled{opacity:.7;cursor:not-allowed}
   .done{text-align:center;padding:24px 10px}
 </style>
 </head>
 <body>
   <div class="wrap" id="card">
+    <div class="lang-sw" role="group" aria-label="Language">
+      <button type="button" id="swBn">বাংলা</button>
+      <button type="button" id="swEn">EN</button>
+    </div>
     <div class="hd">
       ${safeLogo ? `<img class="logo" src="${escHtmlSrv(safeLogo)}" alt="">` : ""}
       <h1>${escHtmlSrv(agencyName)}</h1>
-      <p class="sub">কাজ শুরু করতে আপনার তথ্য দিয়ে ফর্মটি পূরণ করুন</p>
+      <p class="sub" id="tSub"></p>
     </div>
     <form id="f">
-      <div class="field"><label for="name">আপনার নাম *</label><input id="name" required maxlength="100" autocomplete="name" placeholder="পুরো নাম লিখুন"></div>
-      <div class="field"><label for="phone">ফোন / WhatsApp নম্বর *</label><input id="phone" required maxlength="32" inputmode="tel" autocomplete="tel" placeholder="01XXXXXXXXX"></div>
+      <div class="field"><label for="name" id="lName"></label><input id="name" required maxlength="100" autocomplete="name"></div>
+      <div class="field"><label for="phone" id="lPhone"></label><input id="phone" required maxlength="32" inputmode="tel" autocomplete="tel" placeholder="01XXXXXXXXX"></div>
       <div class="field">
-        <label for="pageLink">ফেসবুক পেজ / ওয়েবসাইট লিংক (ঐচ্ছিক)</label>
+        <label for="pageLink" id="lPageLink"></label>
         <input id="pageLink" type="url" maxlength="400" placeholder="https://facebook.com/yourpage">
-        <div class="av" id="avBox"><img id="avImg" alt=""><small style="color:#059669;font-weight:600">✓ পেজ প্রোফাইল ছবি পাওয়া গেছে</small></div>
+        <div class="av" id="avBox"><img id="avImg" alt=""><small id="avOk" style="color:#059669;font-weight:600"></small></div>
       </div>
-      <div class="field"><label for="pageName">পেজ / ব্যবসার নাম (ঐচ্ছিক)</label><input id="pageName" maxlength="120" placeholder="আপনার পেজ বা শপের নাম"></div>
-      <div class="field"><label for="email">ইমেইল (ঐচ্ছিক)</label><input id="email" type="email" maxlength="120" autocomplete="email" placeholder="example@gmail.com"></div>
-      <div class="field"><label for="budget">আনুমানিক অ্যাড বাজেট (ঐচ্ছিক)</label><input id="budget" maxlength="60" placeholder="যেমন: $20 বা ৳2500"></div>
-      <div class="field"><label for="note">অতিরিক্ত তথ্য / নোট (ঐচ্ছিক)</label><textarea id="note" rows="2" maxlength="500" placeholder="কী ধরনের বিজ্ঞাপন চালাতে চান..."></textarea></div>
+      <div class="field"><label for="pageName" id="lPageName"></label><input id="pageName" maxlength="120"></div>
+      <div class="field"><label for="email" id="lEmail"></label><input id="email" type="email" maxlength="120" autocomplete="email" placeholder="example@gmail.com"></div>
+      <div class="field"><label for="budget" id="lBudget"></label><input id="budget" maxlength="60"></div>
+      <div class="field"><label for="note" id="lNote"></label><textarea id="note" rows="2" maxlength="500"></textarea></div>
       <div class="err" id="err"></div>
-      <button type="submit" id="btn">✅ তথ্য জমা দিন</button>
+      <button type="submit" class="subbtn" id="btn"></button>
     </form>
   </div>
 <script>
 (function(){
   var TOK = ${JSON.stringify(link.token)};
+  var AGENCY = ${JSON.stringify(agencyName)};
+  var LANG = ${JSON.stringify(initLang)};
+  var T = {
+    bn: {
+      title: AGENCY + ' — কাস্টমার ফর্ম',
+      sub: 'কাজ শুরু করতে আপনার তথ্য দিয়ে ফর্মটি পূরণ করুন',
+      lName: 'আপনার নাম *', pName: 'পুরো নাম লিখুন',
+      lPhone: 'ফোন / WhatsApp নম্বর *',
+      lPageLink: 'ফেসবুক পেজ / ওয়েবসাইট লিংক (ঐচ্ছিক)',
+      avOk: '✓ পেজ প্রোফাইল ছবি পাওয়া গেছে',
+      lPageName: 'পেজ / ব্যবসার নাম (ঐচ্ছিক)', pPageName: 'আপনার পেজ বা শপের নাম',
+      lEmail: 'ইমেইল (ঐচ্ছিক)',
+      lBudget: 'আনুমানিক অ্যাড বাজেট (ঐচ্ছিক)', pBudget: 'যেমন: $20 বা ৳2500',
+      lNote: 'অতিরিক্ত তথ্য / নোট (ঐচ্ছিক)', pNote: 'কী ধরনের বিজ্ঞাপন চালাতে চান...',
+      btn: '✅ তথ্য জমা দিন', sending: 'জমা হচ্ছে...',
+      badInput: 'সঠিক নাম এবং ফোন নম্বর দিন।',
+      fail: 'জমা হয়নি। আবার চেষ্টা করুন।',
+      netErr: 'নেটওয়ার্ক সমস্যা! আবার চেষ্টা করুন।',
+      doneTitle: 'ধন্যবাদ!',
+      doneBody: 'আপনার তথ্য সফলভাবে জমা হয়েছে। খুব দ্রুত আমরা আপনার সাথে যোগাযোগ করব।'
+    },
+    en: {
+      title: AGENCY + ' — Client Intake Form',
+      sub: 'Fill out your details below to get started',
+      lName: 'Full Name *', pName: 'Enter your full name',
+      lPhone: 'Phone / WhatsApp Number *',
+      lPageLink: 'Facebook Page / Website Link (Optional)',
+      avOk: '✓ Page profile picture loaded',
+      lPageName: 'Page / Business Name (Optional)', pPageName: 'Your page or shop name',
+      lEmail: 'Email (Optional)',
+      lBudget: 'Estimated Ad Budget (Optional)', pBudget: 'e.g. $20 or ৳2500',
+      lNote: 'Additional Details / Note (Optional)', pNote: 'What kind of ads would you like to run...',
+      btn: '✅ Submit Details', sending: 'Submitting...',
+      badInput: 'Please enter a valid name and phone number.',
+      fail: 'Submission failed. Please try again.',
+      netErr: 'Network error! Please try again.',
+      doneTitle: 'Thank you!',
+      doneBody: 'Your details have been submitted successfully. We will contact you shortly.'
+    }
+  };
   var $ = function(id){ return document.getElementById(id); };
+  function setLang(l){
+    LANG = l === 'en' ? 'en' : 'bn';
+    var t = T[LANG];
+    document.documentElement.lang = LANG;
+    document.title = t.title;
+    if ($('swBn')) $('swBn').className = LANG === 'bn' ? 'on' : '';
+    if ($('swEn')) $('swEn').className = LANG === 'en' ? 'on' : '';
+    if ($('tSub')) $('tSub').textContent = t.sub;
+    if ($('lName')) $('lName').textContent = t.lName;
+    if ($('name')) $('name').placeholder = t.pName;
+    if ($('lPhone')) $('lPhone').textContent = t.lPhone;
+    if ($('lPageLink')) $('lPageLink').textContent = t.lPageLink;
+    if ($('avOk')) $('avOk').textContent = t.avOk;
+    if ($('lPageName')) $('lPageName').textContent = t.lPageName;
+    if ($('pageName')) $('pageName').placeholder = t.pPageName;
+    if ($('lEmail')) $('lEmail').textContent = t.lEmail;
+    if ($('lBudget')) $('lBudget').textContent = t.lBudget;
+    if ($('budget')) $('budget').placeholder = t.pBudget;
+    if ($('lNote')) $('lNote').textContent = t.lNote;
+    if ($('note')) $('note').placeholder = t.pNote;
+    if ($('btn') && !$('btn').disabled) $('btn').textContent = t.btn;
+  }
+  $('swBn').addEventListener('click', function(){ setLang('bn'); });
+  $('swEn').addEventListener('click', function(){ setLang('en'); });
+  setLang(LANG);
+
   var avT = null;
   var pl = $('pageLink');
   function safeAv(u){
@@ -11806,6 +11881,7 @@ async function startServer() {
   pl.addEventListener('paste', function(){ setTimeout(checkAv, 50); });
   $('f').addEventListener('submit', function(e){
     e.preventDefault();
+    var t = T[LANG];
     var err = $('err'), btn = $('btn');
     err.style.display = 'none';
     var payload = {
@@ -11818,19 +11894,26 @@ async function startServer() {
       note: ($('note').value || '').trim()
     };
     if(payload.name.length < 2 || payload.phone.replace(/\\D/g, '').length < 8){
-      err.textContent = 'সঠিক নাম এবং ফোন নম্বর দিন।'; err.style.display = 'block'; return;
+      err.textContent = t.badInput; err.style.display = 'block'; return;
     }
-    btn.disabled = true; btn.textContent = 'জমা হচ্ছে...';
-    fetch('/api/client-intake/' + encodeURIComponent(TOK) + '/submit', {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+    btn.disabled = true; btn.textContent = t.sending;
+    fetch('/api/client-intake/' + encodeURIComponent(TOK) + '/submit?lang=' + encodeURIComponent(LANG), {
+      method: 'POST', headers: {'Content-Type': 'application/json', 'X-App-Lang': LANG}, body: JSON.stringify(payload)
     }).then(function(r){
       return r.json().catch(function(){ return {}; }).then(function(d){ return { ok: r.ok, d: d }; });
     }).then(function(res){
-      if(!res.ok || !res.d.ok) throw new Error(res.d.error || 'জমা হয়নি। আবার চেষ্টা করুন।');
-      $('card').innerHTML = '<div class="done"><div style="font-size:52px;margin-bottom:10px">✅</div><h1 style="margin-bottom:8px">ধন্যবাদ!</h1><p class="sub" style="font-size:14.5px;line-height:1.6">আপনার তথ্য সফলভাবে জমা হয়েছে। খুব দ্রুত আমরা আপনার সাথে যোগাযোগ করব।</p></div>';
+      if(!res.ok || !res.d.ok) throw new Error(res.d.error || t.fail);
+      var box = document.createElement('div');
+      box.className = 'done';
+      var ic = document.createElement('div'); ic.style.cssText = 'font-size:52px;margin-bottom:10px'; ic.textContent = '✅';
+      var h = document.createElement('h1'); h.style.marginBottom = '8px'; h.textContent = t.doneTitle;
+      var p = document.createElement('p'); p.className = 'sub'; p.style.cssText = 'font-size:14.5px;line-height:1.6'; p.textContent = t.doneBody;
+      box.appendChild(ic); box.appendChild(h); box.appendChild(p);
+      $('card').innerHTML = '';
+      $('card').appendChild(box);
     }).catch(function(ex){
-      btn.disabled = false; btn.textContent = '✅ তথ্য জমা দিন';
-      err.textContent = (ex && ex.message) || 'নেটওয়ার্ক সমস্যা! আবার চেষ্টা করুন।'; err.style.display = 'block';
+      btn.disabled = false; btn.textContent = t.btn;
+      err.textContent = (ex && ex.message) || t.netErr; err.style.display = 'block';
     });
   });
 })();
@@ -13405,7 +13488,7 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
     const bucket = translateRateBuckets.get(ip);
     if (!bucket || bucket.resetAt < now) {
       translateRateBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
-    } else if (bucket.count >= 40) {
+    } else if (bucket.count >= 80) {
       res.status(429).json({ ok: false, error: "Too many translation requests. Please wait a moment." });
       return;
     } else {
@@ -13448,31 +13531,49 @@ Your mission: Answer EVERYTHING the user asks clearly, accurately, warmly, and t
       res.status(503).json({ ok: false, translations, error: "AI translation service unavailable." });
       return;
     }
+    const translateSys = `You are a concise SaaS UI translator. Each input item may be in English, Bengali, or mixed English+Bengali. Translate every item cleanly into natural, idiomatic ${targetName}. Never leave untranslated Bengali words unless it is a brand name. Preserve emojis, numbers, currency symbols (৳, $, €), placeholders, brand names (Meta, Google, YouTube, TikTok, bKash, Nagad, Rocket, WhatsApp, Ads), and formatting. Return ONLY a JSON object with key "items" containing an array of translated strings in the exact same order and length as input.`;
+    const attempts: Array<{ model: string; waitMs: number }> = [
+      { model: "gemini-helium", waitMs: 0 },
+      { model: "gemini-3.5-flash-lite", waitMs: 250 },
+    ];
+    let lastErr: unknown = null;
     try {
-      const interaction = await ai.interactions.create({
-        model: "gemini-helium",
-        system_instruction: `You are a concise SaaS UI translator. Translate each UI label into natural, idiomatic ${targetName}. Preserve emojis, numbers, currency symbols, brand names (Meta, Google, YouTube, TikTok, bKash, Nagad, WhatsApp, Ads), and formatting. Return ONLY a JSON object with key "items" containing an array of translated strings in the exact same order and length as input.`,
-        input: JSON.stringify(missing),
-        response_format: {
-          type: "text",
-          mime_type: "application/json",
-          schema: {
-            type: "object",
-            properties: {
-              items: { type: "array", items: { type: "string" } },
+      let outText = "";
+      for (const step of attempts) {
+        if (step.waitMs > 0) await new Promise((r) => setTimeout(r, step.waitMs));
+        try {
+          const interaction = await ai.interactions.create({
+            model: step.model,
+            system_instruction: translateSys,
+            input: JSON.stringify(missing),
+            response_format: {
+              type: "text",
+              mime_type: "application/json",
+              schema: {
+                type: "object",
+                properties: {
+                  items: { type: "array", items: { type: "string" } },
+                },
+                required: ["items"],
+              },
             },
-            required: ["items"],
-          },
-        },
-        generation_config: { thinking_level: "minimal" },
-        store: false,
-      });
-      const parsed = JSON.parse(interaction.output_text || "{}") as { items?: unknown[] };
+            generation_config: { thinking_level: "minimal" },
+            store: false,
+          });
+          outText = interaction.output_text || "";
+          lastErr = null;
+          if (outText.trim()) break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (!outText.trim() && lastErr) throw lastErr;
+      const parsed = JSON.parse(outText || "{}") as { items?: unknown[] };
       const arr = Array.isArray(parsed.items) ? parsed.items : [];
       missing.forEach((src, i) => {
         const val = typeof arr[i] === "string" && arr[i].trim() ? arr[i].trim().slice(0, 240) : src;
         translations[src] = val;
-        if (uiTranslateCache.size >= 8000) {
+        if (uiTranslateCache.size >= 12000) {
           const oldKey = uiTranslateCache.keys().next().value;
           if (oldKey) uiTranslateCache.delete(oldKey);
         }

@@ -2847,7 +2847,7 @@ const UI_BN_TO_EN = {
   "সব কাস্টমার (ফোন নম্বর আছে)": "All Customers (with phone)",
   "শুধু Active Client": "Active Clients Only",
   "শুধু বকেয়া থাকা কাস্টমার": "Customers with Dues Only",
-  "উল্লেখিত ডলার রেট (৳/$)": "Broadcast USD Rate (৳/$)",
+  "উল্লেখিত ডলার রেট (৳/$)": "Dollar Rate (৳/$)",
   "ব্রডকাস্ট মেসেজ (সবার নাম/বকেয়া অটো বসবে):": "Broadcast Message (auto-fills name/due/rate):",
   "✅ পাঠানো হয়েছে → পরের জন": "✅ Sent → Next Client",
   "⏭️ স্কিপ": "⏭️ Skip",
@@ -2896,7 +2896,7 @@ const UI_BN_TO_EN = {
   "মাসিক রিটেইনার ফি (৳)": "Monthly Retainer Fee (৳)",
   "বকেয়া লিমিট (৳) [০ = ডিফল্ট]": "Due Limit (৳) [0 = Default]",
   "কাস্টম ডলার রেট (৳/$) [০ = ডিফল্ট]": "Custom USD Rate (৳/$) [0 = Default]",
-  "কাস্টম ডলার রেট (৳/$)": "Custom USD Rate (৳/$)",
+  "কাস্টম ডলার রেট (৳/$)": "Custom Dollar Rate (৳/$)",
   "নোট / রিমার্কস": "Note / Remarks",
   "+ কাস্টমার যুক্ত করুন": "+ Add Customer",
   "📅 রিটেইনার বিল জেনারেট": "📅 Generate Retainer Bills",
@@ -2973,7 +2973,7 @@ const UI_BN_TO_EN = {
   "যুক্ত কার্ড (ঐচ্ছিক)": "Linked Card (Optional)",
   "বাইরের উৎস": "External Source",
   "ডলার ($) *": "USD ($) *",
-  "কেনা রেট (৳/$)": "Cost Rate (৳/$)",
+  "কেনা রেট (৳/$)": "Buy Rate (৳/$)",
   "বিক্রি রেট (৳/$)": "Sell Rate (৳/$)",
   "নগদ গ্রহণ / পরিশোধ (৳)": "Cash Paid / Received (৳)",
   "ওয়ালেট মাধ্যম": "Wallet Method",
@@ -3062,7 +3062,7 @@ const UI_BN_TO_EN = {
   "📱 মোবাইল ওয়ালেট যোগ করুন (Rocket, Upay, Mcash...)": "📱 Add Mobile Wallet (Rocket, Upay, Mcash...)",
   "+ ওয়ালেট যোগ": "+ Add Wallet",
   "🏦 ওয়ালেট ব্যালেন্স অ্যাডজাস্ট / উত্তোলন": "🏦 Wallet Balance Adjust / Withdraw",
-  "জমা (+)": "Deposit (+)",
+  "জমা (+)": "In (+)",
   "উত্তোলন (-)": "Withdraw (-)",
   "নোট *": "Note *",
   "ক্যাশবুক আপডেট": "Update Cashbook",
@@ -3109,7 +3109,7 @@ const UI_BN_TO_EN = {
   "🔐 ইউজারনেম": "🔐 Username",
   "🔑 পাসওয়ার্ড": "🔑 Password",
   "🌐 ভাষা": "🌐 Language",
-  "↪ লগ আউট": "↪ Logout",
+  "↪ লগ আউট": "↪ Sign Out",
   "প্রোফাইল সেটিংস": "Profile Settings",
   "🗑️ ছবি সরান": "🗑️ Remove Photo",
   "নাম": "Name",
@@ -3406,7 +3406,7 @@ const UI_BN_TO_EN = {
   "টাকা (ফি)": "Amount (Fee)",
   "📂 সার্বিক রিপোর্ট, লাভ-ক্ষতি (P&L), কমিশন ও ব্যাকআপ": "📂 Reports, P&L Accounting Pack, Commission & Backup",
   "📥 P&L CSV": "📥 P&L CSV",
-  "📊 পূর্ণাঙ্গ লাভ-ক্ষতি বিবরণী (P&L Accounting Pack)": "📊 Full Profit & Loss Statement (P&L Accounting Pack)",
+  "📊 পূর্ণাঙ্গ লাভ-ক্ষতি বিবরণী (P&L Accounting Pack)": "📊 Full Profit & Loss Statement (P&L Pack)",
   "গ্রস বিলিং, ভ্যাট, এড খরচ, ব্যাংক FX চার্জ, অফিস খরচ, কমিশন ও নিট লাভের পূর্ণাঙ্গ হিসাব": "Complete accounting summary of Gross Billing, VAT, Ad Spend, Bank FX Fees, Expenses, Commissions & Net Profit",
   "শুরু": "From",
   "শেষ": "To",
@@ -3630,9 +3630,8 @@ const UI_BN_TO_EN = {
   "সাধারণ": "General",
   "💸 ক্যাশ-আউট ও হিস্ট্রি": "💸 Cash-Out & History",
   "📜 সব ওয়ালেট হিস্ট্রি": "📜 All Wallet History",
-  "📜 হিস্ট্রি, ওয়ালেট ও ক্যাশ-আউট সেন্টার": "📜 History, Wallet & Cash-Out Center",
+  "📜 হিস্ট্রি, ওয়ালেট ও ক্যাশ-আউট সেন্টার": "📜 History, Wallets & Cash-Out Center",
   "ভুল ক্যাশ-আউট হলে হিস্ট্রি থেকে ↩️ বাতিল করলেই টাকা ওয়ালেটে ফেরত আসবে": "If a cash-out was made by mistake, click ↩️ Undo in History to restore funds",
-  "অ্যাকশন": "Action",
   "💰 পেমেন্ট": "💰 Payment",
   "⚡ ক্যাম্পেইন": "⚡ Campaign",
   "🚨 জরুরি": "🚨 Urgent",
@@ -3990,10 +3989,10 @@ const UI_BN_TO_EN = {
   "🔀 গড়": "🔀 Avg",
   "🧮 মিক্স": "🧮 Mix",
   "✏️ পেমেন্ট / রিফান্ড এডিট": "✏️ Edit Payment / Refund",
-  "💰 পেমেন্ট জমা": "💰 Payment Received",
+  "💰 পেমেন্ট জমা": "💰 Collect Pay",
   "↩️ টাকা ফেরত (রিফান্ড)": "↩️ Money Refund",
   "মাধ্যম (ওয়ালেট / ব্যাংক)": "Method (Wallet / Bank)",
-  "চার্জ / সেন্ড মানি ফি (৳)": "Fee / Send Money Charge (৳)",
+  "চার্জ / সেন্ড মানি ফি (৳)": "Charge / Send Money Fee (৳)",
   "🔀 একাধিক কার্ডের ডলার ও সম্মিলিত গড় রেট ক্যালকুলেটর": "🔀 Multi-Card USD & Combined Avg Rate Calculator",
   "ভিন্ন ভিন্ন রেটের কার্ড থেকে কত ডলার নিচ্ছেন লিখুন — একসাথে আসল খরচ, গড় রেট ও লাভ হিসাব হবে": "Enter USD taken from cards with different rates — calculates total cost, avg rate & profit together",
   "📥 সব কার্ডের অবশিষ্ট ব্যালেন্স বসাও": "📥 Fill Remaining Card Balances",
@@ -4091,7 +4090,7 @@ const UI_BN_TO_EN = {
   "📲 WhatsApp রিচার্জ রিমাইন্ডার": "📲 WhatsApp Recharge Reminder",
   "📘 Meta Ads লাইভ সিঙ্ক": "📘 Meta Ads Live Sync",
   "সব অ্যাড অ্যাকাউন্ট": "All Ad Accounts",
-  "আপনার ব্যবসার সেল বাড়ান প্রফেশনাল ডিজিটাল মার্কেটিংয়ে": "Boost your business sales with pro digital marketing",
+  "আপনার ব্যবসার সেল বাড়ান প্রফেশনাল ডিজিটাল মার্কেটিংয়ে": "Grow Your Business Sales\nWith Performance Marketing",
   "📐 ক্লাসিক এজেন্সি": "📐 Classic Agency",
   "🎯 সেন্টার হিরো": "🎯 Center Hero",
   "💥 বোল্ড সেল ব্যানার": "💥 Bold Sale Banner",
@@ -4334,7 +4333,6 @@ const UI_BN_TO_EN = {
   "নতুন কাজ যুক্ত": "Add Campaign",
   "রিপোর্ট দেখুন": "View Report",
   "🔥 ৫০% পর্যন্ত ছাড়!": "🔥 Up to 50% OFF!",
-  "আপনার ব্যবসার সেল বাড়ান প্রফেশনাল ডিজিটাল মার্কেটিংয়ে": "Grow Your Business Sales\nWith Performance Marketing",
   "Meta · Google · YouTube · TikTok বুস্টিং ও গ্রাফিক্স সাপোর্ট": "Meta · Google · YouTube · TikTok Ads & Creative Support",
   "📩 এখনই ইনবক্স করুন": "📩 Inbox Us Today",
   "⚡ দ্রুত অ্যাড অ্যাকাউন্ট (নাম ও নম্বর) যোগ": "⚡ Quick Add Ad Account (Name & Number)",
@@ -4385,7 +4383,6 @@ const UI_BN_TO_EN = {
   "💳 কোন কার্ডে ব্যালেন্স কম আছে?": "💳 Which cards are low on balance?",
   "✍️ প্রোডাক্টের জন্য আকর্ষণীয় Facebook Ad কপি লিখে দাও": "✍️ Write an engaging Facebook Ad copy for a product",
   "🌍 আজ বাংলাদেশে ডলারের রেট ও আবহাওয়া কেমন?": "🌍 How is today's USD rate and weather in Bangladesh?",
-  "🗑️ ক্লিয়ার": "🗑️ Clear",
   "📢 Ad Account নাম ও নম্বর কোথায় দিবো?": "📢 Where do I add Ad Account Name & Number?",
   "⚡ কোন অ্যাকাউন্টে কোন অ্যাড চলছে?": "⚡ Which ads run on which Ad Account?",
   "💳 কার্ডে ডলার ডিপোজিট কোথায় করবো?": "💳 Where do I deposit USD to a card?",
@@ -4409,15 +4406,13 @@ const UI_BN_TO_EN = {
   "এই মাস": "This Month",
   "গত মাস": "Last Month",
   "➕ নতুন কাজ": "➕ New Ad",
-  "💰 পেমেন্ট জমা": "💰 Collect Pay",
-  "👥 কাস্টমার": "👥 Customers",
+  "👥 কাস্টমার": "👥 Customer",
   "📢 অ্যাড অ্যাকাউন্ট": "📢 Ad Accounts",
   "🧾 কোটেশন": "🧾 Quotations",
   "🤖 AI অডিট": "🤖 AI Audit",
   "🤖 AI পূর্ণাঙ্গ অডিট": "🤖 AI Full Audit",
   "📥 ফিল্টার CSV": "📥 Filtered CSV",
   "ফিল্টার করা কাজগুলো CSV ডাউনলোড": "Download filtered campaigns CSV",
-  "↪ লগ আউট": "↪ Sign Out",
   "অনলাইন": "Online",
   "অনলাইন (০)": "Online (0)",
   "🌐 অনলাইন ইউজার কন্ট্রোল": "🌐 Online User Control",
@@ -4506,7 +4501,7 @@ const UI_BN_TO_EN = {
   "০টি পেমেন্ট নির্বাচিত": "0 Payments Selected",
   "৳0.00": "৳0.00",
   "💾 নির্বাচিত পেমেন্টগুলো সেভ করুন": "💾 Save Selected Payments",
-  "📡 Meta & Google Ads লাইভ ডেটা সিঙ্ক (API + CSV)": "📡 Meta & Google Ads Live Data Sync (API + CSV)",
+  "📡 Meta & Google Ads লাইভ ডেটা সিঙ্ক (API + CSV)": "📡 Meta & Google Ads Live Sync (API + CSV)",
   "🔍 Google Ads API ও CSV": "🔍 Google Ads API & CSV",
   "সরাসরি আপনার Meta Ad Account থেকে Spend, Impressions, Clicks, Results ও ROAS টেনে এনে": "Pull live Spend, Impressions, Clicks, Results & ROAS from your Meta Ad Account and",
   "🔄 Meta লাইভ ডেটা আনুন": "🔄 Fetch Meta Live Data",
@@ -4661,7 +4656,6 @@ const UI_BN_TO_EN = {
   "📲 ওভারডিউ ব্যাচ WhatsApp": "📲 Overdue Batch WhatsApp",
   "⚡ বাল্ক পেমেন্ট এন্ট্রি": "⚡ Bulk Payment Entry",
   "💼 প্রিপেইড ওয়ালেট, ডেইলি বার্ন ও লো-অ্যাডভান্স অ্যালার্ট": "💼 Prepaid Wallets, Daily Burn & Low-Advance Alerts",
-  "⚠️ শুধু লো-অ্যাডভান্স (< সীমা)": "⚠️ Low-Advance Only (< Limit)",
   "ওয়ালেট ব্যালেন্স ও রানওয়ে": "Wallet Balance & Runway",
   "📊 ক্লায়েন্ট-ভিত্তিক মাসিক বিল, লাভ-ক্ষতি ও গত মাসের তুলনা": "📊 Client Monthly Billing, P&L & MoM Comparison",
   "অ্যাড সংখ্যা": "Campaigns",
@@ -4675,8 +4669,6 @@ const UI_BN_TO_EN = {
   "স্পেন্ড ($)": "Spend ($)",
   "রেজাল্ট / CTR": "Results / CTR",
   "নিট মার্জিন": "Net Margin",
-  "💎 হাই মার্জিন (>= ১৫%)": "💎 High Margin (>= 15%)",
-  "⚠️ লো মার্জিন (< ৮%)": "⚠️ Low Margin (< 8%)",
   "🖼️ কভার ফটো যোগ করুন": "🖼️ Add Cover Photo",
   "📷 কভার পরিবর্তন": "📷 Change Cover",
   "🗑️ কভার সরান": "🗑️ Remove Cover",
@@ -4985,7 +4977,6 @@ const UI_BN_TO_EN = {
   "📱 মোবাইল নম্বর দিয়ে": "📱 Via Mobile Number",
   "রেজিস্টার্ড ইমেইল / Gmail": "Registered Email / Gmail",
   "📩 Gmail-এ পাঠানো ৬ সংখ্যার কোড *": "📩 6-digit Code sent to Gmail *",
-  "📡 Meta & Google Ads লাইভ ডেটা সিঙ্ক (API + CSV)": "📡 Meta & Google Ads Live Data Sync (API + CSV)",
   "🌐 ক্লায়েন্ট পোর্টাল পেমেন্ট ক্লেইম ও অর্ডার ইনবক্স": "🌐 Client Portal Payment Claims & Orders Inbox",
   "🔐 ডিলিট ও রিসেট সিক্রেট পাসওয়ার্ড": "🔐 Delete & Reset Secret Password",
   "সিক্রেট পাসওয়ার্ড / PIN *": "Secret Password / PIN *",
@@ -5002,7 +4993,6 @@ const UI_BN_TO_EN = {
   "বকেয়া ও কার্ড ঝুঁকি": "Due & Card Risk",
   "রিনিউ সুযোগ": "Renewal Opportunities",
   "📝 কোটেশন থেকে কাস্টমার সিলেক্ট (ঐচ্ছিক — অথবা নিচে নতুন কাস্টমার লিখুন)": "📝 Select Customer from Quotation (Optional — or type new below)",
-  "📡 Meta & Google Ads লাইভ সিঙ্ক": "📡 Meta & Google Ads Live Sync",
   "✨ AI অ্যাড কপি ও ROI প্রিডিক্টর স্টুডিও": "✨ AI Ad Copy & ROI Predictor Studio",
   "🧹 রিসেট": "🧹 Reset",
   "📝 ক্যাম্পেইন ও পণ্যের বিবরণ": "📝 Campaign & Product Details",
@@ -5013,7 +5003,6 @@ const UI_BN_TO_EN = {
   "📊 জেনারেটেড কপি ও ROI প্রিডিকশন": "📊 Generated Copy & ROI Prediction",
   "📲 WhatsApp পাঠান": "📲 Send on WhatsApp",
   "🗑️ সব ডিলিট (রিসাইকেল বিন)": "🗑️ Delete All (Recycle Bin)",
-  "📊 পূর্ণাঙ্গ লাভ-ক্ষতি বিবরণী (P&L Accounting Pack)": "📊 Complete Profit & Loss Statement (P&L Accounting Pack)",
   "🖼️ কভার ক্রপ": "🖼️ Crop Cover",
   "🖼️ ছবি ক্রপ": "🖼️ Crop Photo",
   "🏢 এজেন্সি পরিচিতি (নাম, প্রোফাইল ও কভার ছবি, QR, Meta ও WhatsApp API)": "🏢 Agency Branding (Name, Profile & Cover, QR, Meta & WhatsApp API)",
@@ -5045,8 +5034,6 @@ const UI_BN_TO_EN = {
   "🔄 রিফ্রেশ লিডারবোর্ড": "🔄 Refresh Leaderboard",
   "— নিজের সেভ করা অ্যাড অ্যাকাউন্ট থেকে বাছুন (ঐচ্ছিক) —": "— Pick from saved Ad Accounts (Optional) —",
   "🧾 পেমেন্ট রিসিপ্ট": "🧾 Payment Receipt",
-  "🖼️ PNG ডাউনলোড": "🖼️ Download PNG",
-  "দায়িত্বপ্রাপ্ত স্টাফ": "Assigned Staff",
   "🌐 ক্লায়েন্ট পোর্টাল ইনবক্স (পেমেন্ট · অর্ডার · অ্যাপ্রুভাল · মেসেজ)": "🌐 Client Portal Inbox (Payments · Orders · Approvals · Messages)",
   "পেমেন্ট অনুমোদন, অর্ডার স্ট্যাটাস আপডেট, ক্যাম্পেইন অ্যাপ্রুভাল ও ক্লায়েন্টের সাথে সরাসরি মেসেজ": "Approve payments, update order status, resolve campaign approvals & message clients directly",
   "🛒 নতুন অর্ডার / রিনিউ / স্ট্যাটাস আপডেট": "🛒 New Orders / Renewals / Status Updates",
@@ -5077,13 +5064,9 @@ const UI_BN_TO_EN = {
   "📖 সব নোট": "📖 All Notes",
   "নোটের শিরোনাম (ঐচ্ছিক)": "Note Title (Optional)",
   "যেমন: আজকের অ্যাড আইডিয়া": "e.g. Today's Ad Idea",
-  "ক্যাটাগরি": "Category",
   "📝 সাধারণ": "📝 General",
-  "👥 কাস্টমার": "👥 Customer",
   "💡 অ্যাড আইডিয়া": "💡 Ad Idea",
-  "🚨 জরুরি": "🚨 Urgent",
   "🤝 মিটিং": "🤝 Meeting",
-  "কাস্টমার (ঐচ্ছিক)": "Customer (Optional)",
   "রঙ / থিম": "Color / Theme",
   "🔵 নীল": "🔵 Blue",
   "🟢 সবুজ": "🟢 Green",
@@ -5105,7 +5088,6 @@ const UI_BN_TO_EN = {
   "যেমন: ব্যানার রেডি করা, কাস্টমারকে কল...": "e.g. Prepare banner, call client...",
   "+ আইটেম": "+ Item",
   "🔍 নোট, শিরোনাম বা চেকলিস্ট খুঁজুন...": "🔍 Search notes, title or checklist...",
-  "সব ক্যাটাগরি": "All Categories",
   "📌 শুধু পিন করা": "📌 Pinned Only",
   "সাধারণ / কোনো কাস্টমার নয়": "General / No Customer",
   "🛡️ নিরাপত্তার জন্য আসল ব্যাংক বা কার্ড পাসওয়ার্ড এখানে লিখবেন না": "🛡️ For security, never store real bank or card passwords here",
@@ -5122,19 +5104,15 @@ const UI_BN_TO_EN = {
   "📲 WhatsApp রিসিপ্ট পাঠান": "📲 Send WhatsApp Receipt",
   "⏳ পেন্ডিং রিফান্ড ট্র্যাকার (রিজেক্ট / ডিজেবল অ্যাকাউন্ট)": "⏳ Pending Refund Tracker (Rejected / Disabled Accounts)",
   "যে ডলার এখনো কার্ডে ফেরত আসেনি তা লিখে রাখুন — ফেরত এলে ১ ক্লিকে কার্ড ব্যালেন্সে যোগ হবে": "Track expected refunds not yet returned — add to card balance in 1 click when received",
-  "অ্যাড অ্যাকাউন্ট (ঐচ্ছিক)": "Ad Account (Optional)",
   "প্রত্যাশিত রিফান্ড ($) *": "Expected Refund ($) *",
   "যেমন: 35.50": "e.g. 35.50",
   "কারণ / নোট": "Reason / Note",
   "যেমন: Account Restricted": "e.g. Account Restricted",
   "+ পেন্ডিং রিফান্ড যোগ": "+ Add Pending Refund",
   "কার্ড ও অ্যাকাউন্ট": "Card & Account",
-  "কারণ": "Reason",
-  "স্ট্যাটাস": "Status",
   "💼 ওয়ালেট হিসাব": "💼 Wallet Ledger",
   "এই ওয়ালেটে সব জমা (+) ও খরচ/ট্রান্সফার (-) এর বিস্তারিত হিসাব": "Detailed log of every inflow (+) and outflow (-) in this wallet",
   "বিবরণ / কাস্টমার": "Details / Customer",
-  "জমা (+)": "In (+)",
   "খরচ / আউট (-)": "Out (-)",
   "সব লেনদেন": "All Transactions",
   "শুধু জমা (+)": "Inflow Only (+)",
@@ -5145,7 +5123,6 @@ const UI_BN_TO_EN = {
   "📜 ওয়ালেট ও ক্যাশ-আউট হিস্ট্রি": "📜 Wallet & Cash-Out History",
   "💼 সব ওয়ালেট ব্যালেন্স": "💼 All Wallet Balances",
   "📜 সব ওয়ালেট ও ক্যাশ-আউট হিস্ট্রি": "📜 All Wallet & Cash-Out History",
-  "📜 হিস্ট্রি, ওয়ালেট ও ক্যাশ-আউট সেন্টার": "📜 History, Wallets & Cash-Out Center",
   "সব ওয়ালেটের জমা (+), ক্যাশ-আউট/খরচ (-) এবং সফটওয়্যারে করা প্রতিটি কাজের সম্পূর্ণ হিস্ট্রি": "Full ledger of all wallet inflows (+), cash-outs/expenses (-), and every software action log",
   "💼 ওয়ালেট ও ক্যাশ-আউট": "💼 Wallets & Cash-Out",
   "📋 সব কাজের লগ": "📋 All Activity Logs",
@@ -5433,14 +5410,12 @@ const UI_BN_TO_EN = {
   "🎯 এখনই সব খরচ মেলান": "🎯 Match All Spend Now",
   "অটো-সিঙ্ক চালু (ফেসবুক খরচ ও স্ট্যাটাস নিজেই মিলবে)": "Auto-sync ON (matches Facebook spend & status automatically)",
   "Lifetime (পূর্ণ মিল)": "Lifetime (Exact Match)",
-  "চলতি মাস": "This Month",
   "আজকে": "Today",
   "১৫ মিনিট পরপর": "Every 15 min",
   "৩০ মিনিট পরপর": "Every 30 min",
   "৬০ মিনিট পরপর": "Every 60 min",
   "🔄 Meta খরচ মেলান": "🔄 Sync Meta Spend",
   "রিসিপ্ট PNG": "Receipt PNG",
-  "🖼️ রিসিপ্ট PNG": "🖼️ Receipt PNG",
   "Ad Account / Page ID": "Ad Account / Page ID",
   "Page ID (সংখ্যা) বা act_...": "Page ID (digits) or act_...",
   "Page ID (সংখ্যা) বা কাস্টমারের দেওয়া ID লিখুন": "Enter Page ID (digits) or client ID",
@@ -5469,29 +5444,9 @@ const UI_BN_TO_EN = {
   "📊 ১+২ একসাথে (উপরের হিসাব + অ্যাড বিস্তারিত)": "📊 1+2 Combined (Summary + Ad Details)",
   "🧾 শুধু ১: উপরের হিসাব (মোট, বিল, জমা, বকেয়া)": "🧾 Only 1: Account Summary (Total, Bill, Paid, Due)",
   "📋 শুধু ২: অ্যাডগুলো বিস্তারিত (খরচ, রেজাল্ট, CPR)": "📋 Only 2: Campaign Details (Spend, Results, CPR)",
-  "উল্লেখিত ডলার রেট (৳/$)": "Dollar Rate (৳/$)",
   "ব্রডকাস্ট মেসেজ (সবার নাম/রিপোর্ট/বকেয়া অটো বসবে):": "Broadcast Message (name/report/due auto-fills):",
-  "মাসিক রিটেইনার ফি (৳)": "Monthly Retainer Fee (৳)",
-  "কাস্টম ডলার রেট (৳/$)": "Custom Dollar Rate (৳/$)",
-  "ব্যালেন্স: ৳0": "Balance: ৳0",
-  "নতুন বিল (৳)": "New Bill (৳)",
-  "বিল (৳)": "Bill (৳)",
-  "জমা (৳)": "Paid (৳)",
-  "রিটেইনার ফি (৳)": "Retainer Fee (৳)",
-  "বকেয়া লিমিট (৳)": "Due Limit (৳)",
-  "কাস্টম ডলার রেট (৳/$) [০ = ডিফল্ট]": "Custom USD Rate (৳/$) [0 = Default]",
-  "লো-অ্যাডভান্স অ্যালার্ট সীমা (৳)": "Low-Advance Alert Limit (৳)",
   "🌐 কাস্টমারের ওয়েবসাইট / স্টোর লিংক (ঐচ্ছিক)": "🌐 Client Website / Store URL (Optional)",
-  "বিলিং রেট (৳/$)": "Billing Rate (৳/$)",
-  "ডিসকাউন্ট (৳)": "Discount (৳)",
-  "কেনা রেট (৳/$)": "Buy Rate (৳/$)",
-  "অন্যান্য খরচ (৳)": "Other Cost (৳)",
-  "ক্লায়েন্ট আয় (৳) [ROAS]": "Client Revenue (৳) [ROAS]",
-  "পরিমাণ (৳)": "Amount (৳)",
-  "চার্জ / সেন্ড মানি ফি (৳)": "Charge / Send Money Fee (৳)",
-  "VAT / ট্যাক্স (৳)": "VAT / Tax (৳)",
   "ব্যাংক কেনা রেট (৳/$)": "Bank Buy Rate (৳/$)",
-  "📡 Meta & Google Ads লাইভ ডেটা সিঙ্ক (API + CSV)": "📡 Meta & Google Ads Live Sync (API + CSV)",
   "নির্দিষ্ট তারিখ (Custom)": "Custom Date Range",
   "মোট আজীবন (Lifetime — সব পুরোনোসহ)": "Lifetime (All-time total)",
   "শুরুর তারিখ (From)": "Start Date (From)",
@@ -5524,7 +5479,6 @@ const UI_BN_TO_EN = {
   "⚡ সব কাজে এই কেনা রেট বসান": "⚡ Apply this buy rate to all works",
   "বিলিং রেট (৳)": "Billing Rate (৳)",
   "ব্যাংক কেনা রেট (৳)": "Bank Buy Rate (৳)",
-  "📡 Meta & Google Ads লাইভ সিঙ্ক": "📡 Meta & Google Ads Live Sync",
   "📲 দৈনিক WhatsApp রিপোর্ট": "📲 Daily WhatsApp Report",
   "🧹 Meta কাজ বাছাই/মুছুন": "🧹 Clean Meta Synced Ads",
   "🆕 নতুন যোগ আগে (Recent)": "🆕 Newest Added First",
@@ -5534,10 +5488,6 @@ const UI_BN_TO_EN = {
   "💰 বেশি বিল আগে": "💰 Highest Bill First",
   "💵 বেশি খরচ ($) আগে": "💵 Highest Spend ($) First",
   "✓ ফিল্টারের সব সিলেক্ট": "✓ Select All Filtered",
-  "⚠️ শুধু লো-অ্যাডভান্স (< সীমা)": "⚠️ Low-Advance Only (< Limit)",
-  "📊 পূর্ণাঙ্গ লাভ-ক্ষতি বিবরণী (P&L Accounting Pack)": "📊 Full Profit & Loss Statement (P&L Pack)",
-  "💎 হাই মার্জিন (>= ১৫%)": "💎 High Margin (>= 15%)",
-  "⚠️ লো মার্জিন (< ৮%)": "⚠️ Low Margin (< 8%)",
   "ℹ️ সফটওয়্যার ও আপডেট": "ℹ️ Software & Updates",
   "🌐 ওয়েবসাইট লিংক (ঐচ্ছিক)": "🌐 Website URL (Optional)",
   "🌐 এজেন্সির ওয়েবসাইট (Website URL)": "🌐 Agency Website (URL)",
@@ -5637,7 +5587,246 @@ const UI_BN_TO_EN = {
   "📍 লোকেশন শেয়ার: বন্ধ": "📍 Share Location: Off",
   "ঐচ্ছিক — যেকোনো সময় বন্ধ করতে পারবেন": "Optional — you can turn this off anytime",
   "🔒 প্রাইভেসি নোট: শুধু সুপার অ্যাডমিন এই ম্যাপ দেখতে পারবেন। ইউজারদের GPS লোকেশন সম্পূর্ণ ঐচ্ছিক ও যেকোনো সময় বন্ধযোগ্য; GPS না থাকলে IP থেকে কেবল আনুমানিক শহর/দেশ দেখানো হয় (সর্বোচ্চ ৩০ দিন)। Google Maps ব্যবহার": "🔒 Privacy Note: Only Super Admin can view this map. User GPS sharing is completely optional and revocable anytime; without GPS only approximate city/country from IP is shown (max 30 days). Google Maps usage is subject to",
-  "-এর অধীন।": "."
+  "-এর অধীন।": ".",
+  "সিঙ্ক কাট-অফ তারিখ (এর পরের অ্যাড)": "Sync Cutoff Date (Ads after this date)",
+  "ডিফল্ট কাস্টমার (অমিল হলে)": "Default Customer (if unmatched)",
+  "-- পেজ/নাম অনুযায়ী অটো --": "-- Auto by Page/Name --",
+  "শুরুর তারিখ (Start)": "Start Date",
+  "শেষের তারিখ (End)": "End Date",
+  "নিট ব্যালেন্স (৳)": "Net Balance (৳)",
+  "আজকে (Today · নিরাপদ)": "Today (Safe)",
+  "🛡️ স্থায়ী তারিখ সীমা (এই তারিখের বাইরের কোনো পুরোনো বা পরের অ্যাড আসবে না)": "🛡️ Permanent Date Cutoff (No ads outside this date range will import)",
+  "📌 আজ থেকে চালু": "📌 Start From Today",
+  "💾 তারিখ সীমা সেভ": "💾 Save Date Limit",
+  "🧹 সীমা মুছুন": "🧹 Clear Limit",
+  "এই তারিখ থেকে (From Cutoff)": "From Date (Cutoff)",
+  "এই তারিখ পর্যন্ত (To Cutoff · ঐচ্ছিক)": "To Date (Cutoff · Optional)",
+  "কঠোর ফিল্টার: এর আগে শুরু হওয়া পুরোনো অ্যাড Meta-তে চালু থাকলেও একদমই আসবে না": "Strict filter: Older ads started before this date will never import even if active on Meta",
+  "অটো-সিঙ্ক চালু (প্রতি ১ মিনিটে খরচ ও স্ট্যাটাস নিজেই মিলবে)": "Auto-Sync On (matches spend & status every 1 min)",
+  "✨ নতুন অ্যাড দিলে নিজেই এখানে যোগ হবে (হাত দেওয়া লাগবে না)": "✨ Auto-add new ads here automatically",
+  "আজকে (নিরাপদ)": "Today (Safe)",
+  "৩০ সেকেন্ড পরপর": "Every 30 seconds",
+  "১ মিনিট পরপর (অটো)": "Every 1 min (Auto)",
+  "২ মিনিট পরপর": "Every 2 minutes",
+  "৫ মিনিট পরপর": "Every 5 minutes",
+  "১০ মিনিট পরপর": "Every 10 minutes",
+  "খুঁজুন": "Search",
+  "১ দিন আর দেখাবেন না": "Hide for 1 day",
+  "✅ ই-সাইন ও রিকোয়েস্ট": "✅ E-Sign & Requests",
+  "🧾 স্টেটমেন্ট ও FX": "🧾 Statement & FX",
+  "🤖 AI স্ক্রিনশট OCR": "🤖 AI Screenshot OCR",
+  "☁️ Sheets / Drive সিঙ্ক": "☁️ Sheets / Drive Sync",
+  "✓ সব পড়া হয়েছে": "✓ Mark All Read",
+  "🗑️ সব মুছুন": "🗑️ Clear All",
+  "⚡ কাজের তালিকা": "⚡ Campaign List",
+  "📋 কাস্টমার লিস্ট": "📋 Customer List",
+  "🔗 ফর্ম লিংক": "🔗 Form Link",
+  "+ নতুন কাস্টমার": "+ New Customer",
+  "📊 লিড CRM": "📊 Lead CRM",
+  "📈 রিপোর্ট কার্ড": "📈 Report Card",
+  "👥 কাস্টমার তালিকা": "👥 Customers",
+  "🌐 পেজ ও ট্র্যাকিং": "🌐 Pages & Tracking",
+  "🤝 রেফারেল ও বোনাস": "🤝 Referrals & Bonus",
+  "💤 ইন-অ্যাক্টিভ": "💤 Inactive",
+  "⏳ আবেদন": "⏳ Applications",
+  "➕ নতুন কাস্টমার যুক্ত করুন": "➕ Add New Customer",
+  "কোটেশন থেকে সিলেক্ট (ঐচ্ছিক)": "Select from Quotation (Optional)",
+  "⚙️ আরও অপশন (রেট, প্যাকেজ, স্টাফ, নোট)": "⚙️ More Options (Rate, Package, Staff, Note)",
+  "+ নতুন পেজ / চ্যানেল": "+ New Page / Channel",
+  "➕ পেজ / চ্যানেল যুক্ত করুন": "➕ Add Page / Channel",
+  "পেজ প্রোফাইল ছবি": "Page Profile Photo",
+  "⏳ নতুন কাস্টমার আবেদন (Approve / Cancel)": "⏳ New Customer Applications (Approve / Cancel)",
+  "🔗 ফর্ম লিংক কপি": "🔗 Copy Form Link",
+  "♻️ নতুন লিংক": "♻️ New Link",
+  "কোনো পেন্ডিং আবেদন নেই।": "No pending applications.",
+  "📝 কোটেশন / বাজেট প্রোপোজাল মেকার": "📝 Quotation & Proposal Maker",
+  "+ নতুন কোটেশন": "+ New Quotation",
+  "🎯 ফানেল প্ল্যানার": "🎯 Funnel Planner",
+  "📋 কোটেশন তালিকা": "📋 Quotations",
+  "➕ নতুন কোটেশন": "➕ New Quotation",
+  "📦 সার্ভিস প্যাকেজ": "📦 Service Packages",
+  "+ ডলার ডিপোজিট": "+ USD Deposit",
+  "+ নতুন কার্ড": "+ New Card",
+  "💳 কার্ড ও ব্যালেন্স": "💳 Cards & Balances",
+  "➕ ডিপোজিট ও ট্রান্সফার": "➕ Deposit & Transfer",
+  "⏳ পেন্ডিং রিফান্ড": "⏳ Pending Refunds",
+  "🤝 লেন্ডিং ও পার্টনার": "🤝 Lending & Partners",
+  "🔄 ট্রান্সফার ও রিফান্ড দেখুন": "🔄 View Transfers & Refunds",
+  "+ নতুন বরাদ্দ / লেন্ডিং": "+ New Allocation / Lending",
+  "+ নতুন ট্রেড": "+ New Trade",
+  "📋 ট্রেডিং হিস্ট্রি": "📋 Trading History",
+  "➕ নতুন ট্রেড": "➕ New Trade",
+  "🤝 পার্টি লেজার": "🤝 Party Ledger",
+  "📢 নতুন রেট WhatsApp": "📢 Share Rate on WhatsApp",
+  "📈 দৈনিক রেট": "📈 Daily Rates",
+  "🎚️ ভলিউম স্ল্যাব": "🎚️ Volume Slabs",
+  "⚡ ডেইলি স্পেন্ড": "⚡ Daily Spend",
+  "📡 Meta সিঙ্ক": "📡 Meta Sync",
+  "🧰 আরও টুলস": "🧰 More Tools",
+  "🎨 ক্রিয়েটিভ ভল্ট": "🎨 Creative Vault",
+  "📥 CSV ইমপোর্ট": "📥 CSV Import",
+  "🔁 রিকারিং ও শিডিউল": "🔁 Recurring & Schedule",
+  "🎛️ আরও ফিল্টার": "🎛️ More Filters",
+  "তারিখ ও মেয়াদ": "Date & Duration",
+  "➕ নতুন কাজ / বিজ্ঞাপন ক্যাম্পেইন": "➕ New Campaign / Work",
+  "← তালিকায় ফিরুন": "← Back to List",
+  "⚙️ চার্জ, রেজাল্ট, স্টাফ ও নোট (ঐচ্ছিক)": "⚙️ Fees, Results, Staff & Note (Optional)",
+  "পোস্টার/থাম্বনেইল বানান, PNG ডাউনলোড করুন ও ডিজাইন অর্ডার ট্র্যাক করুন": "Design posters/thumbnails, download PNGs, and track design orders",
+  "✨ AI ক্যাপশন": "✨ AI Caption",
+  "📅 ক্যালেন্ডার": "📅 Calendar",
+  "🗂️ ভল্ট": "🗂️ Vault",
+  "🎬 ভিডিও স্টুডিও": "🎬 Video Studio",
+  "🖼️ পোস্টার স্টুডিও": "🖼️ Poster Studio",
+  "📋 ডিজাইন অর্ডার": "📋 Design Orders",
+  "+ নতুন অর্ডার": "+ New Order",
+  "🖌️ নতুন গ্রাফিক্স ডিজাইন অর্ডার": "🖌️ New Graphics Design Order",
+  "🎯 অ্যাড অ্যাকাউন্ট ও পিক্সেল ট্র্যাকিং": "🎯 Ad Accounts & Pixel Tracking",
+  "📥 Meta অ্যাকাউন্ট আনুন": "📥 Import Meta Accounts",
+  "🔄 Meta সিঙ্ক": "🔄 Meta Sync",
+  "📡 পিক্সেল ও ট্র্যাকিং": "📡 Pixels & Tracking",
+  "🚨 রিস্ক ও আপিল লগ": "🚨 Risk & Appeal Log",
+  "অ্যাড অ্যাকাউন্ট তালিকা": "Ad Accounts List",
+  "📢 নতুন অ্যাড অ্যাকাউন্ট যোগ করুন": "📢 Add New Ad Account",
+  "সিঙ্ক কাট-অফ তারিখ (ঐচ্ছিক)": "Sync Cutoff Date (Optional)",
+  "🚨 রেস্ট্রিকশন, রিজেক্ট ও আপিল রিস্ক লগ": "🚨 Restriction, Rejection & Appeal Log",
+  "+ নতুন রিস্ক লগ": "+ New Risk Log",
+  "🚨 নতুন রিস্ক / আপিল লগ": "🚨 New Risk / Appeal Log",
+  "+ নতুন খরচ": "+ New Expense",
+  "🧾 ভাউচার গ্যালারি": "🧾 Voucher Gallery",
+  "💸 খরচের তালিকা": "💸 Expenses List",
+  "➕ নতুন খরচ": "➕ New Expense",
+  "🔁 রিকারিং ও বাজেট": "🔁 Recurring & Budget",
+  "+ নতুন পেমেন্ট": "+ New Payment",
+  "⚡ ওয়েবহুক": "⚡ Webhooks",
+  "💰 পেমেন্ট তালিকা": "💰 Payments List",
+  "➕ নতুন পেমেন্ট / রিফান্ড": "➕ New Payment / Refund",
+  "🏦 ওয়ালেট ও ট্রান্সফার": "🏦 Wallets & Transfers",
+  "📋 আজকের রিমাইন্ডার": "📋 Today Reminders",
+  "📲 ব্যাচ WhatsApp": "📲 Batch WhatsApp",
+  "🔴 বকেয়া তালিকা": "🔴 Due List",
+  "💼 প্রিপেইড ওয়ালেট": "💼 Prepaid Wallets",
+  "📂 রিপোর্ট, লাভ-ক্ষতি (P&L) ও ব্যাকআপ": "📂 Reports, P&L & Backup",
+  "📊 লাভ-ক্ষতি (P&L)": "📊 Profit & Loss (P&L)",
+  "🌐 প্ল্যাটফর্ম ও অ্যাকাউন্ট": "🌐 Platforms & Accounts",
+  "👥 স্টাফ ও কমিশন": "👥 Staff & Commission",
+  "💾 ব্যাকআপ ও ক্লোজিং": "💾 Backup & Closing",
+  "🔔 পুশ নোটিফিকেশন": "🔔 Push Notifications",
+  "🌐 ভাষা ও হোয়াইট-লেবেল সেটিংস (12 Languages)": "🌐 Language & White-Label Settings (12 Languages)",
+  "সফটওয়্যারের ভাষা নির্বাচন করুন (বাংলা, English, Arabic, Chinese সহ ১২টি)": "Select app language (12 languages including Bengali, English, Arabic, Chinese)",
+  "🇧🇩 বাংলা (Bengali)": "🇧🇩 বাংলা (Bengali)",
+  "✓ ভাষা প্রয়োগ করুন": "✓ Apply Language",
+  "🌐 দ্রুত ভাষা পিকার": "🌐 Quick Language Picker",
+  "🏷️ হোয়াইট-লেবেল কাস্টম ডোমেইন ও ব্র্যান্ডিং (White-Label SaaS)": "🏷️ White-Label Custom Domain & Branding",
+  "কাস্টম ডোমেইন (Custom Domain)": "Custom Domain",
+  "ব্র্যান্ড সাবটাইটেল / ট্যাগলাইন": "Brand Subtitle / Tagline",
+  "সাপোর্ট WhatsApp": "Support WhatsApp",
+  "ফুটার/পোর্টালে মূল প্ল্যাটফর্মের ক্রেডিট লুকান (White-Label Mode)": "Hide platform branding in footer/portal (White-Label Mode)",
+  "💾 হোয়াইট-লেবেল সেভ করুন": "💾 Save White-Label",
+  "কাস্টম ডোমেইন চালু করতে DNS-এ CNAME রেকর্ড আপনার Render/ক্লাউড হোস্টে পয়েন্ট করুন।": "Point a DNS CNAME record to your hosting domain to enable Custom Domain.",
+  "+ নতুন অ্যাকাউন্ট": "+ New Account",
+  "👥 সাব-অ্যাকাউন্ট তালিকা": "👥 Sub-Accounts",
+  "➕ যোগ / এডিট": "➕ Add / Edit",
+  "🕵️ অ্যাক্টিভিটি অডিট": "🕵️ Activity Audit",
+  "✅ ক্লায়েন্ট রিকোয়েস্ট ও ডিজিটাল ই-সাইন (E-Sign Approval)": "✅ Client Requests & Digital E-Sign",
+  "ক্লায়েন্ট বুস্ট/পজ/ক্রিয়েটিভ রিকোয়েস্ট ট্র্যাক করুন এবং ১-ক্লিকে শেয়ারেবল E-Sign অ্যাপ্রুভাল লিংক পাঠান": "Track client boost/pause/creative requests and send shareable E-Sign approval links in 1 click",
+  "➕ নতুন রিকোয়েস্ট বা ই-সাইন এগ্রিমেন্ট তৈরি করুন": "➕ Create New Request or E-Sign Agreement",
+  "✍️ E-Sign চুক্তি / অ্যাপ্রুভাল লিংক": "✍️ E-Sign Agreement / Approval Link",
+  "🚀 নতুন অ্যাড বুস্ট রিকোয়েস্ট": "🚀 New Ad Boost Request",
+  "⏸️ অ্যাড পজ রিকোয়েস্ট": "⏸️ Ad Pause Request",
+  "▶️ অ্যাড পুনরায় চালু": "▶️ Resume Ad Request",
+  "🎨 ক্রিয়েটিভ / ব্যানার আপলোড": "🎨 Creative / Banner Upload",
+  "WhatsApp / মোবাইল": "WhatsApp / Mobile",
+  "বাজেট ($ USD, ঐচ্ছিক)": "Budget ($ USD, Optional)",
+  "শিরোনাম / ক্যাম্পেইন নাম *": "Title / Campaign Name *",
+  "বিস্তারিত শর্ত / নির্দেশনা": "Details / Instructions",
+  "💾 তৈরি করুন ও লিংক পান": "💾 Create & Get Link",
+  "বাজেট": "Budget",
+  "E-Sign / অ্যাকশন": "E-Sign / Action",
+  "কোনো রিকোয়েস্ট নেই।": "No requests yet.",
+  "🧾 স্টেটমেন্ট রিকনসিলিয়েশন ও মাল্টি-কারেন্সি (FX)": "🧾 Statement Reconciliation & Multi-Currency (FX)",
+  "bKash/Nagad/ব্যাংক CSV স্টেটমেন্ট মিলিয়ে ডুপ্লিকেট ও মিসিং পেমেন্ট ধরুন এবং লাইভ কারেন্সি কনভার্ট করুন": "Match bKash/Nagad/Bank CSV statements to catch duplicates & missing payments and convert currencies",
+  "🔄 FX রেট আপডেট": "🔄 Update FX Rates",
+  "💱 মাল্টি-কারেন্সি কনভার্টার (USD · BDT · EUR · GBP · AED · SAR · INR · MYR · CNY)": "💱 Multi-Currency Converter (USD · BDT · EUR · GBP · AED · SAR · INR · MYR · CNY)",
+  "পরিমাণ (Amount)": "Amount",
+  "থেকে (From)": "From",
+  "হিসাবে (To)": "To",
+  "ফলাফল": "Result",
+  "🧾 bKash / Nagad / ব্যাংক স্টেটমেন্ট অটো-ম্যাচিং": "🧾 bKash / Nagad / Bank Statement Auto-Match",
+  "CSV ফাইল আপলোড করুন অথবা প্রতি লাইনে": "Upload a CSV file or paste one per line:",
+  "পেস্ট করুন।": "here.",
+  "🔍 মিলিয়ে দেখুন": "🔍 Reconcile",
+  "🧹 পরিষ্কার": "🧹 Clear",
+  "মোবাইল / মাধ্যম": "Mobile / Method",
+  "স্টেটমেন্ট দিয়ে \"মিলিয়ে দেখুন\" চাপুন।": "Paste a statement and click \"Reconcile\".",
+  "🤖 AI স্ক্রিনশট ও রিসিপ্ট OCR অটো-এন্ট্রি": "🤖 AI Screenshot & Receipt OCR Auto-Entry",
+  "bKash/Nagad রিসিপ্ট অথবা Meta/Google Ads Manager স্ক্রিনশট আপলোড করলেই AI অটো তথ্য পড়ে ফর্মে বসিয়ে দেবে": "Upload a bKash/Nagad receipt or Ads Manager screenshot to auto-fill details using AI",
+  "স্ক্রিনশটের ধরন": "Screenshot Type",
+  "💳 পেমেন্ট রিসিপ্ট (bKash / Nagad / Rocket / Bank)": "💳 Payment Receipt (bKash / Nagad / Rocket / Bank)",
+  "📊 Ads Manager খরচ (Meta / Google / YouTube / TikTok)": "📊 Ads Manager Spend (Meta / Google / YouTube / TikTok)",
+  "স্ক্রিনশট / ছবি নির্বাচন করুন (PNG/JPG/WebP)": "Choose Screenshot / Image (PNG/JPG/WebP)",
+  "🤖 AI দিয়ে স্ক্যান করুন": "🤖 Scan with AI",
+  "✅ পাওয়া তথ্য (প্রয়োজনে সম্পাদনা করে ফর্মে বসান)": "✅ Extracted Data (edit if needed before applying)",
+  "⚡ ফর্মে অটো বসান": "⚡ Auto-Fill Form",
+  "☁️ Google Sheets / Drive সিঙ্ক ও পুশ অ্যালার্ট": "☁️ Google Sheets / Drive Sync & Push Alerts",
+  "সব হিসাব ১-ক্লিকে Google Sheets-এ নিন, Apps Script অটো-সিঙ্ক চালু করুন এবং লাইভ পুশ নোটিফিকেশন সেট করুন": "Export data to Google Sheets in 1 click, configure Apps Script auto-sync, and manage live push alerts",
+  "📊 ১-ক্লিক Google Sheets / CSV এক্সপোর্ট": "📊 1-Click Google Sheets / CSV Export",
+  "👥 কাস্টমার CSV": "👥 Customers CSV",
+  "⚡ ক্যাম্পেইন / খরচ CSV": "⚡ Campaigns / Spend CSV",
+  "💰 পেমেন্ট CSV": "💰 Payments CSV",
+  "📑 বকেয়া রিপোর্ট CSV": "📑 Due Report CSV",
+  "📋 Sheets-এ পেস্ট কপি": "📋 Copy for Sheets",
+  "🔗 Google Apps Script / Drive অটো-সিঙ্ক Webhook": "🔗 Google Apps Script / Drive Auto-Sync Webhook",
+  "আপনার Google Sheet-এ একটি Apps Script Web App বানিয়ে তার HTTPS লিংক দিন (নিরাপত্তার জন্য শুধু script.google.com অনুমোদিত)।": "Deploy an Apps Script Web App on your Google Sheet and paste its HTTPS URL (only script.google.com allowed).",
+  "সিঙ্ক ফ্রিকোয়েন্সি": "Sync Frequency",
+  "ম্যানুয়াল": "Manual",
+  "দৈনিক (অ্যাপ ওপেন হলে)": "Daily (on app open)",
+  "সাপ্তাহিক": "Weekly",
+  "শেষ সিঙ্ক": "Last Sync",
+  "এখনো সিঙ্ক হয়নি": "Not synced yet",
+  "💾 সেটিংস সেভ করুন": "💾 Save Settings",
+  "☁️ এখনই Sheets-এ সিঙ্ক করুন": "☁️ Sync to Sheets Now",
+  "🔔 রিয়েল-টাইম ব্রাউজার / PWA পুশ নোটিফিকেশন": "🔔 Real-Time Browser / PWA Push Notifications",
+  "অবস্থা: যাচাই করা হচ্ছে...": "Status: Checking...",
+  "💳 নতুন পেমেন্ট ক্লেইম ও বকেয়া রিমাইন্ডার": "💳 New Payment Claims & Due Reminders",
+  "ক্লায়েন্ট পেমেন্ট ক্লেইম করলে বা বড় বকেয়া থাকলে অ্যালার্ট": "Alert on new client payment claims or large dues",
+  "⚠️ কার্ড লো-ব্যালেন্স অ্যালার্ট": "⚠️ Low Card Balance Alert",
+  "কার্ড ব্যালেন্স $২০-এর নিচে নামলে সতর্কতা": "Warn when card balance drops below $20",
+  "🔐 নতুন ডিভাইস / লগইন অ্যালার্ট": "🔐 New Device / Login Alert",
+  "সুপার অ্যাডমিন সেশনে নতুন লগইন হলে নোটিফিকেশন": "Notify on new logins to Super Admin session",
+  "🔔 নোটিফিকেশন চালু করুন": "🔔 Enable Notifications",
+  "🧪 টেস্ট নোটিফিকেশন": "🧪 Test Notification",
+  "🌐 ভাষা নির্বাচন (12 Languages)": "🌐 Select Language (12 Languages)",
+  "আরবি ও উর্দু স্বয়ংক্রিয়ভাবে RTL লেআউটে চালু হয়।": "Arabic & Urdu automatically enable RTL layout.",
+  "⛔ অ্যাকাউন্ট ব্লক / সাসপেন্ড": "⛔ Suspend / Block Account",
+  "ডিফল্ট কারণ বাছাই করুন (ক্লিক করলে নিচে বসে যাবে):": "Choose a preset reason (click to fill below):",
+  "কারণ / ইমেইল মেসেজ (নিজে লিখতে বা এডিট করতে পারবেন)": "Reason / Email Message (editable)",
+  "ইউজারের ইমেইলে কারণসহ মেসেজ পাঠান": "Send reason to user email",
+  "নিশ্চিত করুন": "Confirm",
+  "✍️ ডিজিটাল অনুমোদন ও ই-সাইন": "✍️ Digital Approval & E-Sign",
+  "আপনার পূর্ণ নাম (ডিজিটাল স্বাক্ষর হিসেবে সংরক্ষিত হবে) *": "Your Full Name (saved as digital signature) *",
+  "✅ স্বাক্ষর করে অ্যাপ্রুভ করুন": "✅ Sign & Approve",
+  "Page ID (সংখ্যা, লিংক দিলে অটো বসবে)": "Page ID (numeric, auto-filled from URL)",
+  "যেমন: act_123456... বা অ্যাড অ্যাকাউন্ট আইডি": "e.g. act_123456... or Ad Account ID",
+  "Page ID (সংখ্যা, যেমন: 6155...)": "Page ID (numeric, e.g. 6155...)",
+  "এই তারিখের আগের পুরোনো কোনো অ্যাড এই অ্যাকাউন্ট থেকে আসবে না": "No older ads before this date will import from this account",
+  "নতুন কাস্টমারের জন্য ফর্ম লিংক কপি করুন": "Copy intake form link for new customers",
+  "পুরোনো লিংক বন্ধ করে নতুন লিংক তৈরি করুন": "Disable old link and generate a new one",
+  "দৈনিক রেট অটো": "Auto daily rate",
+  "অটো হিসাব হবে": "Auto calculated",
+  "লো-ব্যালেন্স, বকেয়া ও নতুন লগইন অ্যালার্ট": "Low-balance, due & new login alerts",
+  "ক্যাম্পেইন টার্গেট, বাজেট শর্তাবলি বা অ্যাড পজ/বুট করার নোট...": "Campaign targets, budget terms, or pause/boost notes...",
+  "যে কারণে এই সিদ্ধান্ত নেওয়া হলো তা লিখুন...": "Write the reason for this decision...",
+  "যেমন: Md. Karim Rahman": "e.g. Md. Karim Rahman",
+  "যেমন: Rahman Fashion": "e.g. Rahman Fashion",
+  "যেমন: Eid Collection Meta Campaign Approval": "e.g. Eid Collection Meta Campaign Approval",
+  "কাস্টমার আবেদন": "Customer Applications",
+  "পেন্ডিং আবেদন": "Pending Applications",
+  "নতুন কাস্টমার ফর্ম": "New Customer Form",
+  "তথ্য জমা দিন": "Submit Details",
+  "ফর্ম লোড হচ্ছে...": "Loading form...",
+  "পেজ প্রোফাইল ছবি পাওয়া গেছে": "Page profile photo loaded",
+  "আবেদন": "Applications",
+  "অ্যাপ্রুভ": "Approve"
 };
 
 const BN_PHRASES_EN = [
@@ -6313,11 +6502,19 @@ function applyExtraLangMapToDom(map) {
       node.nodeValue = node._origEnBase.replace(node._origEnBase.trim(), map[key]);
     }
   }
-  document.querySelectorAll('input[placeholder],textarea[placeholder]').forEach(el => {
-    const key = (el.dataset.origEnPh || '').replace(/\s+/g, ' ').trim();
-    if (key && Object.prototype.hasOwnProperty.call(map, key) && map[key]) {
-      el.setAttribute('placeholder', map[key]);
-    }
+  const attrPairs = [
+    ['input[placeholder],textarea[placeholder]', 'origEnPh', 'placeholder'],
+    ['[title]', 'origEnTitle', 'title'],
+    ['[aria-label]', 'origEnAria', 'aria-label'],
+    ['[data-tip]', 'origEnTip', 'data-tip']
+  ];
+  attrPairs.forEach(([sel, dsKey, attr]) => {
+    document.querySelectorAll(sel).forEach(el => {
+      const key = (el.dataset[dsKey] || '').replace(/\s+/g, ' ').trim();
+      if (key && Object.prototype.hasOwnProperty.call(map, key) && map[key]) {
+        el.setAttribute(attr, map[key]);
+      }
+    });
   });
 }
 
@@ -6328,11 +6525,13 @@ async function autoTranslateVisibleDomToLang(targetLang) {
   const cache = readLangCache(targetLang);
   applyExtraLangMapToDom(cache);
 
+  const MAX_ITEMS = 1200;
   const missingSet = new Set();
   const collectText = raw => {
+    if (missingSet.size >= MAX_ITEMS) return;
     const key = String(raw || '').replace(/\s+/g, ' ').trim();
-    if (!key || key.length < 2 || key.length > 160) return;
-    if (!/[A-Za-z]/.test(key)) return;
+    if (!key || key.length < 2 || key.length > 180) return;
+    if (!/[A-Za-z\u0980-\u09FF]/.test(key)) return;
     if (/^https?:\/\/|^[\d\s.,:$৳+\-/*%()=]+$/.test(key)) return;
     if (Object.prototype.hasOwnProperty.call(cache, key)) return;
     missingSet.add(key);
@@ -6343,11 +6542,19 @@ async function autoTranslateVisibleDomToLang(targetLang) {
     if (!node.nodeValue || !node.nodeValue.trim()) continue;
     if (isInsideDynamicContainer(node)) continue;
     collectText(node._origEnBase || node.nodeValue);
-    if (missingSet.size >= 360) break;
+    if (missingSet.size >= MAX_ITEMS) break;
   }
   document.querySelectorAll('input[placeholder],textarea[placeholder]').forEach(el => {
-    if (missingSet.size >= 360) return;
     collectText(el.dataset.origEnPh || el.getAttribute('placeholder') || '');
+  });
+  document.querySelectorAll('[title]').forEach(el => {
+    collectText(el.dataset.origEnTitle || el.getAttribute('title') || '');
+  });
+  document.querySelectorAll('[aria-label]').forEach(el => {
+    collectText(el.dataset.origEnAria || el.getAttribute('aria-label') || '');
+  });
+  document.querySelectorAll('[data-tip]').forEach(el => {
+    collectText(el.dataset.origEnTip || el.getAttribute('data-tip') || '');
   });
 
   const missing = [...missingSet];
@@ -6359,6 +6566,7 @@ async function autoTranslateVisibleDomToLang(targetLang) {
   if (statusEl) statusEl.textContent = `⏳ Auto-translating interface into ${meta?.native || targetLang} (${missing.length} labels)...`;
 
   let doneCount = 0;
+  let consecutiveErrs = 0;
   for (let i = 0; i < missing.length; i += 60) {
     if (seq !== __i18nRunSeq || getAppLang() !== targetLang) return;
     const chunk = missing.slice(i, i + 60);
@@ -6368,9 +6576,15 @@ async function autoTranslateVisibleDomToLang(targetLang) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetLang, items: chunk })
       });
-      if (!r.ok) break;
+      if (!r.ok) {
+        consecutiveErrs += 1;
+        if (consecutiveErrs >= 3) break;
+        await new Promise(res => setTimeout(res, r.status === 429 ? 1500 : 350));
+        continue;
+      }
       const d = await r.json();
       if (seq !== __i18nRunSeq || getAppLang() !== targetLang) return;
+      consecutiveErrs = 0;
       if (d && d.translations && typeof d.translations === 'object') {
         Object.assign(cache, d.translations);
         writeLangCache(targetLang, cache);
@@ -6379,7 +6593,9 @@ async function autoTranslateVisibleDomToLang(targetLang) {
         if (statusEl) statusEl.textContent = `✨ Translated ${doneCount}/${missing.length} labels into ${meta?.native || targetLang}...`;
       }
     } catch (_) {
-      break;
+      consecutiveErrs += 1;
+      if (consecutiveErrs >= 3) break;
+      continue;
     }
   }
   if (seq === __i18nRunSeq && statusEl) {
@@ -6417,16 +6633,29 @@ function translateStaticDom(lang) {
   });
   document.querySelectorAll('[title]').forEach(el => {
     if (el.dataset.origTitle === undefined) el.dataset.origTitle = el.getAttribute('title') || '';
-    el.setAttribute('title', lang === 'en' ? translateBnStringToEn(el.dataset.origTitle) : translateEnStringToBn(el.dataset.origTitle));
+    if (lang === 'en') {
+      const enTitle = translateBnStringToEn(el.dataset.origTitle);
+      el.dataset.origEnTitle = enTitle;
+      el.setAttribute('title', enTitle);
+    } else {
+      el.setAttribute('title', translateEnStringToBn(el.dataset.origTitle));
+    }
   });
   document.querySelectorAll('[aria-label]').forEach(el => {
     if (el.dataset.origAria === undefined) el.dataset.origAria = el.getAttribute('aria-label') || '';
-    el.setAttribute('aria-label', lang === 'en' ? translateBnStringToEn(el.dataset.origAria) : translateEnStringToBn(el.dataset.origAria));
+    if (lang === 'en') {
+      const enAria = translateBnStringToEn(el.dataset.origAria);
+      el.dataset.origEnAria = enAria;
+      el.setAttribute('aria-label', enAria);
+    } else {
+      el.setAttribute('aria-label', translateEnStringToBn(el.dataset.origAria));
+    }
   });
   document.querySelectorAll('[data-tip]').forEach(el => {
     if (el.dataset.origTip === undefined) el.dataset.origTip = el.getAttribute('data-tip') || '';
     if (lang === 'en') {
       const tipEn = el.getAttribute('data-tip-en') || translateBnStringToEn(el.dataset.origTip);
+      el.dataset.origEnTip = tipEn;
       el.setAttribute('data-tip', tipEn);
     } else {
       el.setAttribute('data-tip', el.dataset.origTip);
@@ -6466,7 +6695,9 @@ function applyLanguage(lang) {
   if (statusEl) {
     if (safeLang === 'bn') statusEl.textContent = 'বাংলা সক্রিয়।';
     else if (safeLang === 'en') statusEl.textContent = 'English active.';
-    else setTimeout(() => { if (getAppLang() === safeLang) void autoTranslateVisibleDomToLang(safeLang); }, 180);
+  }
+  if (safeLang !== 'bn' && safeLang !== 'en') {
+    setTimeout(() => { if (getAppLang() === safeLang) void autoTranslateVisibleDomToLang(safeLang); }, 180);
   }
   const gfxPairs = [
     ['gfxBadgeText', '🔥 ৫০% পর্যন্ত ছাড়!', '🔥 Up to 50% OFF!'],
