@@ -2226,37 +2226,82 @@ function buildSuperAdminAccountPayload() {
 
 function buildPublicProfilesList() {
   const verifiedSet = new Set((communityStore.moderation?.verifiedUsers || []).map((u) => String(u || "").trim().toLowerCase()));
-  const list: Array<Record<string, unknown>> = [];
+  const posts = Array.isArray(communityStore.posts) ? communityStore.posts : [];
+  const rawList: Array<{ profile: Record<string, unknown>; internalScore: number; orderTie: number }> = [];
+
+  const getWsMetrics = (ws: Record<string, unknown> | undefined) => {
+    const customers = Array.isArray(ws?.customers) ? ws!.customers : [];
+    const works = Array.isArray(ws?.works) ? ws!.works : [];
+    let usdTotal = 0;
+    for (const w of works) {
+      if (w && typeof w === "object") {
+        const u = Number((w as Record<string, unknown>).usd || 0);
+        if (Number.isFinite(u) && u > 0) usdTotal += u;
+      }
+    }
+    return {
+      clientsCount: customers.length,
+      worksCount: works.length,
+      usdTotal,
+    };
+  };
+
+  const getCommunityScore = (uname: string) => {
+    const uPosts = posts.filter((p) => String(p.authorUsername || "").trim().toLowerCase() === uname);
+    const reactions = uPosts.reduce(
+      (s, p) => s + Object.values(p.reactions || {}).reduce((a, b) => a + (Array.isArray(b) ? b.length : 0), 0),
+      0
+    );
+    return (uPosts.length * 18) + (reactions * 6);
+  };
+
   const sa = buildSuperAdminAccountPayload();
+  const saUname = String(sa.username || "admin").toLowerCase();
+  const saVerified = verifiedSet.has(saUname) || verifiedSet.has("admin");
   const masterWs = workspaceStore.workspaces?.master as Record<string, unknown> | undefined;
-  const masterClients = Array.isArray(masterWs?.customers) ? masterWs!.customers.length : 0;
-  const masterWorks = Array.isArray(masterWs?.works) ? masterWs!.works.length : 0;
-  list.push({
-    id: sa.id,
-    username: String(sa.username || "admin").toLowerCase(),
-    name: sa.name,
-    role: "super_admin",
-    pic: sa.pic,
-    coverPic: sa.coverPic,
-    bio: sa.bio,
-    website: sa.website,
-    agencyName: sa.agencyName,
-    agencyTagline: sa.agencyTagline,
-    agencyWebsite: sa.agencyWebsite,
-    agencyLogoUrl: sa.agencyLogoUrl,
-    agencyCoverUrl: sa.agencyCoverUrl,
-    verified: verifiedSet.has(String(sa.username || "admin").toLowerCase()) || verifiedSet.has("admin"),
-    clientsCount: masterClients,
-    worksCount: masterWorks,
-    isOwner: true,
-    ownerUsername: "",
+  const masterMetrics = getWsMetrics(masterWs);
+  const saLogins = Number(workspaceStore.superAdminMeta?.loginCount || 1);
+  const saScore =
+    (masterMetrics.clientsCount * 25) +
+    (masterMetrics.worksCount * 12) +
+    Math.min(500, Math.round(masterMetrics.usdTotal * 0.25)) +
+    getCommunityScore(saUname) +
+    (saVerified ? 120 : 0) +
+    (sa.agencyLogoUrl ? 40 : 0) +
+    (sa.agencyCoverUrl ? 40 : 0) +
+    (sa.agencyName ? 30 : 0) +
+    Math.min(80, saLogins * 2);
+
+  rawList.push({
+    internalScore: saScore,
+    orderTie: 1,
+    profile: {
+      id: sa.id,
+      username: saUname,
+      name: sa.name,
+      role: "super_admin",
+      pic: sa.pic,
+      coverPic: sa.coverPic,
+      bio: sa.bio,
+      website: sa.website,
+      agencyName: sa.agencyName,
+      agencyTagline: sa.agencyTagline,
+      agencyWebsite: sa.agencyWebsite,
+      agencyLogoUrl: sa.agencyLogoUrl,
+      agencyCoverUrl: sa.agencyCoverUrl,
+      verified: saVerified,
+      isOwner: true,
+      ownerUsername: "",
+    },
   });
 
+  let idxCounter = 2;
   for (const acc of workspaceStore.accounts || []) {
     if (!acc || acc.status === "suspended") continue;
     const uname = String(acc.username || "").trim().toLowerCase();
     if (!uname) continue;
     const owner = acc.ownerAccountId ? workspaceStore.accounts.find((a) => a.id === acc.ownerAccountId) : undefined;
+    if (owner && owner.status === "suspended") continue;
     const wKey = acc.ownerAccountId
       ? `acc_${acc.ownerAccountId}`
       : (acc.role === "staff" || acc.role === "admin" ? "master" : `acc_${acc.id}`);
@@ -2267,30 +2312,69 @@ function buildPublicProfilesList() {
     const agWebsite = sanitizeWebsiteUrl(acc.agencyWebsite || owner?.agencyWebsite || wsAg?.website || "");
     const agLogoUrl = sanitizeProfileMediaUrl(acc.agencyLogoUrl || owner?.agencyLogoUrl || wsAg?.logoUrl || "");
     const agCoverUrl = sanitizeProfileMediaUrl(acc.agencyCoverUrl || owner?.agencyCoverUrl || wsAg?.coverUrl || "");
-    const clientsCount = Array.isArray(ws?.customers) ? ws!.customers.length : 0;
-    const worksCount = Array.isArray(ws?.works) ? ws!.works.length : 0;
-    list.push({
-      id: acc.id,
-      username: uname,
-      name: String(acc.name || uname),
-      role: String(acc.role || "user"),
-      pic: sanitizeProfileMediaUrl(acc.pic || ""),
-      coverPic: sanitizeProfileMediaUrl(acc.coverPic || ""),
-      bio: String(acc.bio || ""),
-      website: sanitizeWebsiteUrl(acc.website || ""),
-      agencyName: agName,
-      agencyTagline: agTagline,
-      agencyWebsite: agWebsite,
-      agencyLogoUrl: agLogoUrl,
-      agencyCoverUrl: agCoverUrl,
-      verified: verifiedSet.has(uname),
-      clientsCount,
-      worksCount,
-      isOwner: !acc.ownerAccountId && (acc.role === "user" || acc.role === "admin"),
-      ownerUsername: owner?.username ? String(owner.username).toLowerCase() : "",
+    const isVer = verifiedSet.has(uname);
+    const isOwner = !acc.ownerAccountId && (acc.role === "user" || acc.role === "admin");
+    const wsMetrics = getWsMetrics(ws);
+    const wsWeight = acc.ownerAccountId ? 0.35 : 1;
+    const accLogins = Number(acc.loginCount || 0);
+    const score =
+      Math.round((
+        (wsMetrics.clientsCount * 25) +
+        (wsMetrics.worksCount * 12) +
+        Math.min(500, Math.round(wsMetrics.usdTotal * 0.25))
+      ) * wsWeight) +
+      getCommunityScore(uname) +
+      (isVer ? 120 : 0) +
+      (agLogoUrl ? 40 : 0) +
+      (agCoverUrl ? 40 : 0) +
+      (agName && agName !== "Ads Hisab Manager" && agName !== "Ads হিসাব ম্যানেজার" ? 30 : 0) +
+      (isOwner ? 20 : 0) +
+      Math.min(80, accLogins * 2);
+
+    rawList.push({
+      internalScore: score,
+      orderTie: Number(acc.userNumber || idxCounter++),
+      profile: {
+        id: acc.id,
+        username: uname,
+        name: String(acc.name || uname),
+        role: String(acc.role || "user"),
+        pic: sanitizeProfileMediaUrl(acc.pic || ""),
+        coverPic: sanitizeProfileMediaUrl(acc.coverPic || ""),
+        bio: String(acc.bio || ""),
+        website: sanitizeWebsiteUrl(acc.website || ""),
+        agencyName: agName,
+        agencyTagline: agTagline,
+        agencyWebsite: agWebsite,
+        agencyLogoUrl: agLogoUrl,
+        agencyCoverUrl: agCoverUrl,
+        verified: isVer,
+        isOwner,
+        ownerUsername: owner?.username ? String(owner.username).toLowerCase() : "",
+      },
     });
   }
-  return list;
+
+  rawList.sort((a, b) =>
+    b.internalScore - a.internalScore ||
+    Number(Boolean(b.profile.verified)) - Number(Boolean(a.profile.verified)) ||
+    Number(Boolean(b.profile.isOwner)) - Number(Boolean(a.profile.isOwner)) ||
+    a.orderTie - b.orderTie
+  );
+
+  const totalRanked = rawList.length;
+  return rawList.map((entry, idx) => {
+    const rank = idx + 1;
+    const rankTier = rank === 1
+      ? "Champion"
+      : (rank <= 3 ? "Top Rank" : (rank <= Math.max(4, Math.ceil(totalRanked * 0.4)) ? "Rising" : "Active"));
+    return {
+      ...entry.profile,
+      rank,
+      totalRanked,
+      rankTier,
+    };
+  });
 }
 
 function isEmailVerificationConfigured(): boolean {
@@ -4006,65 +4090,15 @@ async function startServer() {
       res.status(403).json({ ok: false, error: tSrv(lang, "অনুমোদিত নয়।", "Forbidden.") });
       return;
     }
-    const rawCookie = parseCookieHeader(req, REMEMBER_COOKIE_NAME);
-    if (!rawCookie) {
-      res.status(401).json({ ok: false, error: tSrv(lang, "সেশন পাওয়া যায়নি।", "Session not found.") });
-      return;
-    }
-    const tokenHash = hashRememberToken(rawCookie);
-    const now = Date.now();
-    const rec = (workspaceStore.rememberSessions || []).find((s) => s.tokenHash === tokenHash && s.exp > now);
-    if (!rec) {
-      clearRememberCookie(req, res);
-      res.status(401).json({ ok: false, error: tSrv(lang, "সেশন মেয়াদ শেষ হয়েছে।", "Session expired.") });
-      return;
-    }
-    const revTs = Number(communityStore.moderation.revokedUsers[String(rec.username || "").toLowerCase()] || 0);
-    if (revTs > 0 && rec.createdAt <= revTs && rec.role !== "super_admin") {
-      clearRememberCookie(req, res);
-      res.status(401).json({ ok: false, error: tSrv(lang, "সেশন বাতিল করা হয়েছে।", "Session revoked.") });
-      return;
-    }
-    const activeCheck = verifyActiveServerAccount({
-      id: rec.userId,
-      username: rec.username,
-      role: rec.role,
-      name: rec.username,
-      iat: rec.createdAt,
-      exp: rec.exp,
-    }, lang);
-    if (!activeCheck.ok) {
-      clearRememberCookie(req, res);
-      res.status(activeCheck.status).json({
-        ok: false,
-        error: activeCheck.error,
-        forceLogout: true,
-        subscriptionExpired: Boolean(activeCheck.subscriptionExpired),
-        account: activeCheck.account,
-        subscriptionConfig: workspaceStore.subscriptionConfig,
-      });
-      return;
-    }
-    const account = rec.userId === "legacy-super-admin"
-      ? buildSuperAdminAccountPayload()
-      : sanitizeAccountForClient(activeCheck.acc!);
-    if (rec.rememberMe) {
-      rec.exp = now + REMEMBER_TTL_MS;
+    clearRememberCookie(req, res);
+    if ((workspaceStore.rememberSessions || []).length > 0) {
+      workspaceStore.rememberSessions = [];
       persistWorkspaceStore();
-      setRememberCookieHeader(req, res, rawCookie, Math.floor(REMEMBER_TTL_MS / 1000));
     }
-    const token = signAuthToken({
-      id: String(account.id),
-      username: String(account.username),
-      role: String(account.role),
-      name: String(account.name),
-    });
-    res.json({
-      ok: true,
-      token,
-      account,
-      rememberMe: rec.rememberMe,
-      subscriptionConfig: workspaceStore.subscriptionConfig,
+    res.status(401).json({
+      ok: false,
+      requirePassword: true,
+      error: tSrv(lang, "নিরাপত্তার জন্য পুনরায় পাসওয়ার্ড দিয়ে লগইন করুন।", "Please enter your password to sign in again."),
     });
   });
 
@@ -4364,8 +4398,8 @@ async function startServer() {
     };
     persistWorkspaceStore();
     const account = buildSuperAdminAccountPayload();
-    const rememberMe = Boolean(req.body?.rememberMe);
-    issueRememberCookie(req, res, account, rememberMe);
+    const rememberMe = false;
+    clearRememberCookie(req, res);
     const token = signAuthToken({ id: account.id, username: account.username, role: account.role, name: account.name });
     res.json({ ok: true, token, account, rememberMe });
   });
@@ -4730,7 +4764,7 @@ async function startServer() {
     }
     const identity = typeof req.body?.identity === "string" ? req.body.identity.trim().toLowerCase() : "";
     const password = typeof req.body?.password === "string" ? req.body.password : "";
-    const rememberMe = Boolean(req.body?.rememberMe);
+    const rememberMe = false;
     if (!identity || !password) {
       res.status(400).json({ error: tSrv(lang, "ইউজারনেম এবং পাসওয়ার্ড দিন।", "Please enter username and password.") });
       return;
@@ -4834,7 +4868,7 @@ async function startServer() {
         loginCount: Number(workspaceStore.superAdminMeta?.loginCount || 0) + 1,
       };
       const account = buildSuperAdminAccountPayload();
-      issueRememberCookie(req, res, account, rememberMe);
+      clearRememberCookie(req, res);
       persistWorkspaceStore();
       const token = signAuthToken({ id: account.id, username: account.username, role: account.role, name: account.name });
       res.json({ ok: true, token, account, rememberMe });
@@ -4933,7 +4967,7 @@ async function startServer() {
     acc.lastLogin = fmtSrvTime("en");
     acc.loginCount = Number(acc.loginCount || 0) + 1;
     acc.updatedAt = Date.now();
-    issueRememberCookie(req, res, acc, rememberMe);
+    clearRememberCookie(req, res);
     persistWorkspaceStore();
 
     const token = signAuthToken({ id: acc.id, username: acc.username, role: acc.role, name: acc.name });
@@ -5215,7 +5249,7 @@ async function startServer() {
       res.json({ ok: true, pending: true, account: sanitizeAccountForClient(newAcc), subscriptionConfig: workspaceStore.subscriptionConfig });
       return;
     }
-    issueRememberCookie(req, res, newAcc, false);
+    clearRememberCookie(req, res);
     const token = signAuthToken({ id: newAcc.id, username: newAcc.username, role: newAcc.role, name: newAcc.name });
     res.json({ ok: true, token, account: sanitizeAccountForClient(newAcc), subscriptionConfig: workspaceStore.subscriptionConfig });
   });

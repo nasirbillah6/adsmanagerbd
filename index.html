@@ -158,7 +158,7 @@
         </div>
         <small class="muted" style="display:block;margin-top:4px;font-size:11px">সুপার অ্যাডমিন লগইনের জন্য দ্বিতীয় সিক্রেট পাসওয়ার্ড দিন (১ সংখ্যা বা তার বেশি)</small>
       </div>
-      <label for="rememberMeChk" style="display:flex;align-items:center;gap:8px;margin:8px 0 4px;font-size:12.5px;cursor:pointer;user-select:none;color:var(--muted)"><input id="rememberMeChk" type="checkbox" style="width:auto;margin:0;accent-color:var(--brand)"> <span id="uiRememberText">Remember me</span></label>
+      <label for="rememberMeChk" style="display:flex;align-items:center;gap:8px;margin:8px 0 4px;font-size:12.5px;cursor:pointer;user-select:none;color:var(--muted)"><input id="rememberMeChk" type="checkbox" style="width:auto;margin:0;accent-color:var(--brand)"> <span id="uiRememberText">শুধু ইউজারনেম মনে রাখুন (প্রতিবার পাসওয়ার্ড লাগবে)</span></label>
       <button id="loginBtn" type="button" style="width:100%;padding:12px;margin-top:8px">লগইন করুন</button>
       <button id="enterDemoModeBtn" type="button" style="width:100%;margin-top:8px;padding:11px 12px;background:linear-gradient(135deg,#059669,#0d9488);color:#fff;font-weight:700" onclick="enterDemoMode()">👀 অ্যাকাউন্ট ছাড়াই লাইভ ডেমো দেখুন (Try Demo)</button>
       <div style="display:flex;justify-content:space-between;margin:12px 0;gap:8px"><button type="button" id="forgotBtn" class="secondary" style="font-size:11.5px;padding:7px 8px;flex:1" data-i18n="btnResetPass">পাসওয়ার্ড রিসেট</button><button type="button" id="forgotUserBtn" class="secondary" style="font-size:11.5px;padding:7px 8px;flex:1" data-i18n="btnFindUser">ইউজারনেম খুঁজুন</button></div>
@@ -2685,7 +2685,7 @@
         </button>
         <div class="nav-folder-body">
           <button data-tab="agencyTeam" id="navAgencyTeam" style="display:none">🏢 টিম ও সাব-অ্যাকাউন্ট</button>
-          <button data-tab="agencyLeaderboard" id="navAgencyLeaderboard">🏆 সেরা এজেন্সি লিডারবোর্ড (1, 2, 3)</button>
+          <button data-tab="agencyLeaderboard" id="navAgencyLeaderboard">🏆 অ্যাকাউন্ট ও এজেন্সি র‍্যাংকিং (1, 2, 3)</button>
           <button data-tab="teamBoard" id="navTeamBoard">📋 টিম টাস্ক ও অ্যাপ্রুভাল বোর্ড</button>
           <button data-tab="monthly" id="navMonthly">📅 মাসিক হিসাব</button>
           <button data-tab="reports" id="navRep" class="staff-hide">📂 রিপোর্ট, কমিশন ও ব্যাকআপ</button>
@@ -5839,8 +5839,8 @@
       <div class="card" style="margin-bottom:16px">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
           <div>
-            <h2>🏆 সেরা এজেন্সি লিডারবোর্ড ও পারফরম্যান্স র‍্যাংকিং</h2>
-            <p class="muted">কার পারফরম্যান্স ও রেজাল্ট সবচেয়ে ভালো? সকল এজেন্সির লাইভ র‍্যাংক (1st, 2nd, 3rd...) এখানে সবার জন্য দৃশ্যমান।</p>
+            <h2>🏆 অ্যাকাউন্ট ও এজেন্সি র‍্যাংকিং (#1, #2, #3...)</h2>
+            <p class="muted">প্রতিটি অ্যাকাউন্টের লাইভ র‍্যাংক (#1, #2, #3...) এখানে সবার জন্য দৃশ্যমান — কারো ডলার, ক্লায়েন্ট বা খরচের ব্যক্তিগত তথ্য দেখানো হয় না।</p>
           </div>
           <button type="button" class="secondary sm" onclick="renderAgencyLeaderboard()">🔄 রিফ্রেশ লিডারবোর্ড</button>
         </div>

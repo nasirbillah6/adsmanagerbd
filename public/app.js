@@ -2018,19 +2018,6 @@ function updateStorageMeter() {
 let serverAuthToken = '';
 let serverWorkspaceSyncTimer = null;
 async function refreshServerSessionToken() {
-  try {
-    const sessRes = await fetch('/api/auth/session', {
-      method: 'POST',
-      headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-App-Lang': isEn() ? 'en' : 'bn' },
-      credentials: 'same-origin'
-    });
-    if (!sessRes.ok) return false;
-    const sessData = await sessRes.json().catch(() => null);
-    if (sessData?.ok && sessData.token) {
-      serverAuthToken = sessData.token;
-      return true;
-    }
-  } catch (_) {}
   return false;
 }
 async function serverFetch(url, opts = {}) {
@@ -2729,7 +2716,7 @@ const translations = {
     navDue: "📑 বকেয়া ও ১-ক্লিক WhatsApp", navMonthly: "📅 মাসিক হিসাব", navRep: "📂 রিপোর্ট, কমিশন ও ব্যাকআপ", navSet: "⚙ সেটিংস", navChat: "💬 টিম চ্যাট ও ভয়েস", navTraining: "🎓 ব্যবহার নির্দেশিকা",
     nfClientLbl: "ক্লায়েন্ট ও সেলস", nfFinanceLbl: "কার্ড ও ফাইন্যান্স", nfStudioLbl: "অ্যাডস ও ক্রিয়েটিভ AI", nfTeamLbl: "অ্যানালিটিক্স ও টিম", nfSystemLbl: "সেটিংস ও সহায়তা",
     headerSub: "Meta, Google, YouTube ও TikTok বিজ্ঞাপন এবং লাভ পরিচালনা করুন", loginTitle: "Ads হিসাব ম্যানেজার", loginSub: "আপনার বিজ্ঞাপনের হিসাব ও লাভ-ক্ষতি নিরাপদে পরিচালনা করুন",
-    userLabel: "ইউজারনেম / ইমেইল / মোবাইল", passLabel: "পাসওয়ার্ড", rememberText: "মনে রাখুন", loginBtnText: "লগইন করুন", notifHead: "বিজ্ঞপ্তি ও অটো অ্যালার্ট",
+    userLabel: "ইউজারনেম / ইমেইল / মোবাইল", passLabel: "পাসওয়ার্ড", rememberText: "শুধু ইউজারনেম মনে রাখুন (প্রতিবার পাসওয়ার্ড লাগবে)", loginBtnText: "লগইন করুন", notifHead: "বিজ্ঞপ্তি ও অটো অ্যালার্ট",
     btnResetPass: "পাসওয়ার্ড রিসেট", btnFindUser: "ইউজারনেম খুঁজুন", btnNewAcc: "নতুন অ্যাকাউন্ট তৈরি করুন", btnHelpSupport: "🆘 অ্যাডমিন / সুপার অ্যাডমিন হেল্প",
     lblFrom: "শুরুর তারিখ", lblTo: "শেষ তারিখ", btnFilter: "ফিল্টার", btnAllDates: "সব তারিখ",
     c1: "আজকের নিট লাভ", c2: "মোট বিলিং / আয়", c3: "প্রকৃত এড খরচ", c4: "নিট প্রফিট", cTodayBill: "আজকের বিল", cTodaySpend: "আজকের খরচ", cTotalPaid: "মোট আদায়", cTotalDue: "মোট বকেয়া",
@@ -2743,7 +2730,7 @@ const translations = {
     navDue: "📑 Dues & WhatsApp Broadcast", navMonthly: "📅 Monthly Report", navRep: "📂 Reports, Comm & Backup", navSet: "⚙ Settings", navChat: "💬 Team Chat & Voice", navTraining: "🎓 Training Hub",
     nfClientLbl: "Clients & Sales", nfFinanceLbl: "Cards & Finance", nfStudioLbl: "Ads & Creative AI", nfTeamLbl: "Analytics & Team", nfSystemLbl: "Settings & Support",
     headerSub: "Manage Meta, Google, YouTube & TikTok ad accounts and profit", loginTitle: "Ads Manager Login", loginSub: "Manage ad accounts & clients securely",
-    userLabel: "Username / Email / Mobile", passLabel: "Password", rememberText: "Remember me", loginBtnText: "Login", notifHead: "Notifications & Auto Alerts",
+    userLabel: "Username / Email / Mobile", passLabel: "Password", rememberText: "Remember username only (password required)", loginBtnText: "Login", notifHead: "Notifications & Auto Alerts",
     btnResetPass: "Reset Password", btnFindUser: "Find Username", btnNewAcc: "Create Account", btnHelpSupport: "🆘 Admin / Super Admin Help",
     lblFrom: "From Date", lblTo: "To Date", btnFilter: "Filter", btnAllDates: "All Dates",
     c1: "Today Net Profit", c2: "Total Billing / Income", c3: "Actual Ad Cost", c4: "Net Profit", cTodayBill: "Today Bill", cTodaySpend: "Today Cost", cTotalPaid: "Total Paid", cTotalDue: "Total Due",
@@ -7254,7 +7241,10 @@ function clearAuthForms(opts = {}) {
     const regOpen = $('registerPanel') && $('registerPanel').style.display !== 'none';
     if (isAuthBusy || regOpen) return;
   }
-  try { localStorage.removeItem('ads_hisab_saved_pass_v82'); } catch (_) {}
+  try {
+    localStorage.removeItem('ads_hisab_saved_pass_v82');
+    localStorage.removeItem(REMEMBER_LOGIN_KEY);
+  } catch (_) {}
   const savedRemember = localStorage.getItem('ads_hisab_remember_chk_pref_v82') === '1';
   if ($('rememberMeChk')) $('rememberMeChk').checked = savedRemember;
   if ($('rememberMeChk') && !$('rememberMeChk').dataset.boundRemember) {
@@ -7269,6 +7259,9 @@ function clearAuthForms(opts = {}) {
         } catch (_) {}
       }
     });
+  }
+  if (!savedRemember) {
+    try { localStorage.removeItem('ads_hisab_saved_user_v82'); } catch (_) {}
   }
   const savedUser = savedRemember ? (localStorage.getItem('ads_hisab_saved_user_v82') || '') : '';
   authIds.forEach(id => {
@@ -8676,7 +8669,8 @@ window.login = async () => {
   const totpCode = ($('login2faCode')?.value || '').trim();
   const adminSecretBoxOpen = Boolean($('loginAdminSecretBox') && $('loginAdminSecretBox').style.display !== 'none');
   const adminSecretPass = adminSecretBoxOpen ? ($('loginAdminSecretPass')?.value || '').trim() : '';
-  const rememberMe = Boolean($('rememberMeChk')?.checked);
+  const saveUserOnly = $('rememberMeChk') ? Boolean($('rememberMeChk').checked) : (localStorage.getItem('ads_hisab_remember_chk_pref_v82') === '1');
+  const rememberMe = false;
   if (!identity || !pass) return ($('authMsg') && ($('authMsg').textContent = L('ইউজারনেম ও পাসওয়ার্ড দিন।', 'Enter username and password.')));
 
   const btn = $('loginBtn');
@@ -8694,7 +8688,7 @@ window.login = async () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-App-Lang': isEn() ? 'en' : 'bn' },
       credentials: 'same-origin',
-      body: JSON.stringify({ identity, password: pass, rememberMe, totpCode, adminSecretPass })
+      body: JSON.stringify({ identity, password: pass, rememberMe: false, totpCode, adminSecretPass })
     };
     if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
       fetchOpts.signal = AbortSignal.timeout(22000);
@@ -8745,7 +8739,7 @@ window.login = async () => {
     }
   }
   if (loginSuccessData) {
-    if (rememberMe) {
+    if (saveUserOnly) {
       try {
         localStorage.setItem('ads_hisab_saved_user_v82', identity);
         localStorage.removeItem('ads_hisab_saved_pass_v82');
@@ -8768,7 +8762,7 @@ window.login = async () => {
     localStorage.removeItem(REMEMBER_LOGIN_KEY);
     lastActivityTs = Date.now();
     enterLoggedInUI(loginSuccessData.account, false);
-    toast(L(`স্বাগতম, ${readProfile().name || loginSuccessData.account.name}!`, `Welcome, ${readProfile().name || loginSuccessData.account.name}!`) + (rememberMe ? L(' (লগইন মনে রাখা হয়েছে)', ' (Remembered)') : ''));
+    toast(L(`স্বাগতম, ${readProfile().name || loginSuccessData.account.name}!`, `Welcome, ${readProfile().name || loginSuccessData.account.name}!`) + (saveUserOnly ? L(' (শুধু ইউজারনেম সংরক্ষিত)', ' (Username saved)') : ''));
     return;
   }
 
@@ -8808,7 +8802,7 @@ window.login = async () => {
   const nowStr = new Date().toLocaleString('en-US');
   if (account.id === 'legacy-super-admin') { const m = readSuperAdminMeta(); m.lastLogin = nowStr; m.lastLoginTs = Date.now(); m.loginCount = num(m.loginCount) + 1; writeSuperAdminMeta(m); }
   else if (accIdx !== -1) { accounts[accIdx].lastLogin = nowStr; accounts[accIdx].lastLoginTs = Date.now(); accounts[accIdx].loginCount = num(accounts[accIdx].loginCount) + 1; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accounts)); account = accounts[accIdx]; }
-  if (rememberMe) {
+  if (saveUserOnly) {
     try {
       localStorage.setItem('ads_hisab_saved_user_v82', identity);
       localStorage.removeItem('ads_hisab_saved_pass_v82');
@@ -8822,11 +8816,7 @@ window.login = async () => {
     } catch (_) {}
   }
   pendingExpiredSubCreds = null;
-  if (rememberMe && !serverReachable) {
-    try { localStorage.setItem(REMEMBER_LOGIN_KEY, encodeRemember({ offlineOnly: true, accountId: account.id, ts: Date.now() })); } catch (e) {}
-  } else {
-    localStorage.removeItem(REMEMBER_LOGIN_KEY);
-  }
+  localStorage.removeItem(REMEMBER_LOGIN_KEY);
   lastActivityTs = Date.now();
   enterLoggedInUI(account, false); toast(L(`স্বাগতম, ${readProfile().name || account.name}!`, `Welcome, ${readProfile().name || account.name}!`));
 };
@@ -8835,7 +8825,6 @@ if ($('claimAdminBtn')) $('claimAdminBtn').onclick = async () => {
   if (claimAdminInFlight) return;
   const email = ($('claimAdminEmail')?.value || '').trim().toLowerCase() || 'admin@example.com';
   const pass = $('claimAdminPass')?.value || '', pass2 = $('claimAdminPass2')?.value || '';
-  const rememberMe = Boolean($('rememberMeChk')?.checked);
   if (pass.length < 6) return ($('authMsg') && ($('authMsg').textContent = L('কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন।', 'Password must be at least 6 characters.')));
   if (pass !== pass2) return ($('authMsg') && ($('authMsg').textContent = L('পাসওয়ার্ড দুটি মিলছে না।', 'Passwords do not match.')));
   const btn = $('claimAdminBtn');
@@ -8847,11 +8836,16 @@ if ($('claimAdminBtn')) $('claimAdminBtn').onclick = async () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-App-Lang': isEn() ? 'en' : 'bn' },
       credentials: 'same-origin',
-      body: JSON.stringify({ password: pass, email, rememberMe })
+      body: JSON.stringify({ password: pass, email, rememberMe: false })
     });
     const data = await res.json();
     if (!res.ok) return ($('authMsg') && ($('authMsg').textContent = data.error || L('সেটআপ ব্যর্থ হয়েছে।', 'Setup failed.')));
     serverAuthToken = data.token;
+    if (localStorage.getItem('ads_hisab_remember_chk_pref_v82') === '1' && data.account?.username) {
+      try { localStorage.setItem('ads_hisab_saved_user_v82', String(data.account.username).toLowerCase()); } catch (_) {}
+    } else {
+      try { localStorage.removeItem('ads_hisab_saved_user_v82'); } catch (_) {}
+    }
     if ($('claimAdminPanel')) $('claimAdminPanel').style.display = 'none';
     enterLoggedInUI(data.account, false);
     toast(L('🛡️ সুপার অ্যাডমিন পাসওয়ার্ড সুরক্ষিতভাবে সেট ও লগইন হয়েছে!', '🛡️ Super Admin password set and signed in!'));
@@ -9343,6 +9337,11 @@ if ($('registerBtn')) $('registerBtn').onclick = async () => {
         toast(L('রেজিস্ট্রেশন সম্পন্ন — অ্যাডমিন অনুমোদনের অপেক্ষায়!', 'Registered — pending Admin approval!')); return;
       }
       serverAuthToken = data.token;
+      if (localStorage.getItem('ads_hisab_remember_chk_pref_v82') === '1' && data.account?.username) {
+        try { localStorage.setItem('ads_hisab_saved_user_v82', String(data.account.username).toLowerCase()); } catch (_) {}
+      } else {
+        try { localStorage.removeItem('ads_hisab_saved_user_v82'); } catch (_) {}
+      }
       resetRegGoogleVerification(true);
       const accounts = readLocalAccounts(); accounts.push(data.account); localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accounts));
       localStorage.setItem('ads_hisab_user_profile_v72_' + data.account.id, JSON.stringify({ name, email, phone, pic: '' }));
@@ -10377,6 +10376,11 @@ if ($('usernameForm')) $('usernameForm').onsubmit = async e => {
         if (idx !== -1) { accs[idx] = { ...accs[idx], ...(data.account || {}), username: activeAccount.username }; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs)); }
       }
       localStorage.removeItem(REMEMBER_LOGIN_KEY);
+      if (localStorage.getItem('ads_hisab_remember_chk_pref_v82') === '1' && activeAccount.username) {
+        try { localStorage.setItem('ads_hisab_saved_user_v82', String(activeAccount.username).toLowerCase()); } catch (_) {}
+      } else {
+        try { localStorage.removeItem('ads_hisab_saved_user_v82'); } catch (_) {}
+      }
       m.textContent = L(`ইউজারনেম আপডেট হয়েছে (@${activeAccount.username})!`, `Username updated (@${activeAccount.username})!`);
       e.target.reset();
       if ($('userChangePass')) { $('userChangePass').value = ''; rearmNoAutofill($('userChangePass')); }
@@ -10401,6 +10405,11 @@ if ($('usernameForm')) $('usernameForm').onsubmit = async e => {
   try { sessionStorage.setItem(SESSION_ACC_KEY, JSON.stringify(activeAccount)); } catch (err) {}
   if (typeof syncAccountIntoLocalProfileCache === 'function') syncAccountIntoLocalProfileCache(activeAccount);
   localStorage.removeItem(REMEMBER_LOGIN_KEY);
+  if (localStorage.getItem('ads_hisab_remember_chk_pref_v82') === '1' && newU) {
+    try { localStorage.setItem('ads_hisab_saved_user_v82', String(newU).toLowerCase()); } catch (_) {}
+  } else {
+    try { localStorage.removeItem('ads_hisab_saved_user_v82'); } catch (_) {}
+  }
   m.textContent = L(`ইউজারনেম আপডেট হয়েছে (@${newU})!`, `Username updated (@${newU})!`);
   triggerAccountCloudSync();
   e.target.reset();
@@ -21550,8 +21559,9 @@ function getPublicProfileSnapshot(username) {
     agencyLogoUrl: safeClientMediaUrl((isSelf ? selfAg.logoUrl : '') || srvProf?.agencyLogoUrl || acc?.agencyLogoUrl || ''),
     agencyCoverUrl: safeClientMediaUrl((isSelf ? selfAg.coverUrl : '') || srvProf?.agencyCoverUrl || acc?.agencyCoverUrl || ''),
     verified: Boolean(srvProf?.verified || (typeof isUserVerified === 'function' && isUserVerified(uname))),
-    clientsCount: isSelf ? (db.customers || []).length : num(srvProf?.clientsCount),
-    worksCount: isSelf ? (db.works || []).length : num(srvProf?.worksCount),
+    rank: num(srvProf?.rank),
+    totalRanked: num(srvProf?.totalRanked),
+    rankTier: srvProf?.rankTier || '',
     isOwner: srvProf ? Boolean(srvProf.isOwner) : (!acc?.ownerAccountId),
     ownerUsername: srvProf?.ownerUsername || acc?.ownerUsername || ''
   };
@@ -24976,49 +24986,17 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
     }
   } catch (_) {}
 
+  try {
+    localStorage.removeItem(REMEMBER_LOGIN_KEY);
+    localStorage.removeItem('ads_hisab_saved_pass_v82');
+    sessionStorage.removeItem(SESSION_ACC_KEY);
+  } catch (_) {}
   if (serverReachable) {
-    try {
-      const sessRes = await fetch('/api/auth/session', {
-        method: 'POST',
-        headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-App-Lang': isEn() ? 'en' : 'bn' },
-        credentials: 'same-origin'
-      });
-      const sessData = await sessRes.json().catch(() => null);
-      if (sessRes.ok && sessData?.ok && sessData.account && sessData.token) {
-        serverAuthToken = sessData.token;
-        if (sessData.subscriptionConfig) writeSubscriptionConfig(sessData.subscriptionConfig);
-        if (sessData.account.id !== 'legacy-super-admin') {
-          const accs = readLocalAccounts(), idx = accs.findIndex(a => a.id === sessData.account.id);
-          if (idx !== -1) { accs[idx] = { ...accs[idx], ...sessData.account }; localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs)); }
-          else { accs.push(sessData.account); localStorage.setItem(ACCOUNTSKEY, JSON.stringify(accs)); }
-        }
-        if (typeof syncAccountIntoLocalProfileCache === 'function') syncAccountIntoLocalProfileCache(sessData.account);
-        enterLoggedInUI(sessData.account, true);
-      } else if (sessData?.subscriptionExpired) {
-        const msg = sessData.error || L('সাবস্ক্রিপশন মেয়াদ শেষ — অ্যাকাউন্ট লক!', 'Subscription expired — Account locked!');
-        performLocalLogout(msg);
-        openSubscriptionModal({ expiredLock: true, lockMessage: msg, lockedAccount: sessData.account, previewOnly: true });
-        return;
-      } else if (!activeAccount) {
-        sessionStorage.removeItem(SESSION_ACC_KEY);
-      }
-    } catch (_) {}
-  } else {
-    const rem = decodeRemember(localStorage.getItem(REMEMBER_LOGIN_KEY) || '');
-    if (rem?.offlineOnly && rem?.accountId) {
-      const acc = rem.accountId === 'legacy-super-admin'
-        ? (localStorage.getItem(PASSKEY) ? { id: 'legacy-super-admin', username: 'admin', name: 'Super Admin', email: 'admin@example.com', phone: '01700000000', role: 'super_admin', userNumber: 1, status: 'active' } : null)
-        : readLocalAccounts().find(a => a.id === rem.accountId);
-      if (acc && acc.status === 'active' && !isAccountExpired(acc)) {
-        enterLoggedInUI(acc, true);
-      } else if (acc && isAccountExpired(acc)) {
-        localStorage.removeItem(REMEMBER_LOGIN_KEY);
-        const msg = L(`আপনার ফ্রি ট্রায়াল / সাবস্ক্রিপশন মেয়াদ (${acc.expiryDate}) শেষ হওয়ায় অ্যাকাউন্ট অটো-লক হয়েছে 🔒`, `Your trial / subscription (${acc.expiryDate}) expired — account locked 🔒`);
-        performLocalLogout(msg);
-        openSubscriptionModal({ expiredLock: true, lockMessage: msg, lockedAccount: acc, previewOnly: true });
-        return;
-      }
-    }
+    fetch('/api/auth/logout', {
+      method: 'POST',
+      headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-App-Lang': isEn() ? 'en' : 'bn' },
+      credentials: 'same-origin'
+    }).catch(() => {});
   }
 
   const cfg = readCloudSync();
@@ -25041,6 +25019,25 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
     setTimeout(() => { if (!activeAccount) clearAuthForms({ onlyIfPristine: true }); }, 80);
   }
 })();
+
+window.addEventListener('pagehide', () => {
+  if (!activeAccount || isDemoMode()) return;
+  try {
+    localStorage.removeItem(REMEMBER_LOGIN_KEY);
+    localStorage.removeItem('ads_hisab_saved_pass_v82');
+    sessionStorage.removeItem(SESSION_ACC_KEY);
+  } catch (_) {}
+  try {
+    if (serverAuthToken) {
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        keepalive: true,
+        headers: { 'X-Requested-With': 'XMLHttpRequest', Authorization: `Bearer ${serverAuthToken}` },
+        credentials: 'same-origin'
+      }).catch(() => {});
+    }
+  } catch (_) {}
+});
 
 // === SUPER ADMIN EXTENDED POWER SUITE (SESSIONS · TAB MATRIX · MAKER-CHECKER · RISK AUDIT · EXEC PDF · GUIDE) ===
 window.approveMakerRequest = id => {
@@ -31827,7 +31824,7 @@ if ($('subAccForm')) $('subAccForm').onsubmit = async e => {
   toast(L('সাব-অ্যাকাউন্ট তৈরি করতে অনলাইন সার্ভার সংযোগ প্রয়োজন!', 'Online server connection required to manage sub-accounts!'), 'warn');
 };
 
-// --- AGENCY LEADERBOARD & RANKINGS ---
+// --- AGENCY & ACCOUNT RANKINGS (PRIVACY-SAFE: RANK ONLY, NO PRIVATE NUMBERS) ---
 let leaderboardRefreshInFlight = false;
 window.renderAgencyLeaderboard = function() {
   const host = $('agencyLeaderboardCards');
@@ -31851,19 +31848,20 @@ window.renderAgencyLeaderboard = function() {
       agencyLogoUrl: safeClientMediaUrl(entry.agencyLogoUrl || prev.agencyLogoUrl || ''),
       agencyCoverUrl: safeClientMediaUrl(entry.agencyCoverUrl || prev.agencyCoverUrl || ''),
       pic: safeClientMediaUrl(entry.pic || prev.pic || ''),
-      clientsCount: num(entry.clientsCount || prev.clientsCount),
-      worksCount: num(entry.worksCount || prev.worksCount),
+      rank: num(entry.rank || prev.rank),
+      rankTier: entry.rankTier || prev.rankTier || '',
+      userNumber: num(entry.userNumber || prev.userNumber),
       verified: Boolean(entry.verified || prev.verified || (typeof isUserVerified === 'function' && isUserVerified(u)))
     });
   };
 
   Object.values(communityPublicProfilesMap || {}).forEach(p => {
-    if (p && p.isOwner !== false) mergeEntry(p);
+    if (p) mergeEntry(p);
   });
-  readLocalAccounts().filter(a => a && a.status !== 'suspended' && !a.ownerAccountId).forEach(a => mergeEntry(a));
+  readLocalAccounts().filter(a => a && a.status !== 'suspended').forEach(a => mergeEntry(a));
   if (activeAccount) {
     const myUname = String(activeAccount.username || (activeAccount.id === 'legacy-super-admin' ? 'admin' : '')).trim().toLowerCase();
-    if (myUname && !activeAccount.ownerAccountId) {
+    if (myUname) {
       const prof = typeof readProfile === 'function' ? readProfile() : {};
       mergeEntry({
         id: activeAccount.id,
@@ -31875,76 +31873,93 @@ window.renderAgencyLeaderboard = function() {
         agencyTagline: db.agency?.tagline || '',
         agencyLogoUrl: db.agency?.logoUrl || '',
         agencyCoverUrl: db.agency?.coverUrl || '',
-        clientsCount: (db.customers || []).length,
-        worksCount: (db.works || []).length
+        userNumber: num(activeAccount.userNumber)
       });
     }
   }
 
-  const posts = communityState?.posts || [];
-  const list = Array.from(byUname.values()).map(item => {
-    const uPosts = posts.filter(p => String(p.authorUsername || '').trim().toLowerCase() === item.username);
-    const reactions = uPosts.reduce((s, p) => s + Object.values(p.reactions || {}).reduce((a, b) => a + (Array.isArray(b) ? b.length : 0), 0), 0);
-    const hasLogoBonus = item.agencyLogoUrl ? 40 : 0;
-    const hasCoverBonus = item.agencyCoverUrl ? 40 : 0;
-    const hasAgNameBonus = item.agencyName && item.agencyName !== 'Ads Hisab Manager' && item.agencyName !== 'Ads হিসাব ম্যানেজার' ? 30 : 0;
-    const verBonus = item.verified ? 120 : 0;
-    const score = (item.clientsCount * 25) + (item.worksCount * 10) + (uPosts.length * 15) + (reactions * 5) + verBonus + hasLogoBonus + hasCoverBonus + hasAgNameBonus;
-    return {
-      ...item,
-      postsCount: uPosts.length,
-      reactionsCount: reactions,
-      score,
-      displayTitle: item.agencyName || item.name || item.username,
-      avatar: item.agencyLogoUrl || item.pic || defaultAvatarUrl(item.agencyName || item.name || item.username)
-    };
-  });
+  const list = Array.from(byUname.values()).map((item, idx) => ({
+    ...item,
+    _fallbackOrder: idx,
+    displayTitle: item.agencyName || item.name || item.username,
+    avatar: item.agencyLogoUrl || item.pic || defaultAvatarUrl(item.agencyName || item.name || item.username)
+  }));
 
   if (!list.length) {
-    host.innerHTML = `<div class="card"><small class="muted">${L('এখনো কোনো এজেন্সি প্রোফাইল পাওয়া যায়নি।', 'No agency profiles found yet.')}</small></div>`;
+    host.innerHTML = `<div class="card"><small class="muted">${L('এখনো কোনো অ্যাকাউন্ট র‍্যাংক পাওয়া যায়নি।', 'No account rankings available yet.')}</small></div>`;
     return;
   }
 
-  list.sort((a, b) => b.score - a.score || b.clientsCount - a.clientsCount || b.worksCount - a.worksCount);
+  list.sort((a, b) => {
+    const ra = a.rank > 0 ? a.rank : 999999;
+    const rb = b.rank > 0 ? b.rank : 999999;
+    if (ra !== rb) return ra - rb;
+    const va = a.verified ? 1 : 0;
+    const vb = b.verified ? 1 : 0;
+    if (va !== vb) return vb - va;
+    return (a.userNumber || 999999) - (b.userNumber || 999999) || a._fallbackOrder - b._fallbackOrder;
+  });
 
-  host.innerHTML = list.map((item, idx) => {
-    const rank = idx + 1;
+  const totalAccounts = list.length;
+  const myUsername = String(activeAccount?.username || (activeAccount?.id === 'legacy-super-admin' ? 'admin' : '')).trim().toLowerCase();
+  const myIdx = myUsername ? list.findIndex(x => x.username === myUsername) : -1;
+  const myRankNum = myIdx !== -1 ? (list[myIdx].rank > 0 ? list[myIdx].rank : myIdx + 1) : 0;
+
+  const myBannerHtml = myRankNum > 0
+    ? `<div class="card" style="grid-column:1 / -1;padding:12px 16px;background:linear-gradient(135deg,rgba(99,102,241,.10),rgba(16,185,129,.09));border:1px solid rgba(99,102,241,.28);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+        <div>
+          <strong style="font-size:15px">🏅 ${L(`আপনার বর্তমান র‍্যাংক: #${myRankNum}`, `Your Current Rank: #${myRankNum}`)}</strong>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px">${L(`মোট ${totalAccounts}টি অ্যাকাউন্টের মধ্যে র‍্যাংকিং — সবার ব্যক্তিগত ডলার, ক্লায়েন্ট ও খরচ সম্পূর্ণ গোপন রাখা হয়েছে।`, `Ranked among ${totalAccounts} accounts — private dollar, client & expense figures stay hidden.`)}</div>
+        </div>
+        <span class="badge-success" style="font-size:13px;padding:6px 12px;font-weight:700">#${myRankNum} / ${totalAccounts}</span>
+      </div>`
+    : '';
+
+  const tierLabel = (rank, tier) => {
+    const t = String(tier || '').trim();
+    if (rank === 1 || t === 'Champion') return L('👑 চ্যাম্পিয়ন', '👑 Champion');
+    if (rank <= 3 || t === 'Top Rank') return L('💎 টপ র‍্যাংক', '💎 Top Rank');
+    if (t === 'Rising') return L('⭐ রাইজিং', '⭐ Rising');
+    return L('🏅 র‍্যাংকড', '🏅 Ranked');
+  };
+
+  host.innerHTML = myBannerHtml + list.map((item, idx) => {
+    const rank = item.rank > 0 ? item.rank : (idx + 1);
     let badgeClass = 'badge-admin';
     let rankEmoji = `#${rank}`;
-    if (rank === 1) { rankEmoji = `🥇 ${L('১ম স্থান (Champion)', '1st (Champion)')}`; badgeClass = 'badge-success'; }
-    else if (rank === 2) { rankEmoji = `🥈 ${L('২য় স্থান', '2nd Place')}`; badgeClass = 'badge-admin'; }
-    else if (rank === 3) { rankEmoji = `🥉 ${L('৩য় স্থান', '3rd Place')}`; badgeClass = 'badge-warn'; }
+    if (rank === 1) { rankEmoji = `🥇 #1 · ${L('১ম স্থান', '1st Place')}`; badgeClass = 'badge-success'; }
+    else if (rank === 2) { rankEmoji = `🥈 #2 · ${L('২য় স্থান', '2nd Place')}`; badgeClass = 'badge-admin'; }
+    else if (rank === 3) { rankEmoji = `🥉 #3 · ${L('৩য় স্থান', '3rd Place')}`; badgeClass = 'badge-warn'; }
     const escUname = esc(item.username).replace(/'/g, "\\'");
     const escName = esc(item.name || item.displayTitle).replace(/'/g, "\\'");
+    const isMe = myUsername && item.username === myUsername;
 
     return `
-      <div class="card" style="padding:0;overflow:hidden;border-top:4px solid ${rank === 1 ? '#f59e0b' : rank === 2 ? '#94a3b8' : rank === 3 ? '#d97706' : 'var(--brand)'}">
-        <div class="up-agency-cover" style="height:84px">
+      <div class="card" style="padding:0;overflow:hidden;border-top:4px solid ${rank === 1 ? '#f59e0b' : rank === 2 ? '#94a3b8' : rank === 3 ? '#d97706' : 'var(--brand)'}${isMe ? ';box-shadow:0 0 0 2px var(--brand)' : ''}">
+        <div class="up-agency-cover" style="height:76px">
           ${item.agencyCoverUrl ? `<img src="${esc(item.agencyCoverUrl)}" alt="Cover" onerror="this.style.display='none'" onclick="openLightbox(this.src)">` : ''}
         </div>
         <div style="padding:12px 14px">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:8px">
             <div style="display:flex;gap:10px;align-items:center;min-width:0;flex:1">
-              <img src="${esc(item.avatar)}" onerror="this.src='${esc(defaultAvatarUrl(item.displayTitle))}'" alt="Agency" class="up-agency-logo" style="margin-top:-30px" onclick="openLightbox(this.src)">
+              <img src="${esc(item.avatar)}" onerror="this.src='${esc(defaultAvatarUrl(item.displayTitle))}'" alt="Agency" class="up-agency-logo" style="margin-top:-28px" onclick="openLightbox(this.src)">
               <div style="min-width:0">
-                <span class="${badgeClass}" style="font-weight:700;margin-bottom:3px;display:inline-block">${rankEmoji}</span>
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:3px">
+                  <span class="${badgeClass}" style="font-weight:700">${rankEmoji}</span>
+                  ${isMe ? `<span class="badge-success" style="font-size:10.5px">${L('আপনি', 'You')}</span>` : ''}
+                </div>
                 <h3 style="margin:2px 0;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(item.displayTitle)}${verifiedTickHtml(item.username)}</h3>
-                <small class="muted">${esc(item.name)} (@${esc(item.username)})</small>
+                <small class="muted">${esc(item.name)} (@${esc(item.username)}) · ${esc(translateStatus(item.role || 'user'))}</small>
                 ${item.agencyTagline ? `<div style="font-size:11px;color:var(--muted);margin-top:2px">${esc(item.agencyTagline)}</div>` : ''}
               </div>
             </div>
             <div style="text-align:right;flex-shrink:0">
-              <span style="font-size:17px;font-weight:800;color:var(--brand)">${item.score} pts</span>
+              <span class="badge-admin" style="font-size:11.5px;font-weight:700">${tierLabel(rank, item.rankTier)}</span>
             </div>
           </div>
-          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:8px;background:var(--soft);border-radius:8px;font-size:12px;margin-top:8px;text-align:center">
-            <div><span class="muted">${L('ক্লাইন্ট', 'Clients')}</span><br><strong>${item.clientsCount}</strong></div>
-            <div><span class="muted">${L('ক্যাম্পেইন', 'Campaigns')}</span><br><strong>${item.worksCount}</strong></div>
-            <div><span class="muted">${L('পোস্ট / লাইক', 'Posts / Likes')}</span><br><strong style="color:#059669">${item.postsCount} / ${item.reactionsCount}</strong></div>
-          </div>
           <div style="margin-top:10px;display:flex;gap:6px">
-            <button type="button" class="secondary sm" style="flex:1;margin:0" onclick="openPublicProfile('${escUname}','${escName}','${esc(item.role || 'user')}')">👤 ${L('এজেন্সি ও প্রোফাইল দেখুন', 'View Agency & Profile')}</button>
-            <button type="button" class="sm" style="flex:1;margin:0" onclick="openDmModal('${escUname}','${escName}')">💬 ${L('মেসেজ দিন', 'Message')}</button>
+            <button type="button" class="secondary sm" style="flex:1;margin:0" onclick="openPublicProfile('${escUname}','${escName}','${esc(item.role || 'user')}')">👤 ${L('প্রোফাইল দেখুন', 'View Profile')}</button>
+            ${!isMe ? `<button type="button" class="sm" style="flex:1;margin:0" onclick="openDmModal('${escUname}','${escName}')">💬 ${L('মেসেজ দিন', 'Message')}</button>` : ''}
           </div>
         </div>
       </div>
@@ -35512,7 +35527,11 @@ if (typeof UI_BN_TO_EN === 'object' && UI_BN_TO_EN) {
     '▲ কম ফিল্টার': '▲ Fewer Filters',
     '← তালিকায় ফিরুন': '← Back to List',
     '⚙️ চার্জ, রেজাল্ট, স্টাফ ও নোট (ঐচ্ছিক)': '⚙️ Charges, Results, Staff & Note (Optional)',
-    'কাস্টমারের টাকা থেকে চার্জ কাটুন': 'Deduct fee from customer payment'
+    'কাস্টমারের টাকা থেকে চার্জ কাটুন': 'Deduct fee from customer payment',
+    '🏆 অ্যাকাউন্ট ও এজেন্সি র‍্যাংকিং (1, 2, 3)': '🏆 Account & Agency Ranking (1, 2, 3)',
+    '🏆 অ্যাকাউন্ট ও এজেন্সি র‍্যাংকিং (#1, #2, #3...)': '🏆 Account & Agency Ranking (#1, #2, #3...)',
+    'প্রতিটি অ্যাকাউন্টের লাইভ র‍্যাংক (#1, #2, #3...) এখানে সবার জন্য দৃশ্যমান — কারো ডলার, ক্লায়েন্ট বা খরচের ব্যক্তিগত তথ্য দেখানো হয় না।': 'Live rank (#1, #2, #3...) for every account — private dollar, client & expense figures are never shown.',
+    'শুধু ইউজারনেম মনে রাখুন (প্রতিবার পাসওয়ার্ড লাগবে)': 'Remember username only (password required)'
   });
   if (getAppLang() !== 'bn') {
     translateStaticDom('en');
