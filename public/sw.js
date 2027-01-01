@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ads-hisab-pwa-v82-169';
+const CACHE_NAME = 'ads-hisab-pwa-v82-170';
 const ASSETS = ['./', './index.html', './style.css?v=82-169', './app.js?v=82-169', './firebase-auth-bridge.js?v=82-169', './manifest.json', './icon.svg', './pwa-192x192.png', './pwa-512x512.png', './apple-touch-icon.png', './ads-park-video.html', './assets/mp4-muxer.js'];
 
 self.addEventListener('install', e => {
@@ -53,16 +53,49 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
+  if (url.searchParams.has('intake') || url.searchParams.has('portal')) return;
   const isAppShell = url.pathname === '/' || /\.(html|js|css)$/i.test(url.pathname);
-  e.respondWith(
-    fetch(isAppShell ? new Request(e.request, { cache: 'no-store' }) : e.request)
-      .then(res => {
-        if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then(c => c.put(e.request, copy));
-        }
-        return res;
-      })
-      .catch(() => caches.match(e.request).then(r => r || caches.match('./index.html')))
-  );
+  const netReq = isAppShell ? new Request(e.request, { cache: 'no-store' }) : e.request;
+
+  const isRenderLoadingPage = async res => {
+    if (!res || !res.ok) return true;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('text/html') || !isAppShell) return false;
+    try {
+      const txt = await res.clone().text();
+      return /SERVICE WAKING UP|APPLICATION LOADING|onrender\.com\/loading/i.test(txt) && !txt.includes('Ads হিসাব ম্যানেজার');
+    } catch (_) { return false; }
+  };
+
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const cached = (await cache.match(e.request)) || (url.pathname === '/' ? await cache.match('./index.html') : null);
+
+    const netPromise = fetch(netReq).then(async res => {
+      if (!res || !res.ok || await isRenderLoadingPage(res)) {
+        throw new Error('Server waking up');
+      }
+      const copy = res.clone();
+      cache.put(e.request, copy).catch(() => {});
+      return res;
+    });
+
+    if (cached && isAppShell) {
+      // If server is sleeping (>3.5s) or returning Render waking-up HTML, open cached software immediately
+      // while netPromise continues in background to wake Render up.
+      const winner = await Promise.race([
+        netPromise.catch(() => null),
+        new Promise(resolve => setTimeout(() => resolve('TIMEOUT'), 3500))
+      ]);
+      if (winner && winner !== 'TIMEOUT') return winner;
+      netPromise.catch(() => {});
+      return cached;
+    }
+
+    try {
+      return await netPromise;
+    } catch (_) {
+      return cached || (isAppShell ? await cache.match('./index.html') : null) || Response.error();
+    }
+  })());
 });
