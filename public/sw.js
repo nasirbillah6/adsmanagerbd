@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ads-hisab-pwa-v82-172';
+const CACHE_NAME = 'ads-hisab-pwa-v82-173';
 const ASSETS = ['./', './index.html', './style.css?v=82-169', './app.js?v=82-169', './firebase-auth-bridge.js?v=82-169', './manifest.json', './icon.svg', './pwa-192x192.png', './pwa-512x512.png', './apple-touch-icon.png', './ads-park-video.html', './assets/mp4-muxer.js'];
 
 self.addEventListener('install', e => {

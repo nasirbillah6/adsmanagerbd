@@ -1748,7 +1748,8 @@ const actual = w => baseActual(w) + feeCost(w);
 const profit = w => bill(w) - actual(w) - num(w.other);
 const isProfitRealizedWork = w => { const s = w?.status || 'running'; return s === 'paused' || s === 'completed'; };
 function getRealCardBuyRate(cardId, workObj = null) {
-  const directCard = cardId || (workObj?.adAccountId ? ((db.adAccounts || []).find(a => a.id === workObj.adAccountId)?.cardId || '') : '');
+  const aaObj = workObj?.adAccountId ? (db.adAccounts || []).find(a => a.id === workObj.adAccountId) : null;
+  const directCard = cardId || (aaObj ? getAdAccountActiveCardId(aaObj) : '');
   const own = directCard ? num(cardAvgRate(directCard)) : 0;
   if (own > 0) return own;
   if (workObj && Array.isArray(workObj.cardSplits) && workObj.cardSplits.length) {
@@ -1848,8 +1849,7 @@ function getCardStats(cardId) {
   const deps = db.cardDeposits.filter(d => d.cardId === cardId), trIn = db.cardTransfers.filter(t => t.toCardId === cardId), trOut = db.cardTransfers.filter(t => t.fromCardId === cardId), refs = db.cardRefunds.filter(r => r.cardId === cardId);
   const worksSpent = db.works.reduce((s, w) => {
     if (Array.isArray(w.cardSplits) && w.cardSplits.length) {
-      const sp = w.cardSplits.find(x => x.cardId === cardId);
-      return s + (sp ? num(sp.usd) : 0);
+      return s + w.cardSplits.filter(x => x.cardId === cardId).reduce((ss, x) => ss + num(x.usd), 0);
     }
     return s + ((w.cardId || '') === cardId ? num(w.actualDollar) : 0);
   }, 0);
@@ -1867,6 +1867,212 @@ function getCardStats(cardId) {
 }
 const cardAvgRate = cardId => getCardStats(cardId).avgRate;
 const cardSpent = cardId => getCardStats(cardId).outUsd;
+
+function getAdAccountCardIds(acc) {
+  if (!acc) return [];
+  const validIds = new Set((db.cards || []).map(c => c.id));
+  const raw = [];
+  if (Array.isArray(acc.cardIds)) raw.push(...acc.cardIds);
+  if (acc.cardId) raw.push(acc.cardId);
+  const out = [];
+  const seen = new Set();
+  raw.forEach(id => {
+    const clean = String(id || '').trim();
+    if (!clean || seen.has(clean)) return;
+    if (validIds.size && !validIds.has(clean)) return;
+    seen.add(clean);
+    out.push(clean);
+  });
+  return out;
+}
+function getAdAccountActiveCardId(acc) {
+  if (!acc) return '';
+  const ids = getAdAccountCardIds(acc);
+  if (acc.cardId && ids.includes(acc.cardId)) return acc.cardId;
+  return ids[0] || '';
+}
+function normalizeAdAccountCards(acc) {
+  if (!acc) return acc;
+  const ids = getAdAccountCardIds(acc);
+  acc.cardIds = ids;
+  acc.cardId = (acc.cardId && ids.includes(acc.cardId)) ? acc.cardId : (ids[0] || '');
+  return acc;
+}
+function formatAdAccountCardsText(acc) {
+  const ids = getAdAccountCardIds(acc);
+  if (!ids.length) return '—';
+  const cards = db.cards || [];
+  const cnameById = id => cards.find(c => c.id === id)?.name || '';
+  const activeId = getAdAccountActiveCardId(acc);
+  const activeName = cnameById(activeId) || cnameById(ids[0]) || '—';
+  return ids.length > 1 ? `▶ ${activeName} (+${ids.length - 1})` : activeName;
+}
+function renderAdAccountCardPicker(prefix, selectedIds = null, activeCardId = null) {
+  const wrap = $(`${prefix}CardsCheckWrap`), sel = $(`${prefix}Card`);
+  if (!wrap && !sel) return;
+  const cards = db.cards || [];
+  const validSet = new Set(cards.map(c => c.id));
+  let chosen = Array.isArray(selectedIds)
+    ? [...new Set(selectedIds.filter(id => validSet.has(id)))]
+    : (wrap ? [...wrap.querySelectorAll('input[type="checkbox"]:checked')].map(i => i.value).filter(id => validSet.has(id)) : []);
+  let active = activeCardId !== null ? String(activeCardId || '') : (sel?.value || '');
+  if (active && !validSet.has(active)) active = '';
+  if (active && !chosen.includes(active)) chosen.push(active);
+  if (!active && chosen.length) active = chosen[0];
+  if (wrap) {
+    if (!cards.length) {
+      wrap.innerHTML = `<small class="muted">${L('এখনো কোনো ব্যাংক কার্ড যোগ করা হয়নি — আগে কার্ড ট্যাবে কার্ড যোগ করুন।', 'No bank cards yet — add cards in Cards & Balance first.')}</small>`;
+    } else {
+      wrap.innerHTML = cards.map(c => {
+        const isChk = chosen.includes(c.id), isAct = active === c.id && isChk;
+        const st = getCardStats(c.id);
+        return `<label class="aa-card-chk-pill${isChk ? ' checked' : ''}${isAct ? ' is-active' : ''}" data-card-pill="${esc(c.id)}">
+          <input type="checkbox" value="${esc(c.id)}" ${isChk ? 'checked' : ''} onchange="onAdAccountCardCheckChange('${prefix}', this.value, this.checked)">
+          <span>💳 ${esc(c.name)}</span>
+          <small class="muted" style="font-size:10.5px">(${usd(st.balance)})</small>
+          ${isAct ? `<span class="badge-success" style="font-size:9.5px;padding:1px 5px">⚡ ${L('সক্রিয়', 'Active')}</span>` : ''}
+        </label>`;
+      }).join('');
+    }
+  }
+  if (sel) {
+    const pool = chosen.length ? cards.filter(c => chosen.includes(c.id)) : cards;
+    const emptyLabel = chosen.length
+      ? L('-- কোন কার্ডটি এখন চলবে বাছুন --', '-- Choose currently active card --')
+      : L('কার্ড নির্বাচন (ঐচ্ছিক)', 'Select Card (Optional)');
+    sel.innerHTML = `<option value="">${emptyLabel}</option>` + pool.map(c => `<option value="${esc(c.id)}">💳 ${esc(c.name)} (${usd(getCardStats(c.id).balance)})</option>`).join('');
+    sel.value = (active && pool.some(c => c.id === active)) ? active : (chosen[0] || '');
+    sel.onchange = () => {
+      const val = sel.value || '';
+      const curWrap = $(`${prefix}CardsCheckWrap`);
+      const curChk = curWrap ? [...curWrap.querySelectorAll('input[type="checkbox"]:checked')].map(i => i.value) : [];
+      if (val && !curChk.includes(val)) curChk.push(val);
+      renderAdAccountCardPicker(prefix, curChk, val);
+    };
+  }
+}
+window.onAdAccountCardCheckChange = (prefix, cardId, checked) => {
+  const wrap = $(`${prefix}CardsCheckWrap`), sel = $(`${prefix}Card`);
+  let chosen = wrap ? [...wrap.querySelectorAll('input[type="checkbox"]:checked')].map(i => i.value) : [];
+  let active = sel?.value || '';
+  if (checked && !active) active = cardId;
+  if (!checked && active === cardId) active = chosen[0] || '';
+  renderAdAccountCardPicker(prefix, chosen, active);
+};
+function readAdAccountCardPicker(prefix) {
+  const wrap = $(`${prefix}CardsCheckWrap`), sel = $(`${prefix}Card`);
+  const validIds = new Set((db.cards || []).map(c => c.id));
+  const checked = wrap ? [...wrap.querySelectorAll('input[type="checkbox"]:checked')].map(i => i.value).filter(id => validIds.has(id)) : [];
+  let active = (sel?.value || '').trim();
+  if (active && !validIds.has(active)) active = '';
+  if (active && !checked.includes(active)) checked.push(active);
+  if (!active && checked.length) active = checked[0];
+  return { cardId: active, cardIds: [...new Set(checked)] };
+}
+window.setAdAccountActiveCard = (adAccountId, cardId) => {
+  if (isStaff()) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  const acc = (db.adAccounts || []).find(a => a.id === adAccountId);
+  if (!acc) return;
+  const cards = db.cards || [];
+  const cardObj = cards.find(c => c.id === cardId);
+  if (!cardObj) return toast(L('কার্ড পাওয়া যায়নি!', 'Card not found!'), 'error');
+  const linked = getAdAccountCardIds(acc);
+  if (!linked.includes(cardId)) linked.push(cardId);
+  acc.cardIds = linked;
+  acc.cardId = cardId;
+  acc.updatedAt = Date.now();
+  // Running $0 works with no splits yet cleanly inherit the newly activated card
+  (db.works || []).forEach(w => {
+    if (w.adAccountId === acc.id && (w.status || 'running') === 'running' && num(w.actualDollar) <= 0 && (!Array.isArray(w.cardSplits) || !w.cardSplits.length)) {
+      w.cardId = cardId;
+      w.updatedAt = Date.now();
+    }
+  });
+  save();
+  logActivity(L(`অ্যাড অ্যাকাউন্ট "${acc.name}"-এর সক্রিয় কার্ড পরিবর্তন: ${cardObj.name}`, `Switched active card for "${acc.name}": ${cardObj.name}`), { tab: 'pixels' });
+  if ($('adAccountOverviewModal')?.style.display === 'flex') renderAdAccountOverviewModal();
+  if ($('wAdAccount')?.value === acc.id && $('wCard')) { $('wCard').value = cardId; $('wCard').onchange?.(); }
+  if ($('ewAdAccount')?.value === acc.id && $('ewCard')) { renderCampaignAdAccountCardChips('ew'); }
+  toast(`✅ ${acc.name} — ${L('সক্রিয় কার্ড এখন', 'Active card now')}: ${cardObj.name} (${usd(getCardStats(cardId).balance)})`);
+};
+function renderCampaignAdAccountCardChips(prefix) {
+  const host = $(`${prefix}AdAccountCardChips`), aaSel = $(`${prefix}AdAccount`), cardSel = $(`${prefix}Card`);
+  if (!host) return;
+  if (isStaff()) { host.style.display = 'none'; host.innerHTML = ''; return; }
+  const aaId = aaSel?.value || '';
+  const acc = aaId ? (db.adAccounts || []).find(x => x.id === aaId) : null;
+  const linkedIds = acc ? getAdAccountCardIds(acc) : [];
+  const activeAaCard = acc ? getAdAccountActiveCardId(acc) : '';
+  const curCard = cardSel?.value || '';
+  const splits = prefix === 'ew' ? pendingEditWorkCardSplits : pendingWorkCardSplits;
+  let html = '';
+  if (Array.isArray(splits) && splits.length && !curCard) {
+    const mixSum = splits.map(s => `${esc(s.name || (db.cards.find(c => c.id === s.cardId)?.name || 'Card'))} ${usd(s.usd)}`).join(' + ');
+    html += `<span class="badge-admin" style="font-size:10.5px">🔀 ${L('মাল্টি-কার্ড খরচ', 'Multi-Card Spend')}: ${mixSum}</span>`;
+  }
+  if (linkedIds.length) {
+    html += `<small class="muted" style="font-size:11px;width:100%">${L('এই অ্যাকাউন্টের যুক্ত কার্ড:', 'Account Cards:')}</small>`;
+    html += linkedIds.map(cid => {
+      const c = (db.cards || []).find(x => x.id === cid);
+      if (!c) return '';
+      const isSel = curCard === cid, isLive = activeAaCard === cid;
+      return `<button type="button" class="work-aa-chip${isSel ? ' selected' : ''}" onclick="pickCampaignAdAccountCard('${prefix}','${esc(cid)}')" title="${L('এই কার্ড থেকে ডলার কাটতে ক্লিক করুন', 'Click to deduct USD from this card')}">💳 ${esc(c.name)} (${usd(getCardStats(cid).balance)})${isLive ? ' ⚡' : ''}</button>`;
+    }).join('');
+  }
+  if (!html) { host.style.display = 'none'; host.innerHTML = ''; return; }
+  host.innerHTML = html;
+  host.style.display = 'flex';
+}
+window.pickCampaignAdAccountCard = (prefix, cardId) => {
+  const cardSel = $(`${prefix}Card`);
+  if (!cardSel) return;
+  cardSel.value = cardId || '';
+  if (cardSel.onchange) cardSel.onchange();
+  renderCampaignAdAccountCardChips(prefix);
+};
+function applyCampaignSpendCardDelta(w, prevSpend, nextSpend, activeAaCardId = '', sourceLabel = 'Meta Sync') {
+  if (!w) return;
+  const p = Number(num(prevSpend).toFixed(2));
+  const n = Number(num(nextSpend).toFixed(2));
+  const delta = Number((n - p).toFixed(2));
+  w.actualDollar = n;
+  if (delta > 0.001) {
+    if (!isStaff()) {
+      const targetCard = String(activeAaCardId || w.cardId || '').trim();
+      const cardNameById = id => (db.cards || []).find(c => c.id === id)?.name || L('কার্ড', 'Card');
+      if (targetCard) {
+        if (Array.isArray(w.cardSplits) && w.cardSplits.length) {
+          const hit = w.cardSplits.find(s => s.cardId === targetCard);
+          if (hit) {
+            hit.usd = Number((num(hit.usd) + delta).toFixed(2));
+          } else {
+            w.cardSplits.push({
+              cardId: targetCard,
+              name: cardNameById(targetCard),
+              usd: delta,
+              rate: num(cardAvgRate(targetCard)) || num(w.actualRate) || 0
+            });
+          }
+          w.cardId = '';
+          const blended = getRealCardBuyRate('', w);
+          if (!w.manualActualRate && blended > 0) w.actualRate = blended;
+        } else if (w.cardId && w.cardId !== targetCard && p > 0.001) {
+          const oldCard = w.cardId;
+          w.cardSplits = [
+            { cardId: oldCard, name: cardNameById(oldCard), usd: p, rate: num(w.actualRate) || num(cardAvgRate(oldCard)) || 0 },
+            { cardId: targetCard, name: cardNameById(targetCard), usd: delta, rate: num(cardAvgRate(targetCard)) || num(w.actualRate) || 0 }
+          ];
+          w.cardId = '';
+          const blended = getRealCardBuyRate('', w);
+          if (!w.manualActualRate && blended > 0) w.actualRate = blended;
+        } else {
+          w.cardId = targetCard;
+        }
+      }
+    }
+    recordWorkSpendSyncDelta(w, p, n, sourceLabel);
+  }
+}
 
 function getAllCardsCombinedStats() {
   const cards = db.cards || [];
@@ -7543,7 +7749,11 @@ function fillStaffSelect(id) {
   if (old) el.value = old;
 }
 function refresh() {
-  ['wCard','ewCard','aaCard','eaaCard','qaaCard','trFromCard','trToCard','rfCard','prfCard','csvImpCard','cardRentCard'].forEach(id => fillSelect(id, db.cards, L('কার্ড নির্বাচন', 'Select Card')));
+  ['wCard','ewCard','trFromCard','trToCard','rfCard','prfCard','csvImpCard','cardRentCard'].forEach(id => fillSelect(id, db.cards, L('কার্ড নির্বাচন', 'Select Card')));
+  renderAdAccountCardPicker('aa');
+  renderAdAccountCardPicker('qaa');
+  renderCampaignAdAccountCardChips('w');
+  renderCampaignAdAccountCardChips('ew');
   const activeAdAccounts = (db.adAccounts || []).filter(a => (a.status || 'Active') === 'Active');
   ['wAdAccount', 'ewAdAccount', 'csvImpAdAccount'].forEach(id => fillSelect(id, activeAdAccounts, L('অ্যাড অ্যাকাউন্ট নির্বাচন (ঐচ্ছিক)', 'Select Ad Account (Optional)'), a => `[${a.platform || 'Meta'}] ${a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account')}${a.adId ? ` (${a.adId})` : ''}`));
   fillSelect('prfAdAccount', db.adAccounts, L('অ্যাড অ্যাকাউন্ট (ঐচ্ছিক)', 'Ad Account (Optional)'), a => `[${a.platform || 'Meta'}] ${a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account')}${a.adId ? ` (${a.adId})` : ''}`);
@@ -7659,20 +7869,19 @@ let quickAdAccountTarget = 'work';
 window.openQuickAdAccountModal = (target = 'work') => {
   quickAdAccountTarget = target;
   $('quickAdAccountForm')?.reset();
-  fillSelect('qaaCard', db.cards, L('কার্ড নির্বাচন', 'Select Card'));
   const srcPlat = target === 'edit' ? $('ewPlatform')?.value : (target === 'overview' ? $('aaOverviewPlat')?.value : $('wPlatform')?.value);
   if (srcPlat && $('qaaPlatform') && AD_PLATFORMS.includes(srcPlat)) $('qaaPlatform').value = srcPlat;
   const srcCard = target === 'edit' ? $('ewCard')?.value : $('wCard')?.value;
-  if (srcCard && $('qaaCard')) $('qaaCard').value = srcCard;
+  renderAdAccountCardPicker('qaa', srcCard ? [srcCard] : [], srcCard || '');
   $('quickAdAccountModal').style.display = 'flex';
   setTimeout(() => $('qaaName')?.focus(), 50);
 };
 if ($('quickAdAccountForm')) $('quickAdAccountForm').onsubmit = e => {
   e.preventDefault();
   const id = uid(), platform = $('qaaPlatform')?.value || 'Meta', name = $('qaaName').value.trim(), adId = $('qaaAdId').value.trim();
-  const cardId = $('qaaCard')?.value || '', status = $('qaaStatus')?.value || 'Active';
+  const picked = readAdAccountCardPicker('qaa'), status = $('qaaStatus')?.value || 'Active';
   if (!name) return;
-  db.adAccounts.push({ id, updatedAt: Date.now(), platform, name, adId, bm: $('qaaBm')?.value.trim() || '', cardId, threshold: 25, unpaid: 0, dailyLimit: 0, billingDay: 0, status });
+  db.adAccounts.push({ id, updatedAt: Date.now(), platform, name, adId, bm: $('qaaBm')?.value.trim() || '', cardId: picked.cardId, cardIds: picked.cardIds, threshold: 25, unpaid: 0, dailyLimit: 0, billingDay: 0, status });
   save();
   logActivity(`Quick Ad Account (${platform}): ${name}${adId ? ` (${adId})` : ''}`);
   if (quickAdAccountTarget === 'edit' && $('ewAdAccount')) {
@@ -7814,6 +8023,10 @@ window.renderAdAccountOverviewModal = () => {
         return `<tr><td>${esc(w.date)}</td><td><strong>${esc(cname(w.customerId))}</strong>${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}</td><td><div style="display:flex;align-items:center">${renderAdThumbHtml(w, 32)}<div>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong></div></div></td><td><strong>${usd(w.actualDollar)}</strong> <small class="muted">/ ${usd(w.dollar)}</small></td><td><span class="badge-status ${stC}">${stT}</span>${rejB}</td><td><button type="button" class="secondary sm perm-edit" onclick="closeModal('adAccountOverviewModal');openEditWorkModal('${w.id}')">✏️</button></td></tr>`;
       }).join('')}</tbody></table></div>`
       : `<div class="muted" style="margin-top:8px;font-size:12.5px">${L('এই অ্যাড অ্যাকাউন্টে এখনো কোনো অ্যাড/ক্যাম্পেইন যুক্ত করা হয়নি। নিচে বা নতুন কাজে গিয়ে এটি সিলেক্ট করুন।', 'No ads assigned to this Ad Account yet. Select it in New Campaign or assign below.')}</div>`;
+    const linkedCardIds = getAdAccountCardIds(a), activeAaCard = getAdAccountActiveCardId(a);
+    const cardBtnsHtml = !isStaff() && linkedCardIds.length
+      ? `<div class="aa-card-switch-list" style="margin-top:5px"><small class="muted" style="font-size:11px">💳 ${L('যুক্ত কার্ড (ক্লিক করে চালু বদলান):', 'Cards (click to switch):')}</small>${linkedCardIds.map(cid => `<button type="button" class="aa-card-switch-btn${activeAaCard === cid ? ' active' : ''}" onclick="setAdAccountActiveCard('${a.id}','${cid}')" title="${L('এই কার্ডকে বর্তমানে চলমান হিসেবে চালু করুন', 'Set as active running card')}">${activeAaCard === cid ? '▶ ' : ''}${esc(cc(cid))}</button>`).join('')}</div>`
+      : '';
     return `<div class="closing-box" style="padding:14px">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
         <div>
@@ -7823,7 +8036,8 @@ window.renderAdAccountOverviewModal = () => {
             ${a.adId ? `<code>${esc(a.adId)}</code>` : `<span class="badge-warn" style="font-size:10px">${L('নম্বর/ID দেওয়া হয়নি', 'No Number/ID')}</span>`}
             <span class="${stCls}" style="font-size:10.5px">${esc(translateStatus(a.status || 'Active'))}</span>
           </div>
-          <small class="muted">${a.bm ? `BM/MCC: ${esc(a.bm)} · ` : ''}💳 ${L('কার্ড', 'Card')}: ${esc(cc(a.cardId))} · 🏃 ${runningW.length} ${L('টি চলমান', 'running')} / ${allW.length} ${L('টি মোট অ্যাড', 'total ads')} · 💵 ${L('মোট খরচ', 'Total Spend')}: <strong>${usd(totSpend)}</strong>${finHtml}</small>
+          <small class="muted">${a.bm ? `BM/MCC: ${esc(a.bm)} · ` : ''}💳 ${L('সক্রিয় কার্ড', 'Active Card')}: ${esc(cc(activeAaCard))} · 🏃 ${runningW.length} ${L('টি চলমান', 'running')} / ${allW.length} ${L('টি মোট অ্যাড', 'total ads')} · 💵 ${L('মোট খরচ', 'Total Spend')}: <strong>${usd(totSpend)}</strong>${finHtml}</small>
+          ${cardBtnsHtml}
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           <button type="button" class="secondary sm" onclick="closeModal('adAccountOverviewModal');filterWorksByAdAccount('${a.id}')">🔍 ${L('সব অ্যাড দেখুন', 'View in Campaigns')}</button>
@@ -7941,29 +8155,38 @@ if ($('wCard')) $('wCard').onchange = () => {
   const cid = $('wCard').value, avg = buyRateFor($('wDate')?.value || today()) || cardAvgRate(cid), cardObj = db.cards.find(x => x.id === cid);
   if (avg > 0 && $('wActualRate')) { $('wActualRate').value = avg; delete $('wActualRate').dataset.manualEdit; }
   if ($('wFeePct')) $('wFeePct').value = cardObj?.vat15 ? 15 : (num(db.agency?.defaultFeePct) || 0);
-  syncVatBtnState(); updateWorkPreview();
+  syncVatBtnState(); renderCampaignAdAccountCardChips('w'); updateWorkPreview();
 };
 if ($('ewCard')) $('ewCard').onchange = () => {
   pendingEditWorkCardSplits = null;
   const cid = $('ewCard').value, avg = buyRateFor($('ewDate')?.value || today()) || cardAvgRate(cid), cardObj = db.cards.find(x => x.id === cid);
   if (avg > 0 && $('ewActualRate')) $('ewActualRate').value = avg;
   if ($('ewFeePct')) $('ewFeePct').value = cardObj?.vat15 ? 15 : (num(db.agency?.defaultFeePct) || 0);
-  updateEditWorkPreview();
+  renderCampaignAdAccountCardChips('ew'); updateEditWorkPreview();
 };
 if ($('wAdAccount')) $('wAdAccount').onchange = () => {
-  const a = (db.adAccounts || []).find(x => x.id === $('wAdAccount').value); if (!a) return;
-  if (a.platform && $('wPlatform') && AD_PLATFORMS.includes(a.platform)) $('wPlatform').value = a.platform;
-  if (!isStaff() && a.cardId && $('wCard')) { $('wCard').value = a.cardId; $('wCard').onchange(); }
+  const a = (db.adAccounts || []).find(x => x.id === $('wAdAccount').value);
+  if (a) {
+    if (a.platform && $('wPlatform') && AD_PLATFORMS.includes(a.platform)) $('wPlatform').value = a.platform;
+    const actCard = !isStaff() ? getAdAccountActiveCardId(a) : '';
+    if (actCard && $('wCard')) { $('wCard').value = actCard; $('wCard').onchange(); }
+  }
+  renderCampaignAdAccountCardChips('w');
 };
 if ($('ewAdAccount')) $('ewAdAccount').onchange = () => {
-  const a = (db.adAccounts || []).find(x => x.id === $('ewAdAccount').value); if (!a) return;
-  if (a.platform && $('ewPlatform') && AD_PLATFORMS.includes(a.platform)) $('ewPlatform').value = a.platform;
-  if (!isStaff() && a.cardId && $('ewCard')) { $('ewCard').value = a.cardId; $('ewCard').onchange(); }
+  const a = (db.adAccounts || []).find(x => x.id === $('ewAdAccount').value);
+  if (a) {
+    if (a.platform && $('ewPlatform') && AD_PLATFORMS.includes(a.platform)) $('ewPlatform').value = a.platform;
+    const actCard = !isStaff() ? getAdAccountActiveCardId(a) : '';
+    if (actCard && $('ewCard')) { $('ewCard').value = actCard; $('ewCard').onchange(); }
+  }
+  renderCampaignAdAccountCardChips('ew');
 };
 if ($('csvImpAdAccount')) $('csvImpAdAccount').onchange = () => {
   const a = (db.adAccounts || []).find(x => x.id === $('csvImpAdAccount').value); if (!a) return;
   if (a.platform && $('csvImpPlatform') && AD_PLATFORMS.includes(a.platform)) $('csvImpPlatform').value = a.platform;
-  if (!isStaff() && a.cardId && $('csvImpCard')) $('csvImpCard').value = a.cardId;
+  const actCard = !isStaff() ? getAdAccountActiveCardId(a) : '';
+  if (actCard && $('csvImpCard')) $('csvImpCard').value = actCard;
 };
 
 function updateWorkPreview() {
@@ -10863,14 +11086,16 @@ if ($('copyPixelBtn')) $('copyPixelBtn').onclick = () => copyText($('pixelCodeOu
 
 if ($('adAccountForm')) $('adAccountForm').onsubmit = e => {
   e.preventDefault();
-  db.adAccounts.push({ id: uid(), updatedAt: Date.now(), platform: $('aaPlatform')?.value || 'Meta', name: $('aaName').value.trim(), adId: $('aaId').value.trim(), bm: $('aaBm').value.trim(), cardId: $('aaCard')?.value || '', threshold: num($('aaThreshold').value), unpaid: num($('aaUnpaid').value), dailyLimit: num($('aaDailyLimit')?.value), billingDay: Math.max(0, Math.min(31, Math.round(num($('aaBillingDay')?.value)))), syncFromDate: ($('aaSyncFromDate')?.value || '').trim(), defaultCustomerId: ($('aaDefaultCustomer')?.value || '').trim(), status: $('aaStatus').value });
-  save(); logActivity(L(`Ad Account (${$('aaPlatform')?.value || 'Meta'}): ${$('aaName').value.trim()}`, `Ad Account (${$('aaPlatform')?.value || 'Meta'}): ${$('aaName').value.trim()}`)); e.target.reset(); if (typeof toggleAdAccForm === 'function') toggleAdAccForm(false); toast(L('Ad Account সেভ হয়েছে!', 'Ad Account saved!'));
+  const picked = readAdAccountCardPicker('aa');
+  db.adAccounts.push({ id: uid(), updatedAt: Date.now(), platform: $('aaPlatform')?.value || 'Meta', name: $('aaName').value.trim(), adId: $('aaId').value.trim(), bm: $('aaBm').value.trim(), cardId: picked.cardId, cardIds: picked.cardIds, threshold: num($('aaThreshold').value), unpaid: num($('aaUnpaid').value), dailyLimit: num($('aaDailyLimit')?.value), billingDay: Math.max(0, Math.min(31, Math.round(num($('aaBillingDay')?.value)))), syncFromDate: ($('aaSyncFromDate')?.value || '').trim(), defaultCustomerId: ($('aaDefaultCustomer')?.value || '').trim(), status: $('aaStatus').value });
+  save(); logActivity(L(`Ad Account (${$('aaPlatform')?.value || 'Meta'}): ${$('aaName').value.trim()}`, `Ad Account (${$('aaPlatform')?.value || 'Meta'}): ${$('aaName').value.trim()}`)); e.target.reset(); renderAdAccountCardPicker('aa', [], ''); if (typeof toggleAdAccForm === 'function') toggleAdAccForm(false); toast(L('Ad Account সেভ হয়েছে!', 'Ad Account saved!'));
 };
 window.openEditAdAccountModal = id => {
   if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const a = db.adAccounts.find(x => x.id === id); if (!a) return; refresh();
   $('eaaId').value = a.id; if ($('eaaPlatform')) $('eaaPlatform').value = AD_PLATFORMS.includes(a.platform) ? a.platform : 'Meta';
   $('eaaName').value = a.name; $('eaaAdId').value = a.adId || ''; $('eaaBm').value = a.bm || '';
-  if ($('eaaCard')) $('eaaCard').value = a.cardId || ''; $('eaaThreshold').value = num(a.threshold); $('eaaUnpaid').value = num(a.unpaid);
+  renderAdAccountCardPicker('eaa', getAdAccountCardIds(a), getAdAccountActiveCardId(a));
+  $('eaaThreshold').value = num(a.threshold); $('eaaUnpaid').value = num(a.unpaid);
   if ($('eaaDailyLimit')) $('eaaDailyLimit').value = num(a.dailyLimit);
   if ($('eaaBillingDay')) $('eaaBillingDay').value = num(a.billingDay);
   if ($('eaaSyncFromDate')) $('eaaSyncFromDate').value = a.syncFromDate || '';
@@ -10881,7 +11106,12 @@ window.openEditAdAccountModal = id => {
 if ($('editAdAccountForm')) $('editAdAccountForm').onsubmit = e => {
   e.preventDefault(); const a = db.adAccounts.find(x => x.id === $('eaaId').value); if (!a) return;
   a.platform = $('eaaPlatform')?.value || 'Meta'; a.name = $('eaaName').value.trim(); a.adId = $('eaaAdId').value.trim(); a.bm = $('eaaBm').value.trim();
-  if (!isStaff()) a.cardId = $('eaaCard')?.value || ''; a.threshold = num($('eaaThreshold').value); a.unpaid = num($('eaaUnpaid').value);
+  if (!isStaff()) {
+    const picked = readAdAccountCardPicker('eaa');
+    a.cardId = picked.cardId;
+    a.cardIds = picked.cardIds;
+  }
+  a.threshold = num($('eaaThreshold').value); a.unpaid = num($('eaaUnpaid').value);
   if ($('eaaDailyLimit')) a.dailyLimit = num($('eaaDailyLimit').value);
   if ($('eaaBillingDay')) a.billingDay = Math.max(0, Math.min(31, Math.round(num($('eaaBillingDay').value))));
   if ($('eaaSyncFromDate')) a.syncFromDate = ($('eaaSyncFromDate').value || '').trim();
@@ -10959,7 +11189,7 @@ window.importMetaAdAccountsList = async btn => {
           existing.updatedAt = Date.now();
           updated++;
         } else {
-          db.adAccounts.push({ id: uid(), updatedAt: Date.now(), platform: 'Meta', name: item.name, adId: item.adId, bm: item.bm || '', cardId: '', threshold: 25, unpaid: num(item.unpaid), dailyLimit: 0, billingDay: 0, status: item.status || 'Active' });
+          db.adAccounts.push({ id: uid(), updatedAt: Date.now(), platform: 'Meta', name: item.name, adId: item.adId, bm: item.bm || '', cardId: '', cardIds: [], threshold: 25, unpaid: num(item.unpaid), dailyLimit: 0, billingDay: 0, status: item.status || 'Active' });
           added++;
         }
       });
@@ -12659,10 +12889,10 @@ function getCardStatementData(cardId, from = '', to = '') {
     ...db.trades.filter(t => t.cardId === cardId && t.type === 'buy').map(t => ({ date: t.date || '', ts: num(t.createdAt || t.updatedAt), type: L('ট্রেড (+)', 'Trade (+)'), desc: t.party, plus: num(t.usd), minus: 0 })),
     ...db.cardTransfers.filter(t => t.fromCardId === cardId).map(t => ({ date: t.date || '', ts: num(t.createdAt || t.updatedAt), type: L('ট্রান্সফার (-)', 'Transfer (-)'), desc: cnameCard(t.toCardId), plus: 0, minus: num(t.amount) })),
     ...db.trades.filter(t => t.cardId === cardId && t.type === 'sell').map(t => ({ date: t.date || '', ts: num(t.createdAt || t.updatedAt), type: L('ট্রেড (-)', 'Trade (-)'), desc: t.party, plus: 0, minus: num(t.usd) })),
-    ...db.works.filter(w => w.cardId === cardId || (Array.isArray(w.cardSplits) && w.cardSplits.some(s => s.cardId === cardId))).map(w => {
-      const sp = Array.isArray(w.cardSplits) ? w.cardSplits.find(s => s.cardId === cardId) : null;
-      const spentHere = sp ? num(sp.usd) : num(w.actualDollar);
-      return { date: w.date || '', ts: num(w.createdAt || w.updatedAt), type: `${platformMeta(w.platform).label} ${L('খরচ', 'Spend')}${sp ? ' (Mix)' : ''}`, desc: `${cname(w.customerId)} — ${w.name}`, plus: 0, minus: spentHere };
+    ...db.works.filter(w => (Array.isArray(w.cardSplits) && w.cardSplits.length) ? w.cardSplits.some(s => s.cardId === cardId) : (w.cardId === cardId)).map(w => {
+      const hasSplits = Array.isArray(w.cardSplits) && w.cardSplits.length > 0;
+      const spentHere = hasSplits ? w.cardSplits.filter(s => s.cardId === cardId).reduce((s, x) => s + num(x.usd), 0) : num(w.actualDollar);
+      return { date: w.date || '', ts: num(w.createdAt || w.updatedAt), type: `${platformMeta(w.platform).label} ${L('খরচ', 'Spend')}${hasSplits ? ' (Mix)' : ''}`, desc: `${cname(w.customerId)} — ${w.name}`, plus: 0, minus: spentHere };
     }),
     ...(db.cardRentals || []).filter(r => r.cardId === cardId && num(r.spentUsd) > 0).map(r => ({ date: r.date || '', ts: num(r.createdAt || r.updatedAt), type: L('কার্ড লেন্ডিং (-)', 'Card Lending (-)'), desc: `${r.userName}${r.adAccount ? ' — ' + r.adAccount : ''} (${L('বরাদ্দ', 'Alloc')}: ${usd(r.allocatedUsd)})`, plus: 0, minus: num(r.spentUsd) }))
   ].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || a.ts - b.ts || (b.plus - a.plus));
@@ -13193,6 +13423,7 @@ window.applyMultiCardMixToTarget = () => {
       $('ewNote').value = prev && !prev.startsWith('কার্ড মিক্স:') && !prev.startsWith('Card Mix:') ? `${prev} · ${mixNote}` : mixNote;
     }
     if (typeof updateEditWorkPreview === 'function') updateEditWorkPreview();
+    renderCampaignAdAccountCardChips('ew');
     closeModal('multiCardMixModal');
     toast(L(`সম্মিলিত গড় রেট ${money(m.blendedRate)} এডিট ফর্মে বসানো হয়েছে!`, 'Blended rate applied to edit form!'));
     return;
@@ -13211,6 +13442,7 @@ window.applyMultiCardMixToTarget = () => {
     $('wNote').value = prev && !prev.startsWith('কার্ড মিক্স:') && !prev.startsWith('Card Mix:') ? `${prev} · ${mixNote}` : mixNote;
   }
   if (typeof syncVatBtnState === 'function') syncVatBtnState();
+  renderCampaignAdAccountCardChips('w');
   if (typeof updateWorkPreview === 'function') updateWorkPreview();
   toast(L(`সম্মিলিত গড় রেট ${money(m.blendedRate)} (${usd(m.totalUsd)}) কাজে বসানো হয়েছে!`, 'Blended rate & USD applied!'));
 };
@@ -13705,7 +13937,8 @@ if ($('workForm')) $('workForm').onsubmit = async e => {
   if (budDol > 0 && actualDol > budDol * 1.15 && !(await askConfirm(L(`ওভারস্পেন্ড সতর্কতা: ব্যবহৃত ডলার (${usd(actualDol)}) নির্ধারিত বাজেটের (${usd(budDol)}) ১৫% বেশি! নিশ্চিতভাবে সেভ করবেন?`, `Overspend Warning: Spent (${usd(actualDol)}) exceeds budget (${usd(budDol)}) by >15%! Save anyway?`)))) return;
   if (!isStaff() && actualDol > 0 && actRate > 0 && profit(testW) < 0 && !(await askConfirm(L(`লস গার্ড সতর্কতা: এই ক্যাম্পেইনে নিট লস ${money(profit(testW))} হচ্ছে! তবুও সেভ করবেন?`, `Loss Guard Alert: This campaign results in ${money(profit(testW))} net loss! Save anyway?`)))) return;
   const selAdAcc = $('wAdAccount')?.value || '';
-  const linkedAaCard = !isStaff() && selAdAcc ? ((db.adAccounts || []).find(a => a.id === selAdAcc)?.cardId || '') : '';
+  const selAaObj = selAdAcc ? (db.adAccounts || []).find(a => a.id === selAdAcc) : null;
+  const linkedAaCard = !isStaff() && selAaObj ? getAdAccountActiveCardId(selAaObj) : '';
   const selCard = $('wCard')?.value || linkedAaCard;
   const resolvedActRate = actRate > 0 ? actRate : getRealCardBuyRate(selCard, { date, adAccountId: selAdAcc });
   if (!isStaff() && selCard && actualDol > 0) {
@@ -13763,7 +13996,7 @@ if ($('workForm')) $('workForm').onsubmit = async e => {
   if ($('wRate')) { delete $('wRate').dataset.manualEdit; $('wRate').value = rateFor(today()) || ''; }
   $('wFeePct').value = num(db.agency?.defaultFeePct) || 0;
   if ($('wDiscount')) $('wDiscount').value = 0; if ($('wTaxPct')) $('wTaxPct').value = 0;
-  syncVatBtnState(); updateWorkPreview();
+  syncVatBtnState(); renderCampaignAdAccountCardChips('w'); updateWorkPreview();
   if (typeof switchWorksSubTab === 'function') switchWorksSubTab('list');
   toast(L('কাজ সেভ হয়েছে!', 'Campaign saved!'));
 };
@@ -13794,7 +14027,11 @@ window.quickAddSpendAmt = (workId, amt) => {
   if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
   const w = db.works.find(x => x.id === workId);
   if (!w) return;
-  w.actualDollar = +(num(w.actualDollar) + num(amt)).toFixed(2);
+  const prevSpend = Number(num(w.actualDollar).toFixed(2));
+  const nextSpend = Number((prevSpend + num(amt)).toFixed(2));
+  const aaObj = w.adAccountId ? (db.adAccounts || []).find(a => a.id === w.adAccountId) : null;
+  const effCard = !isStaff() ? (aaObj ? getAdAccountActiveCardId(aaObj) : (w.cardId || '')) : '';
+  applyCampaignSpendCardDelta(w, prevSpend, nextSpend, effCard, 'Quick Add');
   w.updatedAt = Date.now();
   save();
   render();
@@ -13874,6 +14111,7 @@ window.openEditWorkModal = workId => {
   if ($('ewPostUrl')) $('ewPostUrl').value = w.postUrl || ''; if ($('ewPolicyIssue')) $('ewPolicyIssue').value = w.policyIssue || 'None'; if ($('ewAudience')) $('ewAudience').value = w.audience || ''; if ($('ewAdCopy')) $('ewAdCopy').value = w.adCopy || '';
   pendingEditWorkProof = w.proofImg || ''; if ($('ewProofFile')) $('ewProofFile').value = '';
   if ($('ewProofPreview')) { $('ewProofPreview').style.display = pendingEditWorkProof ? 'block' : 'none'; if (pendingEditWorkProof) $('ewProofPreview').src = pendingEditWorkProof; }
+  renderCampaignAdAccountCardChips('ew');
   updateEditWorkPreview(); $('editWorkModal').style.display = 'flex';
 };
 if ($('editWorkForm')) $('editWorkForm').onsubmit = e => {
@@ -14184,7 +14422,7 @@ window.confirmCsvImport = () => {
   if (!chosen.length) return toast(L('কমপক্ষে একটি সারি নির্বাচন করুন!', 'Select at least one row!'), 'warn');
   const plat = $('csvImpPlatform')?.value || 'Meta', defRate = num($('csvImpRate')?.value) || rateFor(today()) || 125;
   const adAccountId = $('csvImpAdAccount')?.value || '', matchedAa = (db.adAccounts || []).find(x => x.id === adAccountId);
-  const cardId = isStaff() ? '' : ($('csvImpCard')?.value || matchedAa?.cardId || ''), actRate = isStaff() ? 0 : (buyRateFor(today()) || (cardId ? (cardAvgRate(cardId) || 0) : 0)), st = $('csvImpStatus')?.value || 'running';
+  const cardId = isStaff() ? '' : ($('csvImpCard')?.value || (matchedAa ? getAdAccountActiveCardId(matchedAa) : '') || ''), actRate = isStaff() ? 0 : (buyRateFor(today()) || (cardId ? (cardAvgRate(cardId) || 0) : 0)), st = $('csvImpStatus')?.value || 'running';
   const touchedCustIds = new Set();
   const csvBaseNow = Date.now();
   chosen.forEach((r, rIdx) => {
@@ -16638,13 +16876,14 @@ function renderAdAccountHealthAndCalendar() {
   accs.forEach(a => {
     const pIcon = platformMeta(a.platform)?.icon || '📢';
     const aName = a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account');
+    const aCardsText = formatAdAccountCardsText(a);
     const bInfo = getNextCardDueInfo(a.billingDay, tD);
-    if (bInfo) events.push({ sortDiff: bInfo.diff, title: `${pIcon} ${aName}`, sub: `${L('কার্ড', 'Card')}: ${cc(a.cardId)} · ${L('বিলিং', 'Bill')}: ${bInfo.dateStr}`, badge: bInfo.diff === 0 ? L('আজ চেক!', 'Due Today!') : `${bInfo.diff} ${L('দিন বাকি', 'd left')}`, cls: bInfo.diff <= 3 ? 'badge-warn' : 'badge-admin' });
+    if (bInfo) events.push({ sortDiff: bInfo.diff, title: `${pIcon} ${aName}`, sub: `${L('কার্ড', 'Card')}: ${aCardsText} · ${L('বিলিং', 'Bill')}: ${bInfo.dateStr}`, badge: bInfo.diff === 0 ? L('আজ চেক!', 'Due Today!') : `${bInfo.diff} ${L('দিন বাকি', 'd left')}`, cls: bInfo.diff <= 3 ? 'badge-warn' : 'badge-admin' });
     if (num(a.threshold) > 0 && num(a.unpaid) >= num(a.threshold) * 0.8) {
-      events.push({ sortDiff: 0, title: `⚡ ${aName}`, sub: `Unpaid ${usd(a.unpaid)} / ${usd(a.threshold)} (${cc(a.cardId)})`, badge: L('থ্রেশহোল্ড সতর্কতা', 'Near Threshold'), cls: 'badge-danger' });
+      events.push({ sortDiff: 0, title: `⚡ ${aName}`, sub: `Unpaid ${usd(a.unpaid)} / ${usd(a.threshold)} (${aCardsText})`, badge: L('থ্রেশহোল্ড সতর্কতা', 'Near Threshold'), cls: 'badge-danger' });
     }
     if (a.status && a.status !== 'Active') {
-      events.push({ sortDiff: -1, title: `🚨 ${aName}`, sub: `${a.platform || 'Meta'} · ${cc(a.cardId)}`, badge: a.status, cls: 'badge-danger' });
+      events.push({ sortDiff: -1, title: `🚨 ${aName}`, sub: `${a.platform || 'Meta'} · ${aCardsText}`, badge: a.status, cls: 'badge-danger' });
     }
   });
   events.sort((a, b) => a.sortDiff - b.sortDiff);
@@ -17212,7 +17451,13 @@ function render() {
       : '';
     const previewList = (aaRunning.length ? aaRunning : aaWorks).slice(0, 2).map(w => `<div style="font-size:11px;margin-top:3px;color:var(--muted)">${(w.status || 'running') === 'running' ? '🟢' : '•'} <strong>${esc(w.name || '—')}</strong> (${esc(cname(w.customerId))})</div>`).join('');
     const moreCnt = aaWorks.length > (aaRunning.length ? aaRunning.slice(0, 2).length : aaWorks.slice(0, 2).length) ? `<small class="muted">+${aaWorks.length - 2} ${L('টি আরও', 'more')}</small>` : '';
-    return `<tr><td>${platformBadge(a.platform)}</td><td><strong>${esc(a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account'))}</strong><br><small class="muted">${esc(a.bm || '')}${num(a.billingDay) > 0 ? ` · 📅 ${L('বিল', 'Bill')}: ${a.billingDay}` : ''}${a.syncFromDate ? ` · 🛡️ >= ${esc(a.syncFromDate)}` : ''}${a.defaultCustomerId ? ` · 👤 ${esc(cname(a.defaultCustomerId))}` : ''}</small></td><td>${a.adId ? `<code>${esc(a.adId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(a.adId).replace(/'/g, "\\'")}','Ad Account ID')">📋</button>` : '—'}</td><td>${esc(cc(a.cardId))}</td><td><button type="button" class="secondary sm" style="margin:0" onclick="filterWorksByAdAccount('${a.id}')" title="${L('এই অ্যাড অ্যাকাউন্টের সব কাজ দেখুন', 'View all ads on this account')}">📢 ${aaRunning.length} ${L('চলমান', 'live')} / ${aaWorks.length} ${L('টি', 'ads')} · ${usd(aaSpend)}</button>${matchHtml}${previewList}${moreCnt}</td><td>${usd(a.threshold)} / <span class="${num(a.unpaid) > 0 ? 'bad' : ''}">${usd(a.unpaid)}</span>${num(a.dailyLimit) > 0 ? `<br><small class="muted">${L('ডেইলি লিমিট', 'Daily')}: ${usd(a.dailyLimit)}/${L('দিন', 'day')}</small>` : ''}</td><td><span class="${a.status === 'Active' ? 'badge-success' : (a.status === 'Disabled' ? 'badge-danger' : 'badge-warn')}" style="cursor:pointer" onclick="cycleAdAccountStatus('${a.id}')">${esc(translateStatus(a.status))}</span></td><td><button type="button" class="secondary sm perm-edit" onclick="openEditAdAccountModal('${a.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteAdAccount('${a.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
+    const linkedCards = getAdAccountCardIds(a), activeCardId = getAdAccountActiveCardId(a);
+    const cardCellHtml = isStaff()
+      ? '—'
+      : (linkedCards.length
+        ? `<div class="aa-card-switch-list">${linkedCards.map(cid => `<button type="button" class="aa-card-switch-btn${activeCardId === cid ? ' active' : ''}" onclick="setAdAccountActiveCard('${a.id}','${cid}')" title="${L('এই কার্ডটি চালু করতে ক্লিক করুন (ডলার এই কার্ড থেকে কাটবে)', 'Click to activate this card for new spend')}">${activeCardId === cid ? '▶ ' : ''}💳 ${esc(cc(cid))}</button>`).join('')}</div>${linkedCards.length > 1 ? `<small class="muted" style="display:block;font-size:10px;margin-top:3px">${L('ক্লিক করে সক্রিয় কার্ড বদলান', 'Click to switch active card')}</small>` : ''}`
+        : '—');
+    return `<tr><td>${platformBadge(a.platform)}</td><td><strong>${esc(a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account'))}</strong><br><small class="muted">${esc(a.bm || '')}${num(a.billingDay) > 0 ? ` · 📅 ${L('বিল', 'Bill')}: ${a.billingDay}` : ''}${a.syncFromDate ? ` · 🛡️ >= ${esc(a.syncFromDate)}` : ''}${a.defaultCustomerId ? ` · 👤 ${esc(cname(a.defaultCustomerId))}` : ''}</small></td><td>${a.adId ? `<code>${esc(a.adId)}</code> <button type="button" class="secondary sm" onclick="copyText('${esc(a.adId).replace(/'/g, "\\'")}','Ad Account ID')">📋</button>` : '—'}</td><td>${cardCellHtml}</td><td><button type="button" class="secondary sm" style="margin:0" onclick="filterWorksByAdAccount('${a.id}')" title="${L('এই অ্যাড অ্যাকাউন্টের সব কাজ দেখুন', 'View all ads on this account')}">📢 ${aaRunning.length} ${L('চলমান', 'live')} / ${aaWorks.length} ${L('টি', 'ads')} · ${usd(aaSpend)}</button>${matchHtml}${previewList}${moreCnt}</td><td>${usd(a.threshold)} / <span class="${num(a.unpaid) > 0 ? 'bad' : ''}">${usd(a.unpaid)}</span>${num(a.dailyLimit) > 0 ? `<br><small class="muted">${L('ডেইলি লিমিট', 'Daily')}: ${usd(a.dailyLimit)}/${L('দিন', 'day')}</small>` : ''}</td><td><span class="${a.status === 'Active' ? 'badge-success' : (a.status === 'Disabled' ? 'badge-danger' : 'badge-warn')}" style="cursor:pointer" onclick="cycleAdAccountStatus('${a.id}')">${esc(translateStatus(a.status))}</span></td><td><button type="button" class="secondary sm perm-edit" onclick="openEditAdAccountModal('${a.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteAdAccount('${a.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
   }).join('') || `<tr><td colspan="8">${L('কোনো অ্যাড অ্যাকাউন্ট নেই — উপরে নাম ও নম্বর দিয়ে যোগ করুন', 'No Ad Accounts yet — add Name & Number above')}</td></tr>`;
   renderAdAccountHealthAndCalendar();
   if ($('rateRows')) $('rateRows').innerHTML = [...db.rates].sort(byDateDesc).map(r => `<tr><td>${esc(r.date)}</td><td><strong>${money(r.value)}</strong></td><td class="staff-hide">${num(r.buyRate) > 0 ? `<strong class="good">${money(r.buyRate)}</strong>` : '<span class="muted">—</span>'}</td><td>${esc(r.note || '—')}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditRateModal('${r.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteRate('${r.id}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="${isStaff() ? 4 : 5}">${L('নেই', 'None')}</td></tr>`;
@@ -17353,7 +17598,7 @@ function render() {
         const mTot = num(a.amountSpent);
         const mDiff = mTot > 0 ? +(mTot - u).toFixed(2) : 0;
         const mNote = mTot > 0 ? `<br><small class="${Math.abs(mDiff) < 0.05 ? 'good' : 'warn'}">${Math.abs(mDiff) < 0.05 ? `✅ Meta: ${usd(mTot)}` : `⚖️ Meta: ${usd(mTot)} (${mDiff > 0 ? '+' : ''}${usd(mDiff)})`}</small>` : '';
-        return `<tr><td><strong>${esc(a.name)}</strong>${a.adId ? `<br><code>${esc(a.adId)}</code>` : ''}</td><td>${platformBadge(a.platform)}<br><small class="muted">${esc(cc(a.cardId))}</small></td><td><span class="badge-success">${runCnt} ${L('চলমান', 'live')}</span> / ${list.length} ${L('টি', 'ads')}</td><td><strong>${usd(u)}</strong>${mNote}</td><td>${money(b)}</td><td>${money(c)}</td><td class="${pr >= 0 ? 'good' : 'bad'}"><strong>${money(pr)}</strong></td><td><button type="button" class="secondary sm" onclick="filterWorksByAdAccount('${a.id}')">🔍 ${L('অ্যাড দেখুন', 'Ads')}</button></td></tr>`;
+        return `<tr><td><strong>${esc(a.name)}</strong>${a.adId ? `<br><code>${esc(a.adId)}</code>` : ''}</td><td>${platformBadge(a.platform)}<br><small class="muted">${esc(formatAdAccountCardsText(a))}</small></td><td><span class="badge-success">${runCnt} ${L('চলমান', 'live')}</span> / ${list.length} ${L('টি', 'ads')}</td><td><strong>${usd(u)}</strong>${mNote}</td><td>${money(b)}</td><td>${money(c)}</td><td class="${pr >= 0 ? 'good' : 'bad'}"><strong>${money(pr)}</strong></td><td><button type="button" class="secondary sm" onclick="filterWorksByAdAccount('${a.id}')">🔍 ${L('অ্যাড দেখুন', 'Ads')}</button></td></tr>`;
       }).join('');
       const unRow = unassignedWorks.length ? (() => {
         const u = unassignedWorks.reduce((s, w) => s + num(w.actualDollar), 0), b = unassignedWorks.reduce((s, w) => s + bill(w), 0), c = unassignedWorks.reduce((s, w) => s + actual(w) + num(w.other), 0), pr = b - c;
@@ -27575,7 +27820,7 @@ window.importMetaRowsToWorks = async () => {
         id: uid(), updatedAt: Date.now(), platform: plat,
         name: plat === 'Google' ? `Google Ads (${rawGadsInput})` : `Meta Account (${rawMetaAcc})`,
         adId: plat === 'Google' ? rawGadsInput : (rawMetaInput.startsWith('act_') ? rawMetaInput : `act_${rawMetaAcc}`),
-        bm: '', cardId: '', threshold: 25, unpaid: 0, dailyLimit: 0, billingDay: 0, status: 'Active'
+        bm: '', cardId: '', cardIds: [], threshold: 25, unpaid: 0, dailyLimit: 0, billingDay: 0, status: 'Active'
       };
       db.adAccounts.push(found);
       autoRegisteredAcc = true;
@@ -27600,7 +27845,7 @@ window.importMetaRowsToWorks = async () => {
     const cust = (db.customers || []).find(c => c.id === customerId);
     const effRate = (cust && num(cust.customRate) > 0) ? num(cust.customRate) : defaultRate;
     const matchedAa = (r._adAccountId ? (db.adAccounts || []).find(a => a.id === r._adAccountId) : null) || ensureSavedAdAccount(plat);
-    const matchedCardId = !isStaff() && matchedAa?.cardId ? matchedAa.cardId : '';
+    const matchedCardId = !isStaff() && matchedAa ? getAdAccountActiveCardId(matchedAa) : '';
     const actRate = getRealCardBuyRate(matchedCardId) || rateFor(today()) || effRate;
     const usdSpend = Number(num(r.spend).toFixed(2));
     const revTk = Number((num(r.revenueUsd) * effRate).toFixed(2));
@@ -27665,7 +27910,7 @@ window.importMetaRowsToWorks = async () => {
         if (!pgObj || !pgObj.customerId || pgObj.customerId === existing.customerId) existing.pageId = r._pageId;
       }
       if (!existing.adAccountId && matchedAa?.id) existing.adAccountId = matchedAa.id;
-      if (!existing.cardId && matchedCardId) existing.cardId = matchedCardId;
+      if (!existing.cardId && (!Array.isArray(existing.cardSplits) || !existing.cardSplits.length) && matchedCardId) existing.cardId = matchedCardId;
       if (cidStr && cidStr !== 'synced') existing.metaCampaignId = cidStr;
       if (num(existing.rate) <= 0 && effRate > 0) existing.rate = effRate;
       if (num(existing.actualRate) <= 0 && actRate > 0) existing.actualRate = actRate;
@@ -27675,8 +27920,7 @@ window.importMetaRowsToWorks = async () => {
       const spendDecreased = prevSpend > usdSpend + 0.001;
       // Never Decrease policy: never overwrite existing spend with a lower value from a shorter date range or delayed reporting
       if (spendIncreased) {
-        existing.actualDollar = usdSpend;
-        recordWorkSpendSyncDelta(existing, prevSpend, usdSpend, plat === 'Google' ? 'Google Sync' : 'Meta Sync');
+        applyCampaignSpendCardDelta(existing, prevSpend, usdSpend, matchedCardId, plat === 'Google' ? 'Google Sync' : 'Meta Sync');
       } else if (spendDecreased) {
         protectedLower++;
       }
@@ -33641,7 +33885,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
               if (m.customerId && m.matchedBy) {
                 const cust = (db.customers || []).find(c => c.id === m.customerId);
                 const effRate = (cust && num(cust.customRate) > 0) ? num(cust.customRate) : (num(db.agency?.defaultRate) || rateFor(today()) || 125);
-                const matchedCardId = !isStaff() && acc.cardId ? acc.cardId : '';
+                const matchedCardId = !isStaff() ? getAdAccountActiveCardId(acc) : '';
                 const actRate = isStaff() ? 0 : (getRealCardBuyRate(matchedCardId) || rateFor(today()) || effRate);
                 const revTk = Number((num(r.revenueUsd) * effRate).toFixed(2));
                 let safePageId = '';
@@ -33695,7 +33939,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           }
           const custRate = (w.customerId ? num((db.customers || []).find(c => c.id === w.customerId)?.customRate) : 0) || num(db.agency?.defaultRate) || rateFor(today()) || 125;
           const needRate = num(w.rate) <= 0 && spend > 0;
-          const effCardId = w.cardId || (!isStaff() ? (acc.cardId || '') : '');
+          const effCardId = !isStaff() ? (getAdAccountActiveCardId(acc) || w.cardId || '') : '';
           const realCardBuy = getRealCardBuyRate(effCardId, w);
           const autoActRate = realCardBuy || rateFor(today()) || (num(w.rate) > 0 ? num(w.rate) : custRate);
           const fixSameRate = !w.manualActualRate && num(w.actualRate) > 0 && Math.abs(num(w.actualRate) - num(w.rate)) < 0.01 && realCardBuy > 0 && Math.abs(realCardBuy - num(w.rate)) >= 0.01;
@@ -33747,12 +33991,11 @@ window.runMetaAutoSpendSync = async (manual = false) => {
             needRate || needActRate || schedChanged;
           if (changed) {
             if (spendIncreased) {
-              w.actualDollar = effectiveSpend;
-              recordWorkSpendSyncDelta(w, prevSpend, effectiveSpend, 'Meta Auto-Sync');
+              applyCampaignSpendCardDelta(w, prevSpend, effectiveSpend, effCardId, 'Meta Auto-Sync');
             }
             if (needRate) w.rate = custRate;
             if (needActRate) w.actualRate = autoActRate;
-            if (!w.cardId && effCardId) w.cardId = effCardId;
+            if (!w.cardId && (!Array.isArray(w.cardSplits) || !w.cardSplits.length) && effCardId) w.cardId = effCardId;
             if (!w.adAccountId && acc.id) w.adAccountId = acc.id;
             if (num(w.dollar) <= 0) w.dollar = num(r.budgetUsd) > 0 ? Number(num(r.budgetUsd).toFixed(2)) : effectiveSpend;
             w.status = nextStatus;
@@ -35531,7 +35774,9 @@ if (typeof UI_BN_TO_EN === 'object' && UI_BN_TO_EN) {
     '🏆 অ্যাকাউন্ট ও এজেন্সি র‍্যাংকিং (1, 2, 3)': '🏆 Account & Agency Ranking (1, 2, 3)',
     '🏆 অ্যাকাউন্ট ও এজেন্সি র‍্যাংকিং (#1, #2, #3...)': '🏆 Account & Agency Ranking (#1, #2, #3...)',
     'প্রতিটি অ্যাকাউন্টের লাইভ র‍্যাংক (#1, #2, #3...) এখানে সবার জন্য দৃশ্যমান — কারো ডলার, ক্লায়েন্ট বা খরচের ব্যক্তিগত তথ্য দেখানো হয় না।': 'Live rank (#1, #2, #3...) for every account — private dollar, client & expense figures are never shown.',
-    'শুধু ইউজারনেম মনে রাখুন (প্রতিবার পাসওয়ার্ড লাগবে)': 'Remember username only (password required)'
+    'শুধু ইউজারনেম মনে রাখুন (প্রতিবার পাসওয়ার্ড লাগবে)': 'Remember username only (password required)',
+    'যুক্ত ব্যাংক কার্ডসমূহ (একাধিক নির্বাচন) ও সক্রিয় কার্ড': 'Linked Bank Cards (Multi-Select) & Active Card',
+    '⚡ বর্তমানে চলমান কার্ড:': '⚡ Currently Active Card:'
   });
   if (getAppLang() !== 'bn') {
     translateStaticDom('en');

@@ -1308,5 +1308,20 @@ html[dir="rtl"] .lang-picker-popover,html[dir="rtl"] .theme-studio-popover{right
 .pro-fx-chip span{color:var(--brand);font-weight:700}
 .pro-rec-summary{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 
-
-
+/* Multi-Card Ad Account & Quick Active-Card Switcher */
+.aa-card-check-wrap{display:flex;flex-wrap:wrap;gap:6px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--soft);min-height:42px;align-items:center}
+body.dark .aa-card-check-wrap{background:#0b1222}
+.aa-card-chk-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:8px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);font-size:12px;font-weight:600;cursor:pointer;margin:0;transition:all .14s;user-select:none}
+.aa-card-chk-pill input{width:14px;height:14px;margin:0;accent-color:var(--brand);cursor:pointer}
+.aa-card-chk-pill:hover{border-color:var(--brand)}
+.aa-card-chk-pill.checked{background:color-mix(in srgb,var(--brand) 12%,var(--surface));border-color:var(--brand);color:var(--brand);font-weight:700}
+.aa-card-chk-pill.is-active{background:rgba(5,150,105,.12);border-color:#059669;color:#047857}
+body.dark .aa-card-chk-pill.is-active{color:#34d399;border-color:#10b981;background:rgba(16,185,129,.16)}
+.aa-card-switch-list{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.aa-card-switch-btn{margin:0;padding:3px 8px;border-radius:7px;font-size:11px;font-weight:600;border:1px solid var(--line);background:var(--soft);color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;gap:4px;transition:all .14s;white-space:nowrap}
+.aa-card-switch-btn:hover{border-color:var(--brand);color:var(--brand)}
+.aa-card-switch-btn.active{background:#059669;border-color:#059669;color:#fff;font-weight:700;box-shadow:0 1px 4px rgba(5,150,105,.25)}
+.work-aa-card-chips{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:6px}
+.work-aa-chip{margin:0;padding:3px 8px;border-radius:7px;font-size:11px;font-weight:600;border:1px solid var(--line);background:var(--soft);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:4px;transition:all .13s;white-space:nowrap}
+.work-aa-chip:hover{border-color:var(--brand);color:var(--brand)}
+.work-aa-chip.selected{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}

@@ -566,9 +566,14 @@
       </div>
       <div class="field"><label>অ্যাড অ্যাকাউন্টের নাম *</label><input id="qaaName" required placeholder="যেমন: Agency Meta Acc-1"></div>
       <div class="field"><label>অ্যাড অ্যাকাউন্ট নম্বর / ID</label><input id="qaaAdId" placeholder="যেমন: act_123456789 / 123-456-7890"></div>
-      <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-        <div class="field"><label>BM / MCC নাম (ঐচ্ছিক)</label><input id="qaaBm" placeholder="যেমন: Main Agency BM"></div>
-        <div class="field staff-hide"><label>যুক্ত কার্ড</label><select id="qaaCard"></select></div>
+      <div class="field"><label>BM / MCC নাম (ঐচ্ছিক)</label><input id="qaaBm" placeholder="যেমন: Main Agency BM"></div>
+      <div class="field staff-hide">
+        <label>যুক্ত ব্যাংক কার্ডসমূহ (একাধিক নির্বাচন) ও সক্রিয় কার্ড</label>
+        <div id="qaaCardsCheckWrap" class="aa-card-check-wrap"></div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap">
+          <small class="muted" style="white-space:nowrap">⚡ বর্তমানে চলমান কার্ড:</small>
+          <select id="qaaCard" style="flex:1;min-width:160px"></select>
+        </div>
       </div>
       <button type="submit" style="width:100%">+ সেভ ও নির্বাচন করুন</button>
     </form>
@@ -869,7 +874,14 @@
         <div class="field"><label>অ্যাড অ্যাকাউন্টের নাম *</label><input id="eaaName" required></div>
         <div class="field"><label>অ্যাড অ্যাকাউন্ট নম্বর / ID</label><input id="eaaAdId"></div>
         <div class="field"><label>BM / MCC নাম</label><input id="eaaBm"></div>
-        <div class="field staff-hide"><label>যুক্ত কার্ড</label><select id="eaaCard"></select></div>
+        <div class="field staff-hide" style="grid-column:span 2">
+          <label>যুক্ত ব্যাংক কার্ডসমূহ (একাধিক নির্বাচন) ও সক্রিয় কার্ড</label>
+          <div id="eaaCardsCheckWrap" class="aa-card-check-wrap"></div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap">
+            <small class="muted" style="white-space:nowrap">⚡ বর্তমানে চলমান কার্ড:</small>
+            <select id="eaaCard" style="flex:1;min-width:180px"></select>
+          </div>
+        </div>
         <div class="field"><label>থ্রেশহোল্ড ($)</label><input id="eaaThreshold" type="number" min="0" step=".01"></div>
         <div class="field"><label>Unpaid ($)</label><input id="eaaUnpaid" type="number" min="0" step=".01"></div>
         <div class="field"><label>ডেইলি স্পেন্ড লিমিট ($)</label><input id="eaaDailyLimit" type="number" min="0" step=".01" value="0"></div>
@@ -904,7 +916,7 @@
         <div class="field"><label>ডিসকাউন্ট (৳)</label><input id="ewDiscount" type="number" min="0" step=".01" value="0"></div>
         <div class="field"><label>ক্লায়েন্ট VAT / ট্যাক্স (%)</label><input id="ewTaxPct" type="number" min="0" step=".1" value="0"></div>
         <div class="field"><label>অ্যাড অ্যাকাউন্ট (নাম ও নম্বর)</label><div class="inline-add"><select id="ewAdAccount"><option value="">অ্যাড অ্যাকাউন্ট নির্বাচন (ঐচ্ছিক)</option></select><button type="button" class="secondary sm" onclick="openQuickAdAccountModal('edit')" title="নতুন অ্যাড অ্যাকাউন্ট (নাম ও নম্বর) যোগ">+</button></div></div>
-        <div class="field staff-hide"><label>ব্যাংক কার্ড</label><select id="ewCard"><option value="">কার্ড নির্বাচন</option></select></div>
+        <div class="field staff-hide"><label>ব্যাংক কার্ড</label><select id="ewCard"><option value="">কার্ড নির্বাচন</option></select><div id="ewAdAccountCardChips" class="work-aa-card-chips" style="display:none"></div></div>
         <div class="field staff-hide"><label>কেনা রেট (৳/$)</label><div style="display:flex;gap:5px;align-items:center"><input id="ewActualRate" type="number" min="0" step=".01" style="flex:1;min-width:0"><button type="button" class="secondary sm" style="margin:0;white-space:nowrap;padding:6px 8px" onclick="applyAllCardsBlendedRate('edit')" title="সব কার্ডের সম্মিলিত গড় রেট বসান">🔀 গড়</button><button type="button" class="secondary sm" style="margin:0;white-space:nowrap;padding:6px 8px" onclick="openMultiCardMixModal('edit')" title="একাধিক কার্ড মিক্স হিসাব">🧮 মিক্স</button></div></div>
         <div class="field staff-hide"><label>ভ্যাট / ফি (%)</label><input id="ewFeePct" type="number" min="0" step=".1" value="0"></div>
         <div class="field staff-hide"><label>অন্যান্য খরচ (৳)</label><input id="ewOther" type="number" min="0" step=".01"></div>
@@ -3478,7 +3490,7 @@
               <div class="field"><label>ক্লায়েন্ট বিল রেট (৳/$) *</label><input id="wRate" type="number" min=".01" step=".01" required placeholder="125"></div>
               <div class="field"><label>ব্যবহৃত ডলার ($)</label><div style="display:flex;gap:6px"><input id="wActualDollar" type="number" min="0" step=".01" value="0" style="flex:1;min-width:0"><button type="button" class="secondary sm" onclick="matchBudgetDollar()" style="white-space:nowrap;margin:0">= বাজেট</button></div></div>
               <div class="field"><label>অ্যাড অ্যাকাউন্ট (নাম ও নম্বর)</label><div class="inline-add"><select id="wAdAccount"><option value="">অ্যাড অ্যাকাউন্ট নির্বাচন (ঐচ্ছিক)</option></select><button type="button" class="secondary sm" onclick="openQuickAdAccountModal('work')" title="নতুন অ্যাড অ্যাকাউন্ট (নাম ও নম্বর) যোগ">+</button></div></div>
-              <div class="field staff-hide"><label>ব্যাংক কার্ড</label><select id="wCard"><option value="">কার্ড নির্বাচন</option></select></div>
+              <div class="field staff-hide"><label>ব্যাংক কার্ড</label><select id="wCard"><option value="">কার্ড নির্বাচন</option></select><div id="wAdAccountCardChips" class="work-aa-card-chips" style="display:none"></div></div>
               <div class="field staff-hide"><label>কেনা রেট (৳/$)</label><div style="display:flex;gap:5px;align-items:center"><input id="wActualRate" type="number" min="0" step=".01" value="0" style="flex:1;min-width:0"><button type="button" class="secondary sm" style="margin:0;white-space:nowrap;padding:6px 8px" onclick="applyAllCardsBlendedRate('work')" title="সব কার্ডের সম্মিলিত গড় রেট বসান">🔀 গড়</button><button type="button" class="secondary sm" style="margin:0;white-space:nowrap;padding:6px 8px" onclick="openMultiCardMixModal('work')" title="একাধিক কার্ড মিক্স হিসাব">🧮 মিক্স</button></div></div>
               <div class="field"><label>স্ট্যাটাস</label><select id="wStatus"><option value="running">চলমান (Running)</option><option value="completed">সম্পন্ন (Completed)</option><option value="paused">পজ (Paused)</option></select></div>
             </div>
@@ -3746,7 +3758,14 @@
               <div class="field"><label>অ্যাড অ্যাকাউন্টের নাম *</label><input id="aaName" required placeholder="যেমন: Agency Google MCC-1"></div>
               <div class="field"><label>অ্যাড অ্যাকাউন্ট নম্বর / ID</label><input id="aaId" placeholder="act_... / 123-456-7890 / TT-..."></div>
               <div class="field"><label>BM / MCC / Center নাম</label><input id="aaBm"></div>
-              <div class="field staff-hide"><label>যুক্ত কার্ড</label><select id="aaCard"></select></div>
+              <div class="field staff-hide" style="grid-column:span 2">
+                <label>যুক্ত ব্যাংক কার্ডসমূহ (একাধিক নির্বাচন) ও সক্রিয় কার্ড</label>
+                <div id="aaCardsCheckWrap" class="aa-card-check-wrap"></div>
+                <div style="display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap">
+                  <small class="muted" style="white-space:nowrap">⚡ বর্তমানে চলমান কার্ড:</small>
+                  <select id="aaCard" style="flex:1;min-width:180px"></select>
+                </div>
+              </div>
               <div class="field"><label>থ্রেশহোল্ড ($)</label><input id="aaThreshold" type="number" min="0" step=".01" value="25"></div>
               <div class="field"><label>Unpaid ($)</label><input id="aaUnpaid" type="number" min="0" step=".01" value="0"></div>
               <div class="field"><label>ডেইলি স্পেন্ড লিমিট ($)</label><input id="aaDailyLimit" type="number" min="0" step=".01" value="0" placeholder="যেমন: 50 / 250"></div>
