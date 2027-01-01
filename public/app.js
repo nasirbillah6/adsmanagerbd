@@ -1501,6 +1501,95 @@ const linkedBankChoices = () => {
   return [...cardItems, ...legacyItems, ...agencyBankItems];
 };
 const isBankWallet = w => linkedCardWalletKeys().includes(w) || (db.bankAccounts || []).some(b => b.walletKey === w) || /^(?:🏦|bank\b)/i.test(String(w || '').trim());
+function getWorkMetaCampaignId(w) {
+  if (!w) return '';
+  const direct = String(w.metaCampaignId || '').trim();
+  if (direct && direct !== 'synced' && !/^gcsv_/i.test(direct)) return direct;
+  const m = String(w.note || '').match(/Campaign ID:\s*([0-9A-Za-z_-]+)/i);
+  const fromNote = m && m[1] ? String(m[1]).trim() : '';
+  return (fromNote && fromNote !== 'synced' && !/^gcsv_/i.test(fromNote)) ? fromNote : '';
+}
+function mergeMetaWorkFields(a, b, cid) {
+  const rank = w => {
+    let sc = 0;
+    if (w.spendLocked) sc += 100000;
+    if (w.manualScheduleEdited || w.manualDateEdited || w.manualActualRate) sc += 10000;
+    if (w.customerId) sc += 5000;
+    if (w.pageId) sc += 500;
+    if (num(w.serviceFee) > 0 || num(w.discount) > 0 || num(w.taxPct) > 0) sc += 300;
+    if (w.cardId || (Array.isArray(w.cardSplits) && w.cardSplits.length)) sc += 200;
+    return sc;
+  };
+  const ra = rank(a), rb = rank(b);
+  let pri = a, dup = b;
+  if (rb > ra || (rb === ra && (num(b.createdAt) && (!num(a.createdAt) || num(b.createdAt) < num(a.createdAt))))) {
+    pri = b; dup = a;
+  } else if (rb === ra && num(a.createdAt) === num(b.createdAt) && String(b.id || '') < String(a.id || '')) {
+    pri = b; dup = a;
+  }
+  const merged = { ...pri };
+  if (cid && !merged.metaCampaignId) merged.metaCampaignId = cid;
+  if (!merged.customerId && dup.customerId) merged.customerId = dup.customerId;
+  if (!merged.pageId && dup.pageId) merged.pageId = dup.pageId;
+  if (!merged.adAccountId && dup.adAccountId) merged.adAccountId = dup.adAccountId;
+  if (!merged.cardId && (!Array.isArray(merged.cardSplits) || !merged.cardSplits.length)) {
+    if (Array.isArray(dup.cardSplits) && dup.cardSplits.length) merged.cardSplits = dup.cardSplits;
+    else if (dup.cardId) merged.cardId = dup.cardId;
+  }
+  if (!merged.spendLocked) {
+    merged.actualDollar = Math.max(num(pri.actualDollar), num(dup.actualDollar));
+    merged.dollar = Math.max(num(pri.dollar), num(dup.dollar));
+  }
+  if (num(merged.rate) <= 0 && num(dup.rate) > 0) merged.rate = num(dup.rate);
+  if (num(merged.actualRate) <= 0 && num(dup.actualRate) > 0) merged.actualRate = num(dup.actualRate);
+  merged.reach = Math.max(num(pri.reach), num(dup.reach));
+  merged.clicks = Math.max(num(pri.clicks), num(dup.clicks));
+  merged.conversions = Math.max(num(pri.conversions), num(dup.conversions));
+  merged.revenue = Math.max(num(pri.revenue), num(dup.revenue));
+  if (!merged.postUrl && dup.postUrl) merged.postUrl = dup.postUrl;
+  if (!merged.creativeLink && dup.creativeLink) merged.creativeLink = dup.creativeLink;
+  if (!merged.thumbnailUrl && dup.thumbnailUrl) merged.thumbnailUrl = dup.thumbnailUrl;
+  if (!merged.objective && dup.objective) merged.objective = dup.objective;
+  if (!merged.resultType && dup.resultType) merged.resultType = dup.resultType;
+  if (!merged.campaignStartDate && dup.campaignStartDate) merged.campaignStartDate = dup.campaignStartDate;
+  if (!merged.campaignEndDate && dup.campaignEndDate) merged.campaignEndDate = dup.campaignEndDate;
+  if (!num(merged.durationDays) && num(dup.durationDays) > 0) merged.durationDays = num(dup.durationDays);
+  merged.createdAt = Math.min(num(pri.createdAt) || Date.now(), num(dup.createdAt) || Date.now());
+  merged.updatedAt = Math.max(num(pri.updatedAt), num(dup.updatedAt));
+  return { merged, droppedId: dup.id || '' };
+}
+function dedupeExactMetaWorks(worksList) {
+  const arr = Array.isArray(worksList) ? worksList : [];
+  const byMetaKey = new Map();
+  const out = [];
+  const removedIds = [];
+  arr.forEach(w => {
+    if (!w || typeof w !== 'object') return;
+    const cid = getWorkMetaCampaignId(w);
+    if (!cid || w.allowDuplicateMeta || w.isManualClone) {
+      out.push(w);
+      return;
+    }
+    // Same real Meta Campaign ID + same (or blank) customerId => exact sync duplicate
+    const cust = String(w.customerId || '').trim();
+    const existingIdx = out.findIndex(x => {
+      if (!x || x.allowDuplicateMeta || x.isManualClone) return false;
+      const xCid = getWorkMetaCampaignId(x);
+      if (xCid !== cid) return false;
+      const xCust = String(x.customerId || '').trim();
+      return xCust === cust || !xCust || !cust;
+    });
+    if (existingIdx === -1) {
+      byMetaKey.set(cid, out.length);
+      out.push(w);
+    } else {
+      const { merged, droppedId } = mergeMetaWorkFields(out[existingIdx], w, cid);
+      out[existingIdx] = merged;
+      if (droppedId) removedIds.push(droppedId);
+    }
+  });
+  return { list: out, removedIds };
+}
 function normalizeDb(raw) {
   const b = blank(), parsed = (raw && typeof raw === 'object') ? raw : {};
   const bankAccounts = Array.isArray(parsed.bankAccounts) ? parsed.bankAccounts.filter(x => x && x.walletKey) : [];
@@ -1511,21 +1600,23 @@ function normalizeDb(raw) {
     if (k && !wallets.some(w => w.toLowerCase() === k.toLowerCase())) wallets.push(k);
   });
   const rawAg = (parsed.agency && typeof parsed.agency === 'object') ? parsed.agency : {};
+  const normalizedWorks = (Array.isArray(parsed.works) ? parsed.works : []).map(w => {
+    if (!w || typeof w !== 'object') return w;
+    const tNow = today();
+    const isMetaWork = Boolean(w.metaCampaignId || w.metaAutoImported || /^\[Meta API\]/i.test(String(w.name || '')));
+    if (isMetaWork && !w.manualDateEdited && /^\d{4}-\d{2}-\d{2}$/.test(String(w.date || '')) && String(w.date) > tNow) {
+      return { ...w, campaignEndDate: w.campaignEndDate || w.date, date: clampPastOrTodayDate(w.date, w.metaImportedAt || w.createdAt) };
+    }
+    return w;
+  });
+  const dedupedWorks = dedupeExactMetaWorks(normalizedWorks).list;
   return {
     updatedAt: num(parsed.updatedAt), _resetEpoch: num(parsed._resetEpoch), deletedIds: (parsed.deletedIds && typeof parsed.deletedIds === 'object') ? parsed.deletedIds : {}, wallets, bankAccounts,
     rates: Array.isArray(parsed.rates) ? parsed.rates : [],
     rateSlabs: Array.isArray(parsed.rateSlabs) ? parsed.rateSlabs : [],
     customers: Array.isArray(parsed.customers) ? parsed.customers : [],
     pages: Array.isArray(parsed.pages) ? parsed.pages : [],
-    works: (Array.isArray(parsed.works) ? parsed.works : []).map(w => {
-      if (!w || typeof w !== 'object') return w;
-      const tNow = today();
-      const isMetaWork = Boolean(w.metaCampaignId || w.metaAutoImported || /^\[Meta API\]/i.test(String(w.name || '')));
-      if (isMetaWork && !w.manualDateEdited && /^\d{4}-\d{2}-\d{2}$/.test(String(w.date || '')) && String(w.date) > tNow) {
-        return { ...w, campaignEndDate: w.campaignEndDate || w.date, date: clampPastOrTodayDate(w.date, w.metaImportedAt || w.createdAt) };
-      }
-      return w;
-    }),
+    works: dedupedWorks,
     payments: Array.isArray(parsed.payments) ? parsed.payments : [], trades: Array.isArray(parsed.trades) ? parsed.trades : [],
     quotations: Array.isArray(parsed.quotations) ? parsed.quotations : [],
     packages: Array.isArray(parsed.packages) ? parsed.packages : [],
@@ -7910,12 +8001,6 @@ window.assignWorkAdAccount = (workId, adAccountId) => {
 const __adThumbRefreshTried = new Set();
 const __adThumbInFlight = new Map();
 let __adThumbSaveTimer = null;
-function getWorkMetaCampaignId(w) {
-  const direct = String(w?.metaCampaignId || '').trim();
-  if (/^\d{5,30}$/.test(direct)) return direct;
-  const m = String(w?.note || '').match(/Meta Campaign ID:\s*(\d{5,30})/i);
-  return m ? m[1] : '';
-}
 function fetchFreshMetaAdThumb(campId) {
   if (!campId || !serverAuthToken || !navigator.onLine) return Promise.resolve('');
   if (__adThumbInFlight.has(campId)) return __adThumbInFlight.get(campId);
@@ -7971,7 +8056,7 @@ function renderAdThumbHtml(w, size = 36) {
   const campId = getWorkMetaCampaignId(w);
   const hasValidRaw = Boolean(raw && /^(https?:\/\/|data:image\/)/i.test(raw));
   if (!hasValidRaw && !campId) return '';
-  if (!hasValidRaw && campId) {
+  if (!hasValidRaw && /^\d{5,30}$/.test(campId)) {
     // Auto-load missing Meta thumbnail quietly once per session
     const tryKey = `${w?.id || ''}::${campId}`;
     if (!__adThumbRefreshTried.has(tryKey) && serverAuthToken && navigator.onLine) {
@@ -13968,84 +14053,107 @@ window.renewWork = workId => {
 };
 const progressBarHtml = (s, b) => !b || b <= 0 ? '' : `<div class="prog-wrap"><div class="prog-bar" style="width:${Math.min(100, Math.round((s / b) * 100))}%;background:${s > b ? '#dc2626' : (s / b >= 0.85 ? '#d97706' : '#10b981')}"></div></div>`;
 
+let _workFormSubmitting = false;
 if ($('workForm')) $('workForm').onsubmit = async e => {
   e.preventDefault();
+  if (_workFormSubmitting) return;
   if (!checkTrialFeatureLimit('work')) return;
-  const date = $('wDate').value, rate = num($('wRate').value) || effectiveRateFor($('wCustomer').value, date, num($('wActualDollar').value) || num($('wDollar').value)); if (!rate) return toast(L('ডলারের বিলিং রেট দিন!', 'Enter USD billing rate!'), 'error');
-  const pageId = $('wPage').value || '', custId = $('wCustomer').value || pageCustomer(pageId), rules = getRules();
-  const plat = $('wPlatform')?.value || 'Meta', campName = $('wName').value.trim(), budDol = num($('wDollar').value);
-  const actualDol = num($('wActualDollar').value), sFee = num($('wServiceFee')?.value), sType = $('wServiceFeeType')?.value || 'fixed', discount = num($('wDiscount')?.value), taxPct = num($('wTaxPct')?.value), rawActRate = num($('wActualRate').value), actRate = rawActRate > 0 ? rawActRate : (buyRateFor(date) || 0), feePct = num($('wFeePct').value), other = num($('wOther').value);
-  const manualAct = $('wActualRate')?.dataset.manualEdit === '1' && rawActRate > 0;
-  const testW = { actualDollar: actualDol, rate, serviceFee: sFee, serviceFeeType: sType, discount, taxPct, actualRate: actRate, feePct, other };
-  if (isStaff() && rules.minBillRate > 0 && rate < rules.minBillRate) return toast(L(`শর্ত ভঙ্গ: মিনিমাম রেট ${money(rules.minBillRate)} হতে হবে!`, `Rule Violation: Minimum rate must be ${money(rules.minBillRate)}!`), 'error');
-  if (isStaff() && rules.blockLoss && actRate > 0 && profit(testW) < 0) return toast(L('শর্ত ভঙ্গ: লসে কাজ সেভ করা যাবে না!', 'Rule Violation: Cannot save at a loss!'), 'error');
-  const dupWork = db.works.find(w => w.date === date && w.customerId === custId && String(w.name || '').trim().toLowerCase() === campName.toLowerCase());
-  if (dupWork && !(await askConfirm(L(`সতর্কতা: আজকের তারিখে (${date}) এই ক্লায়েন্টের "${campName}" নামে একটি ক্যাম্পেইন ইতিমধ্যেই আছে! ডুপ্লিকেট হিসেবে সেভ করবেন?`, `Warning: A campaign named "${campName}" for this client on ${date} already exists! Save duplicate?`)))) return;
-  if (budDol > 0 && actualDol > budDol * 1.15 && !(await askConfirm(L(`ওভারস্পেন্ড সতর্কতা: ব্যবহৃত ডলার (${usd(actualDol)}) নির্ধারিত বাজেটের (${usd(budDol)}) ১৫% বেশি! নিশ্চিতভাবে সেভ করবেন?`, `Overspend Warning: Spent (${usd(actualDol)}) exceeds budget (${usd(budDol)}) by >15%! Save anyway?`)))) return;
-  if (!isStaff() && actualDol > 0 && actRate > 0 && profit(testW) < 0 && !(await askConfirm(L(`লস গার্ড সতর্কতা: এই ক্যাম্পেইনে নিট লস ${money(profit(testW))} হচ্ছে! তবুও সেভ করবেন?`, `Loss Guard Alert: This campaign results in ${money(profit(testW))} net loss! Save anyway?`)))) return;
-  const selAdAcc = $('wAdAccount')?.value || '';
-  const selAaObj = selAdAcc ? (db.adAccounts || []).find(a => a.id === selAdAcc) : null;
-  const linkedAaCard = !isStaff() && selAaObj ? getAdAccountActiveCardId(selAaObj) : '';
-  const selCard = $('wCard')?.value || linkedAaCard;
-  const resolvedActRate = actRate > 0 ? actRate : getRealCardBuyRate(selCard, { date, adAccountId: selAdAcc });
-  if (!isStaff() && selCard && actualDol > 0) {
-    const cSt = getCardStats(selCard);
-    if (cSt.balance < actualDol && !(await askConfirm(L(`কার্ড ব্যালেন্স সতর্কতা: নির্বাচিত কার্ডে বর্তমানে ${usd(cSt.balance)} আছে, কিন্তু খরচ ${usd(actualDol)}! তবুও সেভ করবেন?`, `Card Balance Alert: Selected card has ${usd(cSt.balance)}, but spend is ${usd(actualDol)}! Save anyway?`)))) return;
-  }
-  const cust = db.customers.find(c => c.id === custId), dueLim = num(cust?.dueLimit) || num(rules.defaultDueLimit);
-  const prepaidBefore = cust ? clientBalance(cust.id) : 0;
-  if (dueLim > 0 && (-prepaidBefore) >= dueLim) {
-    if (isStaff()) return toast(L(`বকেয়া লিমিট পূর্ণ! (${money(-prepaidBefore)})`, `Due limit reached! (${money(-prepaidBefore)})`), 'error');
-    else if (!(await askConfirm(L(`সতর্কতা: কাস্টমারের বকেয়া ${money(-prepaidBefore)} যা লিমিটের (${money(dueLim)}) বেশি! সেভ করবেন?`, `Warning: Client due ${money(-prepaidBefore)} exceeds limit (${money(dueLim)})! Save anyway?`)))) return;
-  }
-  db.works.push({
-    id: uid(), createdAt: Date.now(), updatedAt: Date.now(), date, platform: plat, customerId: custId, pageId, adAccountId: selAdAcc,
-    name: campName, days: num($('wDays').value), dollar: budDol, rate, actualDollar: actualDol, refundedUsd: 0,
-    serviceFee: sFee, serviceFeeType: sType, discount, taxPct, cardId: selCard, cardSplits: (!isStaff() && Array.isArray(pendingWorkCardSplits) && pendingWorkCardSplits.length && !selCard) ? pendingWorkCardSplits : undefined, actualRate: resolvedActRate, manualActualRate: manualAct, feePct, other,
-    staffName: $('wStaff')?.value || '', commPct: num($('wCommPct')?.value),
-    reach: num($('wReach')?.value), clicks: num($('wClicks')?.value), conversions: num($('wConversions')?.value), revenue: num($('wRevenue').value),
-    creativeLink: $('wCreativeLink').value.trim(), status: $('wStatus').value, note: $('wNote').value.trim(), proofImg: pendingWorkProof || '',
-    objective: $('wObjective')?.value || 'Messages', targetLoc: $('wTargetLoc')?.value.trim() || '', targetAge: $('wTargetAge')?.value.trim() || '',
-    postUrl: $('wPostUrl')?.value.trim() || '', policyIssue: $('wPolicyIssue')?.value || 'None', audience: $('wAudience')?.value.trim() || '', adCopy: $('wAdCopy')?.value.trim() || ''
-  });
-  pendingWorkProof = ''; pendingWorkCardSplits = null; save(); syncCustomerPortalIfLinked(custId); logActivity(L(`নতুন কাজ (${plat}): ${campName}`, `New campaign (${plat}): ${campName}`));
-  const alertBanner = $('workPrepaidAlertBanner'), alertTxt = $('workPrepaidAlertText'), alertWa = $('workPrepaidAlertWaLink'), alertTopup = $('workPrepaidAlertTopupBtn');
-  if (alertBanner) alertBanner.style.display = 'none';
-  if (cust && prepaidBefore > 0) {
-    const rw = getClientPrepaidRunway(cust.id), remAdv = rw.bal, lowLim = rw.lowLim;
-    if (remAdv <= 0 || (lowLim > 0 && remAdv < lowLim)) {
-      const runwayNote = remAdv > 0 && rw.daysLeft !== null ? L(` (আর ~${rw.daysLeft} দিন চলবে)`, ` (~${rw.daysLeft}d left)`) : '';
-      const msgStatus = remAdv <= 0
-        ? L(`⚠️ অটো-ডিডাক্ট অ্যালার্ট: ${cust.name}-এর প্রিপেইড ওয়ালেট শেষ হয়ে ${remAdv < 0 ? `বকেয়া ${money(-remAdv)}` : '৳0'} হয়েছে!`, `⚠️ Auto-Deduct Alert: ${cust.name}'s prepaid wallet depleted (${remAdv < 0 ? `Due ${money(-remAdv)}` : '৳0'})!`)
-        : L(`⚠️ অটো-ডিডাক্ট অ্যালার্ট: ${cust.name}-এর প্রিপেইড ওয়ালেট কমে ${money(remAdv)} হয়েছে${runwayNote} (সীমা: ${money(lowLim)})!`, `⚠️ Auto-Deduct Alert: ${cust.name} low prepaid balance ${money(remAdv)}${runwayNote} (limit ${money(lowLim)})!`);
-      toast(msgStatus, 'warn');
-      if (alertBanner && alertTxt) {
-        alertTxt.textContent = msgStatus;
-        alertBanner.style.display = 'flex';
-        if (alertTopup) { alertTopup.dataset.cid = cust.id; alertTopup.style.display = 'inline-flex'; }
-        const wa = normalizeBdPhone(cust.phone);
-        if (alertWa) {
-          if (wa.length >= 11) {
-            const waRaw = L(
-              `আসসালামু আলাইকুম ${cust.name}, আপনার প্রিপেইড অ্যাড ওয়ালেট থেকে '${campName}' ক্যাম্পেইনের বিল কেটে বর্তমান ব্যালেন্স ${money(remAdv)} রয়েছে। অ্যাড চালু রাখতে অনুগ্রহ করে রিচার্জ করুন। ধন্যবাদ — ${getAgencyDisplayName()}`,
-              `Hello ${cust.name}, after billing '${campName}', your prepaid ad wallet balance is ${money(remAdv)}. Please recharge to keep your ads running. Thank you — ${getAgencyDisplayName()}`
-            );
-            alertWa.href = `https://wa.me/${wa}?text=${encodeURIComponent(waRaw)}`;
-            alertWa.style.display = 'inline-block';
-          } else {
-            alertWa.style.display = 'none';
+  const submitBtn = $('workForm')?.querySelector('button[type="submit"]');
+  _workFormSubmitting = true;
+  if (submitBtn) submitBtn.disabled = true;
+  try {
+    const date = $('wDate').value, rate = num($('wRate').value) || effectiveRateFor($('wCustomer').value, date, num($('wActualDollar').value) || num($('wDollar').value));
+    if (!rate) return toast(L('ডলারের বিলিং রেট দিন!', 'Enter USD billing rate!'), 'error');
+    const pageId = $('wPage').value || '', custId = $('wCustomer').value || pageCustomer(pageId), rules = getRules();
+    const plat = $('wPlatform')?.value || 'Meta', campName = $('wName').value.trim(), budDol = num($('wDollar').value);
+    const actualDol = num($('wActualDollar').value), sFee = num($('wServiceFee')?.value), sType = $('wServiceFeeType')?.value || 'fixed', discount = num($('wDiscount')?.value), taxPct = num($('wTaxPct')?.value), rawActRate = num($('wActualRate').value), actRate = rawActRate > 0 ? rawActRate : (buyRateFor(date) || 0), feePct = num($('wFeePct').value), other = num($('wOther').value);
+    const manualAct = $('wActualRate')?.dataset.manualEdit === '1' && rawActRate > 0;
+    const testW = { actualDollar: actualDol, rate, serviceFee: sFee, serviceFeeType: sType, discount, taxPct, actualRate: actRate, feePct, other };
+    if (isStaff() && rules.minBillRate > 0 && rate < rules.minBillRate) return toast(L(`শর্ত ভঙ্গ: মিনিমাম রেট ${money(rules.minBillRate)} হতে হবে!`, `Rule Violation: Minimum rate must be ${money(rules.minBillRate)}!`), 'error');
+    if (isStaff() && rules.blockLoss && actRate > 0 && profit(testW) < 0) return toast(L('শর্ত ভঙ্গ: লসে কাজ সেভ করা যাবে না!', 'Rule Violation: Cannot save at a loss!'), 'error');
+    const normNewName = typeof normMatchName === 'function' ? normMatchName(campName.replace(/^\[(Meta API|Google Ads)\]\s*/i, '')) : campName.toLowerCase();
+    const postU = $('wPostUrl')?.value.trim() || '', creL = $('wCreativeLink').value.trim();
+    const newAssetIds = typeof extractFbAssetIds === 'function' ? new Set([...extractFbAssetIds(postU), ...extractFbAssetIds(creL)]) : new Set();
+    const dupWork = db.works.find(w => {
+      if (w.customerId !== custId) return false;
+      const wNorm = typeof normMatchName === 'function' ? normMatchName(String(w.name || '').replace(/^\[(Meta API|Google Ads)\]\s*/i, '')) : String(w.name || '').trim().toLowerCase();
+      if (w.date === date && wNorm && normNewName && wNorm === normNewName) return true;
+      if (w.date === date && newAssetIds.size > 0 && typeof extractFbAssetIds === 'function') {
+        const wIds = [...extractFbAssetIds(w.postUrl || ''), ...extractFbAssetIds(w.creativeLink || '')];
+        if (wIds.some(id => newAssetIds.has(id))) return true;
+      }
+      return false;
+    });
+    if (dupWork && !(await askConfirm(L(`⚠️ ডবল অ্যাড সতর্কতা: ${date} তারিখে এই ক্লায়েন্টের "${dupWork.name}" (${usd(dupWork.actualDollar)}) ইতিমধ্যেই সেভ করা আছে! তবুও ডুপ্লিকেট হিসেবে সেভ করবেন?`, `⚠️ Duplicate Alert: "${dupWork.name}" (${usd(dupWork.actualDollar)}) for this client on ${date} already exists! Save duplicate?`)))) return;
+    if (budDol > 0 && actualDol > budDol * 1.15 && !(await askConfirm(L(`ওভারস্পেন্ড সতর্কতা: ব্যবহৃত ডলার (${usd(actualDol)}) নির্ধারিত বাজেটের (${usd(budDol)}) ১৫% বেশি! নিশ্চিতভাবে সেভ করবেন?`, `Overspend Warning: Spent (${usd(actualDol)}) exceeds budget (${usd(budDol)}) by >15%! Save anyway?`)))) return;
+    if (!isStaff() && actualDol > 0 && actRate > 0 && profit(testW) < 0 && !(await askConfirm(L(`লস গার্ড সতর্কতা: এই ক্যাম্পেইনে নিট লস ${money(profit(testW))} হচ্ছে! তবুও সেভ করবেন?`, `Loss Guard Alert: This campaign results in ${money(profit(testW))} net loss! Save anyway?`)))) return;
+    const selAdAcc = $('wAdAccount')?.value || '';
+    const selAaObj = selAdAcc ? (db.adAccounts || []).find(a => a.id === selAdAcc) : null;
+    const linkedAaCard = !isStaff() && selAaObj ? getAdAccountActiveCardId(selAaObj) : '';
+    const selCard = $('wCard')?.value || linkedAaCard;
+    const resolvedActRate = actRate > 0 ? actRate : getRealCardBuyRate(selCard, { date, adAccountId: selAdAcc });
+    if (!isStaff() && selCard && actualDol > 0) {
+      const cSt = getCardStats(selCard);
+      if (cSt.balance < actualDol && !(await askConfirm(L(`কার্ড ব্যালেন্স সতর্কতা: নির্বাচিত কার্ডে বর্তমানে ${usd(cSt.balance)} আছে, কিন্তু খরচ ${usd(actualDol)}! তবুও সেভ করবেন?`, `Card Balance Alert: Selected card has ${usd(cSt.balance)}, but spend is ${usd(actualDol)}! Save anyway?`)))) return;
+    }
+    const cust = db.customers.find(c => c.id === custId), dueLim = num(cust?.dueLimit) || num(rules.defaultDueLimit);
+    const prepaidBefore = cust ? clientBalance(cust.id) : 0;
+    if (dueLim > 0 && (-prepaidBefore) >= dueLim) {
+      if (isStaff()) return toast(L(`বকেয়া লিমিট পূর্ণ! (${money(-prepaidBefore)})`, `Due limit reached! (${money(-prepaidBefore)})`), 'error');
+      else if (!(await askConfirm(L(`সতর্কতা: কাস্টমারের বকেয়া ${money(-prepaidBefore)} যা লিমিটের (${money(dueLim)}) বেশি! সেভ করবেন?`, `Warning: Client due ${money(-prepaidBefore)} exceeds limit (${money(dueLim)})! Save anyway?`)))) return;
+    }
+    db.works.push({
+      id: uid(), createdAt: Date.now(), updatedAt: Date.now(), date, platform: plat, customerId: custId, pageId, adAccountId: selAdAcc,
+      name: campName, days: num($('wDays').value), dollar: budDol, rate, actualDollar: actualDol, refundedUsd: 0,
+      serviceFee: sFee, serviceFeeType: sType, discount, taxPct, cardId: selCard, cardSplits: (!isStaff() && Array.isArray(pendingWorkCardSplits) && pendingWorkCardSplits.length && !selCard) ? pendingWorkCardSplits : undefined, actualRate: resolvedActRate, manualActualRate: manualAct, feePct, other,
+      staffName: $('wStaff')?.value || '', commPct: num($('wCommPct')?.value),
+      reach: num($('wReach')?.value), clicks: num($('wClicks')?.value), conversions: num($('wConversions')?.value), revenue: num($('wRevenue').value),
+      creativeLink: creL, status: $('wStatus').value, note: $('wNote').value.trim(), proofImg: pendingWorkProof || '',
+      objective: $('wObjective')?.value || 'Messages', targetLoc: $('wTargetLoc')?.value.trim() || '', targetAge: $('wTargetAge')?.value.trim() || '',
+      postUrl: postU, policyIssue: $('wPolicyIssue')?.value || 'None', audience: $('wAudience')?.value.trim() || '', adCopy: $('wAdCopy')?.value.trim() || ''
+    });
+    pendingWorkProof = ''; pendingWorkCardSplits = null; save(); syncCustomerPortalIfLinked(custId); logActivity(L(`নতুন কাজ (${plat}): ${campName}`, `New campaign (${plat}): ${campName}`));
+    const alertBanner = $('workPrepaidAlertBanner'), alertTxt = $('workPrepaidAlertText'), alertWa = $('workPrepaidAlertWaLink'), alertTopup = $('workPrepaidAlertTopupBtn');
+    if (alertBanner) alertBanner.style.display = 'none';
+    if (cust && prepaidBefore > 0) {
+      const rw = getClientPrepaidRunway(cust.id), remAdv = rw.bal, lowLim = rw.lowLim;
+      if (remAdv <= 0 || (lowLim > 0 && remAdv < lowLim)) {
+        const runwayNote = remAdv > 0 && rw.daysLeft !== null ? L(` (আর ~${rw.daysLeft} দিন চলবে)`, ` (~${rw.daysLeft}d left)`) : '';
+        const msgStatus = remAdv <= 0
+          ? L(`⚠️ অটো-ডিডাক্ট অ্যালার্ট: ${cust.name}-এর প্রিপেইড ওয়ালেট শেষ হয়ে ${remAdv < 0 ? `বকেয়া ${money(-remAdv)}` : '৳0'} হয়েছে!`, `⚠️ Auto-Deduct Alert: ${cust.name}'s prepaid wallet depleted (${remAdv < 0 ? `Due ${money(-remAdv)}` : '৳0'})!`)
+          : L(`⚠️ অটো-ডিডাক্ট অ্যালার্ট: ${cust.name}-এর প্রিপেইড ওয়ালেট কমে ${money(remAdv)} হয়েছে${runwayNote} (সীমা: ${money(lowLim)})!`, `⚠️ Auto-Deduct Alert: ${cust.name} low prepaid balance ${money(remAdv)}${runwayNote} (limit ${money(lowLim)})!`);
+        toast(msgStatus, 'warn');
+        if (alertBanner && alertTxt) {
+          alertTxt.textContent = msgStatus;
+          alertBanner.style.display = 'flex';
+          if (alertTopup) { alertTopup.dataset.cid = cust.id; alertTopup.style.display = 'inline-flex'; }
+          const wa = normalizeBdPhone(cust.phone);
+          if (alertWa) {
+            if (wa.length >= 11) {
+              const waRaw = L(
+                `আসসালামু আলাইকুম ${cust.name}, আপনার প্রিপেইড অ্যাড ওয়ালেট থেকে '${campName}' ক্যাম্পেইনের বিল কেটে বর্তমান ব্যালেন্স ${money(remAdv)} রয়েছে। অ্যাড চালু রাখতে অনুগ্রহ করে রিচার্জ করুন। ধন্যবাদ — ${getAgencyDisplayName()}`,
+                `Hello ${cust.name}, after billing '${campName}', your prepaid ad wallet balance is ${money(remAdv)}. Please recharge to keep your ads running. Thank you — ${getAgencyDisplayName()}`
+              );
+              alertWa.href = `https://wa.me/${wa}?text=${encodeURIComponent(waRaw)}`;
+              alertWa.style.display = 'inline-block';
+            } else {
+              alertWa.style.display = 'none';
+            }
           }
         }
       }
     }
+    e.target.reset(); $('wDate').value = today(); $('wDays').value = 7; if ($('wDailyDollar')) $('wDailyDollar').value = '';
+    if ($('wRate')) { delete $('wRate').dataset.manualEdit; $('wRate').value = rateFor(today()) || ''; }
+    $('wFeePct').value = num(db.agency?.defaultFeePct) || 0;
+    if ($('wDiscount')) $('wDiscount').value = 0; if ($('wTaxPct')) $('wTaxPct').value = 0;
+    syncVatBtnState(); renderCampaignAdAccountCardChips('w'); updateWorkPreview();
+    if (typeof switchWorksSubTab === 'function') switchWorksSubTab('list');
+    toast(L('কাজ সেভ হয়েছে!', 'Campaign saved!'));
+  } finally {
+    _workFormSubmitting = false;
+    if (submitBtn) submitBtn.disabled = false;
   }
-  e.target.reset(); $('wDate').value = today(); $('wDays').value = 7; if ($('wDailyDollar')) $('wDailyDollar').value = '';
-  if ($('wRate')) { delete $('wRate').dataset.manualEdit; $('wRate').value = rateFor(today()) || ''; }
-  $('wFeePct').value = num(db.agency?.defaultFeePct) || 0;
-  if ($('wDiscount')) $('wDiscount').value = 0; if ($('wTaxPct')) $('wTaxPct').value = 0;
-  syncVatBtnState(); renderCampaignAdAccountCardChips('w'); updateWorkPreview();
-  if (typeof switchWorksSubTab === 'function') switchWorksSubTab('list');
-  toast(L('কাজ সেভ হয়েছে!', 'Campaign saved!'));
 };
 
 window.cycleWorkStatus = workId => {
@@ -14206,7 +14314,26 @@ if ($('editWorkForm')) $('editWorkForm').onsubmit = e => {
   w.audience = $('ewAudience')?.value.trim() || ''; w.adCopy = $('ewAdCopy')?.value.trim() || '';
   w.updatedAt = Date.now(); pendingEditWorkCardSplits = null; save(); logActivity(L(`কাজ এডিট (${w.platform || 'Meta'}): ${w.name} (${usd(w.actualDollar)})`, `Edited campaign (${w.platform || 'Meta'}): ${w.name} (${usd(w.actualDollar)})`)); syncCustomerPortalIfLinked(w.customerId); closeModal('editWorkModal'); toast(L('কাজের হিসাব আপডেট হয়েছে!', 'Campaign updated!'));
 };
-window.cloneWork = workId => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const w = db.works.find(x => x.id === workId); if (!w) return; db.works.push({ ...w, id: uid(), createdAt: Date.now(), updatedAt: Date.now(), date: today(), name: w.name + ' (Copy)' }); save(); logActivity(L(`কাজ ক্লোন: ${w.name}`, `Cloned campaign: ${w.name}`)); syncCustomerPortalIfLinked(w.customerId); toast(L('ক্লোন হয়েছে!', 'Cloned!')); };
+window.cloneWork = workId => {
+  if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  const w = db.works.find(x => x.id === workId); if (!w) return;
+  const cloned = {
+    ...w,
+    id: uid(), createdAt: Date.now(), updatedAt: Date.now(), date: today(),
+    name: String(w.name || '').replace(/^\[(Meta API|Google Ads)\]\s*/i, '') + ' (Copy)',
+    isManualClone: true
+  };
+  delete cloned.metaCampaignId;
+  delete cloned.metaAutoImported;
+  delete cloned.metaImportedAt;
+  delete cloned.spendSyncLog;
+  delete cloned.metaRejected;
+  delete cloned.rejectedReason;
+  delete cloned.rejectedAt;
+  if (cloned.note) cloned.note = String(cloned.note).replace(/\s*·?\s*(?:Meta|Google)?\s*Campaign ID:\s*[0-9A-Za-z_-]+/gi, '').trim();
+  db.works.push(cloned);
+  save(); logActivity(L(`কাজ ক্লোন: ${w.name}`, `Cloned campaign: ${w.name}`)); syncCustomerPortalIfLinked(w.customerId); toast(L('ক্লোন হয়েছে!', 'Cloned!'));
+};
 window.deleteWork = async workId => {
   if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const w = db.works.find(x => x.id === workId); if (!w) return;
   if (isLocked24h(w)) return toast(L('২৪ ঘণ্টার পুরোনো কাজ স্টাফ ডিলিট করতে পারবেন না!', 'Staff cannot delete entries older than 24h!'), 'error');
@@ -14472,11 +14599,33 @@ window.confirmCsvImport = () => {
   const cardId = isStaff() ? '' : ($('csvImpCard')?.value || (matchedAa ? getAdAccountActiveCardId(matchedAa) : '') || ''), actRate = isStaff() ? 0 : (buyRateFor(today()) || (cardId ? (cardAvgRate(cardId) || 0) : 0)), st = $('csvImpStatus')?.value || 'running';
   const touchedCustIds = new Set();
   const csvBaseNow = Date.now();
+  let addedCnt = 0, updatedCnt = 0, skippedDupCnt = 0;
   chosen.forEach((r, rIdx) => {
     const rowTs = csvBaseNow + rIdx;
     const cid = r.customerId || $('csvImpCustomer')?.value || '';
     const autoPageId = r.pageId || (cid ? ((db.pages || []).find(p => p.customerId === cid)?.id || '') : '');
     const rate = effectiveRateFor(cid, r.date) || defRate;
+    const normR = typeof normMatchName === 'function' ? normMatchName(r.name) : String(r.name || '').trim().toLowerCase();
+    const existing = (db.works || []).find(w => {
+      if ((w.platform || 'Meta') !== plat || (w.customerId || '') !== (cid || '') || w.date !== r.date) return false;
+      const wn = typeof normMatchName === 'function' ? normMatchName(String(w.name || '').replace(/^\[(Meta API|Google Ads)\]\s*/i, '')) : String(w.name || '').trim().toLowerCase();
+      return wn === normR;
+    });
+    if (existing) {
+      if (!existing.spendLocked && num(r.spent) > num(existing.actualDollar) + 0.001) {
+        applyCampaignSpendCardDelta(existing, num(existing.actualDollar), num(r.spent), cardId, 'CSV Import');
+        existing.reach = Math.max(num(existing.reach), num(r.reach));
+        existing.clicks = Math.max(num(existing.clicks), num(r.clicks));
+        existing.conversions = Math.max(num(existing.conversions), num(r.conversions));
+        existing.revenue = Math.max(num(existing.revenue), num(r.revenue));
+        existing.updatedAt = rowTs;
+        updatedCnt++;
+        if (cid) touchedCustIds.add(cid);
+      } else {
+        skippedDupCnt++;
+      }
+      return;
+    }
     db.works.push({
       id: uid(), createdAt: rowTs, updatedAt: rowTs, date: r.date, platform: plat, customerId: cid, pageId: autoPageId, adAccountId,
       name: r.name, days: 7, dollar: r.spent, rate, actualDollar: r.spent, refundedUsd: 0, serviceFee: 0, serviceFeeType: 'fixed', discount: 0, taxPct: 0,
@@ -14484,12 +14633,13 @@ window.confirmCsvImport = () => {
       reach: r.reach, clicks: r.clicks, conversions: r.conversions, revenue: r.revenue,
       creativeLink: '', status: st, note: 'CSV Auto-Import', proofImg: '', objective: 'Sales', targetLoc: '', targetAge: '', postUrl: '', policyIssue: 'None', audience: '', adCopy: ''
     });
+    addedCnt++;
     if (cid) touchedCustIds.add(cid);
   });
   save();
   touchedCustIds.forEach(cid => syncCustomerPortalIfLinked(cid));
-  logActivity(L(`CSV ইমপোর্ট (${plat}): ${chosen.length}টি কাজ`, `CSV import (${plat}): ${chosen.length} campaigns`)); closeModal('csvImportModal');
-  toast(L(`✅ ${chosen.length}টি ক্যাম্পেইন সফলভাবে ইমপোর্ট ও পোর্টালে সিঙ্ক হয়েছে!`, `✅ Imported & synced ${chosen.length} campaigns!`));
+  logActivity(L(`CSV ইমপোর্ট (${plat}): ${addedCnt}টি নতুন, ${updatedCnt}টি আপডেট`, `CSV import (${plat}): ${addedCnt} added, ${updatedCnt} updated`)); closeModal('csvImportModal');
+  toast(L(`✅ CSV সম্পন্ন: ${addedCnt}টি যোগ${updatedCnt ? `, ${updatedCnt}টি আপডেট` : ''}${skippedDupCnt ? ` (${skippedDupCnt}টি ডুপ্লিকেট বাদ)` : ''}!`, `✅ CSV complete: ${addedCnt} added${updatedCnt ? `, ${updatedCnt} updated` : ''}${skippedDupCnt ? ` (${skippedDupCnt} dupes skipped)` : ''}!`));
 };
 
 // Day-End Cash & Ledger Closing + Staff Commission Payroll
@@ -17510,6 +17660,10 @@ function render() {
   renderAdAccountHealthAndCalendar();
   if ($('rateRows')) $('rateRows').innerHTML = [...db.rates].sort(byDateDesc).map(r => `<tr><td>${esc(r.date)}</td><td><strong>${money(r.value)}</strong></td><td class="staff-hide">${num(r.buyRate) > 0 ? `<strong class="good">${money(r.buyRate)}</strong>` : '<span class="muted">—</span>'}</td><td>${esc(r.note || '—')}</td><td><button type="button" class="secondary sm perm-edit" onclick="openEditRateModal('${r.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteRate('${r.id}')">${L('মুছুন', 'Del')}</button></td></tr>`).join('') || `<tr><td colspan="${isStaff() ? 4 : 5}">${L('নেই', 'None')}</td></tr>`;
 
+  const dupGroups = typeof findDuplicateWorkGroups === 'function' ? findDuplicateWorkGroups() : [];
+  const dupWorkIdSet = new Set();
+  dupGroups.forEach(g => g.items.forEach(it => dupWorkIdSet.add(it.id)));
+  if (typeof renderDuplicateWorksBanner === 'function') renderDuplicateWorksBanner(dupGroups);
   const fWL = getFilteredWorks();
   if ($('worksTabCount')) $('worksTabCount').textContent = String(fWL.length);
   if ($('worksProfitSummary') && !isStaff()) {
@@ -17571,6 +17725,7 @@ function render() {
     const updTs = num(w.updatedAt || 0);
     const editedTag = (cTs > 0 && updTs > cTs + 120000 && (Date.now() - updTs) < 86400000) ? `<br><small class="muted" style="font-size:9px" title="${esc(formatWorkExactTime(updTs))}">✎ ${L('আপডেট', 'Edited')}</small>` : '';
     const newBadge = wIsNew ? ` <span class="work-new-badge" data-ts="${cTs}" title="${L('নতুন যোগ করা হয়েছে (৬ ঘণ্টা পর্যন্ত দেখাবে)', 'Recently added (shown for 6 hours)')}" style="display:inline-block;font-size:9.5px;padding:1px 6px;border-radius:999px;background:#10b981;color:#fff;font-weight:700;vertical-align:middle;letter-spacing:.3px">✨ NEW</span>` : '';
+    const dupBadge = dupWorkIdSet.has(w.id) ? ` <span class="badge-danger" style="font-size:9.5px;cursor:pointer;padding:1px 5px" onclick="openDuplicateWorksModal()" title="${L('ডুপ্লিকেট / ডবল সন্দেহ — যাচাই করতে ক্লিক করুন', 'Potential duplicate — click to inspect')}">⚠️ ${L('ডবল', 'Dup')}</span>` : '';
     const lockBadge = w.spendLocked ? ` <span class="badge-warn" style="font-size:9.5px;cursor:pointer;padding:1px 5px" onclick="toggleWorkSpendLock('${w.id}')" title="${L('খরচ স্থায়ী লক আছে — সিঙ্কে বদলাবে না (খুলতে ক্লিক করুন)', 'Spend is permanently locked — sync will not alter it (click to unlock)')}">🔒 ${L('লক', 'Locked')}</span>` : '';
     const syncHistTip = (Array.isArray(w.spendSyncLog) && w.spendSyncLog.length)
       ? (() => {
@@ -17581,7 +17736,7 @@ function render() {
       : '';
     const schedHtml = formatWorkScheduleHtml(w);
     const adThumbHtml = renderAdThumbHtml(w, 36);
-     return `<tr${wIsNew ? ` data-new-row="1" data-ts="${cTs}" style="box-shadow:inset 3px 0 0 #10b981"` : ''}><td><input type="checkbox" class="work-row-chk row-chk" data-id="${w.id}" ${selectedWorkIds.has(w.id) ? 'checked' : ''} onchange="toggleWorkSelect('${w.id}',this.checked)"></td><td>#${(workPage - 1) * PAGE_SIZE + idx + 1}</td><td style="white-space:nowrap">${esc(w.date)}${schedHtml}${relLine}${editedTag}</td><td>${w.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${w.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(w.customerId))}</span>` : `<strong>${esc(cname(w.customerId))}</strong>`}${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}${cBalLine}</td><td><div style="display:flex;align-items:center">${adThumbHtml}<div>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong>${newBadge}${lockBadge}${w.objective ? ` <small class="badge-admin" style="font-size:10px">${esc(w.objective)}</small>` : ''}${aaLine}${polB}${w.staffName ? `<br><small class="muted">👤 ${esc(w.staffName)}</small>` : ''}</div></div></td><td>${usd(w.actualDollar)} <small class="muted">/ ${usd(w.dollar)}</small>${syncHistTip}${quickSpendBtns}${refBadge}${progressBarHtml(num(w.actualDollar), num(w.dollar))}</td><td><strong>${money(bill(w))}</strong>${billMeta ? `<br><small class="muted">${billMeta}</small>` : ''}</td>${isStaff() ? '' : `<td class="priv-blur">${money(actual(w))}</td><td class="priv-blur ${profit(w) >= 0 ? 'good' : 'bad'}">${money(profit(w))}${profTag}</td>`}<td><small>Res: <strong>${resCnt}</strong><br>CPR: <strong>${cpr}</strong></small></td><td>${statusBadge}</td><td><button type="button" class="secondary sm perm-edit" onclick="toggleWorkSpendLock('${w.id}')" title="${w.spendLocked ? L('খরচ লক খুলুন', 'Unlock Spend') : L('খরচ স্থায়ী লক করুন', 'Lock Spend')}">${w.spendLocked ? '🔒' : '🔓'}</button><button type="button" class="secondary sm" onclick="openWorkPerfReport('${w.id}')" title="${L('ক্লায়েন্ট রিপোর্ট', 'Client Report')}">📊</button><button type="button" class="secondary sm" onclick="copyWorkBrief('${w.id}')" title="${L('ব্রিফ কপি', 'Copy Brief')}">📋</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${w.customerId}','${w.id}')" title="${L('মেসেজ', 'Message')}">💬</button><button type="button" class="secondary sm perm-edit" onclick="quickAddSpend('${w.id}')" title="${L('খরচ যোগ', 'Add Spend')}">+$</button><button type="button" class="secondary sm perm-edit" onclick="refundWork('${w.id}')" title="${L('আংশিক রিফান্ড / ক্রেডিট', 'Partial Refund / Credit')}">↩️</button><button type="button" class="secondary sm perm-edit" onclick="openEditWorkModal('${w.id}')">✏️</button><button type="button" class="secondary sm perm-edit" onclick="renewWork('${w.id}')">🔄</button><button type="button" class="danger sm perm-del" onclick="deleteWork('${w.id}')">✕</button></td></tr>`;
+     return `<tr${wIsNew ? ` data-new-row="1" data-ts="${cTs}" style="box-shadow:inset 3px 0 0 #10b981"` : ''}><td><input type="checkbox" class="work-row-chk row-chk" data-id="${w.id}" ${selectedWorkIds.has(w.id) ? 'checked' : ''} onchange="toggleWorkSelect('${w.id}',this.checked)"></td><td>#${(workPage - 1) * PAGE_SIZE + idx + 1}</td><td style="white-space:nowrap">${esc(w.date)}${schedHtml}${relLine}${editedTag}</td><td>${w.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${w.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(w.customerId))}</span>` : `<strong>${esc(cname(w.customerId))}</strong>`}${pname(w.pageId) ? `<br><small class="muted">${esc(pname(w.pageId))}</small>` : ''}${cBalLine}</td><td><div style="display:flex;align-items:center">${adThumbHtml}<div>${platformBadge(w.platform)} <strong>${esc(w.name)}</strong>${newBadge}${dupBadge}${lockBadge}${w.objective ? ` <small class="badge-admin" style="font-size:10px">${esc(w.objective)}</small>` : ''}${aaLine}${polB}${w.staffName ? `<br><small class="muted">👤 ${esc(w.staffName)}</small>` : ''}</div></div></td><td>${usd(w.actualDollar)} <small class="muted">/ ${usd(w.dollar)}</small>${syncHistTip}${quickSpendBtns}${refBadge}${progressBarHtml(num(w.actualDollar), num(w.dollar))}</td><td><strong>${money(bill(w))}</strong>${billMeta ? `<br><small class="muted">${billMeta}</small>` : ''}</td>${isStaff() ? '' : `<td class="priv-blur">${money(actual(w))}</td><td class="priv-blur ${profit(w) >= 0 ? 'good' : 'bad'}">${money(profit(w))}${profTag}</td>`}<td><small>Res: <strong>${resCnt}</strong><br>CPR: <strong>${cpr}</strong></small></td><td>${statusBadge}</td><td><button type="button" class="secondary sm perm-edit" onclick="toggleWorkSpendLock('${w.id}')" title="${w.spendLocked ? L('খরচ লক খুলুন', 'Unlock Spend') : L('খরচ স্থায়ী লক করুন', 'Lock Spend')}">${w.spendLocked ? '🔒' : '🔓'}</button><button type="button" class="secondary sm" onclick="openWorkPerfReport('${w.id}')" title="${L('ক্লায়েন্ট রিপোর্ট', 'Client Report')}">📊</button><button type="button" class="secondary sm" onclick="copyWorkBrief('${w.id}')" title="${L('ব্রিফ কপি', 'Copy Brief')}">📋</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${w.customerId}','${w.id}')" title="${L('মেসেজ', 'Message')}">💬</button><button type="button" class="secondary sm perm-edit" onclick="quickAddSpend('${w.id}')" title="${L('খরচ যোগ', 'Add Spend')}">+$</button><button type="button" class="secondary sm perm-edit" onclick="refundWork('${w.id}')" title="${L('আংশিক রিফান্ড / ক্রেডিট', 'Partial Refund / Credit')}">↩️</button><button type="button" class="secondary sm perm-edit" onclick="openEditWorkModal('${w.id}')">✏️</button><button type="button" class="secondary sm perm-edit" onclick="renewWork('${w.id}')">🔄</button><button type="button" class="danger sm perm-del" onclick="deleteWork('${w.id}')">✕</button></td></tr>`;
   }).join('') || `<tr><td colspan="${isStaff() ? 10 : 12}">${L('কোনো কাজ নেই', 'No campaigns yet')}</td></tr>`;
   renderPager('workPager', workPage, fWL.length, 'setWorkPage'); updateWorkBulkBar();
 
@@ -19133,7 +19288,15 @@ function mergeDbObjects(lR, rR) {
   const L = normalizeDb(lR), R = normalizeDb(rR), del = { ...L.deletedIds }; Object.entries(R.deletedIds).forEach(([k, v]) => { del[k] = Math.max(num(del[k]), num(v)); });
   const cols = ['bankAccounts', 'rates', 'rateSlabs', 'customers', 'pages', 'works', 'payments', 'trades', 'quotations', 'packages', 'referralRewards', 'cardDeposits', 'cardTransfers', 'cardRefunds', 'cardRentals', 'walletTransfers', 'recurringBills', 'recurringWorks', 'tasks', 'adAccounts', 'cashAdjustments', 'cards', 'expenses', 'riskLogs', 'dailyClosings', 'creatives', 'graphicsOrders', 'leads', 'contentCalendar', 'staffAttendance', 'brandKits', 'makerRequests', 'notes', 'pendingRefunds', 'trash', 'broadcastLogs', 'businessDocs'];
   const m = blank(); m.updatedAt = Math.max(L.updatedAt, R.updatedAt); m._resetEpoch = Math.max(num(L._resetEpoch), num(R._resetEpoch)); m.deletedIds = del; m.wallets = [...new Set([...(L.wallets || []), ...(R.wallets || [])])];
-  cols.forEach(c => { m[c] = mergeArrayById(L[c], R[c], del); }); m.reminderLogs = { ...R.reminderLogs, ...L.reminderLogs }; m.reminderDates = { ...R.reminderDates, ...L.reminderDates }; m.expenseBudgets = L.updatedAt >= R.updatedAt ? { ...R.expenseBudgets, ...L.expenseBudgets } : { ...L.expenseBudgets, ...R.expenseBudgets }; m.agency = L.updatedAt >= R.updatedAt ? L.agency : R.agency;
+  cols.forEach(c => { m[c] = mergeArrayById(L[c], R[c], del); });
+  if (typeof dedupeExactMetaWorks === 'function') {
+    const dw = dedupeExactMetaWorks(m.works);
+    m.works = dw.list;
+    const nowDel = Date.now();
+    dw.removedIds.forEach(rid => { if (rid) del[rid] = Math.max(num(del[rid]), nowDel); });
+    m.deletedIds = del;
+  }
+  m.reminderLogs = { ...R.reminderLogs, ...L.reminderLogs }; m.reminderDates = { ...R.reminderDates, ...L.reminderDates }; m.expenseBudgets = L.updatedAt >= R.updatedAt ? { ...L.expenseBudgets, ...R.expenseBudgets } : { ...L.expenseBudgets, ...R.expenseBudgets }; m.agency = L.updatedAt >= R.updatedAt ? L.agency : R.agency;
   const ls = new Set(); m.activityLogs = [...L.activityLogs, ...R.activityLogs].filter(l => { const k = `${l.time}|${l.text}`; if (ls.has(k)) return false; ls.add(k); return true; }).slice(0, 500); return m;
 }
 function mergeMasterSnapshots(lS, rS) {
@@ -27464,7 +27627,7 @@ function autoMatchAdSyncCampaign(campaignId, campaignName, platform, metaRow = n
 
   // 1) Exact Meta Campaign ID match
   if (cleanId && cleanId !== 'synced') {
-    const idMatches = (db.works || []).filter(w => w.customerId && hasCust(w.customerId) && (w.metaCampaignId === cleanId || String(w.note || '').includes(`Campaign ID: ${cleanId}`)));
+    const idMatches = (db.works || []).filter(w => w.customerId && hasCust(w.customerId) && getWorkMetaCampaignId(w) === cleanId);
     if (idMatches.length === 1) return { customerId: idMatches[0].customerId, pageId: idMatches[0].pageId || '', matchedBy: 'history', lockedWorkId: idMatches[0].id };
     if (idMatches.length > 1) {
       const custs = new Set(idMatches.map(w => w.customerId));
@@ -27483,12 +27646,14 @@ function autoMatchAdSyncCampaign(campaignId, campaignName, platform, metaRow = n
     }
   }
 
-  // 3) Exact saved campaign name match (only when unique to 1 customer & no conflicting Campaign ID)
+  // 3) Exact saved campaign name match (with or without [Meta API] prefix, only when unique to 1 customer & no conflicting Campaign ID)
   const exactPrefix = `[${platform === 'Google' ? 'google ads' : 'meta api'}] ${cNameLow}`;
   const nameMatches = (db.works || []).filter(w => {
     if (!w.customerId || !hasCust(w.customerId)) return false;
-    if (cleanId && cleanId !== 'synced' && w.metaCampaignId && w.metaCampaignId !== cleanId) return false;
-    return normMatchName(w.name || '') === exactPrefix;
+    const wCid = getWorkMetaCampaignId(w);
+    if (cleanId && cleanId !== 'synced' && wCid && wCid !== cleanId) return false;
+    const wn = normMatchName(w.name || '');
+    return wn === exactPrefix || (cNameLow.length >= 4 && wn === cNameLow);
   });
   if (nameMatches.length) {
     const custs = new Set(nameMatches.map(w => w.customerId));
@@ -27834,7 +27999,13 @@ window.parseGoogleAdsCsvToRows = () => {
   if (st) st.textContent = L(`✅ CSV থেকে ${rows.length}টি Google Ads ক্যাম্পেইন লোড হয়েছে`, `✅ Parsed ${rows.length} Google Ads rows from CSV`);
 };
 
+let _metaImportRunning = false;
 window.importMetaRowsToWorks = async () => {
+  if (_metaImportRunning) return;
+  const impBtnEl = $('metaImportAllBtn');
+  _metaImportRunning = true;
+  if (impBtnEl) impBtnEl.disabled = true;
+  try {
   const defaultRate = num($('metaSyncRate')?.value) || 125;
   const importStatus = $('metaImportStatus')?.value || 'running';
   const selectedIndices = [...document.querySelectorAll('#metaSyncRows .ad-sync-chk:checked')].map(c => Number(c.dataset.idx));
@@ -27915,7 +28086,7 @@ window.importMetaRowsToWorks = async () => {
     const availWorks = (db.works || []).filter(w => !claimedWorkIds.has(w.id));
     let existing = null;
     if (cidStr && cidStr !== 'synced') {
-      existing = availWorks.find(w => w.metaCampaignId === cidStr || String(w.note || '').includes(`Campaign ID: ${cidStr}`)) || null;
+      existing = availWorks.find(w => getWorkMetaCampaignId(w) === cidStr) || null;
     }
     if (!existing && plat === 'Meta') {
       const linkHits = availWorks.filter(w => matchMetaRowByLink(r, w));
@@ -27925,20 +28096,23 @@ window.importMetaRowsToWorks = async () => {
         existing = linkHits.find(w => w.customerId === customerId) || (linkHits.length === 1 ? linkHits[0] : null);
       }
     }
-    if (!existing && matchedAa?.id) {
+    if (!existing) {
       const wNameLow = normMatchName(workName);
       const rNameLow = normMatchName(r.campaignName);
-      const nameHits = availWorks.filter(w =>
-        w.adAccountId === matchedAa.id &&
-        (!w.metaCampaignId || !cidStr || cidStr === 'synced' || w.metaCampaignId === cidStr) &&
-        (normMatchName(w.name) === wNameLow || normMatchName(w.name) === rNameLow) &&
-        (!w.customerId || w.customerId === customerId)
-      );
+      const nameHits = availWorks.filter(w => {
+        const wCid = getWorkMetaCampaignId(w);
+        if (cidStr && cidStr !== 'synced' && wCid && wCid !== cidStr) return false;
+        const aaOk = !matchedAa?.id || w.adAccountId === matchedAa.id || !w.adAccountId;
+        if (!aaOk) return false;
+        const wn = normMatchName(w.name);
+        return (wn === wNameLow || (rNameLow.length >= 4 && wn === rNameLow)) && (!w.customerId || w.customerId === customerId);
+      });
       if (nameHits.length === 1) existing = nameHits[0];
     }
     if (!existing) {
       const wNameLow = normMatchName(workName);
-      existing = availWorks.find(w => w.date === workDate && w.customerId === customerId && normMatchName(w.name) === wNameLow) || null;
+      const rNameLow = normMatchName(r.campaignName);
+      existing = availWorks.find(w => w.date === workDate && w.customerId === customerId && (normMatchName(w.name) === wNameLow || (rNameLow.length >= 4 && normMatchName(w.name) === rNameLow))) || null;
     }
     if (existing) {
       // Never silently move an already-owned campaign from Customer A to Customer B!
@@ -28033,12 +28207,24 @@ window.importMetaRowsToWorks = async () => {
       updatedCnt++;
       touchedCustIds.add(existing.customerId);
     } else {
+      if (cidStr && cidStr !== 'synced' && (db.works || []).some(w => getWorkMetaCampaignId(w) === cidStr)) {
+        skippedDupes++;
+        return;
+      }
       let safePageId = '';
       if (r._pageId) {
         const pgObj = (db.pages || []).find(p => p.id === r._pageId);
         if (pgObj && pgObj.customerId === customerId) safePageId = pgObj.id;
       }
-      const newWorkId = uid();
+      const detMetaId = (cidStr && cidStr !== 'synced') ? `w_meta_${cidStr}` : uid();
+      if ((db.works || []).some(w => w.id === detMetaId)) {
+        skippedDupes++;
+        return;
+      }
+      if (cidStr && cidStr !== 'synced' && db.deletedIds && typeof db.deletedIds === 'object') {
+        delete db.deletedIds[detMetaId];
+      }
+      const newWorkId = detMetaId;
       claimedWorkIds.add(newWorkId);
       if (campKey) seenImportCampIds.add(campKey);
       const metaRowTs = Date.now() + importedCnt;
@@ -28079,6 +28265,10 @@ window.importMetaRowsToWorks = async () => {
   if (skippedConflicts) parts.push(L(`⚠️ ${skippedConflicts}টি কনফ্লিক্ট বাদ (কাস্টমার মিলেনি)`, `⚠️ ${skippedConflicts} conflict(s) skipped`));
   const aaNote = autoRegisteredAcc ? L(' (অ্যাড অ্যাকাউন্টও অটো-সেভ হয়েছে)', ' (Ad Account auto-saved)') : '';
   toast(L(`✅ ${parts.join(', ') || L('কোনো পরিবর্তন নেই', 'No changes')} — ${touchedCustIds.size} জন কাস্টমারের সব হিসাব ও পোর্টালে অটো সিঙ্ক হয়েছে!${aaNote}`, `✅ ${parts.join(', ') || 'No changes'} — synced across ${touchedCustIds.size} customer(s)!${aaNote}`));
+  } finally {
+    _metaImportRunning = false;
+    if (impBtnEl) impBtnEl.disabled = false;
+  }
 };
 
 let cachedWebhookPayments = [];
@@ -33807,14 +33997,24 @@ window.updateMetaAutoSyncPref = () => {
   updateMetaAutoSyncUi();
   toast(L(`অটো-সিঙ্ক সেটিং সেভ হয়েছে (প্রতি ${fmtMetaSyncInterval(intervalMin)})`, `Auto-sync preferences saved (every ${fmtMetaSyncInterval(intervalMin)})`));
 };
+const META_SYNC_TAB_LOCK_KEY = 'ads_hisab_meta_sync_lock_v1';
+const _metaSyncTabId = uid();
 window.runMetaAutoSpendSync = async (manual = false) => {
   if (_metaAutoSyncRunning) return;
   if (!serverAuthToken) {
     if (manual) toast(L('Meta API সিঙ্কের জন্য আগে লগইন করুন!', 'Please log in first to sync Meta API!'), 'warn');
     return;
   }
+  if (!manual) {
+    try {
+      const lockRaw = JSON.parse(localStorage.getItem(META_SYNC_TAB_LOCK_KEY) || 'null');
+      if (lockRaw && lockRaw.tabId !== _metaSyncTabId && (Date.now() - num(lockRaw.ts)) < 25000) return;
+    } catch (_) {}
+  }
+  try { localStorage.setItem(META_SYNC_TAB_LOCK_KEY, JSON.stringify({ tabId: _metaSyncTabId, ts: Date.now() })); } catch (_) {}
   const metaAccs = (db.adAccounts || []).filter(a => (a.platform || 'Meta') === 'Meta' && String(a.adId || '').trim());
   if (!metaAccs.length) {
+    try { localStorage.removeItem(META_SYNC_TAB_LOCK_KEY); } catch (_) {}
     if (manual) toast(L('আগে অন্তত ১টি Meta Ad Account সেভ বা ইমপোর্ট করুন!', 'Save or import at least 1 Meta Ad Account first!'), 'warn');
     return;
   }
@@ -33830,7 +34030,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
   const usedMetaCampIds = new Set();
   const usedWorkIds = new Set();
   const todayIso = today();
-  const trackedCampaignIds = [...new Set((db.works || []).map(w => String(w.metaCampaignId || '').trim()).filter(id => /^\d{5,30}$/.test(id)))].slice(0, 300);
+  const trackedCampaignIds = [...new Set((db.works || []).map(w => getWorkMetaCampaignId(w)).filter(id => /^\d{5,30}$/.test(id)))].slice(0, 300);
   const trackedSet = new Set(trackedCampaignIds);
   try {
     for (const acc of metaAccs) {
@@ -33872,7 +34072,8 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           seenTotal++;
           const rawDailySpend = Number(num(r.spend).toFixed(2));
           const lifeSpend = Number(num(r.lifetimeSpend).toFixed(2));
-          const allowLife = (!effCutoffFrom && !cfg.cutoffTo) || (cidStr && trackedSet.has(cidStr));
+          // Strictly honor user's cutoff window: never overwrite filtered spend with all-time maximum lifetime spend
+          const allowLife = !effCutoffFrom && !cfg.cutoffTo;
           const spend = (allowLife && lifeSpend > rawDailySpend) ? lifeSpend : rawDailySpend;
           totalSpend += spend;
           const cNameLow = normMatchName(r.campaignName || '');
@@ -33881,7 +34082,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
           let w = null;
           // 1) Exact Meta Campaign ID match
           if (cidStr && cidStr !== 'synced') {
-            w = availWorks.find(item => item.metaCampaignId === cidStr || String(item.note || '').includes(`Campaign ID: ${cidStr}`)) || null;
+            w = availWorks.find(item => getWorkMetaCampaignId(item) === cidStr) || null;
           }
           // 2) Unique Ad / Video / Post Link match (never cross customers or overwrite a different Campaign ID)
           if (!w) {
@@ -33893,19 +34094,21 @@ window.runMetaAutoSpendSync = async (manual = false) => {
               else { skippedConflicts++; return; }
             }
           }
-          // 3) Unique exact Campaign Name inside same Ad Account (only when not bound to a different Campaign ID)
+          // 3) Unique exact Campaign Name inside same Ad Account or unlinked manual work (never cross different Campaign ID)
           if (!w) {
-            const nameHits = availWorks.filter(item =>
-              (item.platform || 'Meta') === 'Meta' &&
-              item.adAccountId === acc.id &&
-              (!item.metaCampaignId || !cidStr || cidStr === 'synced' || item.metaCampaignId === cidStr) &&
-              (normMatchName(item.name) === prefLow || normMatchName(item.name) === cNameLow)
-            );
+            const nameHits = availWorks.filter(item => {
+              if ((item.platform || 'Meta') !== 'Meta') return false;
+              const itemCid = getWorkMetaCampaignId(item);
+              if (cidStr && cidStr !== 'synced' && itemCid && itemCid !== cidStr) return false;
+              if (item.adAccountId && item.adAccountId !== acc.id) return false;
+              const wn = normMatchName(item.name);
+              return wn === prefLow || (cNameLow.length >= 4 && wn === cNameLow);
+            });
             if (nameHits.length === 1) w = nameHits[0];
             else if (nameHits.length > 1) { skippedConflicts++; return; }
           }
           if (!w) {
-            // Safe Auto-Import for brand-new ACTIVE or In-Review campaigns (even at $0 spend if started today or after cutoffFrom)
+            // Safe Auto-Import for brand-new ACTIVE or In-Review campaigns (high confidence only; never duplicate manual or wrong-client)
             const rStart = String(r.campStartDate || r.dateStart || '').slice(0, 10);
             const rCreated = String(r.campCreatedDate || '').slice(0, 10);
             const rEnd = String(r.campaignEndDate || '').slice(0, 10);
@@ -33916,21 +34119,53 @@ window.runMetaAutoSpendSync = async (manual = false) => {
               (effCutoffFrom && rEnd && rEnd < effCutoffFrom) ||
               (effCutoffFrom && cfg.strictCutoff && rStart && rStart < effCutoffFrom) ||
               (cfg.cutoffTo && rStart && rStart > cfg.cutoffTo);
+            const detMetaId = (cidStr && cidStr !== 'synced') ? `w_meta_${cidStr}` : '';
+            const wasDeletedBefore = detMetaId && num(db.deletedIds?.[detMetaId]) > 0;
             if (
               !blockedByCutoff &&
               cfg.autoImportNew &&
               hasPerm('canEdit') &&
               cidStr && cidStr !== 'synced' &&
               !ignoredCampIds.has(cidStr) &&
+              !wasDeletedBefore &&
+              !(db.works || []).some(item => getWorkMetaCampaignId(item) === cidStr) &&
               (isLiveOrNew || (isFreshTodayOrCutoff && spend > 0)) &&
               (spend > 0 || isFreshTodayOrCutoff || Boolean(r.adRejected))
             ) {
               let m = autoMatchAdSyncCampaign(cidStr, r.campaignName, 'Meta', r);
+              // Do not auto-import purely from short (<6 char) substring name match — avoids misrouting to wrong client
+              if (m.matchedBy === 'name') {
+                const mcObj = (db.customers || []).find(c => c.id === m.customerId);
+                if (!mcObj || normMatchName(mcObj.name || '').length < 6) {
+                  m = { customerId: '', pageId: '', matchedBy: '' };
+                }
+              }
               if (!m.customerId && m.matchedBy !== 'conflict' && acc.defaultCustomerId && (db.customers || []).some(c => c.id === acc.defaultCustomerId)) {
-                m = { customerId: acc.defaultCustomerId, pageId: '', matchedBy: 'account' };
+                // Only use defaultCustomerId when this Ad Account isn't shared across other customers' unmatched pages
+                const otherCustWorks = (db.works || []).some(item => item.adAccountId === acc.id && item.customerId && item.customerId !== acc.defaultCustomerId);
+                const defCustPages = (db.pages || []).filter(p => p.customerId === acc.defaultCustomerId);
+                const hasUnmatchedPageMeta = (Array.isArray(r.pageIds) && r.pageIds.length > 0) || (Array.isArray(r.pageNames) && r.pageNames.length > 0);
+                const pageMatchesDef = hasUnmatchedPageMeta && defCustPages.length > 0 && Boolean(matchMetaRowToPage(r, defCustPages));
+                if (!otherCustWorks || !hasUnmatchedPageMeta || pageMatchesDef) {
+                  m = { customerId: acc.defaultCustomerId, pageId: '', matchedBy: 'account' };
+                }
               }
               if (m.matchedBy === 'conflict') { skippedConflicts++; return; }
               if (m.customerId && m.matchedBy) {
+                // Anti-Double Shield: check if this customer ALREADY has an unlinked manual ad on the same day with same page/spend/name overlap
+                const workDateCand = clampPastOrTodayDate(r.dateStop, Date.now());
+                const manualConflict = availWorks.find(item => {
+                  if ((item.platform || 'Meta') !== 'Meta' || item.customerId !== m.customerId) return false;
+                  if (getWorkMetaCampaignId(item)) return false;
+                  const dtDiff = item.date && workDateCand ? Math.abs(Math.round((Date.parse(item.date + 'T00:00:00Z') - Date.parse(workDateCand + 'T00:00:00Z')) / 86400000)) : 99;
+                  if (dtDiff > 1) return false;
+                  if (m.pageId && item.pageId && m.pageId === item.pageId && Math.abs(num(item.actualDollar) - spend) <= 1) return true;
+                  if (spend > 0 && Math.abs(num(item.actualDollar) - spend) <= 0.25 && (!item.adAccountId || item.adAccountId === acc.id)) return true;
+                  const wn = normMatchName(item.name || '').replace(/^\[meta api\]\s*/i, '');
+                  if (wn.length >= 4 && cNameLow.length >= 4 && (wn.includes(cNameLow) || cNameLow.includes(wn))) return true;
+                  return false;
+                });
+                if (manualConflict) { skippedConflicts++; return; }
                 const cust = (db.customers || []).find(c => c.id === m.customerId);
                 const effRate = (cust && num(cust.customRate) > 0) ? num(cust.customRate) : (num(db.agency?.defaultRate) || rateFor(today()) || 125);
                 const matchedCardId = !isStaff() ? getAdAccountActiveCardId(acc) : '';
@@ -33941,7 +34176,7 @@ window.runMetaAutoSpendSync = async (manual = false) => {
                   const pgObj = (db.pages || []).find(p => p.id === m.pageId);
                   if (pgObj && pgObj.customerId === m.customerId) safePageId = pgObj.id;
                 }
-                const newWorkId = uid();
+                const newWorkId = (detMetaId && !(db.works || []).some(item => item.id === detMetaId)) ? detMetaId : uid();
                 const metaRowTs = Date.now() + autoAdded;
                 const autoStart = r.campStartDate || r.dateStart || clampPastOrTodayDate(r.dateStop, metaRowTs);
                 const autoEnd = r.campaignEndDate || '';
@@ -34151,8 +34386,212 @@ window.runMetaAutoSpendSync = async (manual = false) => {
     }
   } finally {
     _metaAutoSyncRunning = false;
+    try {
+      const curLock = JSON.parse(localStorage.getItem(META_SYNC_TAB_LOCK_KEY) || 'null');
+      if (curLock && curLock.tabId === _metaSyncTabId) localStorage.removeItem(META_SYNC_TAB_LOCK_KEY);
+    } catch (_) {}
     updateMetaAutoSyncUi();
   }
+};
+
+// ===== DUPLICATE / DOUBLE AD DETECTOR & 1-CLICK CLEANER =====
+function dupPairCanonicalKey(idA, idB) {
+  return [String(idA || ''), String(idB || '')].sort().join('::');
+}
+function getIgnoredDupPairSet() {
+  const arr = Array.isArray(db.agency?.ignoredDupPairs) ? db.agency.ignoredDupPairs : [];
+  return new Set(arr.map(x => String(x || '').trim()).filter(Boolean));
+}
+function findDuplicateWorkGroups() {
+  const works = Array.isArray(db.works) ? db.works : [];
+  const ignoredPairs = getIgnoredDupPairSet();
+  const seenPair = new Set();
+  const groups = [];
+  const normCore = nm => normMatchName(String(nm || '').replace(/^\[(Meta API|Google Ads|Graphics[^\]]*)\]\s*/i, '').replace(/\s*\(Copy\)$/i, ''));
+  for (let i = 0; i < works.length; i++) {
+    const a = works[i];
+    if (!a || !a.id) continue;
+    const cidA = getWorkMetaCampaignId(a);
+    const nameA = normCore(a.name);
+    const assetsA = typeof extractFbAssetIds === 'function' ? extractFbAssetIds(`${a.postUrl || ''} ${a.creativeLink || ''}`) : new Set();
+    for (let j = i + 1; j < works.length; j++) {
+      const b = works[j];
+      if (!b || !b.id) continue;
+      const pk = dupPairCanonicalKey(a.id, b.id);
+      if (seenPair.has(pk) || ignoredPairs.has(pk)) continue;
+      const cidB = getWorkMetaCampaignId(b);
+      let reason = '';
+      let exact = false;
+      // 1) Same Meta Campaign ID appearing more than once
+      if (cidA && cidB && cidA === cidB && !a.isManualClone && !b.isManualClone) {
+        reason = L('একই Meta Campaign ID দুইবার এসেছে', 'Same Meta Campaign ID appeared twice');
+        exact = true;
+      } else if (a.customerId && b.customerId && a.customerId === b.customerId && (a.platform || 'Meta') === (b.platform || 'Meta')) {
+        const dtDiff = a.date && b.date ? Math.abs(Math.round((Date.parse(a.date + 'T00:00:00Z') - Date.parse(b.date + 'T00:00:00Z')) / 86400000)) : 99;
+        if (dtDiff <= 1) {
+          const nameB = normCore(b.name);
+          const sameName = nameA.length >= 3 && nameB.length >= 3 && nameA === nameB;
+          const sameSpend = num(a.actualDollar) > 0 && Math.abs(num(a.actualDollar) - num(b.actualDollar)) <= 0.05;
+          const oneMetaOneManual = Boolean(cidA || /^\[Meta API\]/i.test(a.name || '')) !== Boolean(cidB || /^\[Meta API\]/i.test(b.name || ''));
+          const samePage = Boolean(a.pageId && b.pageId && a.pageId === b.pageId);
+          let sameAsset = false;
+          if (assetsA.size > 0 && typeof extractFbAssetIds === 'function') {
+            const assetsB = extractFbAssetIds(`${b.postUrl || ''} ${b.creativeLink || ''}`);
+            for (const aid of assetsA) { if (assetsB.has(aid)) { sameAsset = true; break; } }
+          }
+          if (sameName && a.date === b.date && !a.isManualClone && !b.isManualClone) {
+            reason = oneMetaOneManual
+              ? L('ম্যানুয়াল ও Meta সিঙ্ক — একই অ্যাড ২ বার এসেছে', 'Manual & Meta Sync — same ad duplicated')
+              : L('একই দিনে একই ক্লায়েন্ট ও একই নামের অ্যাড ২ বার', 'Same day, client & campaign name twice');
+            exact = sameSpend;
+          } else if (sameAsset && sameSpend) {
+            reason = L('একই পোস্ট/ভিডিও লিংক ও একই ডলার ২ বার', 'Same post/video link & spend twice');
+          } else if (oneMetaOneManual && sameSpend && (samePage || (nameA.length >= 4 && nameB.length >= 4 && (nameA.includes(nameB) || nameB.includes(nameA))))) {
+            reason = L('ম্যানুয়াল অ্যাডের সাথে Meta অটো-অ্যাড ডবল হয়েছে', 'Meta Sync duplicated an existing manual ad');
+          }
+        }
+      }
+      if (reason) {
+        seenPair.add(pk);
+        groups.push({ key: pk, reason, exact, items: [a, b] });
+      }
+    }
+  }
+  return groups;
+}
+function renderDuplicateWorksBanner(groupsOpt) {
+  const box = $('worksDuplicateAlertBox');
+  if (!box) return;
+  const groups = Array.isArray(groupsOpt) ? groupsOpt : findDuplicateWorkGroups();
+  if (!groups.length) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+  box.style.display = 'flex';
+  box.style.justifyContent = 'space-between';
+  box.style.alignItems = 'center';
+  box.style.gap = '10px';
+  box.style.flexWrap = 'wrap';
+  box.innerHTML = `
+    <div style="font-size:13px;font-weight:700">
+      ⚠️ ${L(`সতর্কতা: ${groups.length}টি সম্ভাব্য ডবল / ডুপ্লিকেট অ্যাড পাওয়া গেছে!`, `Alert: Found ${groups.length} potential duplicate ad pair(s)!`)}
+      <div style="font-weight:500;font-size:12px;margin-top:2px;opacity:.9">${L('ভুলে বিল বা ডলার দ্বিগুণ না হতে এখনি যাচাই করে অতিরিক্ত কপিটি মুছে দিন (ট্র্যাশে সেভ থাকবে)।', 'Inspect and remove the extra copy now so bills and spend never double (kept safely in Trash).')}</div>
+    </div>
+    <button type="button" class="danger sm" style="margin:0" onclick="openDuplicateWorksModal()">🔍 ${L(`ডবল অ্যাড ঠিক করুন (${groups.length})`, `Fix Duplicates (${groups.length})`)}</button>
+  `;
+}
+window.openDuplicateWorksModal = () => {
+  const groups = findDuplicateWorkGroups();
+  const listEl = $('duplicateWorksList'), badge = $('dupWorksCountBadge'), autoBtn = $('dupWorksAutoFixBtn');
+  if (badge) {
+    badge.textContent = groups.length ? L(`${groups.length}টি ডবল সন্দেহ`, `${groups.length} duplicate group(s)`) : L('কোনো ডবল অ্যাড নেই ✅', 'No duplicates found ✅');
+    badge.className = groups.length ? 'badge-danger' : 'badge-success';
+  }
+  const exactMetaCount = groups.filter(g => getWorkMetaCampaignId(g.items[0]) && getWorkMetaCampaignId(g.items[0]) === getWorkMetaCampaignId(g.items[1])).length;
+  if (autoBtn) autoBtn.style.display = exactMetaCount > 0 ? 'inline-flex' : 'none';
+  if (listEl) {
+    listEl.innerHTML = groups.map(g => {
+      const [a, b] = g.items;
+      const cardHtml = (w, sideLbl) => {
+        const isApi = Boolean(getWorkMetaCampaignId(w) || /^\[(Meta API|Google Ads)\]/i.test(w.name || ''));
+        return `<div style="flex:1;min-width:230px;padding:10px;border-radius:9px;border:1px solid var(--line);background:var(--card)">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px">
+            <span class="${isApi ? 'badge-admin' : 'badge-success'}" style="font-size:10px">${sideLbl} · ${isApi ? 'Meta/API' : L('ম্যানুয়াল', 'Manual')}</span>
+            <small class="muted">${esc(w.date || '')}</small>
+          </div>
+          <div style="font-weight:700;font-size:13px;margin-bottom:3px">${esc(w.name || '—')}</div>
+          <div style="font-size:12px" class="muted">${L('ক্লায়েন্ট:', 'Client:')} <strong>${esc(cname(w.customerId))}</strong>${w.pageId ? ` · ${esc(pname(w.pageId))}` : ''}</div>
+          <div style="font-size:12.5px;margin-top:4px">${L('খরচ:', 'Spend:')} <strong>${usd(w.actualDollar)}</strong> · ${L('বিল:', 'Bill:')} <strong>${money(bill(w))}</strong></div>
+          ${getWorkMetaCampaignId(w) ? `<div style="font-size:10.5px;margin-top:2px" class="muted">ID: <code>${esc(getWorkMetaCampaignId(w))}</code></div>` : ''}
+        </div>`;
+      };
+      const kEsc = esc(g.key).replace(/'/g, "\\'");
+      const aEsc = esc(a.id).replace(/'/g, "\\'");
+      const bEsc = esc(b.id).replace(/'/g, "\\'");
+      return `<div style="padding:12px;border-radius:11px;border:1px solid rgba(239,68,68,.35);background:var(--soft)">
+        <div style="font-size:12px;font-weight:700;color:#dc2626;margin-bottom:8px">⚠️ ${esc(g.reason)}</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">${cardHtml(a, 'A')}${cardHtml(b, 'B')}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="sm perm-del" style="margin:0;background:#059669" onclick="resolveDuplicateWorkPair('${aEsc}','${bEsc}')">✓ ${L('A রাখুন (B ডবল মুছুন)', 'Keep A (Trash B)')}</button>
+          <button type="button" class="sm perm-del" style="margin:0;background:#2563eb" onclick="resolveDuplicateWorkPair('${bEsc}','${aEsc}')">✓ ${L('B রাখুন (A ডবল মুছুন)', 'Keep B (Trash A)')}</button>
+          <button type="button" class="secondary sm" style="margin:0" onclick="dismissDuplicateWorkPair('${kEsc}')">${L('আলাদা কাজ (ডবল নয়)', 'Keep Both (Not Dup)')}</button>
+        </div>
+      </div>`;
+    }).join('') || `<div class="muted" style="padding:24px;text-align:center">✅ ${L('সব হিসাব পরিষ্কার — কোনো ডবল অ্যাড নেই!', 'All clean — no duplicate ads detected!')}</div>`;
+  }
+  if ($('duplicateWorksModal')) $('duplicateWorksModal').style.display = 'flex';
+};
+window.resolveDuplicateWorkPair = async (keepId, dropId) => {
+  if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  const keepW = (db.works || []).find(w => w.id === keepId);
+  const dropW = (db.works || []).find(w => w.id === dropId);
+  if (!keepW || !dropW) return openDuplicateWorksModal();
+  // Preserve higher Meta ID/metrics if dropping the Meta-linked copy while keeping manual copy
+  const dropCid = getWorkMetaCampaignId(dropW);
+  if (dropCid && !getWorkMetaCampaignId(keepW)) {
+    keepW.metaCampaignId = dropCid;
+    keepW.note = [keepW.note || '', `Meta Campaign ID: ${dropCid}`].filter(Boolean).join(' · ');
+  }
+  if (!keepW.spendLocked && num(dropW.actualDollar) > num(keepW.actualDollar)) {
+    keepW.actualDollar = num(dropW.actualDollar);
+  }
+  keepW.reach = Math.max(num(keepW.reach), num(dropW.reach));
+  keepW.clicks = Math.max(num(keepW.clicks), num(dropW.clicks));
+  keepW.conversions = Math.max(num(keepW.conversions), num(dropW.conversions));
+  keepW.updatedAt = Date.now();
+  moveToTrash('work', `${L('ডবল কাজ', 'Duplicate Ad')}: ${dropW.name}`, dropW);
+  markDeleted(dropW.id);
+  selectedWorkIds.delete(dropW.id);
+  db.works = (db.works || []).filter(w => w.id !== dropW.id);
+  save();
+  if (keepW.customerId) syncCustomerPortalIfLinked(keepW.customerId);
+  if (dropW.customerId && dropW.customerId !== keepW.customerId) syncCustomerPortalIfLinked(dropW.customerId);
+  logActivity(L(`ডবল অ্যাড সমাধান: "${keepW.name}" রাখা হয়েছে, ডুপ্লিকেট ট্র্যাশে`, `Duplicate resolved: kept "${keepW.name}", trashed extra copy`), { tab: 'works' });
+  toast(L('✅ ডবল অ্যাডটি ট্র্যাশে সরানো হয়েছে এবং হিসাব ঠিক করা হয়েছে!', '✅ Duplicate removed to Trash and ledger updated!'));
+  openDuplicateWorksModal();
+};
+window.dismissDuplicateWorkPair = key => {
+  if (!key) return;
+  if (!db.agency || typeof db.agency !== 'object') db.agency = {};
+  const arr = Array.isArray(db.agency.ignoredDupPairs) ? db.agency.ignoredDupPairs : [];
+  if (!arr.includes(key)) arr.push(key);
+  db.agency.ignoredDupPairs = arr.slice(-500);
+  save();
+  openDuplicateWorksModal();
+};
+window.autoResolveExactDuplicateWorks = async () => {
+  if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
+  const groups = findDuplicateWorkGroups().filter(g => getWorkMetaCampaignId(g.items[0]) && getWorkMetaCampaignId(g.items[0]) === getWorkMetaCampaignId(g.items[1]));
+  if (!groups.length) return toast(L('নিশ্চিত Meta ডবল পাওয়া যায়নি', 'No exact Meta duplicates found'));
+  if (!(await askConfirm(L(`${groups.length}টি নিশ্চিত Meta ডবল মার্জ করে অতিরিক্ত কপি ট্র্যাশে পাঠাবেন?`, `Merge ${groups.length} exact Meta duplicate(s) and move extra copies to Trash?`)))) return;
+  let fixed = 0;
+  const touched = new Set();
+  const dropIds = new Set();
+  groups.forEach(g => {
+    const [a, b] = g.items;
+    if (dropIds.has(a.id) || dropIds.has(b.id)) return;
+    const cid = getWorkMetaCampaignId(a);
+    const { merged, droppedId } = mergeMetaWorkFields(a, b, cid);
+    const keepIdx = (db.works || []).findIndex(w => w.id === merged.id);
+    const dropObj = (db.works || []).find(w => w.id === droppedId);
+    if (keepIdx !== -1 && dropObj) {
+      db.works[keepIdx] = merged;
+      moveToTrash('work', `${L('ডবল কাজ', 'Duplicate Ad')}: ${dropObj.name}`, dropObj);
+      markDeleted(dropObj.id);
+      dropIds.add(dropObj.id);
+      if (merged.customerId) touched.add(merged.customerId);
+      fixed++;
+    }
+  });
+  if (dropIds.size > 0) {
+    db.works = (db.works || []).filter(w => !dropIds.has(w.id));
+    save();
+    touched.forEach(cid => syncCustomerPortalIfLinked(cid));
+    logActivity(L(`অটো ডবল সমাধান: ${fixed}টি ডুপ্লিকেট ট্র্যাশে`, `Auto-resolved ${fixed} exact Meta duplicate(s)`), { tab: 'works' });
+    toast(L(`✅ ${fixed}টি ডবল অ্যাড পরিষ্কার করা হয়েছে!`, `✅ Cleaned ${fixed} duplicate ad(s)!`));
+  }
+  openDuplicateWorksModal();
 };
 function startMetaAutoSyncScheduler() {
   if (_metaAutoSyncTimer) { clearInterval(_metaAutoSyncTimer); _metaAutoSyncTimer = null; }
@@ -35827,7 +36266,10 @@ if (typeof UI_BN_TO_EN === 'object' && UI_BN_TO_EN) {
     'শুধু ইউজারনেম মনে রাখুন (প্রতিবার পাসওয়ার্ড লাগবে)': 'Remember username only (password required)',
     'যুক্ত ব্যাংক কার্ডসমূহ (একাধিক নির্বাচন) ও সক্রিয় কার্ড': 'Linked Bank Cards (Multi-Select) & Active Card',
     '⚡ বর্তমানে চলমান কার্ড:': '⚡ Currently Active Card:',
-    'মাধ্যমের চার্জ খরচ দেখান (কাস্টমারের জমা ঠিক থাকবে)': 'Show method charge cost (client deposit stays full)'
+    'মাধ্যমের চার্জ খরচ দেখান (কাস্টমারের জমা ঠিক থাকবে)': 'Show method charge cost (client deposit stays full)',
+    '🛡️ ডুপ্লিকেট / ডবল অ্যাড যাচাই ও সমাধান': '🛡️ Duplicate / Double Ad Inspector & Fix',
+    '🧹 সব নিশ্চিত Meta ডবল এক ক্লিকে ঠিক করুন': '🧹 Auto-Fix Exact Meta Duplicates',
+    'আলাদা কাজ (ডবল নয়)': 'Keep Both (Not Dup)'
   });
   if (getAppLang() !== 'bn') {
     translateStaticDom('en');

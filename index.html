@@ -3439,6 +3439,7 @@
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" id="workPrepaidAlertTopupBtn" class="sm perm-pay" style="display:none;margin:0;background:#059669" onclick="openPrepaidTopupModal(this.dataset.cid)">💰 + টপ-আপ</button><a id="workPrepaidAlertWaLink" href="#" target="_blank" rel="noopener noreferrer" style="display:none;text-decoration:none"><button type="button" class="wa-btn sm" style="margin:0">📲 WhatsApp রিচার্জ রিমাইন্ডার</button></a><button type="button" class="secondary sm" onclick="$('workPrepaidAlertBanner').style.display='none'">✕</button></div>
         </div>
         <div id="expiringWorksAlertBox" class="card-add-box noprint" style="display:none;margin-bottom:12px;border-left:4px solid #f59e0b"></div>
+        <div id="worksDuplicateAlertBox" class="card-add-box noprint" style="display:none;margin-bottom:12px;border-left:4px solid #dc2626;background:rgba(239,68,68,.08)"></div>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
           <input id="workSearch" type="text" placeholder="🔍 কাজ বা ক্লায়েন্ট..." style="flex:1;min-width:170px;margin:0">
@@ -6282,6 +6283,27 @@
       </div>
     </section>
   </main>
+</div>
+
+<!-- Duplicate / Double Ad Inspector & Cleaner Modal -->
+<div id="duplicateWorksModal" class="modal noprint" style="display:none;z-index:9998">
+  <div class="modal-card" style="max-width:760px;width:96%">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:8px">
+      <div>
+        <h3 style="margin:0 0 4px">🛡️ ডুপ্লিকেট / ডবল অ্যাড যাচাই ও সমাধান</h3>
+        <small class="muted">একই অ্যাড ২ বার থাকলে এখান থেকে দেখে ১ ক্লিকে ডবল কপিটি ট্র্যাশে পাঠাতে পারবেন — কাস্টমার বিল, কার্ড ব্যালেন্স ও লাভ-ক্ষতি সাথে সাথে সঠিক হয়ে যাবে।</small>
+      </div>
+      <button type="button" class="secondary sm" style="margin:0;padding:4px 9px" onclick="closeModal('duplicateWorksModal')">✕</button>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:10px">
+      <span id="dupWorksCountBadge" class="badge-danger">০টি ডবল সন্দেহ</span>
+      <button type="button" id="dupWorksAutoFixBtn" class="sm" style="display:none;margin:0;background:#059669" onclick="autoResolveExactDuplicateWorks()">🧹 সব নিশ্চিত Meta ডবল এক ক্লিকে ঠিক করুন</button>
+    </div>
+    <div id="duplicateWorksList" style="max-height:62vh;overflow-y:auto;display:flex;flex-direction:column;gap:10px"></div>
+    <div style="display:flex;justify-content:flex-end;margin-top:12px">
+      <button type="button" class="secondary sm" onclick="closeModal('duplicateWorksModal')">বন্ধ করুন</button>
+    </div>
+  </div>
 </div>
 
 <!-- 12-Language Quick Picker Popover -->
