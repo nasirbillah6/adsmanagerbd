@@ -1783,8 +1783,8 @@ function ensureWorkRatesForProfit(w) {
   return changed;
 }
 const workCommission = w => num(w.commPct) > 0 ? Math.max(0, profit(w)) * (num(w.commPct) / 100) : 0;
-const payAgencyFeeVal = p => (p?.feeByCustomer && p?.type !== 'refund' ? 0 : num(p?.fee));
-const payNetVal = p => (p?.type === 'refund' ? -num(p?.amount) : (p?.feeByCustomer ? Math.max(0, num(p?.amount) - num(p?.fee)) : num(p?.amount)));
+const payAgencyFeeVal = p => num(p?.fee);
+const payNetVal = p => (p?.type === 'refund' ? -num(p?.amount) : num(p?.amount));
 const paid = id => db.payments.filter(p => p.customerId === id && p.approvalStatus !== 'pending').reduce((s, p) => s + payNetVal(p), 0);
 const billed = id => db.works.filter(w => w.customerId === id).reduce((s, w) => s + bill(w), 0);
 const clientBalance = id => paid(id) - billed(id);
@@ -7619,7 +7619,10 @@ window.syncBankQuickPicker = (selId, wrapId) => {
       if (val && [...sel.options].some(o => o.value === val)) sel.value = val;
       wrap.style.display = 'none';
       wrap.innerHTML = '';
-      if (selId === 'pMethod' && typeof updatePaymentWalletHint === 'function') updatePaymentWalletHint();
+      if (selId === 'pMethod') {
+        if (typeof updatePaymentWalletHint === 'function') updatePaymentWalletHint();
+        if (typeof updatePaymentFeePreview === 'function') updatePaymentFeePreview();
+      }
     };
   });
 };
@@ -8079,20 +8082,63 @@ function updatePaymentWalletHint() {
   const isRefund = $('pType')?.value === 'refund';
   el.innerHTML = `${L('বর্তমান ব্যালেন্স', 'Current Balance')} (${esc(m)}): <strong class="${b < 0 ? 'bad' : 'good'}">${money(b)}</strong>${isRefund ? ` · ${L('রিফান্ড ও ফি এখান থেকে বিয়োগ হবে', 'Refund + fee will be deducted from here')}` : ''}`;
 }
+function _paymentMethodDisplayLabel(rawM) {
+  const m = String(rawM || '').trim();
+  if (!m) return L('মাধ্যম', 'Method');
+  return isNonCashWallet(m) ? m : canonicalWallet(m);
+}
 window.updatePaymentFeePreview = () => {
   const el = $('pFeePreview');
   const wrap = $('pFeeByCustomerWrap');
+  const chkLbl = $('pFeeByCustomerText');
   const isRefund = $('pType')?.value === 'refund';
+  const methodName = _paymentMethodDisplayLabel($('pMethod')?.value || 'Cash');
   if (wrap) wrap.style.display = isRefund ? 'none' : 'flex';
+  if (chkLbl) {
+    chkLbl.textContent = `${methodName} ${L('চার্জ খরচ দেখান (কাস্টমারের জমা ঠিক থাকবে)', 'charge expense display (client deposit stays full)')}`;
+  }
   if (!el) return;
-  if (isRefund) { el.textContent = ''; return; }
+  if (isRefund) { el.innerHTML = ''; return; }
   const amt = Math.max(0, num($('pAmount')?.value));
   const fee = Math.max(0, num($('pFee')?.value));
   const byCust = Boolean($('pFeeByCustomer')?.checked);
-  if (fee <= 0) { el.textContent = ''; return; }
+  if (fee <= 0) {
+    el.innerHTML = byCust
+      ? `<span class="good">${L('মোট জমা', 'Total Deposit')}: <strong>${money(amt)}</strong></span><br><span class="bad">${esc(methodName)} ${L('চার্জ খরচ', 'Charge Cost')}: <strong>${money(0)}</strong></span>`
+      : '';
+    return;
+  }
   const walletNet = Math.max(0, amt - fee);
   if (byCust) {
-    el.innerHTML = `<span class="good">${L(`কাস্টমারে জমা: ${money(walletNet)}`, `Client Credit: ${money(walletNet)}`)}</span> · ${L(`ওয়ালেটে: ${money(walletNet)}`, `Wallet: ${money(walletNet)}`)} · ${L('আপনার খরচ: ৳0', 'Your Cost: ৳0')}`;
+    el.innerHTML = `<span class="good">${L('মোট জমা', 'Total Deposit')}: <strong>${money(amt)}</strong></span> <small class="muted">(${L('কাস্টমারের জমা ঠিক থাকবে', 'Client deposit stays full')})</small><br><span class="bad">${esc(methodName)} ${L('চার্জ খরচ', 'Charge Cost')}: <strong>${money(fee)}</strong></span> · <small class="muted">${L('ওয়ালেটে নিট', 'Wallet Net')}: ${money(walletNet)}</small>`;
+  } else {
+    el.innerHTML = `${L(`কাস্টমারে জমা: ${money(amt)}`, `Client Credit: ${money(amt)}`)} · ${L(`ওয়ালেটে: ${money(walletNet)}`, `Wallet: ${money(walletNet)}`)} · <span class="bad">${L(`আপনার খরচ: -${money(fee)}`, `Your Cost: -${money(fee)}`)}</span>`;
+  }
+};
+window.updateEditPaymentFeePreview = () => {
+  const el = $('epFeePreview');
+  const wrap = $('epFeeByCustomerWrap');
+  const chkLbl = $('epFeeByCustomerText');
+  const isRefund = $('epType')?.value === 'refund';
+  const methodName = _paymentMethodDisplayLabel($('epMethod')?.value || 'Cash');
+  if (wrap) wrap.style.display = isRefund ? 'none' : 'flex';
+  if (chkLbl) {
+    chkLbl.textContent = `${methodName} ${L('চার্জ খরচ দেখান (কাস্টমারের জমা ঠিক থাকবে)', 'charge expense display (client deposit stays full)')}`;
+  }
+  if (!el) return;
+  if (isRefund) { el.innerHTML = ''; return; }
+  const amt = Math.max(0, num($('epAmount')?.value));
+  const fee = Math.max(0, num($('epFee')?.value));
+  const byCust = Boolean($('epFeeByCustomer')?.checked);
+  if (fee <= 0) {
+    el.innerHTML = byCust
+      ? `<span class="good">${L('মোট জমা', 'Total Deposit')}: <strong>${money(amt)}</strong></span><br><span class="bad">${esc(methodName)} ${L('চার্জ খরচ', 'Charge Cost')}: <strong>${money(0)}</strong></span>`
+      : '';
+    return;
+  }
+  const walletNet = Math.max(0, amt - fee);
+  if (byCust) {
+    el.innerHTML = `<span class="good">${L('মোট জমা', 'Total Deposit')}: <strong>${money(amt)}</strong></span> <small class="muted">(${L('কাস্টমারের জমা ঠিক থাকবে', 'Client deposit stays full')})</small><br><span class="bad">${esc(methodName)} ${L('চার্জ খরচ', 'Charge Cost')}: <strong>${money(fee)}</strong></span> · <small class="muted">${L('ওয়ালেটে নিট', 'Wallet Net')}: ${money(walletNet)}</small>`;
   } else {
     el.innerHTML = `${L(`কাস্টমারে জমা: ${money(amt)}`, `Client Credit: ${money(amt)}`)} · ${L(`ওয়ালেটে: ${money(walletNet)}`, `Wallet: ${money(walletNet)}`)} · <span class="bad">${L(`আপনার খরচ: -${money(fee)}`, `Your Cost: -${money(fee)}`)}</span>`;
   }
@@ -12473,7 +12519,8 @@ window.openPaymentReceipt = payId => {
   if ($('rcpAmountLabel')) $('rcpAmountLabel').textContent = isRefund ? L('ফেরত দেওয়া টাকা:', 'Refunded Amount:') : L('গ্রহণকৃত টাকা:', 'Amount Received:');
   $('rcpCustName').textContent = c.name; $('rcpCustPhone').textContent = c.phone || '—';
   const rcpNet = isRefund ? num(p.amount) : payNetVal(p);
-  const feeCustTag = (!isRefund && p.feeByCustomer && num(p.fee) > 0) ? ` (${L(`মোট ${money(p.amount)} − চার্জ ${money(p.fee)}`, `Gross ${money(p.amount)} − Fee ${money(p.fee)}`)})` : '';
+  const rcpMethodName = _paymentMethodDisplayLabel(p.method || 'Cash');
+  const feeCustTag = (!isRefund && p.feeByCustomer && num(p.fee) > 0) ? ` (${rcpMethodName} ${L('চার্জ খরচ', 'Charge Cost')}: ${money(p.fee)})` : '';
   $('rcpAmount').textContent = (isRefund ? '-' : '') + money(rcpNet) + feeCustTag;
   $('rcpAmount').style.color = isRefund ? '#d97706' : '#059669';
   $('rcpMethod').textContent = p.method || 'Cash';
@@ -12492,8 +12539,8 @@ window.sendReceiptWhatsApp = () => {
       `Hello ${c.name}, from ${getAgencyDisplayName()}: A refund of ${money(p.amount)} via ${p.method}${p.ref ? ` [Ref: ${p.ref}]` : ''} was sent on ${p.date}. ${bt}. Thank you!`
     )
     : L(
-      `আসসালামু আলাইকুম ${c.name}, ${getAgencyDisplayName()} থেকে জানাচ্ছি—${p.date}-এ আপনার ${p.feeByCustomer && num(p.fee) > 0 ? `${money(p.amount)} পেমেন্টের চার্জ ${money(p.fee)} বাদে নিট ${money(payNetVal(p))}` : money(p.amount)} (${p.method}) জমা হয়েছে। ${bt}। ধন্যবাদ!`,
-      `Hello ${c.name}, from ${getAgencyDisplayName()}: Received your payment of ${p.feeByCustomer && num(p.fee) > 0 ? `${money(payNetVal(p))} net (${money(p.amount)} − ${money(p.fee)} fee)` : money(p.amount)} via ${p.method} on ${p.date}. ${bt}. Thank you!`
+      `আসসালামু আলাইকুম ${c.name}, ${getAgencyDisplayName()} থেকে জানাচ্ছি—${p.date}-এ আপনার মোট ${money(payNetVal(p))} (${p.method}) জমা হয়েছে। ${bt}। ধন্যবাদ!`,
+      `Hello ${c.name}, from ${getAgencyDisplayName()}: Received your payment of ${money(payNetVal(p))} via ${p.method} on ${p.date}. ${bt}. Thank you!`
     );
   openExternalUrl(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`);
 };
@@ -12515,7 +12562,7 @@ window.downloadReceiptPng = async () => {
   ctx.textAlign = 'left'; ctx.strokeStyle = '#cbd5e1'; ctx.beginPath(); ctx.moveTo(30, 82); ctx.lineTo(W - 30, 82); ctx.stroke();
   ctx.fillStyle = '#0f172a'; ctx.font = 'bold 15px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('কাস্টমার', 'Customer')}: ${c.name}`, 30, 114);
   ctx.fillStyle = '#475569'; ctx.font = '13px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('মোবাইল', 'Mobile')}: ${c.phone || '—'}`, 30, 136);
-  ctx.fillStyle = isRefund ? '#fffbeb' : '#ecfdf5'; ctx.fillRect(30, 154, W - 60, 54); ctx.fillStyle = isRefund ? '#b45309' : '#065f46'; ctx.font = 'bold 17px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(isRefund ? `${L('ফেরত দেওয়া টাকা (রিফান্ড)', 'Refund Issued')}: ${money(p.amount)}` : (!isRefund && p.feeByCustomer && num(p.fee) > 0 ? `${L('নিট জমা', 'Net Received')}: ${money(payNetVal(p))} (${money(p.amount)} - ${money(p.fee)})` : `${L('গ্রহণকৃত টাকা', 'Amount Received')}: ${money(p.amount)}`), 46, 187);
+  ctx.fillStyle = isRefund ? '#fffbeb' : '#ecfdf5'; ctx.fillRect(30, 154, W - 60, 54); ctx.fillStyle = isRefund ? '#b45309' : '#065f46'; ctx.font = 'bold 17px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(isRefund ? `${L('ফেরত দেওয়া টাকা (রিফান্ড)', 'Refund Issued')}: ${money(p.amount)}` : (!isRefund && p.feeByCustomer && num(p.fee) > 0 ? `${L('মোট জমা', 'Total Deposit')}: ${money(p.amount)} (${_paymentMethodDisplayLabel(p.method)} ${L('চার্জ খরচ', 'Charge Cost')}: ${money(p.fee)})` : `${L('গ্রহণকৃত টাকা', 'Amount Received')}: ${money(p.amount)}`), 46, 187);
   ctx.fillStyle = '#1e293b'; ctx.font = '13px Inter, "Noto Sans Bengali", Arial, sans-serif'; ctx.fillText(`${L('মাধ্যম', 'Method')}: ${p.method || 'Cash'}   |   ${L('রেফারেন্স', 'Ref')}: ${p.ref || '—'}`, 30, 234);
   if (p.note) ctx.fillText(`${L('নোট', 'Note')}: ${String(p.note).slice(0, 56)}`, 30, 256);
   ctx.fillStyle = '#f8fafc'; ctx.fillRect(30, 276, W - 60, 44); ctx.strokeStyle = '#cbd5e1'; ctx.strokeRect(30, 276, W - 60, 44);
@@ -14561,7 +14608,7 @@ function getStatementData(custId, from, to) {
       const extras = [svc ? `+ ${L('চার্জ', 'Fee')} ${money(svc)}` : '', disc ? `- ${L('ছাড়', 'Disc')} ${money(disc)}` : '', tax ? `+ VAT ${money(tax)}` : ''].filter(Boolean).join(' ');
       return { date: w.date || '', ts: num(w.createdAt || w.updatedAt), type: L('ক্যাম্পেইন', 'Campaign'), desc: `[${platformMeta(w.platform).label}] ${w.name} (${usd(w.actualDollar)} × ${money(w.rate)}${extras ? ` · ${extras}` : ''})`, debit: bill(w), credit: 0 };
     }),
-    ...periodP.map(p => p.type === 'refund' ? ({ date: p.date || '', ts: num(p.createdAt || p.updatedAt), type: L('রিফান্ড', 'Refund'), desc: `↩️ ${p.method || 'Cash'}${p.ref ? ` (${p.ref})` : ''}`, debit: num(p.amount), credit: 0 }) : ({ date: p.date || '', ts: num(p.createdAt || p.updatedAt), type: L('পেমেন্ট', 'Payment'), desc: `${p.method || 'Cash'}${p.ref ? ` (${p.ref})` : ''}${p.feeByCustomer && num(p.fee) > 0 ? ` · ${L(`চার্জ -${money(p.fee)}`, `Fee -${money(p.fee)}`)}` : ''}`, debit: 0, credit: payNetVal(p) }))
+    ...periodP.map(p => p.type === 'refund' ? ({ date: p.date || '', ts: num(p.createdAt || p.updatedAt), type: L('রিফান্ড', 'Refund'), desc: `↩️ ${p.method || 'Cash'}${p.ref ? ` (${p.ref})` : ''}`, debit: num(p.amount), credit: 0 }) : ({ date: p.date || '', ts: num(p.createdAt || p.updatedAt), type: L('পেমেন্ট', 'Payment'), desc: `${p.method || 'Cash'}${p.ref ? ` (${p.ref})` : ''}${p.feeByCustomer && num(p.fee) > 0 ? ` · ${_paymentMethodDisplayLabel(p.method)} ${L('চার্জ খরচ', 'Charge Cost')}: ${money(p.fee)}` : ''}`, debit: 0, credit: payNetVal(p) }))
   ].sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.ts - b.ts || (b.credit - a.credit));
   const periodBill = periodW.reduce((s, w) => s + bill(w), 0);
   const periodPaid = periodP.reduce((s, p) => s + payNetVal(p), 0);
@@ -15037,7 +15084,8 @@ if ($('paymentForm')) $('paymentForm').onsubmit = async e => {
   const type = $('pType')?.value === 'refund' ? 'refund' : 'receive';
   const method = canonicalWallet($('pMethod')?.value || 'Cash'), fee = Math.max(0, num($('pFee')?.value));
   const feeByCustomer = type === 'receive' && fee > 0 && Boolean($('pFeeByCustomer')?.checked);
-  const netCredited = feeByCustomer ? Math.max(0, amt - fee) : amt;
+  const netCredited = amt;
+  const walletNet = Math.max(0, amt - fee);
   const refVal = String($('pRef')?.value || '').trim();
   const dup = type === 'receive' ? findDuplicateTrx(refVal) : null;
   if (dup && !(await askConfirm(L(`🚨 সতর্কতা: এই TrxID "${refVal}" ইতিমধ্যে ${dup.customerName} (${money(dup.amount)} · ${dup.date})-এ সেভ করা আছে! তবুও কি ডাবল এন্ট্রি করবেন?`, `🚨 Duplicate TrxID "${refVal}" found under ${dup.customerName} (${money(dup.amount)} · ${dup.date}). Save anyway?`)))) return;
@@ -15050,7 +15098,7 @@ if ($('paymentForm')) $('paymentForm').onsubmit = async e => {
   const pend = isStaff() && getRules().requireApproval;
   db.payments.push({ id: uid(), createdAt: Date.now(), updatedAt: Date.now(), approvalStatus: pend ? 'pending' : 'approved', type, date: $('pDate').value || today(), customerId: cid, amount: amt, method, fee, feeByCustomer, ref: refVal, note: $('pNote').value.trim(), createdByUsername: activeAccount?.username || '', createdByName: activeAccount?.name || '' });
   save();
-  logActivity(type === 'refund' ? L(`রিফান্ড এন্ট্রি: ${cname(cid)} (${money(amt)} · ${method})`, `Recorded refund: ${cname(cid)} (${money(amt)} · ${method})`) : L(`পেমেন্ট জমা: ${cname(cid)} (${money(netCredited)}${feeByCustomer ? ` [চার্জ -${money(fee)}]` : ''} · ${method})`, `Recorded payment: ${cname(cid)} (${money(netCredited)}${feeByCustomer ? ` [fee -${money(fee)}]` : ''} · ${method})`));
+  logActivity(type === 'refund' ? L(`রিফান্ড এন্ট্রি: ${cname(cid)} (${money(amt)} · ${method})`, `Recorded refund: ${cname(cid)} (${money(amt)} · ${method})`) : L(`পেমেন্ট জমা: ${cname(cid)} (মোট জমা ${money(netCredited)}${feeByCustomer ? ` · ${method} চার্জ খরচ: ${money(fee)}` : ''} · ${method})`, `Recorded payment: ${cname(cid)} (Total ${money(netCredited)}${feeByCustomer ? ` · ${method} Charge Cost: ${money(fee)}` : ''} · ${method})`));
   if (!pend) syncCustomerPortalIfLinked(cid);
   const newWBal = num(getWalletBalances()[method]);
   e.target.reset();
@@ -15071,7 +15119,7 @@ if ($('paymentForm')) $('paymentForm').onsubmit = async e => {
     ? (type === 'refund' ? L('রিফান্ড অ্যাপ্রুভালের জন্য পাঠানো হয়েছে!', 'Refund sent for approval!') : L('পেমেন্ট অ্যাপ্রুভালের জন্য পাঠানো হয়েছে!', 'Payment sent for approval!'))
     : (type === 'refund'
       ? L(`↩️ ${method} থেকে ${money(amt)} রিফান্ড সেভ হয়েছে! (ব্যালেন্স: ${money(newWBal)})`, `↩️ Refunded ${money(amt)} from ${method}! (Balance: ${money(newWBal)})`)
-      : L(`✅ ${method} ওয়ালেটে ও কাস্টমারে ${money(netCredited)} জমা হয়েছে!${feeByCustomer ? ` (চার্জ ${money(fee)} বাদ)` : ''} (ব্যালেন্স: ${money(newWBal)})`, `✅ Credited ${money(netCredited)} to client & ${method}!${feeByCustomer ? ` (${money(fee)} fee deducted)` : ''} (Balance: ${money(newWBal)})`)));
+      : L(`✅ কাস্টমারে মোট জমা ${money(netCredited)} ও ${method} ওয়ালেটে ${money(walletNet)} জমা হয়েছে!${feeByCustomer ? ` (${method} চার্জ খরচ: ${money(fee)})` : ''} (ব্যালেন্স: ${money(newWBal)})`, `✅ Credited ${money(netCredited)} to client & ${money(walletNet)} to ${method}!${feeByCustomer ? ` (${method} Charge Cost: ${money(fee)})` : ''} (Balance: ${money(newWBal)})`)));
 };
 window.openBulkPaymentModal = (presetFilter = null) => {
   if (!hasPerm('canPayments')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error');
@@ -15182,7 +15230,7 @@ if ($('applyBulkPayConfirmBtn')) $('applyBulkPayConfirmBtn').onclick = () => {
   closeModal('bulkPaymentModal');
   toast(pend ? L(`${c}টি পেমেন্ট অ্যাপ্রুভালের জন্য পাঠানো হয়েছে (${money(sum)})!`, `${c} payment(s) sent for approval (${money(sum)})!`) : L(`✅ ${c}টি পেমেন্ট সফলভাবে জমা হয়েছে (${money(sum)})!`, `✅ Saved ${c} payment(s) totaling ${money(sum)}!`));
 };
-window.openEditPaymentModal = id => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const p = db.payments.find(x => x.id === id); if (!p || isLocked24h(p)) return toast(L('২৪ ঘণ্টার পুরোনো পেমেন্ট এডিট করা যাবে না!', 'Cannot edit payments older than 24h!'), 'error'); refresh(); $('epId').value = p.id; if ($('epType')) $('epType').value = p.type === 'refund' ? 'refund' : 'receive'; $('epDate').value = p.date; $('epCustomer').value = p.customerId; $('epAmount').value = p.amount; if ($('epMethod')) { const canonM = canonicalWallet(p.method || 'Cash'); if (![...$('epMethod').options].some(o => o.value === canonM)) $('epMethod').add(new Option(canonM, canonM)); $('epMethod').value = canonM; } if ($('epFee')) $('epFee').value = p.fee || 0; if ($('epFeeByCustomer')) $('epFeeByCustomer').checked = Boolean(p.feeByCustomer); $('epRef').value = p.ref || ''; $('epNote').value = p.note || ''; $('editPaymentModal').style.display = 'flex'; };
+window.openEditPaymentModal = id => { if (!hasPerm('canEdit')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const p = db.payments.find(x => x.id === id); if (!p || isLocked24h(p)) return toast(L('২৪ ঘণ্টার পুরোনো পেমেন্ট এডিট করা যাবে না!', 'Cannot edit payments older than 24h!'), 'error'); refresh(); $('epId').value = p.id; if ($('epType')) $('epType').value = p.type === 'refund' ? 'refund' : 'receive'; $('epDate').value = p.date; $('epCustomer').value = p.customerId; $('epAmount').value = p.amount; if ($('epMethod')) { const canonM = canonicalWallet(p.method || 'Cash'); if (![...$('epMethod').options].some(o => o.value === canonM)) $('epMethod').add(new Option(canonM, canonM)); $('epMethod').value = canonM; } if ($('epFee')) $('epFee').value = p.fee || 0; if ($('epFeeByCustomer')) $('epFeeByCustomer').checked = Boolean(p.feeByCustomer); $('epRef').value = p.ref || ''; $('epNote').value = p.note || ''; if (typeof updateEditPaymentFeePreview === 'function') updateEditPaymentFeePreview(); $('editPaymentModal').style.display = 'flex'; };
 if ($('editPaymentForm')) $('editPaymentForm').onsubmit = e => { e.preventDefault(); const p = db.payments.find(x => x.id === $('epId').value); if (p) { p.type = $('epType')?.value === 'refund' ? 'refund' : 'receive'; p.date = $('epDate').value; p.customerId = $('epCustomer').value; p.amount = num($('epAmount').value); p.method = isNonCashWallet(p.method) ? p.method : canonicalWallet($('epMethod').value); p.fee = Math.max(0, num($('epFee')?.value)); p.feeByCustomer = p.type === 'receive' && p.fee > 0 && Boolean($('epFeeByCustomer')?.checked); p.ref = $('epRef').value.trim(); p.note = $('epNote').value.trim(); p.updatedAt = Date.now(); save(); logActivity(L(`পেমেন্ট এডিট: ${cname(p.customerId)} (${money(payNetVal(p))} · ${p.method})`, `Edited payment: ${cname(p.customerId)} (${money(payNetVal(p))} · ${p.method})`)); syncCustomerPortalIfLinked(p.customerId); closeModal('editPaymentModal'); toast(L('আপডেট হয়েছে!', 'Updated!')); } };
 window.deletePayment = async id => { if (!hasPerm('canDelete')) return toast(L('অনুমতি নেই!', 'Permission denied!'), 'error'); const p = db.payments.find(x => x.id === id); if (!p || isLocked24h(p)) return toast(L('অনুমতি নেই বা ২৪ ঘণ্টার পুরোনো!', 'No permission or older than 24h!'), 'error'); if (!(await requireMasterPin(L('পেমেন্ট/রিফান্ড ডিলিট', 'Delete Payment/Refund')))) return; const lbl = p.type === 'refund' ? L('রিফান্ড', 'Refund') : L('পেমেন্ট', 'Payment'); if (!(await askConfirm(L(`${cname(p.customerId)}-এর ${money(p.amount)} (${p.method || 'Cash'}) ${lbl}টি ট্র্যাশে পাঠাবেন?`, `Move ${cname(p.customerId)}'s ${money(p.amount)} (${p.method || 'Cash'}) ${lbl} to trash?`)))) return; const cid = p.customerId; moveToTrash('payment', `${lbl}: ${cname(p.customerId)} (${money(p.amount)})`, p); markDeleted(id); db.payments = db.payments.filter(x => x.id !== id); save(); logActivity(L(`${lbl} ডিলিট: ${cname(cid)} (${money(p.amount)} · ${p.method || 'Cash'})`, `Deleted ${lbl}: ${cname(cid)} (${money(p.amount)} · ${p.method || 'Cash'})`)); syncCustomerPortalIfLinked(cid); toast(L('ট্র্যাশে পাঠানো হয়েছে', 'Moved to trash'), 'warn'); };
 window.approvePending = (type, id) => { const arr = type === 'payment' ? db.payments : db.expenses, item = arr.find(x => x.id === id); if (!item) return; item.approvalStatus = 'approved'; item.updatedAt = Date.now(); save(); logActivity(type === 'payment' ? L(`পেন্ডিং পেমেন্ট অনুমোদন: ${cname(item.customerId)} (${money(item.amount)} · ${item.method})`, `Approved payment: ${cname(item.customerId)} (${money(item.amount)} · ${item.method})`) : L(`পেন্ডিং খরচ অনুমোদন: ${item.title} (${money(item.amount)})`, `Approved expense: ${item.title} (${money(item.amount)})`)); if (type === 'payment') syncCustomerPortalIfLinked(item.customerId); renderAdminPanel(); toast(L('অনুমোদিত হয়েছে!', 'Approved!')); };
@@ -17563,12 +17611,12 @@ function render() {
   if ($('paymentRows')) $('paymentRows').innerHTML = sPays.slice((payPage - 1) * PAGE_SIZE, payPage * PAGE_SIZE).map(p => {
     const isR = p.type === 'refund';
     const typeBadge = isR ? ` <span class="badge-warn" style="font-size:10px">↩️ ${L('রিফান্ড', 'Refund')}</span>` : '';
+    const dispMethod = isNonCashWallet(p.method) ? p.method : canonicalWallet(p.method);
     const amtHtml = isR
       ? `<td class="bad"><strong>-${money(p.amount)}</strong>${num(p.fee) > 0 ? `<br><small class="bad">${L('ফি', 'Fee')}: -${money(p.fee)}</small>` : ''}</td>`
       : (p.feeByCustomer && num(p.fee) > 0
-        ? `<td class="good"><strong>${money(payNetVal(p))}</strong><br><small class="muted">${money(p.amount)} − ${money(p.fee)} ${L('চার্জ', 'fee')}</small></td>`
+        ? `<td class="good"><strong>${L('মোট জমা', 'Total Deposit')}: ${money(p.amount)}</strong><br><small class="bad">${esc(dispMethod)} ${L('চার্জ খরচ', 'Charge Cost')}: ${money(p.fee)}</small></td>`
         : `<td class="good">${money(p.amount)}${num(p.fee) > 0 ? `<br><small class="bad">-${money(p.fee)}</small>` : ''}</td>`);
-    const dispMethod = isNonCashWallet(p.method) ? p.method : canonicalWallet(p.method);
     return `<tr><td>${esc(p.date)}</td><td>${p.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${p.customerId}')" title="${L('ক্লায়েন্ট প্রোফাইল খুলুন', 'Open Client Profile')}">${esc(cname(p.customerId))}</span>` : `<strong>${esc(cname(p.customerId))}</strong>`}${typeBadge}${p.approvalStatus === 'pending' ? ` <span class="badge-warn">${L('পেন্ডিং', 'Pending')}</span>` : ''}</td>${amtHtml}<td>${esc(dispMethod)}</td><td>${esc(p.ref || p.note || '—')}</td><td><button type="button" class="secondary sm" onclick="openPaymentReceipt('${p.id}')">🧾 ${L('রিসিপ্ট', 'Receipt')}</button><button type="button" class="secondary sm perm-edit" onclick="openEditPaymentModal('${p.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deletePayment('${p.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
   }).join('') || `<tr><td colspan="6">${L('নেই', 'None')}</td></tr>`;
   updatePaymentWalletHint();
@@ -20044,7 +20092,7 @@ async function checkAndRenderPortal() {
       <h3>⚡ ${L('ক্যাম্পেইন ও রেজাল্টসমূহ', 'Campaigns & Results')} (${(d.works || []).length})</h3>
       <div class="tablewrap" style="margin-bottom:18px"><table><thead><tr><th>${L('তারিখ', 'Date')}</th><th>${L('প্ল্যাটফর্ম ও ক্যাম্পেইন', 'Platform & Campaign')}</th><th>${L('ব্যবহৃত $', 'Spent $')}</th><th>${L('মোট বিল', 'Total Bill')}</th><th>${L('রিচ / ক্লিক / রেজাল্ট', 'Reach / Clicks / Results')}</th><th>${L('স্ট্যাটাস', 'Status')}</th><th>${L('দ্রুত অ্যাকশন', 'Quick Actions')}</th></tr></thead><tbody>${portalWorksRows || `<tr><td colspan="7">${L('কোনো কাজ নেই', 'No campaigns yet')}</td></tr>`}</tbody></table></div>
       <h3>💰 ${L('পেমেন্ট হিস্ট্রি', 'Payment History')} (${(d.payments || []).length})</h3>
-      <div class="tablewrap" style="margin-bottom:20px"><table><thead><tr><th>${L('তারিখ', 'Date')}</th><th>${L('পরিমাণ', 'Amount')}</th><th>${L('মাধ্যম', 'Method')}</th><th>${L('রেফারেন্স ও স্ট্যাটাস', 'Reference & Status')}</th><th>${L('রিসিপ্ট', 'Receipt')}</th></tr></thead><tbody>${(d.payments || []).map((p, idx) => `<tr><td>${esc(p.date)}</td><td class="good">${money(p.amount)}${p.feeByCustomer && num(p.fee) > 0 && num(p.grossAmount) > 0 ? `<br><small class="muted">${money(p.grossAmount)} − ${money(p.fee)}</small>` : ''}</td><td>${esc(translateStatus(p.method))}</td><td>${esc(p.ref || '—')} <span class="badge-success" style="font-size:10px">✓ ${L('ভেরিফাইড', 'Verified')}</span></td><td><button type="button" class="secondary sm" style="margin:0" onclick="openPortalReceipt(${idx})">🧾 ${L('রিসিপ্ট', 'Receipt')}</button></td></tr>`).join('') || `<tr><td colspan="5">${L('কোনো পেমেন্ট নেই', 'No payments yet')}</td></tr>`}</tbody></table></div>
+      <div class="tablewrap" style="margin-bottom:20px"><table><thead><tr><th>${L('তারিখ', 'Date')}</th><th>${L('পরিমাণ', 'Amount')}</th><th>${L('মাধ্যম', 'Method')}</th><th>${L('রেফারেন্স ও স্ট্যাটাস', 'Reference & Status')}</th><th>${L('রিসিপ্ট', 'Receipt')}</th></tr></thead><tbody>${(d.payments || []).map((p, idx) => `<tr><td>${esc(p.date)}</td><td class="good">${money(num(p.grossAmount) > 0 ? p.grossAmount : p.amount)}${p.feeByCustomer && num(p.fee) > 0 ? `<br><small class="muted">${esc(translateStatus(p.method))} ${L('চার্জ খরচ', 'Charge Cost')}: ${money(p.fee)}</small>` : ''}</td><td>${esc(translateStatus(p.method))}</td><td>${esc(p.ref || '—')} <span class="badge-success" style="font-size:10px">✓ ${L('ভেরিফাইড', 'Verified')}</span></td><td><button type="button" class="secondary sm" style="margin:0" onclick="openPortalReceipt(${idx})">🧾 ${L('রিসিপ্ট', 'Receipt')}</button></td></tr>`).join('') || `<tr><td colspan="5">${L('কোনো পেমেন্ট নেই', 'No payments yet')}</td></tr>`}</tbody></table></div>
       ${usingServerPortal ? `<div class="grid" style="margin-bottom:18px">
         <div class="card-add-box" style="margin:0">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
@@ -34564,7 +34612,8 @@ function buildWalletLedgerComputed() {
   (db.payments || []).filter(p => p.approvalStatus !== 'pending' && matchW(p.method)).forEach(p => {
     const isRef = p.type === 'refund';
     const feeVal = num(p.fee);
-    const feeTag = feeVal > 0 ? ` · ⚠️ ${L('চার্জ/ফি', 'Fee')}: ${money(feeVal)} (${L('মোট', 'Gross')}: ${money(p.amount)})` : '';
+    const wlM = wLabel(p.method);
+    const feeTag = feeVal > 0 ? (p.feeByCustomer ? ` · ⚠️ ${wlM} ${L('চার্জ খরচ', 'Charge Cost')}: ${money(feeVal)} (${L('মোট জমা', 'Total Deposit')}: ${money(p.amount)})` : ` · ⚠️ ${L('চার্জ/ফি', 'Fee')}: ${money(feeVal)} (${L('মোট', 'Gross')}: ${money(p.amount)})`) : '';
     entries.push({
       kind: 'payment', recId: p.id,
       date: p.date || '', ts: num(p.createdAt || p.updatedAt),
@@ -35093,11 +35142,12 @@ window.renderCustomerInvoicesTab = () => {
       ? `<span class="badge-warn">${L('পেন্ডিং', 'Pending')}</span>`
       : (isRef ? `<span class="badge-danger">↩️ ${L('রিফান্ড', 'Refund')}</span>` : `<span class="badge-success">✓ ${L('পরিশোধিত', 'Paid')}</span>`);
     const refText = [p.ref, p.note].filter(Boolean).join(' · ') || '—';
+    const cpDispMethod = isNonCashWallet(p.method) ? p.method : canonicalWallet(p.method);
     return `<tr>
       <td style="white-space:nowrap">${esc(p.date || '—')}</td>
       <td>${p.customerId ? `<span class="cp-name-link" onclick="openClientProfile('${esc(p.customerId)}')">${esc(cName)}</span>` : `<strong>${esc(cName)}</strong>`}</td>
       <td><strong>${esc(p.method || 'Cash')}</strong><br><small class="muted">${esc(refText)}</small></td>
-      <td style="text-align:right;white-space:nowrap"><strong class="${isRef ? 'bad' : 'good'}">${isRef ? '-' : '+'}${money(isRef ? p.amount : payNetVal(p))}</strong>${!isRef && p.feeByCustomer && num(p.fee) > 0 ? `<br><small class="muted">${money(p.amount)} − ${money(p.fee)}</small>` : ''}</td>
+      <td style="text-align:right;white-space:nowrap"><strong class="${isRef ? 'bad' : 'good'}">${isRef ? '-' : '+'}${money(isRef ? p.amount : payNetVal(p))}</strong>${!isRef && p.feeByCustomer && num(p.fee) > 0 ? `<br><small class="bad">${esc(cpDispMethod)} ${L('চার্জ খরচ', 'Charge Cost')}: ${money(p.fee)}</small>` : ''}</td>
       <td>${stBadge}</td>
       <td style="white-space:nowrap">
         <button type="button" class="secondary sm" style="margin:0" onclick="openPaymentReceipt('${esc(p.id)}')">🧾 ${L('রিসিপ্ট', 'Receipt')}</button>
@@ -35776,7 +35826,8 @@ if (typeof UI_BN_TO_EN === 'object' && UI_BN_TO_EN) {
     'প্রতিটি অ্যাকাউন্টের লাইভ র‍্যাংক (#1, #2, #3...) এখানে সবার জন্য দৃশ্যমান — কারো ডলার, ক্লায়েন্ট বা খরচের ব্যক্তিগত তথ্য দেখানো হয় না।': 'Live rank (#1, #2, #3...) for every account — private dollar, client & expense figures are never shown.',
     'শুধু ইউজারনেম মনে রাখুন (প্রতিবার পাসওয়ার্ড লাগবে)': 'Remember username only (password required)',
     'যুক্ত ব্যাংক কার্ডসমূহ (একাধিক নির্বাচন) ও সক্রিয় কার্ড': 'Linked Bank Cards (Multi-Select) & Active Card',
-    '⚡ বর্তমানে চলমান কার্ড:': '⚡ Currently Active Card:'
+    '⚡ বর্তমানে চলমান কার্ড:': '⚡ Currently Active Card:',
+    'মাধ্যমের চার্জ খরচ দেখান (কাস্টমারের জমা ঠিক থাকবে)': 'Show method charge cost (client deposit stays full)'
   });
   if (getAppLang() !== 'bn') {
     translateStaticDom('en');
