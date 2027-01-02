@@ -1325,3 +1325,60 @@ body.dark .aa-card-chk-pill.is-active{color:#34d399;border-color:#10b981;backgro
 .work-aa-chip{margin:0;padding:3px 8px;border-radius:7px;font-size:11px;font-weight:600;border:1px solid var(--line);background:var(--soft);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:4px;transition:all .13s;white-space:nowrap}
 .work-aa-chip:hover{border-color:var(--brand);color:var(--brand)}
 .work-aa-chip.selected{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}
+
+/* Customer-Grouped Works View, Compact Rows & Action Popover */
+.works-view-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0 10px;padding:7px 10px;background:var(--soft);border:1px solid var(--line);border-radius:11px}
+.work-view-toggle{display:inline-flex;background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:3px;gap:3px}
+.work-view-btn{margin:0;padding:5px 11px;min-height:30px;border-radius:7px;border:0;background:transparent;color:var(--muted);font-size:12px;font-weight:700;cursor:pointer;transition:all .15s;white-space:nowrap}
+.work-view-btn:hover{color:var(--ink);background:var(--soft)}
+.work-view-btn.active{background:var(--brand);color:#fff;box-shadow:0 2px 6px rgba(49,87,232,.25)}
+.works-group-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px}
+.cust-works-list{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.cust-work-card{border:1px solid var(--line);border-radius:13px;background:var(--surface);overflow:hidden;transition:border-color .16s,box-shadow .16s}
+.cust-work-card.is-open{border-color:color-mix(in srgb,var(--brand) 45%,var(--line));box-shadow:0 6px 18px rgba(15,23,42,.06)}
+body.dark .cust-work-card.is-open{box-shadow:0 6px 18px rgba(0,0,0,.32)}
+.cust-work-hdr{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;cursor:pointer;background:var(--surface);flex-wrap:wrap;transition:background .15s}
+.cust-work-hdr:hover{background:var(--soft)}
+.cust-work-card.is-open .cust-work-hdr{background:color-mix(in srgb,var(--brand) 6%,var(--soft));border-bottom:1px solid var(--line)}
+.cust-work-left{display:flex;align-items:center;gap:10px;min-width:210px;flex:1.2}
+.cust-work-caret{width:22px;height:22px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;background:var(--soft);border:1px solid var(--line);color:var(--ink);font-size:11px;font-weight:800;flex-shrink:0;transition:transform .16s,background .15s}
+.cust-work-card.is-open .cust-work-caret{background:var(--brand);border-color:var(--brand);color:#fff}
+.cust-work-title-wrap{min-width:0;flex:1}
+.cust-work-title-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.cust-work-name{font-weight:800;font-size:14px;color:var(--ink)}
+.cust-work-meta-pills{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:3px;font-size:11px}
+.cust-work-kpis{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.cust-work-kpi{display:flex;flex-direction:column;line-height:1.2;min-width:64px}
+.cust-work-kpi small{font-size:10.5px;color:var(--muted);font-weight:600}
+.cust-work-kpi strong{font-size:13px;color:var(--ink)}
+.cust-work-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.cust-work-actions button{margin:0;padding:4px 8px;min-height:28px;font-size:11.5px;border-radius:7px}
+.cust-work-body{background:var(--surface)}
+.cust-work-subbar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;background:var(--soft);border-bottom:1px solid var(--line);font-size:11.5px}
+.cust-work-st-chips{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.cust-work-chip{margin:0;padding:3px 9px;min-height:24px;border-radius:99px;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-size:11px;font-weight:700;cursor:pointer}
+.cust-work-chip:hover{border-color:var(--brand);color:var(--brand)}
+.cust-work-chip.active{background:var(--brand);border-color:var(--brand);color:#fff}
+.cust-work-tablewrap{margin-top:0;border:0;border-radius:0}
+.cust-work-show-more{display:flex;justify-content:center;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--line);background:var(--soft)}
+.work-compact-table th{padding:7px 9px;font-size:11px}
+.work-compact-table td{padding:7px 9px;font-size:12px;line-height:1.35}
+.work-micro-btns{display:inline-flex;gap:3px;align-items:center;margin-left:5px;vertical-align:middle}
+.work-micro-btns button{margin:0;padding:1px 5px;min-height:19px;font-size:9.5px;border-radius:5px;line-height:1.2}
+.work-actions-cell{white-space:nowrap;text-align:right}
+.work-actions-cell button{margin:0 2px 0 0;padding:4px 7px;min-height:27px;font-size:11.5px;border-radius:7px}
+.work-actions-cell button:last-child{margin-right:0}
+.work-more-popover{position:fixed;z-index:100500;min-width:196px;max-width:240px;background:var(--surface);border:1px solid var(--line);border-radius:11px;box-shadow:0 14px 32px rgba(15,23,42,.22);padding:6px;display:none;flex-direction:column;gap:3px;animation:fadeIn .12s ease}
+body.dark .work-more-popover{box-shadow:0 16px 34px rgba(0,0,0,.55)}
+.work-more-item{width:100%;margin:0;padding:6px 9px;min-height:30px;border-radius:7px;border:0;background:transparent;color:var(--ink);font-size:12px;font-weight:600;text-align:left;cursor:pointer;display:flex;align-items:center;gap:7px}
+.work-more-item:hover{background:var(--soft);color:var(--brand)}
+.work-more-item.danger{color:#dc2626}
+.work-more-item.danger:hover{background:rgba(239,68,68,.12);color:#dc2626}
+.work-more-quick-row{display:flex;gap:4px;padding:4px 5px 6px;margin-bottom:3px;border-bottom:1px solid var(--line)}
+.work-more-quick-row button{flex:1;margin:0;padding:4px 6px;min-height:26px;font-size:11px;border-radius:6px}
+@media(max-width:720px){
+  .cust-work-hdr{padding:10px 11px;gap:8px}
+  .cust-work-kpis{gap:10px;width:100%}
+  .cust-work-actions{width:100%;justify-content:flex-start}
+}
+

@@ -1822,7 +1822,7 @@
         </label>
       </div>
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:8px;font-size:12px">
-        <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin:0;font-weight:600"><input type="checkbox" id="metaActiveOnlyChk" checked style="width:15px;height:15px"> শুধু চলমান (Active) অ্যাড আনুন</label>
+        <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin:0;font-weight:600"><input type="checkbox" id="metaActiveOnlyChk" style="width:15px;height:15px"> শুধু চলমান (Active) অ্যাড আনুন</label>
         <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin:0;font-weight:600"><input type="checkbox" id="metaSpendOnlyChk" style="width:15px;height:15px"> শুধু যেগুলোতে খরচ ($&gt;0) হয়েছে</label>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
@@ -3466,8 +3466,20 @@
           <div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="secondary sm" onclick="selectAllFilteredWorks()">✓ ফিল্টারের সব সিলেক্ট</button><button type="button" class="sm perm-edit" style="background:#059669" onclick="bulkWorkStatus('completed')">✓ সম্পন্ন</button><button type="button" class="warn sm perm-edit" onclick="bulkWorkStatus('paused')">⏸ পজ</button><button type="button" class="secondary sm perm-edit" onclick="bulkWorkStatus('running')">▶ চলমান</button><button type="button" class="danger sm perm-del" onclick="bulkDeleteWorks()">🗑️ ডিলিট</button></div>
         </div>
         <div id="worksProfitSummary" class="closing-grid staff-hide priv-blur" style="margin:10px 0;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));display:none"></div>
-        <div class="tablewrap">
-          <table><thead><tr><th style="width:32px"><input type="checkbox" id="workSelectAll" class="row-chk"></th><th>ID</th><th>তারিখ ও মেয়াদ</th><th>কাস্টমার ও পেজ</th><th>প্ল্যাটফর্ম, কাজ ও অ্যাড অ্যাকাউন্ট</th><th>ব্যবহৃত $</th><th>মোট বিল</th><th class="staff-hide">খরচ</th><th class="staff-hide">লাভ</th><th>রেজাল্ট / CPR</th><th>স্ট্যাটাস</th><th>অ্যাকশন</th></tr></thead><tbody id="workRows"></tbody></table>
+        <div class="works-view-bar noprint">
+          <div class="work-view-toggle" role="tablist" aria-label="Works View Mode">
+            <button type="button" id="workViewGroupedBtn" class="work-view-btn active" onclick="setWorkViewMode('grouped')">👥 কাস্টমার অনুযায়ী</button>
+            <button type="button" id="workViewFlatBtn" class="work-view-btn" onclick="setWorkViewMode('flat')">📋 সব কাজ একসাথে</button>
+          </div>
+          <div id="worksGroupControls" class="works-group-controls">
+            <span id="worksGroupStatsText" class="muted"></span>
+            <button type="button" class="secondary sm" style="margin:0" onclick="expandAllWorkCustomers()">📂 সব খুলুন</button>
+            <button type="button" class="secondary sm" style="margin:0" onclick="collapseAllWorkCustomers()">📁 সব গুছান</button>
+          </div>
+        </div>
+        <div id="worksGroupedContainer" class="cust-works-list"></div>
+        <div id="workTableWrap" class="tablewrap" style="display:none">
+          <table class="work-compact-table"><thead><tr><th style="width:32px"><input type="checkbox" id="workSelectAll" class="row-chk"></th><th>ID</th><th>তারিখ ও মেয়াদ</th><th>কাস্টমার ও পেজ</th><th>ক্যাম্পেইন ও অ্যাকাউন্ট</th><th>ব্যবহৃত $</th><th>মোট বিল</th><th class="staff-hide">খরচ</th><th class="staff-hide">লাভ</th><th>রেজাল্ট</th><th>স্ট্যাটাস</th><th>অ্যাকশন</th></tr></thead><tbody id="workRows"></tbody></table>
         </div>
         <div class="pager" id="workPager"></div>
       </div>

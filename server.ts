@@ -9400,9 +9400,17 @@ async function startServer() {
       if (parsed.protocol !== "https:" || parsed.hostname !== "graph.facebook.com") break;
       const fbRes = await fetch(parsed.toString(), { method: "GET" });
       lastStatus = fbRes.status;
-      const body = await fbRes.json().catch(() => ({})) as { data?: Array<Record<string, unknown>>; paging?: { next?: string }; error?: { message?: string } };
+      const body = await fbRes.json().catch(() => ({})) as { data?: Array<Record<string, unknown>>; paging?: { next?: string }; error?: { message?: string; code?: number; error_subcode?: number } };
       if (!fbRes.ok || body.error) {
-        if (page === 0) return { ok: false, status: lastStatus, data: [], error: body.error?.message || "Meta Graph API error" };
+        if (page === 0) {
+          const code = Number(body.error?.code || 0);
+          const rawMsg = body.error?.message || "Meta Graph API error";
+          let friendly = rawMsg;
+          if (code === 190) friendly = `Meta Token-এর মেয়াদ শেষ বা সঠিক নয় (${rawMsg})। সেটিংস থেকে নতুন Token দিন।`;
+          else if (code === 10 || code === 200) friendly = `Meta Token-এ ads_read / অ্যাকাউন্ট পারমিশন নেই (${rawMsg})।`;
+          else if (code === 4 || code === 17 || code === 80004) friendly = `Meta API-তে সাময়িক লিমিট হয়েছে (${rawMsg})। ১-২ মিনিট পর আবার চেষ্টা করুন।`;
+          return { ok: false, status: lastStatus, data: [], error: friendly };
+        }
         break;
       }
       if (Array.isArray(body.data)) out.push(...body.data);
@@ -9504,38 +9512,53 @@ async function startServer() {
     const utcToday = new Date().toISOString().slice(0, 10);
     const bdToday = new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 10);
     const srvToday = dateRe.test(rawClientToday) ? rawClientToday : (bdToday > utcToday ? bdToday : utcToday);
+    const rawTzMin = Number(req.body?.clientTzOffsetMin);
+    const clientTzMin = Number.isFinite(rawTzMin) && rawTzMin >= -720 && rawTzMin <= 840 ? Math.round(rawTzMin) : 360;
+    const formatMetaTimeToIsoDate = (raw: unknown, fallbackTzMin = clientTzMin): string => {
+      const s = String(raw || "").trim();
+      if (!s) return "";
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+      const ms = Date.parse(s);
+      if (!Number.isFinite(ms)) return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : "";
+      return new Date(ms + fallbackTzMin * 60000).toISOString().slice(0, 10);
+    };
     const trackedCampSet = new Set<string>(
       Array.isArray(req.body?.trackedCampaignIds)
         ? (req.body.trackedCampaignIds as unknown[]).map((x) => String(x || "").trim()).filter((x) => /^\d{5,30}$/.test(x)).slice(0, 300)
         : []
     );
-    const includeLifetimeSpend = Boolean(req.body?.includeLifetimeSpend) && effectivePreset !== "maximum" && !useCustomRange && ((!cutoffFrom && !cutoffTo) || trackedCampSet.size > 0);
+    const includeLifetimeSpend = Boolean(req.body?.includeLifetimeSpend) && effectivePreset !== "maximum" && !useCustomRange && !cutoffFrom && !cutoffTo;
     const shiftIsoDays = (baseIso: string, delta: number) => {
       const d = new Date(`${baseIso}T00:00:00Z`);
       d.setUTCDate(d.getUTCDate() + delta);
       return d.toISOString().slice(0, 10);
     };
     let insTimeRange: { since: string; until: string } | null = null;
+    let emptyRangeByCutoff = false;
     if (useCustomRange) {
-      const s = cutoffFrom && cutoffFrom > rawSince ? cutoffFrom : rawSince;
-      const u = cutoffTo && cutoffTo < rawUntil ? cutoffTo : rawUntil;
-      insTimeRange = s <= u ? { since: s, until: u } : { since: rawSince, until: rawUntil };
+      insTimeRange = { since: rawSince, until: rawUntil };
     } else if (cutoffFrom || cutoffTo) {
-      const presetSince = effectivePreset === "today"
-        ? srvToday
-        : effectivePreset === "yesterday"
-          ? shiftIsoDays(srvToday, -1)
-          : effectivePreset === "last_7d"
-            ? shiftIsoDays(srvToday, -6)
-            : effectivePreset === "last_30d"
-              ? shiftIsoDays(srvToday, -29)
-              : effectivePreset === "this_month"
-                ? `${srvToday.slice(0, 8)}01`
-                : "2015-01-01";
-      const presetUntil = effectivePreset === "yesterday" ? shiftIsoDays(srvToday, -1) : srvToday;
-      const effSince = cutoffFrom && cutoffFrom > presetSince ? cutoffFrom : presetSince;
-      const effUntil = cutoffTo && cutoffTo < presetUntil ? cutoffTo : presetUntil;
-      if (effSince <= effUntil) insTimeRange = { since: effSince, until: effUntil };
+      if (effectivePreset === "today" && !cutoffTo && (!cutoffFrom || cutoffFrom >= srvToday)) {
+        // Keep native Meta date_preset=today when cutoffFrom is today & cutoffTo is blank (avoids US-vs-BD timezone empty insights)
+        if (cutoffFrom && cutoffFrom > srvToday) emptyRangeByCutoff = true;
+      } else {
+        const presetSince = effectivePreset === "today"
+          ? srvToday
+          : effectivePreset === "yesterday"
+            ? shiftIsoDays(srvToday, -1)
+            : effectivePreset === "last_7d"
+              ? shiftIsoDays(srvToday, -6)
+              : effectivePreset === "last_30d"
+                ? shiftIsoDays(srvToday, -29)
+                : effectivePreset === "this_month"
+                  ? `${srvToday.slice(0, 8)}01`
+                  : "2015-01-01";
+        const presetUntil = effectivePreset === "yesterday" ? shiftIsoDays(srvToday, -1) : srvToday;
+        const effSince = cutoffFrom && cutoffFrom > presetSince ? cutoffFrom : presetSince;
+        const effUntil = cutoffTo && cutoffTo < presetUntil ? cutoffTo : presetUntil;
+        if (effSince <= effUntil) insTimeRange = { since: effSince, until: effUntil };
+        else emptyRangeByCutoff = true;
+      }
     }
 
     try {
@@ -9551,12 +9574,12 @@ async function startServer() {
       insUrl.searchParams.set("access_token", token);
 
       const accUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}`);
-      accUrl.searchParams.set("fields", "id,name,account_status,balance,amount_spent,spend_cap,currency");
+      accUrl.searchParams.set("fields", "id,name,account_status,balance,amount_spent,spend_cap,currency,timezone_offset_hours_utc,timezone_name");
       accUrl.searchParams.set("access_token", token);
 
       const campUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/campaigns`);
       campUrl.searchParams.set("fields", "id,name,objective,status,effective_status,daily_budget,lifetime_budget,start_time,stop_time,created_time");
-      campUrl.searchParams.set("effective_status", JSON.stringify(["ACTIVE", "PAUSED", "ARCHIVED", "IN_PROCESS", "WITH_ISSUES"]));
+      campUrl.searchParams.set("effective_status", JSON.stringify(["ACTIVE", "PAUSED", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO", "CAMPAIGN_PAUSED", "ARCHIVED", "ADSET_PAUSED", "IN_PROCESS", "WITH_ISSUES"]));
       campUrl.searchParams.set("limit", "200");
       campUrl.searchParams.set("access_token", token);
 
@@ -9589,7 +9612,7 @@ async function startServer() {
         : null;
 
       const [insResSettled, accResSettled, campResSettled, adsetResSettled, adsResSettled, pagesResSettled, insLifeSettled] = await Promise.allSettled([
-        fetchAllMetaPages(insUrl, 10),
+        emptyRangeByCutoff ? Promise.resolve({ ok: true, status: 200, data: [] as Array<Record<string, unknown>>, error: undefined as string | undefined }) : fetchAllMetaPages(insUrl, 10),
         fetch(accUrl.toString(), { method: "GET" }),
         fetchAllMetaPages(campUrl, 10),
         fetchAllMetaPages(adsetUrl, 10),
@@ -9612,11 +9635,11 @@ async function startServer() {
       }
       if (!campPaged) syncWarnings.push("campaigns_failed");
 
-      // Fallback: if /adsets rejected promoted_object, retry with core optimization_goal
+      // Fallback: if /adsets rejected promoted_object, retry with schedule & optimization_goal
       let adsetPaged = (adsetResSettled.status === "fulfilled" && adsetResSettled.value.ok) ? adsetResSettled.value : null;
       if (!adsetPaged) {
         const adsetFbUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/adsets`);
-        adsetFbUrl.searchParams.set("fields", "campaign_id,optimization_goal");
+        adsetFbUrl.searchParams.set("fields", "campaign_id,status,effective_status,optimization_goal,start_time,end_time");
         adsetFbUrl.searchParams.set("limit", "200");
         adsetFbUrl.searchParams.set("access_token", token);
         const fbAdsets = await fetchAllMetaPages(adsetFbUrl, 10).catch(() => null);
@@ -9624,15 +9647,23 @@ async function startServer() {
       }
       if (!adsetPaged) syncWarnings.push("adsets_failed");
 
-      // Fallback: if /ads rejected expanded creative fields, issues_info, or effective_status, retry without issues_info / filter
+      // Fallback: if /ads rejected issues_info or effective_status filter, preserve creative page/link fields
       let adsPaged = (adsResSettled.status === "fulfilled" && adsResSettled.value.ok) ? adsResSettled.value : null;
       if (!adsPaged) {
         const adsFallbackUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/ads`);
-        adsFallbackUrl.searchParams.set("fields", "campaign_id,status,effective_status,creative{id,effective_object_story_id,object_story_id,video_id,thumbnail_url,image_url,object_story_spec}");
+        adsFallbackUrl.searchParams.set("fields", "campaign_id,status,effective_status,creative{id,effective_object_story_id,object_story_id,actor_id,video_id,instagram_permalink_url,object_url,link_url,thumbnail_url,image_url,object_story_spec,asset_feed_spec}");
         adsFallbackUrl.searchParams.set("limit", "200");
         adsFallbackUrl.searchParams.set("access_token", token);
         const fbAds = await fetchAllMetaPages(adsFallbackUrl, 10).catch(() => null);
         if (fbAds?.ok) adsPaged = fbAds;
+      }
+      if (!adsPaged) {
+        const adsMinUrl = new URL(`https://graph.facebook.com/v21.0/${encodeURIComponent(adAccountId)}/ads`);
+        adsMinUrl.searchParams.set("fields", "campaign_id,status,effective_status,creative{id,effective_object_story_id,object_story_id,actor_id,video_id,thumbnail_url,image_url,object_story_spec}");
+        adsMinUrl.searchParams.set("limit", "200");
+        adsMinUrl.searchParams.set("access_token", token);
+        const fbAdsMin = await fetchAllMetaPages(adsMinUrl, 10).catch(() => null);
+        if (fbAdsMin?.ok) adsPaged = fbAdsMin;
       }
       if (!adsPaged) syncWarnings.push("ads_failed");
 
@@ -9751,9 +9782,9 @@ async function startServer() {
             optGoalByCampId.set(cid, goal);
           }
           const stRaw = a.start_time ? String(a.start_time).trim() : "";
-          const stDate = stRaw ? stRaw.slice(0, 10) : "";
+          const stDate = formatMetaTimeToIsoDate(stRaw);
           const enRaw = a.end_time ? String(a.end_time).trim() : "";
-          const enDate = enRaw ? enRaw.slice(0, 10) : "";
+          const enDate = formatMetaTimeToIsoDate(enRaw);
           const enMs = enRaw ? Date.parse(enRaw) : NaN;
           const adsetEff = String(a.effective_status || a.status || "").trim().toUpperCase();
           const cur = adsetSchedByCampId.get(cid) || { startRaw: "", startDate: "", endRaw: "", endDate: "", latestEndMs: 0, hasOpenEnded: false, count: 0, endedCount: 0 };
@@ -9911,7 +9942,7 @@ async function startServer() {
         assetsByCampId.forEach((a) => {
           a.pageIds.forEach((pid) => {
             const pm = pageMetaById.get(pid);
-            if (/^\d{5,}$/.test(pid) && (!pm || (!pm.name && !pm.link && !pm.username)) && miss.size < 30) {
+            if (/^\d{5,}$/.test(pid) && (!pm || (!pm.name && !pm.link && !pm.username)) && miss.size < 60) {
               miss.add(pid);
             }
           });
@@ -10249,11 +10280,11 @@ async function startServer() {
           const asSched = adsetSchedByCampId.get(cid);
           const adH = adHealthByCampId.get(cid);
           const startRaw = c.start_time ? String(c.start_time).trim() : (asSched?.startRaw || (c.created_time ? String(c.created_time).trim() : ""));
-          const startDate = c.start_time ? String(c.start_time).slice(0, 10) : (asSched?.startDate || (c.created_time ? String(c.created_time).slice(0, 10) : ""));
-          const createdDate = c.created_time ? String(c.created_time).slice(0, 10) : "";
+          const startDate = formatMetaTimeToIsoDate(c.start_time) || asSched?.startDate || formatMetaTimeToIsoDate(c.created_time);
+          const createdDate = formatMetaTimeToIsoDate(c.created_time);
           const campStopRaw = c.stop_time ? String(c.stop_time).trim() : "";
           const stopRaw = campStopRaw || asSched?.endRaw || "";
-          const stopDate = campStopRaw ? campStopRaw.slice(0, 10) : (asSched?.endDate || "");
+          const stopDate = formatMetaTimeToIsoDate(campStopRaw) || asSched?.endDate || "";
           const durationDays = computeMetaDurationDays(startRaw, stopRaw, startDate, stopDate);
           const mapped = mapMetaCampStatus(eff, rawStatus, campStopRaw, asSched, adH);
           campInfoById.set(cid, {
@@ -10390,7 +10421,8 @@ async function startServer() {
         if (!prev || row.spend > prev.spend) uniqueRowsMap.set(key, row);
       });
       let finalRows = [...uniqueRowsMap.values()];
-      if (cutoffFrom) {
+      const beforeCutoffCount = finalRows.length;
+      if (!useCustomRange && cutoffFrom) {
         finalRows = finalRows.filter((x) => {
           if (trackedCampSet.has(String(x.campaignId || "").trim())) return true;
           if (x.campaignEndDate && x.campaignEndDate < cutoffFrom) return false;
@@ -10401,7 +10433,7 @@ async function startServer() {
           return true;
         });
       }
-      if (cutoffTo) {
+      if (!useCustomRange && cutoffTo) {
         finalRows = finalRows.filter((x) => {
           if (trackedCampSet.has(String(x.campaignId || "").trim())) return true;
           const cmpStart = x.campStartDate || x.dateStart;
@@ -10409,6 +10441,7 @@ async function startServer() {
           return true;
         });
       }
+      const cutoffSkipped = Math.max(0, beforeCutoffCount - finalRows.length);
       if (activeOnly) finalRows = finalRows.filter((x) => x.status === "running");
       if (withSpendOnly) finalRows = finalRows.filter((x) => x.spend > 0 || (includeLifetimeSpend && x.lifetimeSpend > 0));
 
@@ -10424,6 +10457,7 @@ async function startServer() {
         completed: finalRows.filter((x) => x.status === "completed").length,
         rejected: finalRows.filter((x) => x.adRejected).length,
         totalAds: adsPaged?.data?.length || 0,
+        cutoffSkipped,
         campaignsWithPage: finalRows.filter((x) => x.pageIds.length > 0 || x.pageNames.length > 0).length,
         campaignsWithLink: finalRows.filter((x) => x.videoIds.length > 0 || x.postIds.length > 0 || x.creativeUrls.length > 0).length,
       };
