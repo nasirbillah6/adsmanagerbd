@@ -1866,6 +1866,7 @@ function logActivity(text, meta = null) {
 const cname = id => db.customers.find(x => x.id === id)?.name || L('কাস্টমার নেই', 'Unknown Customer');
 const pname = id => db.pages.find(x => x.id === id)?.name || '';
 const aaname = id => { const a = (db.adAccounts || []).find(x => x.id === id); return a ? `${a.name || L('অ্যাড অ্যাকাউন্ট', 'Ad Account')}${a.adId ? ` (${a.adId})` : ''}` : ''; };
+const cc = id => (db.cards || []).find(x => x.id === id)?.name || '—';
 const pageCustomer = id => db.pages.find(x => x.id === id)?.customerId || '';
 const baseBill = w => num(w.actualDollar) * num(w.rate);
 const workServiceCharge = w => { const f = num(w.serviceFee); return !f ? 0 : (w.serviceFeeType === 'pct' ? baseBill(w) * (f / 100) : f); };
@@ -17698,7 +17699,8 @@ function render() {
     const rateTag = num(c.customRate) > 0 ? ` <span class="badge-success" style="font-size:10px">⭐ ৳${num(c.customRate)}</span>` : '';
     const pkgTag = (c.pkgName || c.pkgEnd) ? `<br><span class="badge-status ${c.pkgEnd && c.pkgEnd <= today() ? 'status-paused' : 'status-running'}" style="font-size:10px;margin-top:3px">📦 ${esc(c.pkgName || 'Pkg')}${c.pkgEnd ? ` (${esc(c.pkgEnd)})` : ''}</span>` : '';
     const wCnt = db.works.filter(w => w.customerId === c.id).length;
-    return `<tr><td>#${(custPage - 1) * PAGE_SIZE + idx + 1}</td><td><span class="cp-name-link" onclick="openClientProfile('${c.id}')" title="${L('৩৬০° ক্লায়েন্ট প্রোফাইল খুলুন', 'Open 360° Client Profile')}">${esc(c.name)}</span> ${getClientTrustBadge(c.id)}${rateTag}<br><span class="badge-admin" style="font-size:10px">${esc(translateStatus(c.stage || 'Active Client'))}</span> <small class="cp-name-link" onclick="filterWorksByCustomer('${c.id}')" title="${L('এই কাস্টমারের সব অ্যাড দেখুন', 'View all ads for this customer')}" style="font-size:11px">· ⚡ ${wCnt} ${L('অ্যাড', 'ads')}</small>${c.assignedStaff ? ` <span class="badge-success" style="font-size:10px">👤 ${esc(c.assignedStaff)}</span>` : ''}${pkgTag}</td><td>${esc(c.phone || '—')}<br><small class="muted">${L('সেটআপ', 'Setup')}: ${doneC}/5 ✓</small></td><td>${db.pages.filter(pg => pg.customerId === c.id).length}</td><td>${money(b)}</td><td>${money(p)}</td><td>${balH}</td><td><button type="button" class="sm perm-edit" style="background:#7c3aed" onclick="startWorkForCustomer('${c.id}')" title="${L('এই কাস্টমারের জন্য নতুন কাজ দিন', 'Start new campaign/work for this customer')}">⚡ ${L('কাজ দিন', 'Work')}</button><button type="button" class="sm perm-pay" style="background:#059669" onclick="quickCollectPayment('${c.id}')" title="${L('পেমেন্ট জমা নিন', 'Collect Payment')}">💰</button><button type="button" class="secondary sm" onclick="openClientProfile('${c.id}')">👤 ${L('প্রোফাইল', 'Profile')}</button><button type="button" class="secondary sm" onclick="openStatementModal('${c.id}')" title="${L('মান্থলি স্টেটমেন্ট', 'Monthly Statement')}">📑</button><button type="button" class="secondary sm" onclick="openInvoice('${c.id}')">📄 ${L('ইনভয়েস', 'Invoice')}</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${c.id}')">💬</button><button type="button" class="secondary sm perm-edit" onclick="openEditCustomerModal('${c.id}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteCustomer('${c.id}')">${L('মুছুন', 'Del')}</button></td></tr>`;
+    const cidEsc = esc(c.id).replace(/'/g, "\\'");
+    return `<tr class="cust-row-clickable" onclick="if(!event.target.closest('button,a,input,select'))filterWorksByCustomer('${cidEsc}')" title="${L('এই কাস্টমারের সব কাজ দেখতে লাইনের ওপর ক্লিক করুন', 'Click anywhere on this row to see all works for this client')}"><td>#${(custPage - 1) * PAGE_SIZE + idx + 1}</td><td><strong>${esc(c.name)}</strong> ${getClientTrustBadge(c.id)}${rateTag}<br><span class="badge-admin" style="font-size:10px">${esc(translateStatus(c.stage || 'Active Client'))}</span> <span class="badge-status status-running" style="font-size:10px">⚡ ${wCnt} ${L('টি কাজ →', 'ads →')}</span>${c.assignedStaff ? ` <span class="badge-success" style="font-size:10px">👤 ${esc(c.assignedStaff)}</span>` : ''}${pkgTag}</td><td>${esc(c.phone || '—')}<br><small class="muted">${L('সেটআপ', 'Setup')}: ${doneC}/5 ✓</small></td><td>${db.pages.filter(pg => pg.customerId === c.id).length}</td><td>${money(b)}</td><td>${money(p)}</td><td>${balH}</td><td><button type="button" class="sm perm-edit" style="background:#7c3aed" onclick="startWorkForCustomer('${cidEsc}')" title="${L('এই কাস্টমারের জন্য নতুন কাজ দিন', 'Start new campaign/work for this customer')}">⚡ ${L('কাজ দিন', 'Work')}</button><button type="button" class="sm perm-pay" style="background:#059669" onclick="quickCollectPayment('${cidEsc}')" title="${L('পেমেন্ট জমা নিন', 'Collect Payment')}">💰</button><button type="button" class="secondary sm" onclick="openClientProfile('${cidEsc}')">👤 ${L('প্রোফাইল', 'Profile')}</button><button type="button" class="secondary sm" onclick="openStatementModal('${cidEsc}')" title="${L('মান্থলি স্টেটমেন্ট', 'Monthly Statement')}">📑</button><button type="button" class="secondary sm" onclick="openInvoice('${cidEsc}')">📄 ${L('ইনভয়েস', 'Invoice')}</button><button type="button" class="secondary sm" onclick="openMsgTemplates('${cidEsc}')">💬</button><button type="button" class="secondary sm perm-edit" onclick="openEditCustomerModal('${cidEsc}')">✏️</button><button type="button" class="danger sm perm-del" onclick="deleteCustomer('${cidEsc}')">${L('মুছুন', 'Del')}</button></td></tr>`;
   }).join('') || `<tr><td colspan="8">${L('কোনো কাস্টমার নেই', 'No customers yet')}</td></tr>`;
   if ($('custTabCount')) $('custTabCount').textContent = String(db.customers.length);
   renderPager('custPager', custPage, fCust.length, 'setCustPage');
@@ -17746,7 +17748,6 @@ function render() {
   }).join('') || `<tr><td colspan="9" class="muted">${(pQ || pCF || pPF) ? L('ফিল্টার অনুযায়ী কোনো পেজ পাওয়া যায়নি', 'No matching pages found') : L('নেই', 'None')}</td></tr>`;
   if (typeof hydrateFbPageAvatars === 'function') hydrateFbPageAvatars($('pageRows'));
   renderPager('pagePager', pageListPage, fPages.length, 'setPageListPage');
-  const cc = id => db.cards.find(x => x.id === id)?.name || '—';
   if ($('adAccountRows')) $('adAccountRows').innerHTML = db.adAccounts.map(a => {
     const aaWorks = db.works.filter(w => w.adAccountId === a.id).sort(byDateDesc);
     const aaRunning = aaWorks.filter(w => (w.status || 'running') === 'running');
@@ -17793,6 +17794,17 @@ function render() {
     `;
   } else if ($('worksProfitSummary')) {
     $('worksProfitSummary').style.display = 'none';
+  }
+  const activeCustId = $('workCustomerFilter')?.value || '';
+  const custChip = $('worksActiveCustFilterChip');
+  if (custChip) {
+    if (activeCustId) {
+      custChip.style.display = 'flex';
+      custChip.innerHTML = `<span>👤 <strong>${esc(cname(activeCustId))}</strong> — ${L(`মোট ${fWL.length}টি কাজ`, `${fWL.length} campaign(s)`)}</span><div style="display:flex;gap:6px;align-items:center"><button type="button" class="secondary sm" style="margin:0" onclick="openClientProfile('${esc(activeCustId).replace(/'/g, "\\'")}')">👤 ${L('প্রোফাইল', 'Profile')}</button><button type="button" class="danger sm" style="margin:0" onclick="filterWorksByCustomer('')">✕ ${L('সব কাস্টমার দেখুন', 'Show All Customers')}</button></div>`;
+    } else {
+      custChip.style.display = 'none';
+      custChip.innerHTML = '';
+    }
   }
   const tWP = Math.max(1, Math.ceil(fWL.length / PAGE_SIZE)); if (workPage > tWP) workPage = tWP;
   const isGroupedView = workViewMode !== 'flat';
@@ -18189,10 +18201,19 @@ window.toggleCustAllWorksSelect = (cKey, checked) => {
 window.filterWorksByCustomer = cid => {
   goToSection('works');
   if (typeof switchWorksSubTab === 'function') switchWorksSubTab('list');
-  workViewMode = 'grouped';
-  try { localStorage.setItem(WORK_VIEW_KEY, 'grouped'); } catch (_) {}
+  if (cid) {
+    if ($('workSearch')) $('workSearch').value = '';
+    if ($('workStatusFilter')) $('workStatusFilter').value = '';
+    if ($('workPlatformFilter')) $('workPlatformFilter').value = '';
+    if ($('workAdAccountFilter')) $('workAdAccountFilter').value = '';
+    if ($('workFrom')) $('workFrom').value = '';
+    if ($('workTo')) $('workTo').value = '';
+    workViewMode = 'grouped';
+    try { localStorage.setItem(WORK_VIEW_KEY, 'grouped'); } catch (_) {}
+    expandedWorkCustIds.add(cid);
+    custWorkShowAllIds.add(cid);
+  }
   if ($('workCustomerFilter')) $('workCustomerFilter').value = cid || '';
-  if (cid) expandedWorkCustIds.add(cid);
   workPage = 1;
   render();
 };
